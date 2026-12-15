@@ -744,7 +744,7 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
         &[
             "ask",
             "--model",
-            "bedrock/mistral.ministral-3-8b-instruct",
+            "bedrock/mistral.mistral-large-3-675b-instruct",
             "call it",
         ],
         &env,

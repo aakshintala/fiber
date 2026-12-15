@@ -730,13 +730,19 @@ fn muse_catalog_non_chat_models_are_filtered_by_shared_admission() {
         "muse-image-1.0",
         "sam-3.1",
     ];
+    // The package no longer lists the contributor ids, so the vendor list
+    // here carries their input modes itself; the other ids take theirs from
+    // the package.
     let models = ids.map(|id| {
-        serde_json::from_value(json!({
+        let mut model = json!({
             "id": id,
             "protocol": "openai-responses",
             "base_url": "https://api.meta.ai/v1"
-        }))
-        .unwrap()
+        });
+        if id.ends_with("-contributor") {
+            model["input"] = json!(["text", "image"]);
+        }
+        serde_json::from_value(model).unwrap()
     });
     let rows = json!({
         "muse-ember-1.0": {"limit":{"context":1048576,"output":524288},"modalities":{"output":["text"]},"tool_call":true},

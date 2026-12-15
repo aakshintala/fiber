@@ -304,7 +304,7 @@ fn a_bedrock_api_key_completes_a_turn_on_the_converse_api() {
         &[
             "ask",
             "--model",
-            "bedrock/mistral.ministral-3-8b-instruct",
+            "bedrock/mistral.mistral-large-3-675b-instruct",
             "hi",
         ],
         &[
@@ -331,20 +331,23 @@ fn a_bedrock_api_key_completes_a_turn_on_the_converse_api() {
         "Hello! How\u{2019}s it goin\u{2019} now?"
     );
     // AWS's request id names the generation, so the model's declared prices
-    // apply: 15 input and 11 output tokens at $0.15 per million each.
+    // apply: 15 input tokens at $0.50 and 11 output tokens at $1.50 per million.
     let usage = &run.first("usage_recorded")["payload"];
     assert_eq!(usage["generation_id"], REQUEST_ID);
     assert_eq!(usage["tokens"]["input"], 15);
     assert_eq!(usage["tokens"]["output"], 11);
     let cost = usage["cost"].as_f64().unwrap();
-    assert!((cost - 26.0 * 0.15 / 1e6).abs() < 1e-12, "{cost}");
+    assert!(
+        (cost - (15.0 * 0.5 + 11.0 * 1.5) / 1e6).abs() < 1e-12,
+        "{cost}"
+    );
 
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     let sent = &requests[0];
     assert_eq!(
         sent.path,
-        "/model/mistral.ministral-3-8b-instruct/converse-stream"
+        "/model/mistral.mistral-large-3-675b-instruct/converse-stream"
     );
     assert_eq!(
         sent.header("authorization"),
@@ -360,7 +363,7 @@ fn a_bedrock_api_key_completes_a_turn_on_the_converse_api() {
     // and Fiber's tools as `toolSpec`s with no `strict`.
     assert_eq!(
         body["inferenceConfig"],
-        serde_json::json!({"maxTokens": 4096})
+        serde_json::json!({"maxTokens": 8192})
     );
     assert!(!body.to_string().contains("cachePoint"), "{body}");
     let tools = body["toolConfig"]["tools"].as_array().unwrap();
@@ -385,7 +388,7 @@ fn a_converse_reply_without_a_request_id_is_minted_its_id_and_left_unpriced() {
         &[
             "ask",
             "--model",
-            "bedrock/mistral.ministral-3-8b-instruct",
+            "bedrock/mistral.mistral-large-3-675b-instruct",
             "hi",
         ],
         &[
