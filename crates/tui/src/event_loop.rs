@@ -75,7 +75,7 @@ const CODE_FIELD: &str = "code";
 
 /// How long Close all waits for its closes to be answered before the
 /// terminal quits anyway: the hub's 2-second close grace
-/// (`docs/invocation.md`, "Commands keep their order").
+/// (`docs/invocation.md`, "What the hub speaks").
 const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
