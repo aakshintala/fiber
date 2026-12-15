@@ -432,3 +432,5 @@ crates/tui/src/window.rs:759-760	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse
 crates/tui/src/window.rs:840-841	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:2566-2567	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-15T21:54:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5337-interrupt-retried-answer-flake	
+crates/main/tests/providers/model_picker_keys.rs	fiber-5346	grant	2026-12-15T21:54:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5346-catalogue-entry-fetch-debug-flake	
+crates/main/tests/support/pty.rs	fiber-5346	grant	2026-12-15T21:54:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5346-catalogue-entry-fetch-debug-flake	
