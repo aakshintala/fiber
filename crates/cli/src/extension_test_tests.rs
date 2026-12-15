@@ -32,6 +32,7 @@ use super::{
 };
 
 const TEST_WAIT: Duration = Duration::from_secs(15);
+const WAIT: Duration = TEST_WAIT;
 const PID_EXIT_POLL: Duration = Duration::from_millis(50);
 const WAIT_SIGNAL_BOUND: Duration = Duration::from_millis(50);
 
@@ -307,6 +308,15 @@ fn run_in_thread(
     fiber: PathBuf,
     options: RunOptions,
 ) -> mpsc::Receiver<(i32, String, String)> {
+    run_in_thread_with_version(package, fiber, env!("CARGO_PKG_VERSION"), options)
+}
+
+fn run_in_thread_with_version(
+    package: PathBuf,
+    fiber: PathBuf,
+    fiber_version: &'static str,
+    options: RunOptions,
+) -> mpsc::Receiver<(i32, String, String)> {
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
         let mut out = Vec::new();
@@ -314,7 +324,7 @@ fn run_in_thread(
         let code = extension_test_with(
             Some(&package),
             &fiber,
-            env!("CARGO_PKG_VERSION"),
+            fiber_version,
             &options,
             &mut out,
             &mut err,
@@ -391,29 +401,15 @@ fn extension_test_accepts_a_nonzero_requirement_at_the_running_version() {
     let script = setup.root.path().join("pass.sh");
     fs::write(&script, "printf 'ok pass\\n'; exit 0\n").unwrap();
     let options = setup.options(fakes::clock::FakeClock::new(), script_prefix(&script));
-    let package = setup.package.clone();
-    let fiber = PathBuf::from("/bin/sh");
-    let (send, receive) = mpsc::channel();
-    thread::spawn(move || {
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let code = extension_test_with(
-            Some(&package),
-            &fiber,
-            "1.0.0",
-            &options,
-            &mut out,
-            &mut err,
-        );
-        let _sent = send.send((
-            code,
-            String::from_utf8(out).unwrap(),
-            String::from_utf8(err).unwrap(),
-        ));
-    });
+    let receive = run_in_thread_with_version(
+        setup.package.clone(),
+        PathBuf::from("/bin/sh"),
+        "1.0.0",
+        options,
+    );
 
-    let (code, out, err) = Deadline::after(TEST_WAIT).recv(&receive).unwrap();
-    assert_eq!(code, 0, "{out}\\n{err}");
+    let (code, out, err) = Deadline::after(WAIT).recv(&receive).unwrap();
+    assert_eq!(code, 0, "{out}\n{err}");
     assert_eq!(out, "ok pass\n1 passed, 0 failed\n");
     assert!(err.is_empty());
 }
