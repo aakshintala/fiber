@@ -520,7 +520,7 @@ pub const KEYS: &[Key] = &[
         tabbed(
             SettingsTab::Permissions,
             "Blocks per session",
-            "Reviewer blocks in a session before a person is asked.",
+            "Reviewer blocks in a session before a person is asked; 0 is no limit.",
         ),
     ),
     key(

@@ -5253,6 +5253,17 @@ fn a_number_row_shows_its_unit_in_row_text() {
         "4 blocks (custom)"
     );
     assert_eq!(number("reviewer.block_limits.session", "20"), "20 blocks");
+    // Zero is the session limit's "No limit"; the consecutive limit's zero is
+    // not, and stays custom.
+    assert_eq!(number("reviewer.block_limits.session", "0"), "No limit");
+    assert_eq!(
+        number("reviewer.block_limits.session", "1"),
+        "1 block (custom)"
+    );
+    assert_eq!(
+        number("reviewer.block_limits.consecutive", "0"),
+        "0 blocks (custom)"
+    );
     // Millisecond delays: half seconds, whole seconds, minutes, hours.
     assert_eq!(number("retry.initial_delay_ms", "500"), "0.5 s");
     assert_eq!(number("retry.initial_delay_ms", "1000"), "1 s");
@@ -5364,7 +5375,7 @@ fn numeric_controls_match_the_documented_values_and_include_defaults() {
         ),
         (
             "reviewer.block_limits.session",
-            &[5.0, 10.0, 20.0, 50.0, 100.0],
+            &[0.0, 5.0, 10.0, 20.0, 50.0, 100.0],
             20.0,
         ),
         (
@@ -7173,5 +7184,50 @@ fn arrows_on_a_choice_row_move_tabs_and_leave_the_value() {
     assert_eq!(
         writes(&fake),
         [w(Layer::Global, "diagnostics.level", "\"debug\"")]
+    );
+}
+
+#[test]
+fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to_and_leaves() {
+    let row = |shown| {
+        on(
+            SettingsTab::Permissions,
+            "Blocks per session",
+            "reviewer.block_limits.session",
+            shown,
+            "project",
+            ANY,
+            SettingControl::Number,
+        )
+    };
+    // Enter at the top of the list wraps to No limit, written as 0 and never
+    // reset: the key's default is 20, so removing it would not turn it off.
+    let fake = Fake::new(vec![row(value("100"))]);
+    let mut settings = at(&fake, "reviewer.block_limits.session");
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(
+        writes(&fake),
+        [w(Layer::Project, "reviewer.block_limits.session", "0")]
+    );
+    assert!(resets(&fake).is_empty());
+
+    // From No limit, Enter steps up to the first count.
+    let fake = Fake::new(vec![row(value("0"))]);
+    let mut settings = at(&fake, "reviewer.block_limits.session");
+    assert_eq!(shown_value(settings.selected().unwrap()).0, "No limit");
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(
+        writes(&fake),
+        [w(Layer::Project, "reviewer.block_limits.session", "5")]
+    );
+
+    // Unset keeps its default of 20.
+    let fake = Fake::new(vec![row(Shown::Unset)]);
+    let mut settings = at(&fake, "reviewer.block_limits.session");
+    assert_eq!(shown_value(settings.selected().unwrap()).0, "Default");
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(
+        writes(&fake),
+        [w(Layer::Project, "reviewer.block_limits.session", "50")]
     );
 }

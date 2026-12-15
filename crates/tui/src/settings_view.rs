@@ -3646,7 +3646,7 @@ const COMPACTION_TOKEN_VALUES: &[f64] = &[
 ];
 const BUDGET_VALUES: &[f64] = &[0.0, 1.0, 5.0, 10.0, 25.0, 50.0, 100.0];
 const REVIEWER_CONSECUTIVE_VALUES: &[f64] = &[1.0, 2.0, 3.0, 5.0, 10.0];
-const REVIEWER_SESSION_VALUES: &[f64] = &[5.0, 10.0, 20.0, 50.0, 100.0];
+const REVIEWER_SESSION_VALUES: &[f64] = &[0.0, 5.0, 10.0, 20.0, 50.0, 100.0];
 const INITIAL_DELAY_VALUES: &[f64] = &[500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0];
 const MAX_DELAY_VALUES: &[f64] = &[10_000.0, 30_000.0, 60_000.0, 120_000.0, 300_000.0];
 const SESSION_IDLE_VALUES: &[f64] = &[300_000.0, 900_000.0, 1_800_000.0, 3_600_000.0, 7_200_000.0];
@@ -3674,6 +3674,8 @@ enum NumberFormat {
     Tokens,
     Dollars,
     Blocks,
+    /// Blocks, where 0 is "No limit".
+    SessionBlocks,
     Milliseconds,
     RefreshDuration,
     KeptSessions,
@@ -3770,7 +3772,7 @@ const NUMERIC_SPECS: &[NumericSpec] = &[
         key: "reviewer.block_limits.session",
         default: Some("20"),
         kind: NumericKind::NumberList(REVIEWER_SESSION_VALUES),
-        format: NumberFormat::Blocks,
+        format: NumberFormat::SessionBlocks,
     },
     NumericSpec {
         key: "retry.initial_delay_ms",
@@ -3976,6 +3978,12 @@ fn number_text(key: &str, text: &str) -> String {
             format!("${}", trimmed(n)),
         ),
         NumberFormat::Blocks => listed(
+            n,
+            number_list(key).unwrap_or(&[]),
+            counted(n, "block", "blocks"),
+        ),
+        NumberFormat::SessionBlocks if n == 0.0 => "No limit".to_owned(),
+        NumberFormat::SessionBlocks => listed(
             n,
             number_list(key).unwrap_or(&[]),
             counted(n, "block", "blocks"),
