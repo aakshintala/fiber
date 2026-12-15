@@ -2674,7 +2674,13 @@ fn run_close_all_exits_at_unanswered_deadline() {
     lp.app.set_home(launch());
     let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
     let mut reader = BufReader::new(theirs);
-    let (_tx, rx) = mpsc::channel();
+    // The tick thread runs on the fake clock and posts its tick on the
+    // channel the steps read.
+    let (tx, rx) = mpsc::channel();
+    let shared: Arc<dyn Clock> = clock.clone();
+    lp.tick
+        .start(shared, tx)
+        .unwrap_or_else(|err| panic!("tick start: {err}"));
     let step = |lp: &mut Loop<TestBackend>, input: Input| {
         lp.step(input, &rx).expect("event loop result succeeds")
     };
@@ -2690,8 +2696,10 @@ fn run_close_all_exits_at_unanswered_deadline() {
     let pressed = clock.now();
     assert_eq!(step(&mut lp, Input::Bytes(b"c".to_vec())), None);
     // The one deadline arms the tick 2 seconds after `c`.
-    let deadline = pressed.checked_add(Duration::from_secs(2));
-    assert_eq!(lp.tick.armed(), deadline);
+    let deadline = pressed
+        .checked_add(Duration::from_secs(2))
+        .expect("after the press");
+    assert_eq!(lp.tick.armed(), Some(deadline));
     let mut closes = Vec::new();
     while closes.len() < 2 {
         let (next, line) = command(reader, "a close");
@@ -2701,19 +2709,39 @@ fn run_close_all_exits_at_unanswered_deadline() {
         }
     }
     // One close is rejected a second in; the other is never answered.
-    clock.advance(Duration::from_secs(1));
+    clock.advance_when_parked(
+        Some(deadline),
+        None,
+        Duration::from_secs(1),
+        &Deadline::after(DEADLINE),
+    );
     let first = Input::Hub(Line::Hub(hub_rejected(&closes[0]["id"])));
     assert_eq!(step(&mut lp, first), None);
     // An answer does not restart the deadline.
-    assert_eq!(lp.tick.armed(), deadline);
+    assert_eq!(lp.tick.armed(), Some(deadline));
     assert!(drawn(&lp).contains("closing…"), "{}", drawn(&lp));
     // Just before the deadline the overlay holds.
-    clock.advance(Duration::from_millis(999));
-    assert_eq!(step(&mut lp, Input::Tick), None);
-    assert_eq!(lp.tick.armed(), deadline);
-    // At the deadline the terminal quits.
-    clock.advance(Duration::from_millis(1));
-    assert_eq!(step(&mut lp, Input::Tick), Some(0));
+    clock.advance_when_parked(
+        Some(deadline),
+        None,
+        Duration::from_millis(999),
+        &Deadline::after(DEADLINE),
+    );
+    assert_eq!(step(&mut lp, Input::Resize), None);
+    assert_eq!(lp.tick.armed(), Some(deadline));
+    // At the deadline the tick fires and the terminal quits.
+    clock.advance_when_parked(
+        Some(deadline),
+        None,
+        Duration::from_millis(1),
+        &Deadline::after(DEADLINE),
+    );
+    let tick = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the tick: {err}"));
+    assert!(matches!(tick, Input::Tick));
+    assert_eq!(step(&mut lp, tick), Some(0));
+    lp.tick.stop();
 }
 
 /// A hub `session_status` line for `session` in `state`.
