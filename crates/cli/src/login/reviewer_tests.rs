@@ -2486,6 +2486,50 @@ fn login_discovery_of_an_unreachable_host_names_the_host_and_cause_in_one_line()
     assert!(!line.contains(SECRET), "{line}");
 }
 
+const HOST_CHILD: &str = "FIBER_CLI_TEST_HOST_CHILD";
+
+/// An empty `workspace` setting is no host: discovery falls through to the
+/// variable the setting declares, `DATABRICKS_HOST`. The variable reaches
+/// only a re-run child, so the test never writes the process environment.
+#[test]
+fn login_discovery_with_an_empty_setting_reads_the_declared_variable() {
+    let host = fakes::refused::ADDR.to_string();
+    if std::env::var_os(HOST_CHILD).is_some() {
+        let home = PathBuf::from(std::env::var_os("FIBER_HOME").unwrap());
+        let (providers, _) = Providers::load(&home).unwrap();
+        let choices = reviewer_models(
+            &home,
+            &providers,
+            "databricks",
+            Some("work"),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap();
+        assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+        assert!(
+            choices.notices[0].starts_with(&format!("Couldn't reach {host}: ")),
+            "{}",
+            choices.notices[0]
+        );
+        return;
+    }
+    let setup = databricks_at("");
+    let name = module_path!().split_once("::").unwrap().1;
+    let output = fakes::rerun_prepared(
+        &format!("{name}::login_discovery_with_an_empty_setting_reads_the_declared_variable"),
+        &[(HOST_CHILD, "1"), ("DATABRICKS_HOST", &host)],
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        |command| {
+            command.env("FIBER_HOME", setup.home());
+        },
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "the child ran the test: {output:?}"
+    );
+}
+
 #[test]
 fn login_discovery_of_a_host_that_answers_401_stays_a_rejected_key() {
     let server = ProviderServer::start([Response::status(401, "{}")]).unwrap();
