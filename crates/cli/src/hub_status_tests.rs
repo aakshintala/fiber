@@ -243,7 +243,30 @@ fn a_running_hub_reports_its_version_and_the_other_clients() {
     );
 }
 
-const SELECTED_STATUS_OUTPUT_CHILD: &str = "FIBER_CLI_HUB_STATUS_OUTPUT_CHILD";
+const SELECTED_STATUS_OUTPUT_CHILD_MARKER: &str =
+    "selected-status-output-child: hub_status_selected invoked";
+
+#[allow(
+    clippy::print_stderr,
+    reason = "child-to-parent test protocol, asserted by the parent"
+)]
+fn selected_status_output_child_marker() {
+    eprintln!("{SELECTED_STATUS_OUTPUT_CHILD_MARKER}");
+}
+
+#[test]
+#[ignore = "run only by selected_status_returns_one_when_output_fails"]
+fn selected_status_output_failure_child() {
+    selected_status_output_child_marker();
+    let mut connect = || {
+        Err(doors::Error::Local(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "socket absent",
+        )))
+    };
+    let clock = FakeClock::new();
+    std::process::exit(hub_status_selected(&mut connect, false, &*clock));
+}
 
 #[test]
 fn selected_status_returns_zero_when_output_succeeds() {
@@ -260,41 +283,32 @@ fn selected_status_returns_zero_when_output_succeeds() {
 
 #[test]
 fn selected_status_returns_one_when_output_fails() {
-    if std::env::var_os(SELECTED_STATUS_OUTPUT_CHILD).is_some() {
-        let code = std::thread::spawn(|| {
-            let mut connect = || {
-                Err(doors::Error::Local(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "socket absent",
-                )))
-            };
-            let clock = FakeClock::new();
-            hub_status_selected(&mut connect, false, &*clock)
-        })
-        .join()
-        .unwrap();
-        std::process::exit(code);
-    }
-
     let dir = fakes::TempDir::new("cli-hub-status-output");
     let path = dir.path().join("read-only-stdout");
     fs::write(&path, b"").unwrap();
     let readonly_stdout = fs::File::open(path).unwrap();
     let test = module_path!().split_once("::").unwrap().1;
     let output = fakes::rerun_prepared(
-        &format!("{test}::selected_status_returns_one_when_output_fails"),
-        &[(SELECTED_STATUS_OUTPUT_CHILD, "1")],
+        &format!("{test}::selected_status_output_failure_child"),
+        &[],
         Deadline::after(DEADLINE),
         |command| {
+            command.arg("--ignored");
             command.stdout(readonly_stdout);
         },
     );
 
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == SELECTED_STATUS_OUTPUT_CHILD_MARKER),
+        "the child did not run hub_status_selected; stderr was: {stderr}"
+    );
     assert_eq!(
         output.status.code(),
         Some(1),
-        "the child stderr was: {}",
-        String::from_utf8_lossy(&output.stderr)
+        "the child stderr was: {stderr}"
     );
 }
 
