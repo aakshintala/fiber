@@ -449,3 +449,12 @@ crates/tui/src/app/rewind_tests.rs:4244-4245	fiber-6182	plan	2026-12-15T13:12:05
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:12-12	fiber-6182	plan	2026-12-15T13:12:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:23-24	fiber-6182	plan	2026-12-15T13:12:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 docs/tui.md:2158-2158	fiber-6182	plan	2026-12-15T13:12:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/fixtures/reviewer_eval/	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/reviewer_eval.rs	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/support/review.rs	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/main/tests/support/review_sweep.rs	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/src/reviewer.rs	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/src/reviewer/request.rs	fiber-6232	plan	2026-12-15T13:46:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
