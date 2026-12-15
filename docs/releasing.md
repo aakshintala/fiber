@@ -280,12 +280,13 @@ and picks the newest entry whose tag matches `v<N>-nightly.YYYYMMDD` with
 `download/<tag>/` URLs. The list is a GitHub API call and so is held to the
 API's limit of 60 requests an hour for each address. When `GITHUB_TOKEN` is set
 and nonempty, `install.sh` sends it with that one request as
-`Authorization: Bearer <token>`, which raises the limit. No other `install.sh`
-request carries it, and neither does the test-only `--base-url` list. Unset or
-empty, the request goes without the header. The nightly install smoke does not
-yet pass the token. A failed list fetch
-fails the install naming the URL, and no matching nightly fails naming the
-channel.
+`Authorization: Bearer <token>`, which raises the limit. The header goes to curl
+on stdin, so the token is in no process's argv. No other `install.sh` request
+carries it, and neither does the test-only `--base-url` list. Unset or empty,
+the request goes without the header. The `nightly-install-smoke` job in
+`release.yml` sets `GITHUB_TOKEN` to the workflow's token for its install step
+only. A failed list fetch fails the install naming the URL, and no matching
+nightly fails naming the channel.
 
 Running `install.sh` again reinstalls the first-party extensions, including
 one a person removed. `fiber update` never does: it updates only what is
