@@ -297,6 +297,7 @@ the model reads only when a task needs them. Fiber reads the
 
 A skill missing `name` or `description`, or whose header does not parse, is
 left out, and a `notice` with code `skill_invalid` names its path.
+An `argument-hint` written as a flow sequence, such as `[file]`, is shown as written.
 
 Both the model and the person run skills. The model loads one from the
 listing. The person types `/name`, optionally followed by arguments, and the

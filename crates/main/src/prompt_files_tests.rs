@@ -7,7 +7,10 @@
     reason = "test code; a failure is the test's"
 )]
 
-use super::{agents_home, docs_place};
+use contract::skills::PersonalSourceCheck as _;
+use std::sync::Arc;
+
+use super::{PersonalSkillCheck, agents_home, docs_place};
 
 fn is_installed(place: &r#loop::DocsPlace, docs: &std::path::Path) -> bool {
     matches!(place, r#loop::DocsPlace::Installed(path) if path == docs)
@@ -93,4 +96,19 @@ fn the_agents_home_is_an_absolute_home_value() {
     assert_eq!(agents_home(None), None);
     assert_eq!(agents_home(Some("".into())), None);
     assert_eq!(agents_home(Some("relative/home".into())), None);
+}
+
+#[test]
+fn personal_source_check_uses_loader_header_validity() {
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let check = PersonalSkillCheck {
+        fiber_home: std::path::PathBuf::new(),
+        agents_home: None,
+        clock,
+    };
+
+    assert!(
+        check.has_valid_skill_header("---\nname: review\ndescription: Reviews code.\n---\nBody.\n")
+    );
+    assert!(!check.has_valid_skill_header("---\nname: review\ndescription: [unterminated\n---\n"));
 }
