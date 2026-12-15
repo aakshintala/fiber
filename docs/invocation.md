@@ -1553,9 +1553,10 @@ are written.
 
 A client that stops reading blocks its own output relay. The hub disconnects
 it when backpressure fills instead of queueing output without bound. The
-4,096-command limit is separate: it counts requests still waiting for answers,
-not replies a client has not read. A slow reader fills the bounded output
-queue and is disconnected, not refused as `busy`.
+4,096-command limit is separate: it counts requests still waiting for answers
+and the slots that accepted `subscribe` and `feed` commands keep, not replies
+a client has not read. A slow reader fills the bounded output queue and is
+disconnected, not refused as `busy`.
 
 Unauthenticated clients count toward the port's 32-connection limit. The
 33rd receives `hub_hello`, a `command_rejected` with code `busy`, then
