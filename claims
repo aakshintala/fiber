@@ -207,7 +207,6 @@ docs/testing/fakes.md:283-283	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:
 docs/testing/fakes.md:285-285	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:307-308	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 providers/	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
-docs/model-routing.md:812-812	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/screens/journeys.rs:17-17	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs:30-30	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs:1832-1833	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
@@ -224,13 +223,6 @@ crates/tui/src/window.rs:759-760	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse
 crates/tui/src/window.rs:840-841	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:2566-2567	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-15T21:54:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5337-interrupt-retried-answer-flake	
-crates/main/src/parts.rs:605-606	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/src/parts.rs:616-616	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/src/reload.rs:607-608	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/src/reload.rs:616-616	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/src/timing_tests.rs:297-297	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/tests/providers/main.rs:39-40	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/tool_calls/sandbox.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/extension_harness/mod.rs	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
