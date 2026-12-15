@@ -186,6 +186,7 @@ fn missing_plain_workspace_opens_read_only() {
     init_repo(&setup);
     let workspace = setup.workspace().join("plain");
     fs::create_dir(&workspace).unwrap();
+    let workspace = fs::canonicalize(&workspace).unwrap();
     let mut command = setup.fiber(&["ask", "hi"]);
     command.current_dir(&workspace);
 
