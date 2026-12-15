@@ -1026,6 +1026,18 @@ fn edit(settings: &mut Settings, fake: &Fake, edit: Edit) -> Act {
     settings.edit_key(edit, &ctx(fake))
 }
 
+/// Sends → then ← on the focused row: each moves a tab, the pair comes
+/// back to where it began, and nothing is written or reset.
+fn assert_arrows_only_move_tabs(settings: &mut Settings, fake: &Fake) {
+    let start = settings.tab;
+    edit(settings, fake, Edit::Right);
+    assert_ne!(settings.tab, start);
+    edit(settings, fake, Edit::Left);
+    assert_eq!(settings.tab, start);
+    assert!(fake.writes().is_empty(), "wrote {:?}", fake.writes());
+    assert!(resets(fake).is_empty());
+}
+
 /// Types `text` into the open field.
 fn typed(settings: &mut Settings, fake: &Fake, text: &str) {
     let keys: Vec<Key> = text.chars().map(Key::Char).collect();
@@ -2479,14 +2491,14 @@ fn a_value_set_by_dash_c_is_read_only_whatever_opens_it() {
             let act = one(&mut settings, &fake, press_.clone());
             assert!(matches!(act, Act::Stay), "{key} {press_:?}");
         }
+        let act = edit(&mut settings, &fake, Edit::Delete);
+        assert!(matches!(act, Act::Stay), "{key}");
         if matches!(key, "tui.rail.width" | "model_lists.refresh_after") {
             for arrow in [Edit::Left, Edit::Right] {
                 let act = edit(&mut settings, &fake, arrow.clone());
                 assert!(matches!(act, Act::Stay), "{key} {arrow:?}");
             }
         }
-        let act = edit(&mut settings, &fake, Edit::Delete);
-        assert!(matches!(act, Act::Stay), "{key}");
         assert!(fake.writes().is_empty(), "{key}: wrote {:?}", fake.writes());
         assert!(resets(&fake).is_empty(), "{key}");
         assert!(settings.take_request().is_none(), "{key}");
@@ -5419,28 +5431,21 @@ fn numeric_controls_match_the_documented_values_and_include_defaults() {
 }
 
 #[test]
-fn a_custom_list_steps_to_the_nearest_value_in_each_direction_and_wraps() {
+fn a_custom_list_steps_to_the_nearest_value_above_and_ends_at_the_top() {
     let values = number_list("compaction.tokens").unwrap();
-    assert_eq!(next_number_value(values, 300_000.0, true), Some(400_000.0));
-    assert_eq!(next_number_value(values, 300_000.0, false), Some(200_000.0));
-    assert_eq!(next_number_value(values, 100_000.0, false), None);
-    assert_eq!(next_number_value(values, 1_000_000.0, true), None);
-    assert_eq!(next_number_value(values, 0.0, true), Some(100_000.0));
-    assert_eq!(
-        next_number_value(values, 2_000_000.0, false),
-        Some(1_000_000.0)
-    );
+    assert_eq!(next_number_value(values, 300_000.0), Some(400_000.0));
+    assert_eq!(next_number_value(values, 1_000_000.0), None);
+    assert_eq!(next_number_value(values, 0.0), Some(100_000.0));
+    assert_eq!(next_number_value(values, 2_000_000.0), None);
     let refresh = text_list("model_lists.refresh_after").unwrap();
-    assert_eq!(next_text_value(refresh, "90m", true), Some("6h"));
-    assert_eq!(next_text_value(refresh, "90m", false), Some("1h"));
-    assert_eq!(next_text_value(refresh, "1h", false), None);
-    assert_eq!(next_text_value(refresh, "7d", true), None);
+    assert_eq!(next_text_value(refresh, "90m"), Some("6h"));
+    assert_eq!(next_text_value(refresh, "7d"), None);
     assert_eq!(refresh_millis("90m"), Some(5_400_000));
     assert_eq!(refresh_millis("1s"), Some(1_000));
 }
 
 #[test]
-fn numeric_controls_pin_comparison_edges_and_directional_selection() {
+fn numeric_controls_pin_comparison_edges_and_selection_above() {
     let range = (10.0, 40.0, 1.0);
     for (text, want) in [
         ("9.999", "▕░░░░░░░░▏"),
@@ -5456,28 +5461,19 @@ fn numeric_controls_pin_comparison_edges_and_directional_selection() {
             "{text}"
         );
     }
-    assert_eq!(super::slider_step(40.0, 10.0, 40.0, 1.0, true, false), 40.0);
-    assert_eq!(super::slider_step(40.0, 10.0, 40.0, 1.0, true, true), 10.0);
-    assert_eq!(super::slider_step(9.0, 10.0, 40.0, 1.0, false, false), 10.0);
+    assert_eq!(super::slider_step(40.0, 10.0, 40.0, 1.0), 10.0);
+    assert_eq!(super::slider_step(39.0, 10.0, 40.0, 1.0), 40.0);
+    assert_eq!(super::slider_step(9.0, 10.0, 40.0, 1.0), 10.0);
 
     let values = number_list("compaction.tokens").unwrap();
-    assert_eq!(next_number_value(values, 300_000.0, true), Some(400_000.0));
-    assert_eq!(next_number_value(values, 300_000.0, false), Some(200_000.0));
-    assert_eq!(next_number_value(values, 100_000.0, true), Some(200_000.0));
-    assert_eq!(
-        next_number_value(values, 1_000_000.0, false),
-        Some(800_000.0)
-    );
-    assert_eq!(next_number_value(values, 1_000_000.0, true), None);
-    assert_eq!(next_number_value(values, 100_000.0, false), None);
+    assert_eq!(next_number_value(values, 300_000.0), Some(400_000.0));
+    assert_eq!(next_number_value(values, 100_000.0), Some(200_000.0));
+    assert_eq!(next_number_value(values, 1_000_000.0), None);
 
     let durations = text_list("model_lists.refresh_after").unwrap();
-    assert_eq!(next_text_value(durations, "90m", true), Some("6h"));
-    assert_eq!(next_text_value(durations, "90m", false), Some("1h"));
-    assert_eq!(next_text_value(durations, "1h", true), Some("6h"));
-    assert_eq!(next_text_value(durations, "6h", false), Some("1h"));
-    assert_eq!(next_text_value(durations, "1h", false), None);
-    assert_eq!(next_text_value(durations, "7d", true), None);
+    assert_eq!(next_text_value(durations, "90m"), Some("6h"));
+    assert_eq!(next_text_value(durations, "1h"), Some("6h"));
+    assert_eq!(next_text_value(durations, "7d"), None);
 
     assert_eq!(
         super::number_text("compaction.window_fraction", "0.5"),
@@ -5515,7 +5511,7 @@ fn budget_zero_special_case_requires_both_key_and_zero_value() {
     );
     let fake = Fake::new(vec![budget]);
     let mut settings = at(&fake, "budget.usd");
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Project, "budget.usd", "10")]);
 
     let zero = on(
@@ -5529,15 +5525,15 @@ fn budget_zero_special_case_requires_both_key_and_zero_value() {
     );
     let fake = Fake::new(vec![zero]);
     let mut settings = at(&fake, "cache.warm_cap");
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Project, "cache.warm_cap", "1")]);
 }
 
 #[test]
-fn number_and_duration_lists_step_forward_from_the_middle() {
+fn number_and_duration_lists_step_up_from_the_middle() {
     let fake = Fake::new(with("compaction.tokens", value("400000"), "project"));
     let mut settings = at(&fake, "compaction.tokens");
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(
         writes(&fake),
         [w(Layer::Project, "compaction.tokens", "600000")]
@@ -5545,7 +5541,7 @@ fn number_and_duration_lists_step_forward_from_the_middle() {
 
     let fake = Fake::new(with("model_lists.refresh_after", value("\"6h\""), "global"));
     let mut settings = at(&fake, "model_lists.refresh_after");
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(
         writes(&fake),
         [w(Layer::Global, "model_lists.refresh_after", "\"12h\"")]
@@ -5580,23 +5576,11 @@ fn enter_on_a_non_slider_number_opens_its_field() {
 }
 
 #[test]
-fn refresh_after_arrows_step_its_list_without_changing_tabs() {
-    for (edit_key, next) in [(Edit::Right, "3d"), (Edit::Left, "12h")] {
-        let fake = Fake::new(rows());
-        let mut settings = at(&fake, "model_lists.refresh_after");
-        let tab = settings.tab;
-        edit(&mut settings, &fake, edit_key);
-        assert_eq!(settings.tab, tab);
-        assert_eq!(settings.tab, SettingsTab::Models);
-        assert_eq!(
-            writes(&fake),
-            [w(
-                Layer::Global,
-                "model_lists.refresh_after",
-                &format!("\"{next}\"")
-            )]
-        );
-    }
+fn refresh_after_arrows_move_tabs_and_enter_steps_its_list() {
+    let fake = Fake::new(rows());
+    let mut settings = at(&fake, "model_lists.refresh_after");
+    assert_eq!(settings.tab, SettingsTab::Models);
+    assert_arrows_only_move_tabs(&mut settings, &fake);
     let fake = Fake::new(rows());
     let mut settings = at(&fake, "model_lists.refresh_after");
     one(&mut settings, &fake, Key::Enter);
@@ -5618,29 +5602,19 @@ fn enter_at_the_top_of_compaction_token_list_wraps_to_first_value() {
 }
 
 #[test]
-fn number_control_edges_do_not_write_and_slider_maximum_steps_down() {
-    let fake = Fake::new(with("compaction.tokens", value("1000000"), "global"));
-    let mut settings = at(&fake, "compaction.tokens");
-    edit(&mut settings, &fake, Edit::Right);
-    assert!(writes(&fake).is_empty());
-
-    let fake = Fake::new(with("compaction.tokens", value("100000"), "global"));
-    let mut settings = at(&fake, "compaction.tokens");
-    edit(&mut settings, &fake, Edit::Left);
-    assert!(writes(&fake).is_empty());
-
-    let fake = Fake::new(with("model_lists.refresh_after", value("\"7d\""), "global"));
-    let mut settings = at(&fake, "model_lists.refresh_after");
-    edit(&mut settings, &fake, Edit::Right);
-    assert!(writes(&fake).is_empty());
-
-    let fake = Fake::new(with("tui.rail.width", value("40"), "project"));
-    let mut settings = at(&fake, "tui.rail.width");
-    edit(&mut settings, &fake, Edit::Left);
-    assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", "39")]);
-    assert_eq!(slider_step(40.0, 10.0, 40.0, 1.0, false, false), 39.0);
-    assert_eq!(slider_step(41.0, 10.0, 40.0, 1.0, true, false), 40.0);
-    assert_eq!(slider_step(41.0, 10.0, 40.0, 1.0, false, true), 40.0);
+fn arrows_at_number_control_edges_move_tabs_without_writing() {
+    for (key, shown, layer) in [
+        ("compaction.tokens", "1000000", "global"),
+        ("compaction.tokens", "100000", "global"),
+        ("model_lists.refresh_after", "\"7d\"", "global"),
+        ("tui.rail.width", "40", "project"),
+        ("tui.rail.width", "10", "project"),
+    ] {
+        let fake = Fake::new(with(key, value(shown), layer));
+        let mut settings = at(&fake, key);
+        assert_arrows_only_move_tabs(&mut settings, &fake);
+    }
+    assert_eq!(slider_step(41.0, 10.0, 40.0, 1.0), 10.0);
 }
 
 #[test]
@@ -5663,15 +5637,10 @@ fn enter_at_the_end_of_refresh_list_wraps_to_one_hour() {
 }
 
 #[test]
-fn left_and_right_on_a_slider_step_the_value_without_changing_tabs() {
-    for (edit_key, next) in [(Edit::Right, "31"), (Edit::Left, "29")] {
-        let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
-        let mut settings = at(&fake, "tui.rail.width");
-        let tab = settings.tab;
-        edit(&mut settings, &fake, edit_key);
-        assert_eq!(settings.tab, tab);
-        assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", next)]);
-    }
+fn left_and_right_on_a_slider_move_tabs_without_writing() {
+    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
+    let mut settings = at(&fake, "tui.rail.width");
+    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5688,14 +5657,16 @@ fn sliders_step_by_their_range_and_enter_wraps_only_at_the_top() {
 
     let fake = Fake::new(with("tui.rail.width", value("10"), "project"));
     let mut settings = at(&fake, "tui.rail.width");
-    edit(&mut settings, &fake, Edit::Left);
-    assert!(writes(&fake).is_empty());
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", "11")]);
+    // Arrows move tabs and add no second write.
+    edit(&mut settings, &fake, Edit::Right);
+    edit(&mut settings, &fake, Edit::Left);
+    assert_eq!(writes(&fake).len(), 1);
 }
 
 #[test]
-fn list_rows_step_forward_and_budget_no_limit_resets_the_override() {
+fn list_rows_step_up_and_budget_no_limit_resets_the_override() {
     let fake = Fake::new(rows());
     let mut settings = at(&fake, "compaction.tokens");
     one(&mut settings, &fake, Key::Enter);
@@ -5708,20 +5679,20 @@ fn list_rows_step_forward_and_budget_no_limit_resets_the_override() {
         SettingsTab::Sessions,
         "Budget",
         "budget.usd",
-        value("1"),
+        value("100"),
         "project",
         ANY,
         SettingControl::Number,
     );
     let fake = Fake::new(vec![row]);
     let mut settings = at(&fake, "budget.usd");
-    edit(&mut settings, &fake, Edit::Left);
+    one(&mut settings, &fake, Key::Enter);
     assert!(writes(&fake).is_empty());
-    assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "1")]);
+    assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "100")]);
 }
 
 #[test]
-fn a_custom_number_steps_to_the_next_list_entry_in_requested_direction() {
+fn a_custom_number_steps_to_the_next_list_entry_above() {
     let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
     let mut settings = at(&fake, "compaction.tokens");
     one(&mut settings, &fake, Key::Enter);
@@ -5732,11 +5703,7 @@ fn a_custom_number_steps_to_the_next_list_entry_in_requested_direction() {
 
     let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
     let mut settings = at(&fake, "compaction.tokens");
-    edit(&mut settings, &fake, Edit::Left);
-    assert_eq!(
-        writes(&fake),
-        [w(Layer::Project, "compaction.tokens", "200000")]
-    );
+    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5760,7 +5727,7 @@ fn invalid_numeric_values_do_not_write_and_unset_controls_step_from_defaults() {
 
     let fake = Fake::new(with("model_lists.refresh_after", Shown::Unset, "project"));
     let mut settings = at(&fake, "model_lists.refresh_after");
-    edit(&mut settings, &fake, Edit::Right);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(
         writes(&fake),
         [w(Layer::Project, "model_lists.refresh_after", "\"3d\"")]
@@ -5768,7 +5735,7 @@ fn invalid_numeric_values_do_not_write_and_unset_controls_step_from_defaults() {
 }
 
 #[test]
-fn budget_zero_is_custom_and_arrows_move_between_zero_and_unset() {
+fn budget_zero_is_custom_and_enter_moves_between_zero_and_unset() {
     let row = |shown| {
         on(
             SettingsTab::Sessions,
@@ -5783,14 +5750,16 @@ fn budget_zero_is_custom_and_arrows_move_between_zero_and_unset() {
     let fake = Fake::new(vec![row(value("0"))]);
     let mut settings = at(&fake, "budget.usd");
     assert_eq!(shown_value(settings.selected().unwrap()).0, "$0 (custom)");
-    edit(&mut settings, &fake, Edit::Right);
+    assert_arrows_only_move_tabs(&mut settings, &fake);
+    one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Project, "budget.usd", "1")]);
 
-    let fake = Fake::new(vec![row(value("0"))]);
+    // Enter at the top of the list wraps to no limit, which unsets it.
+    let fake = Fake::new(vec![row(value("100"))]);
     let mut settings = at(&fake, "budget.usd");
-    edit(&mut settings, &fake, Edit::Left);
+    one(&mut settings, &fake, Key::Enter);
     assert!(writes(&fake).is_empty());
-    assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "0")]);
+    assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "100")]);
 
     let fake = Fake::new(vec![row(Shown::Unset)]);
     let mut settings = at(&fake, "budget.usd");
@@ -5801,14 +5770,10 @@ fn budget_zero_is_custom_and_arrows_move_between_zero_and_unset() {
 
 #[test]
 fn slider_custom_values_step_to_nearest_tick_and_off_range_values_clamp() {
-    assert_eq!(super::slider_step(0.525, 0.5, 0.9, 0.05, true, false), 0.55);
-    assert_eq!(super::slider_step(0.525, 0.5, 0.9, 0.05, false, false), 0.5);
-    assert_eq!(super::slider_step(0.95, 0.5, 0.9, 0.05, false, false), 0.9);
-    assert_eq!(super::slider_step(0.95, 0.5, 0.9, 0.05, true, true), 0.5);
-    assert_eq!(super::slider_step(0.45, 0.5, 0.9, 0.05, true, false), 0.5);
-    let stepped = (0..8).fold(0.5, |value, _| {
-        super::slider_step(value, 0.5, 0.9, 0.05, true, false)
-    });
+    assert_eq!(super::slider_step(0.525, 0.5, 0.9, 0.05), 0.55);
+    assert_eq!(super::slider_step(0.95, 0.5, 0.9, 0.05), 0.5);
+    assert_eq!(super::slider_step(0.45, 0.5, 0.9, 0.05), 0.5);
+    let stepped = (0..8).fold(0.5, |value, _| super::slider_step(value, 0.5, 0.9, 0.05));
     assert!((stepped - 0.9).abs() < 1e-12);
 }
 
@@ -5868,7 +5833,7 @@ fn keep_exited_lists_and_persists_the_documented_session_counts() {
         [w(Layer::Project, "session.keep_exited", "20")]
     );
     assert_eq!(
-        next_number_value(number_list("session.keep_exited").unwrap(), 20.0, true),
+        next_number_value(number_list("session.keep_exited").unwrap(), 20.0),
         Some(50.0)
     );
 
@@ -5892,30 +5857,17 @@ fn keep_exited_lists_and_persists_the_documented_session_counts() {
 }
 
 #[test]
-fn listed_numbers_step_from_exact_middle_values_in_both_directions() {
+fn listed_numbers_step_up_from_exact_middle_values() {
     let values = number_list("session.keep_exited").unwrap();
-    assert_eq!(next_number_value(values, 10.0, true), Some(20.0));
-    assert_eq!(next_number_value(values, 10.0, false), Some(5.0));
+    assert_eq!(next_number_value(values, 10.0), Some(20.0));
 }
 
 #[test]
 fn slider_steps_pin_exact_minimum_and_maximum_boundaries() {
     let (minimum, maximum, step) = (0.5, 0.9, 0.05);
-    assert!(
-        (super::slider_step(maximum, minimum, maximum, step, false, false) - 0.85).abs() < 1e-12
-    );
-    assert_eq!(
-        super::slider_step(maximum, minimum, maximum, step, true, false),
-        maximum
-    );
-    assert_eq!(
-        super::slider_step(maximum, minimum, maximum, step, true, true),
-        minimum
-    );
-    assert_eq!(
-        super::slider_step(minimum, minimum, maximum, step, false, false),
-        minimum
-    );
+    assert_eq!(super::slider_step(maximum, minimum, maximum, step), minimum);
+    assert!((super::slider_step(maximum - step, minimum, maximum, step) - maximum).abs() < 1e-12);
+    assert!((super::slider_step(minimum, minimum, maximum, step) - 0.55).abs() < 1e-12);
 }
 
 /// A width row counts columns after region limits, read from terminal width
