@@ -24,9 +24,10 @@ use serde_json::{Value, json};
 use super::{
     Completions, Hub, SetupFlags, ask_line, ask_yes, completions_installed, display_home,
     display_source, import_offered, model_offers, parse_pick, pick_many, pick_one, provider_offers,
-    receipt_completed, run_terminal, setup, shell_from_env, skipped_to, startup_line,
+    receipt_completed, run, run_terminal, setup, shell_from_env, skipped_to, startup_line,
     step_completions, step_hub, step_import, step_model, step_providers, write_model,
 };
+use crate::CliError;
 use crate::test_support::write_record;
 
 struct Setup {
@@ -480,6 +481,197 @@ fn write_model_rides_thinking_on_the_stored_model_and_refuses_without_one() {
         config::get_global(&setup.home(), "models.\"fake/m\".thinking").unwrap(),
         Some(json!("low"))
     );
+}
+
+#[test]
+fn run_rejects_unknown_model_before_any_setup_step() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "reviewer": {"model": "existing/reviewer"}
+    }));
+    let flags = SetupFlags {
+        provider: vec!["no-such-provider-for-the-test".to_owned()],
+        model: Some("fake/typo".to_owned()),
+        reviewer_model: Some("candidate/reviewer".to_owned()),
+        ..Default::default()
+    };
+    let clock = test_clock();
+    let locks = test_locks();
+
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &clock,
+        &locks,
+        &fakes::children::grouped_output,
+    );
+
+    let Err(CliError::ModelNone { closest, .. }) = result else {
+        panic!("setup did not reject the model before its provider step: {result:?}");
+    };
+    assert_eq!(closest, ["fake/m"]);
+    assert_eq!(
+        config::get_global(&setup.home(), "reviewer.model").unwrap(),
+        Some(json!("existing/reviewer"))
+    );
+}
+
+#[test]
+fn run_rejects_bad_thinking_before_any_setup_step() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    setup.write_config(&json!({
+        "model": "fake/m",
+        "reviewer": {"model": "existing/reviewer"}
+    }));
+    let config_file = setup.home().join("config.json");
+    let before = fs::read(&config_file).unwrap();
+    let flags = SetupFlags {
+        model: Some("fake/m".to_owned()),
+        reviewer_model: Some("candidate/reviewer".to_owned()),
+        thinking: Some("not-a-level".to_owned()),
+        ..Default::default()
+    };
+    let clock = test_clock();
+    let locks = test_locks();
+
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &clock,
+        &locks,
+        &fakes::children::grouped_output,
+    );
+
+    assert!(
+        matches!(result, Ok(1)),
+        "unexpected setup result: {result:?}"
+    );
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+
+    let setup = Setup::new();
+    setup.write_config(&json!({"reviewer": {"model": "existing/reviewer"}}));
+    let config_file = setup.home().join("config.json");
+    let before = fs::read(&config_file).unwrap();
+    let flags = SetupFlags {
+        reviewer_model: Some("candidate/reviewer".to_owned()),
+        thinking: Some("high".to_owned()),
+        ..Default::default()
+    };
+    let clock = test_clock();
+    let locks = test_locks();
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &clock,
+        &locks,
+        &fakes::children::grouped_output,
+    );
+    assert!(
+        matches!(result, Ok(1)),
+        "unexpected setup result: {result:?}"
+    );
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+}
+
+#[test]
+fn run_accepts_thinking_with_explicit_model_before_a_global_model_is_stored() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    store_credential(&setup.home(), "fake", "default", &Secret::new("key".into())).unwrap();
+    assert_eq!(config::get_global(&setup.home(), "model").unwrap(), None);
+    let flags = SetupFlags {
+        model: Some("fake/m".to_owned()),
+        thinking: Some("high".to_owned()),
+        ..Default::default()
+    };
+    let clock = test_clock();
+    let locks = test_locks();
+
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &clock,
+        &locks,
+        &fakes::children::grouped_output,
+    );
+
+    assert!(
+        matches!(result, Ok(0)),
+        "unexpected setup result: {result:?}"
+    );
+    assert_eq!(
+        config::get_global(&setup.home(), "model").unwrap(),
+        Some(json!("fake/m"))
+    );
+    assert_eq!(
+        config::get_global(&setup.home(), "models.\"fake/m\".thinking").unwrap(),
+        Some(json!("high"))
+    );
+}
+
+#[test]
+fn write_model_rejects_bad_thinking_before_writing_model() {
+    let setup = Setup::new();
+    setup.write_config(&json!({"model": "fake/old"}));
+    let config_file = setup.home().join("config.json");
+    let before = fs::read(&config_file).unwrap();
+
+    let error = write_model(&setup.home(), Some("fake/m"), Some("not-a-level")).unwrap_err();
+
+    assert!(error.contains("unknown thinking level"), "{error}");
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+}
+
+#[test]
+fn step_model_skips_only_when_global_model_is_unset() {
+    let setup = Setup::new();
+    let flags = SetupFlags::default();
+    let providers = setup.providers();
+
+    let mut err = Vec::new();
+    assert_eq!(
+        step_model(&setup.home(), None, &flags, None, &mut err).unwrap(),
+        0
+    );
+    assert_eq!(
+        String::from_utf8(err).unwrap(),
+        "skipped model: run fiber setup --model <model>\n"
+    );
+
+    config::replace_global(&setup.home(), "model", Some(json!("fake/m"))).unwrap();
+    let mut err = Vec::new();
+    assert_eq!(
+        step_model(&setup.home(), None, &flags, None, &mut err).unwrap(),
+        0
+    );
+    assert!(err.is_empty());
+
+    let mut err = Vec::new();
+    assert_eq!(
+        step_model(
+            &setup.home(),
+            Some(&providers),
+            &flags,
+            Some(&mut answers("")),
+            &mut err,
+        )
+        .unwrap(),
+        0
+    );
+    assert!(err.is_empty());
 }
 
 #[test]

@@ -1652,10 +1652,11 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
             git(&path, &["commit", "--quiet", "-m", "user work"]);
             let tip = git(&path, &["rev-parse", "HEAD"]);
             assert_ne!(tip, base, "the surviving branch has a user commit");
+            let registered_path = fs::canonicalize(&path).unwrap();
             fs::remove_dir_all(&path).unwrap();
             let registrations = git(repo.path(), &["worktree", "list", "--porcelain"]);
             assert!(
-                registrations.contains(path.to_str().unwrap()),
+                registrations.contains(registered_path.to_str().unwrap()),
                 "the deleted directory still has a Git worktree registration"
             );
 
@@ -1675,7 +1676,7 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
                 super::Recreated::Present(_) => panic!("the path is absent"),
             };
 
-            assert_eq!(made.path(), path);
+            assert_eq!(made.path(), registered_path);
             assert_eq!(made.worktree().branch, branch);
             assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
             assert!(path.join("user.txt").is_file());
