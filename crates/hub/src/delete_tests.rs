@@ -30,6 +30,7 @@ use crate::connection::{Accept, serve_counted};
 use crate::fake::{FakeStarter, status};
 use crate::feed::{Closer, Feed};
 use crate::recent::{self, RecentRow};
+use crate::resume::{HELD_POLL, SHUTDOWN_BOUND};
 use crate::testkit::{args, id};
 
 /// One named deadline per receive: the hub answers before it.
@@ -39,17 +40,23 @@ struct Temp {
     dir: PathBuf,
     #[expect(dead_code, reason = "Drop removes the directory")]
     held: fakes::TempDir,
+    clock: Arc<fakes::clock::FakeClock>,
 }
 
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hd");
         support::private_fs::normalize_private_dir(&dir).unwrap();
-        Self { dir, held }
+        Self {
+            dir,
+            held,
+            clock: fakes::clock::FakeClock::new(),
+        }
     }
 
     fn hub(&self) -> Arc<Hub> {
-        let timed: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+        let clock = Arc::clone(&self.clock);
+        let timed: Arc<dyn Clock> = clock;
         Arc::new(crate::testkit::hub(
             &self.dir,
             Arc::new(FakeStarter::bind_and_hold(&self.dir)),
@@ -426,6 +433,98 @@ fn a_dry_run_keeps_the_refusals_and_still_removes_nothing() {
     for dir in [&root, &fork] {
         assert!(dir.join("events.jsonl").is_file(), "{}", dir.display());
     }
+}
+
+/// Ends session `dir`'s log as an exiting process does before it lets go of
+/// its lock: with `fiber_exited`.
+fn exited(dir: &Path, n: u64) {
+    let mut log = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    let line = json!({"kind": "fiber_exited", "seq": 1, "session_id": id(n), "payload": {}});
+    log.push_str(&format!("{line}\n"));
+    fs::write(dir.join("events.jsonl"), log).unwrap();
+}
+
+/// Runs a real `delete` of session 1 on a thread, and hands back where its
+/// answer arrives: the test drives the fake clock while it waits.
+fn deleting(hub: &Arc<Hub>) -> mpsc::Receiver<Result<Option<Value>, DeleteRefused>> {
+    let (done, finished) = mpsc::channel();
+    let hub = Arc::clone(hub);
+    thread::spawn(move || {
+        done.send(delete(&hub, &args(json!({"session": id(1)}))))
+            .unwrap_or(());
+    });
+    finished
+}
+
+#[test]
+fn a_real_delete_waits_out_an_exited_session_still_holding_its_lock() {
+    let temp = Temp::new();
+    let root = temp.session("-p", 1, None);
+    exited(&root, 1);
+    let lock = hold(&root);
+    let hub = temp.hub();
+    let finished = deleting(&hub);
+    let until = temp.clock.origin() + HELD_POLL;
+    assert!(
+        temp.clock.await_parked(until, Deadline::after(DEADLINE)),
+        "the delete waits out the exiting process"
+    );
+    assert!(root.exists(), "nothing is removed while the lock is held");
+    drop(lock);
+    temp.clock
+        .advance_when_parked(Some(until), None, HELD_POLL, &Deadline::after(DEADLINE));
+    let answer = Deadline::after(DEADLINE)
+        .recv(&finished)
+        .expect("the delete answers once the lock is released");
+    assert_eq!(answer.unwrap(), None);
+    assert!(!root.exists(), "the released session is removed");
+}
+
+#[test]
+fn a_real_delete_refuses_an_exited_session_held_past_the_shutdown_bound() {
+    let temp = Temp::new();
+    let root = temp.session("-p", 1, None);
+    exited(&root, 1);
+    let _lock = hold(&root);
+    let hub = temp.hub();
+    let finished = deleting(&hub);
+    let polls = u32::try_from(SHUTDOWN_BOUND.as_millis() / HELD_POLL.as_millis()).unwrap();
+    for poll in 1..=polls {
+        // One poll short of the bound the delete is still waiting.
+        let until = temp.clock.origin() + HELD_POLL * poll;
+        assert!(
+            temp.clock.await_parked(until, Deadline::after(DEADLINE)),
+            "the delete is still waiting at poll {poll}"
+        );
+        assert!(
+            finished.try_recv().is_err(),
+            "no answer before the bound, at poll {poll}"
+        );
+        temp.clock
+            .advance_when_parked(Some(until), None, HELD_POLL, &Deadline::after(DEADLINE));
+    }
+    let refused = Deadline::after(DEADLINE)
+        .recv(&finished)
+        .expect("the delete answers at the bound")
+        .unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::SessionHeld);
+    assert_eq!(temp.clock.now(), temp.clock.origin() + SHUTDOWN_BOUND);
+    assert!(root.join("events.jsonl").is_file(), "nothing was removed");
+}
+
+#[test]
+fn a_real_delete_refuses_a_held_session_that_has_not_exited_without_waiting() {
+    let temp = Temp::new();
+    let root = temp.session("-p", 1, None);
+    let _lock = hold(&root);
+    let hub = temp.hub();
+    let refused = refused(&hub, json!({"session": id(1)}));
+    assert_eq!(refused.code(), ErrorCode::SessionHeld);
+    assert_eq!(
+        temp.clock.now(),
+        temp.clock.origin(),
+        "the clock never moved"
+    );
 }
 
 #[test]

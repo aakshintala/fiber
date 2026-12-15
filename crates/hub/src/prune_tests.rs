@@ -17,6 +17,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, atomic::AtomicBool, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -466,14 +467,18 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
     client.shutdown(Shutdown::Both).unwrap();
     // On expiry, say whether the serving thread completed and what the hub
     // still counts, so a stuck teardown reads apart from a missing answer.
-    let ended = Deadline::after(DEADLINE).recv(&finished);
-    assert!(
-        ended.is_ok(),
-        "connection ended: serving thread completed: {}; hub clients: {}; unanswered: {}; wait: {ended:?}",
-        ended.is_ok(),
-        fed.clients(),
-        fed.unanswered_count(),
-    );
+    // A second receive with no time left reaches `recv_or_fail`, whose panic
+    // carries the stuck thread's stack.
+    if Deadline::after(DEADLINE).recv(&finished).is_err() {
+        let state = format!(
+            "hub clients: {}; unanswered: {}; serving thread completed: {}",
+            fed.clients(),
+            fed.unanswered_count(),
+            finished.try_recv().is_ok(),
+        );
+        Deadline::after(Duration::ZERO)
+            .recv_or_fail(&finished, &format!("connection ended ({state})"));
+    }
     assert!(!root.exists(), "the root is gone");
     assert!(!fork.exists(), "the dependent is gone");
     // The crashed entry is forgotten with the session it names.
