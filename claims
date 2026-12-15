@@ -277,11 +277,6 @@ crates/tui/src/window/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/la
 crates/tui/src/turn.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/turn/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/paging_tests.rs	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
-crates/cli/src/login/reviewer.rs:123-124	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
-crates/cli/src/login/reviewer.rs:234-238	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
-crates/cli/src/login/reviewer_tests.rs:32-32	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
-crates/cli/src/login/reviewer_tests.rs:2404-2405	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
-docs/model-routing.md:828-829	fiber-6127	plan	2026-12-15T16:47:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 research/reviewer-verdict-tool/README.md	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/glm-5.3-flash.json	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json	fiber-6209	plan	2026-12-15T17:16:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
@@ -310,3 +305,8 @@ docs/user/install.md:33-34	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/sr
 scripts/install.sh:187-188	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 scripts/test-install.sh	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+crates/cli/src/login/reviewer.rs:123-124	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/cli/src/login/reviewer.rs:234-238	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/cli/src/login/reviewer_tests.rs:32-32	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/cli/src/login/reviewer_tests.rs:2404-2405	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+docs/model-routing.md:828-829	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
