@@ -351,7 +351,6 @@ docs/testing/fakes.md:331-331	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:
 research/reviewer-verdict-tool/README.md	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/glm-5.3-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
-docs/errors.md:189-190	fiber-6237	plan	2026-12-15T20:43:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 providers/	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
 docs/model-routing.md:812-812	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/screens/journeys.rs:17-17	fiber-6116	plan	2026-12-15T21:52:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
@@ -377,17 +376,6 @@ crates/main/src/reload.rs:616-616	fiber-6086	plan	2026-12-15T22:40:11Z	roundhous
 crates/main/src/timing_tests.rs:297-297	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/providers/main.rs:39-40	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	plan	2026-12-15T22:40:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/cli/src/login/reviewer.rs:149-149	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer.rs:154-155	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer.rs:180-180	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer.rs:299-299	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer.rs:303-303	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer_tests.rs:2488-2489	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/main/src/parts.rs:791-792	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/main/src/parts.rs:1250-1251	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/main/src/parts_tests.rs:554-555	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 crates/main/tests/tool_calls/sandbox.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/config/tests/providers_data.rs:95-100	fiber-6083	plan	2026-12-15T22:57:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
