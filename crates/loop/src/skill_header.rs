@@ -429,30 +429,30 @@ fn is_number(text: &str) -> bool {
 }
 
 /// Validates a flow sequence or mapping without interpreting its contents.
-struct FlowParser {
-    chars: Vec<char>,
-    position: usize,
+struct FlowParser<'a> {
+    chars: std::iter::Peekable<std::str::Chars<'a>>,
 }
 
-impl FlowParser {
-    fn new(source: &str) -> Self {
+impl<'a> FlowParser<'a> {
+    fn new(source: &'a str) -> Self {
         Self {
-            chars: source.chars().collect(),
-            position: 0,
+            chars: source.chars().peekable(),
         }
     }
 
     fn parse(mut self) -> Result<(), Invalid> {
         self.node(false)?;
         self.space();
-        (self.position == self.chars.len())
+        self.chars
+            .peek()
+            .is_none()
             .then_some(())
             .ok_or(Invalid::DoesNotParse)
     }
 
     fn node(&mut self, map_key: bool) -> Result<(), Invalid> {
         self.space();
-        match self.peek() {
+        match self.chars.peek().copied() {
             Some('[') => self.collection(false),
             Some('{') => self.collection(true),
             Some('\'') => self.quoted('\''),
@@ -462,7 +462,7 @@ impl FlowParser {
     }
 
     fn collection(&mut self, mapping: bool) -> Result<(), Invalid> {
-        self.position += 1;
+        let _ = self.chars.next();
         let close = if mapping { '}' } else { ']' };
         self.space();
         if self.take(close) {
@@ -476,7 +476,7 @@ impl FlowParser {
                     return Err(Invalid::DoesNotParse);
                 }
                 self.space();
-                if !matches!(self.peek(), Some(',' | '}' | ']')) {
+                if !matches!(self.chars.peek(), Some(',' | '}' | ']')) {
                     self.node(false)?;
                     self.space();
                 }
@@ -495,22 +495,17 @@ impl FlowParser {
     }
 
     fn plain_node(&mut self, map_key: bool) -> Result<(), Invalid> {
-        let start = self.position;
-        while let Some(character) = self.peek() {
+        let mut text = String::new();
+        while let Some(&character) = self.chars.peek() {
             if matches!(character, ',' | ']' | '}') || (map_key && character == ':') {
                 break;
             }
             if matches!(character, '[' | '{') {
                 return Err(Invalid::DoesNotParse);
             }
-            self.position += 1;
+            text.push(character);
+            let _ = self.chars.next();
         }
-        let text = self
-            .chars
-            .get(start..self.position)
-            .ok_or(Invalid::DoesNotParse)?
-            .iter()
-            .collect::<String>();
         let text = text.trim();
         if text.is_empty() || is_stray_indicator(text) {
             Err(Invalid::DoesNotParse)
@@ -520,20 +515,18 @@ impl FlowParser {
     }
 
     fn quoted(&mut self, quote: char) -> Result<(), Invalid> {
-        self.position += 1;
-        while let Some(character) = self.peek() {
-            self.position += 1;
+        let _ = self.chars.next();
+        while let Some(character) = self.chars.next() {
             if quote == '\'' && character == '\'' {
-                if self.peek() == Some('\'') {
-                    self.position += 1;
-                } else {
-                    return Ok(());
+                if self.take('\'') {
+                    continue;
                 }
+                return Ok(());
             } else if quote == '"' && character == '\\' {
-                if self.peek().is_none() {
+                if self.chars.peek().is_none() {
                     return Err(Invalid::DoesNotParse);
                 }
-                self.position += 1;
+                let _ = self.chars.next();
             } else if character == quote {
                 return Ok(());
             }
@@ -542,22 +535,22 @@ impl FlowParser {
     }
 
     fn space(&mut self) {
-        while self.peek().is_some_and(char::is_whitespace) {
-            self.position += 1;
+        while self
+            .chars
+            .peek()
+            .is_some_and(|character| character.is_whitespace())
+        {
+            let _ = self.chars.next();
         }
     }
 
     fn take(&mut self, expected: char) -> bool {
-        if self.peek() == Some(expected) {
-            self.position += 1;
+        if self.chars.peek() == Some(&expected) {
+            let _ = self.chars.next();
             true
         } else {
             false
         }
-    }
-
-    fn peek(&self) -> Option<char> {
-        self.chars.get(self.position).copied()
     }
 }
 

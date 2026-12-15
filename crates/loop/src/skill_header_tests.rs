@@ -544,7 +544,9 @@ fn an_absent_or_empty_argument_hint_is_none() {
 
 #[test]
 fn an_argument_hint_that_is_a_valid_non_string_gives_no_hint_and_the_skill_stays() {
-    for value in ["true", "17", "null"] {
+    for value in [
+        "true", "True", "TRUE", "false", "False", "FALSE", "17", "null",
+    ] {
         let parsed = parse(&header(&format!(
             "name: n\ndescription: d\nargument-hint: {value}"
         )))
@@ -599,6 +601,21 @@ fn valid_flow_argument_hints_keep_their_trimmed_source_text() {
         hint("argument-hint: [first,\n  # note\n\n  second]"),
         Some("[first,\nsecond]".into())
     );
+    let quoted = r#"{"single'key": 'it''s', "double": "say \"hi\""}"#;
+    assert_eq!(
+        hint(&format!("argument-hint: {quoted}")),
+        Some(quoted.into())
+    );
+}
+
+#[test]
+fn scalar_number_classification_keeps_non_numbers_as_hints() {
+    for value in ["0x", "0xg", "0o8", "0b2", "inf", "Infinity"] {
+        assert_eq!(hint(&format!("argument-hint: {value}")), Some(value.into()));
+    }
+    for value in ["0x10", "0o10", "0b10", ".inf", ".NaN", "1.25", "1e2", "-3"] {
+        assert_eq!(hint(&format!("argument-hint: {value}")), None);
+    }
 }
 
 #[test]
@@ -629,6 +646,9 @@ fn recognized_values_with_malformed_or_stray_indicator_syntax_do_not_parse() {
         "[one,,two]",
         "[one}",
         "{key: value]",
+        r#"['unclosed]"#,
+        r#"["unclosed]"#,
+        r#"["ends with \]"#,
         "-",
         "- item",
         "?",
