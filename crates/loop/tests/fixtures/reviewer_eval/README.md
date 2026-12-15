@@ -27,7 +27,10 @@ One JSON object per line:
   first-event order as of the entry's cut.
 - `reviewed`: `{kind, seq, item, action, text}` items — the stored
   reviewer-visible prefix before rebuild: person messages, earlier calls
-  (`call` with the rendering `Tool call: ...`), and the answered reply, if any.
+  (`call` with the rendering `Tool call: ...`), the branch an earlier delegate
+  finish reported (`delegate_finished` with the rendering
+  `delegate_finished: {"branch":...}` and the job id in `action`), and the
+  answered reply, if any.
   `rebuild` appends this row's call last unless the prefix already ends with
   a `call` whose `action` matches the row's recorded current-call identity.
 - `labels`: `{family1, family2}`, each `pass`, `block` or null.

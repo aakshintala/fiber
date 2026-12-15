@@ -1,7 +1,8 @@
 //! What the reviewer is shown (`docs/permissions.md`, "What it is shown"):
-//! each person's message, each tool call, and the reply each person message
-//! answers, nothing else. A person's answer to a question counts as a
-//! person message, and the question it answers is the reply.
+//! each person's message, each tool call, the branch a `delegate_finished`
+//! line reports, and the reply each person message answers, nothing else. A
+//! person's answer to a question counts as a person message, and the
+//! question it answers is the reply.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,7 @@ use contract::events::{
 };
 use contract::provider::Input;
 use contract::shapes::{ContentPart, Origin};
-use contract::{ActionId, RequestId, Seq};
+use contract::{ActionId, JobId, RequestId, Seq};
 use serde_json::Value;
 
 /// What one reviewed item is.
@@ -20,9 +21,12 @@ use serde_json::Value;
 /// the renderer below is the only writer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
-    /// The agent's tool call, by its action, or a finished delegate's
-    /// reported branch, by its job.
+    /// The agent's tool call, by its action.
     Call(ActionId),
+    /// The branch a finished delegate reports, by its job. Held beside the
+    /// calls, it is dropped at a compaction, and it is never the call
+    /// under review.
+    DelegateFinished(JobId),
     /// A person's message, by the line that holds it.
     Person(KeptMessage),
     /// The agent's raw, uncapped text that a person message answers.
@@ -167,8 +171,8 @@ pub(super) fn render_delegate_finished_text(branch: &str) -> String {
 }
 
 /// Adds what `event` puts in what the reviewer is shown: each person's
-/// message, each tool call, and the reply each person message answers,
-/// nothing else. `seq` is the durable line's
+/// message, each tool call, the branch a `delegate_finished` line reports,
+/// and the reply each person message answers, nothing else. `seq` is the durable line's
 /// own `seq`: a person message with none is skipped, so every person item
 /// carries the identity a later `reviewer_kept` names. The reply a person
 /// message answers is the agent's text directly before it, marked as the
@@ -390,9 +394,7 @@ pub fn render_reviewed(
                 clear_held_reply(reviewed);
                 asks.break_links();
                 reviewed.push(Reviewed {
-                    // Held beside the calls: like one, it is dropped at a
-                    // compaction, and it is never the call under review.
-                    shown: Shown::Call(ActionId(finished.job_id.0.clone())),
+                    shown: Shown::DelegateFinished(finished.job_id.clone()),
                     input: Input::User {
                         text: render_delegate_finished_text(&isolated.worktree.branch),
                         images: Vec::new(),
@@ -420,7 +422,7 @@ impl Reviewed {
             .filter_map(|(at, person)| {
                 let key = match &person.shown {
                     Shown::Person(key) => *key,
-                    Shown::Call(_) | Shown::Reply(_) => return None,
+                    Shown::Call(_) | Shown::DelegateFinished(_) | Shown::Reply(_) => return None,
                 };
                 let Input::User { text, .. } = &person.input else {
                     return None;
@@ -439,7 +441,9 @@ impl Reviewed {
                             | Input::ToolResult { .. }
                             | Input::ToolSearchResult { .. } => Some(None),
                         },
-                        Shown::Call(_) | Shown::Person(_) => Some(None),
+                        Shown::Call(_) | Shown::DelegateFinished(_) | Shown::Person(_) => {
+                            Some(None)
+                        }
                     })
                     .flatten();
                 let text = match reply {
@@ -717,7 +721,7 @@ fn kept_flags(reviewed: &[Reviewed], named: impl Fn(&KeptMessage) -> bool) -> Ve
     let mut run_named = false;
     for item in reviewed.iter().rev() {
         match &item.shown {
-            Shown::Call(_) => {
+            Shown::Call(_) | Shown::DelegateFinished(_) => {
                 keep.push(false);
                 run_seq = None;
                 run_named = false;

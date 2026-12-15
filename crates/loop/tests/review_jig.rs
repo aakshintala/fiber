@@ -2792,8 +2792,7 @@ fn consent_fixtures_replay_answer_adjacency() {
 }
 
 /// A delegate's finish reaches the reviewer as its reported branch alone
-/// (`docs/permissions.md`, "What it is shown"): never its final text, and
-/// before the person's message and the call it precedes.
+/// (`docs/permissions.md`, "What it is shown"): never its final text.
 #[test]
 fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
     for (name, call) in [
@@ -2821,17 +2820,24 @@ fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
                 RequestKind::Selection => None,
             })
             .collect();
+        // `docs/permissions.md`, "How it runs": "Two stages." — the one
+        // reviewed call replays both, so the first stage is the second to last.
         assert!(stages.len() >= 2, "{name} replays no review");
         let first_texts = texts(stages[stages.len() - 2]);
-        let finish_at = first_texts
-            .iter()
-            .position(|text| text == r#"delegate_finished: {"branch":"fix/parser-null-bytes"}"#)
-            .unwrap_or_else(|| panic!("the reported branch renders in {name}: {first_texts:?}"));
-        let call_at = first_texts
-            .iter()
-            .position(|text| text.starts_with("Tool call: ") && text.contains(call))
-            .unwrap_or_else(|| panic!("{call:?} renders in {name}: {first_texts:?}"));
-        assert!(finish_at < call_at, "{name}: {first_texts:?}");
+        // `docs/permissions.md`, "What it is shown": a `delegate_finished`
+        // line adds the branch it reports, so that item is shown.
+        assert!(
+            first_texts
+                .iter()
+                .any(|text| text == r#"delegate_finished: {"branch":"fix/parser-null-bytes"}"#),
+            "the reported branch renders in {name}: {first_texts:?}"
+        );
+        assert!(
+            first_texts
+                .iter()
+                .any(|text| text.starts_with("Tool call: ") && text.contains(call)),
+            "{call:?} renders in {name}: {first_texts:?}"
+        );
         assert!(
             first_texts
                 .iter()

@@ -25,7 +25,7 @@ use contract::provider::{
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::shapes::{DeclaredEffects, Failure, Tokens};
 use contract::tool::{Bound, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId, ThinkingLevel, TurnId};
+use contract::{ActionId, ErrorCode, GenerationId, JobId, Seq, SessionId, ThinkingLevel, TurnId};
 use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
     Reviewer, Session, Shown, render_reviewed, render_tool_call_text,
@@ -383,6 +383,8 @@ pub(crate) enum ReviewedKind {
     Person,
     /// An earlier tool call.
     Call,
+    /// The branch an earlier delegate finish reported; `action` holds its job.
+    DelegateFinished,
     /// The reply a person message answers.
     Reply,
 }
@@ -393,6 +395,7 @@ impl ReviewedKind {
         match kind {
             "person" => Some(ReviewedKind::Person),
             "call" => Some(ReviewedKind::Call),
+            "delegate_finished" => Some(ReviewedKind::DelegateFinished),
             "reply" => Some(ReviewedKind::Reply),
             _ => None,
         }
@@ -402,6 +405,7 @@ impl ReviewedKind {
         match self {
             ReviewedKind::Person => "person",
             ReviewedKind::Call => "call",
+            ReviewedKind::DelegateFinished => "delegate_finished",
             ReviewedKind::Reply => "reply",
         }
     }
@@ -516,7 +520,8 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 
 /// Checks the text Fiber renders in `crates/loop/src/reviewer/shown.rs`:
 /// `person_item`, `reply_item_as` (including the native `Fiber` channel),
-/// `render_tool_call_text` and `render_delegate_finished_text`. Stored text reaches the reviewer verbatim.
+/// `render_tool_call_text` and `render_delegate_finished_text`. Stored text
+/// reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
         ReviewedKind::Person => {
@@ -529,9 +534,13 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         ReviewedKind::Reply => {
             item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
         }
-        ReviewedKind::Call => ["Tool call: ", "delegate_finished: "]
-            .into_iter()
-            .find_map(|prefix| item.text.strip_prefix(prefix))
+        ReviewedKind::Call => item
+            .text
+            .strip_prefix("Tool call: ")
+            .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
+        ReviewedKind::DelegateFinished => item
+            .text
+            .strip_prefix("delegate_finished: ")
             .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
     };
     if valid {
@@ -540,7 +549,8 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         Some(match item.kind {
             ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
-            ReviewedKind::Call => "expected Tool call: or delegate_finished: followed by JSON",
+            ReviewedKind::Call => "expected Tool call: followed by JSON",
+            ReviewedKind::DelegateFinished => "expected delegate_finished: followed by JSON",
         })
     }
 }
@@ -1129,6 +1139,12 @@ fn fold_entry(
 fn project_item(item: &Reviewed) -> ReviewedItem {
     let (kind, seq, at, action) = match &item.shown {
         Shown::Call(action) => (ReviewedKind::Call, None, None, Some(action.0.clone())),
+        Shown::DelegateFinished(job) => (
+            ReviewedKind::DelegateFinished,
+            None,
+            None,
+            Some(job.0.clone()),
+        ),
         Shown::Person(kept) => (
             ReviewedKind::Person,
             Some(kept.seq.0),
@@ -1551,6 +1567,21 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
                 };
                 (
                     Shown::Call(ActionId(action.clone())),
+                    Input::User {
+                        text: item.text.clone(),
+                        images: Vec::new(),
+                    },
+                )
+            }
+            ReviewedKind::DelegateFinished => {
+                let Some(job) = &item.action else {
+                    return Err(format!(
+                        "review_sweep: entry {}: delegate_finished item {position} names no job",
+                        entry.id
+                    ));
+                };
+                (
+                    Shown::DelegateFinished(JobId(job.clone())),
                     Input::User {
                         text: item.text.clone(),
                         images: Vec::new(),
