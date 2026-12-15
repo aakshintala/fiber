@@ -59,6 +59,8 @@ fn home_and_workspace(root: &fakes::TempDir) -> (PathBuf, PathBuf) {
 #[test]
 fn named_status_routes_to_the_selected_probe_and_unreachable_is_still_a_status() {
     let mut selected = None;
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
     let code = status(
         Some("box"),
         true,
@@ -72,13 +74,15 @@ fn named_status_routes_to_the_selected_probe_and_unreachable_is_still_a_status()
                 })
             };
             let clock = fakes::clock::FakeClock::new();
-            ::cli::hub_status_selected(&mut connect, json, &*clock)
+            ::cli::hub_status_selected(&mut connect, json, &*clock, &mut stdout, &mut stderr)
         },
         |_| panic!("a named status must not use this machine's local status"),
     );
 
     assert_eq!(selected, Some(("box".to_owned(), true)));
     assert_eq!(code, 0);
+    assert!(!stdout.is_empty());
+    assert!(stderr.is_empty());
 
     assert_eq!(
         status(

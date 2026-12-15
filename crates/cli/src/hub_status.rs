@@ -107,6 +107,8 @@ pub fn hub_status_selected(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
     json: bool,
     clock: &dyn Clock,
+    out: &mut impl Write,
+    stderr: &mut impl Write,
 ) -> i32 {
     let status = probe_selected(connect, clock);
     let rendered = if json {
@@ -114,7 +116,31 @@ pub fn hub_status_selected(
     } else {
         Ok(render_selected_text(&status))
     };
-    finish(rendered.and_then(|text| write_line(&mut io::stdout(), &text)))
+    finish_selected(rendered.and_then(|text| write_line(out, &text)), stderr)
+}
+
+/// Finishes selected status with the same exit and diagnostic semantics as
+/// [`crate::finish`], while letting its caller supply stderr for testing.
+fn finish_selected(result: Result<(), CliError>, stderr: &mut impl Write) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(CliError::StandardOutput(source)) | Err(CliError::DoctorReport(source)) => {
+            match doors::stdout_write_outcome(source) {
+                Ok(()) => 0,
+                Err(doors::SessionError::StdoutFailed { source }) => {
+                    fail_selected(CliError::StandardOutput(source).into(), stderr)
+                }
+                Err(error) => fail_selected(error.into(), stderr),
+            }
+        }
+        Err(error) => fail_selected(error.into(), stderr),
+    }
+}
+
+/// Writes the standard command failure line and returns its documented code.
+fn fail_selected(failure: Failure, stderr: &mut impl Write) -> i32 {
+    writeln!(stderr, "fiber: {}", failure.message).unwrap_or(());
+    doors::exit_code(&failure)
 }
 
 /// Queries a selected hub using only `hub_hello` and the existing status

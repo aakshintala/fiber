@@ -243,32 +243,20 @@ fn a_running_hub_reports_its_version_and_the_other_clients() {
     );
 }
 
-#[cfg(target_os = "linux")]
-const SELECTED_STATUS_OUTPUT_CHILD_MARKER: &str =
-    "selected-status-output-child: hub_status_selected invoked";
-
-#[cfg(target_os = "linux")]
-#[allow(
-    clippy::print_stderr,
-    reason = "child-to-parent test protocol, asserted by the parent"
-)]
-fn selected_status_output_child_marker() {
-    eprintln!("{SELECTED_STATUS_OUTPUT_CHILD_MARKER}");
+struct FailingWriter {
+    attempted: Vec<String>,
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "run only by selected_status_returns_one_when_output_fails"]
-fn selected_status_output_failure_child() {
-    selected_status_output_child_marker();
-    let mut connect = || {
-        Err(doors::Error::Local(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "socket absent",
-        )))
-    };
-    let clock = FakeClock::new();
-    std::process::exit(hub_status_selected(&mut connect, false, &*clock));
+impl Write for FailingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.attempted
+            .push(String::from_utf8_lossy(buf).into_owned());
+        Err(std::io::Error::other("boom"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[test]
@@ -281,43 +269,37 @@ fn selected_status_returns_zero_when_output_succeeds() {
     };
 
     let clock = FakeClock::new();
-    assert_eq!(hub_status_selected(&mut connect, false, &*clock), 0);
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    assert_eq!(
+        hub_status_selected(&mut connect, false, &*clock, &mut stdout, &mut stderr),
+        0
+    );
+    assert!(!stdout.is_empty());
+    assert!(stderr.is_empty());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn selected_status_returns_one_when_output_fails() {
-    let full_stdout = fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .unwrap();
-    let test = module_path!().split_once("::").unwrap().1;
-    let output = fakes::rerun_prepared(
-        &format!("{test}::selected_status_output_failure_child"),
-        &[],
-        Deadline::after(DEADLINE),
-        |command| {
-            command.arg("--ignored");
-            command.stdout(full_stdout);
-        },
-    );
+    let mut connect = || {
+        Err(doors::Error::Local(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "socket absent",
+        )))
+    };
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr
-            .lines()
-            .any(|line| line == SELECTED_STATUS_OUTPUT_CHILD_MARKER),
-        "the child did not run hub_status_selected; stderr was: {stderr}"
-    );
-    assert!(
-        stderr.contains("standard output: No space left on device"),
-        "stderr did not name the ENOSPC output failure: {stderr}"
-    );
+    let clock = FakeClock::new();
+    let mut stdout = FailingWriter {
+        attempted: Vec::new(),
+    };
+    let mut stderr = Vec::new();
     assert_eq!(
-        output.status.code(),
-        Some(1),
-        "the child stderr was: {stderr}"
+        hub_status_selected(&mut connect, false, &*clock, &mut stdout, &mut stderr),
+        1
     );
+    assert!(!stdout.attempted.is_empty());
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert_eq!(stderr, "fiber: standard output: boom\n");
 }
 
 #[test]

@@ -29,7 +29,9 @@ pub(crate) fn run(command: cli::HubCommands, process: &crate::startup::Process) 
             json,
             |name, json| {
                 client_command(Some(name), &process.exe, clock, |connect| {
-                    ::cli::hub_status_selected(connect, json, clock)
+                    let mut stdout = std::io::stdout().lock();
+                    let mut stderr = std::io::stderr().lock();
+                    ::cli::hub_status_selected(connect, json, clock, &mut stdout, &mut stderr)
                 })
             },
             |json| ::cli::hub_status(json, clock),
