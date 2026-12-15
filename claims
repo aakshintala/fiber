@@ -288,3 +288,6 @@ xtask/tests/models-dev.json:13795-13796	fiber-6083	plan	2026-12-15T22:57:08Z	rou
 xtask/tests/models-dev.json:14025-14025	fiber-6083	plan	2026-12-15T22:57:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
 xtask/tests/models-dev.json:14801-14801	fiber-6083	plan	2026-12-15T22:57:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
 xtask/tests/models_dev.rs:235-236	fiber-6083	plan	2026-12-15T22:57:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
+crates/main/tests/extension_harness/mod.rs	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+xtask/src/visibility_baseline.txt	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/support/mod.rs:read_line_through	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
