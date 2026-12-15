@@ -16,10 +16,11 @@ use contract::{ErrorCode, SessionId};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::connection::{Hub, Refused};
 use crate::feed::{Forgotten, invalid};
-use crate::resume::not_found;
+use crate::resume::{HELD_POLL, SHUTDOWN_BOUND, exited_in, not_found};
 
 /// `delete`: removes `session`, and with `cascade` every session that
 /// continues it, dependents first. With `cascade`, `expect` holds the set
@@ -44,6 +45,9 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     // refuses before removing any part of the set.
     let mut locks = Vec::with_capacity(set.len());
     let mut busy: Vec<String> = Vec::new();
+    // One bound for the whole set, started at the first session that is
+    // still held after its exit.
+    let mut deadline = None;
     for (id, _, dir) in &set {
         if parsed.dry_run {
             let held = dry_run_held(dir);
@@ -53,7 +57,7 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
                 busy.push(id.as_str().to_owned());
             }
         } else {
-            match log::try_hold(dir).map_err(|error| io_failed(id, &error))? {
+            match hold_exiting(hub, dir, &mut deadline).map_err(|error| io_failed(id, &error))? {
                 log::Hold::Held(lock) => locks.push(lock),
                 log::Hold::Busy => busy.push(id.as_str().to_owned()),
             }
@@ -74,6 +78,32 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     }
     drop(locks);
     Ok(None)
+}
+
+/// Takes `dir`'s lock like [`log::try_hold`], except that a session whose
+/// log ends in `fiber_exited` is tried again every [`HELD_POLL`] on the
+/// injected clock until `deadline`, which starts at the first wait and is
+/// [`SHUTDOWN_BOUND`] long: such a session has exited even while its process
+/// is still shutting down (`docs/invocation.md`, "The hub"), and its
+/// `session_left` can reach a client before the lock is released. Past the
+/// bound the session reads busy, as a session that never exited does at
+/// once.
+fn hold_exiting(
+    hub: &Hub,
+    dir: &Path,
+    deadline: &mut Option<Instant>,
+) -> Result<log::Hold, log::Error> {
+    loop {
+        let held = log::try_hold(dir)?;
+        if !matches!(held, log::Hold::Busy) || !exited_in(dir) {
+            return Ok(held);
+        }
+        let now = hub.clock.now();
+        if now >= *deadline.get_or_insert(now + SHUTDOWN_BOUND) {
+            return Ok(held);
+        }
+        hub.tick.until(hub.clock.as_ref(), now + HELD_POLL);
+    }
 }
 
 #[cfg(test)]

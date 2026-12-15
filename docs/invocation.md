@@ -1743,6 +1743,10 @@ session:
 - **A running session is refused** with `session_held`, as is any session
   whose lock another process holds; the refusal lists every held session in
   `held` (`docs/errors.md`).
+  A session whose log ends in `fiber_exited` is the exception while its process
+  is still shutting down: the real delete tries its lock again every 100 ms,
+  for up to the 5-second shutdown bound for the whole set, and refuses
+  `session_held` only once the bound has passed. A dry run never waits.
 - The terminal's `/delete` asks before stopping. After confirmation, it sends
   each live session in the confirmed set `close` with `now` (`Shutdown`). It
   then waits for fresh `session_left` `exited` evidence only for held sessions
