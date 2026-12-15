@@ -951,7 +951,7 @@ impl Loop {
         max_output_tokens: Option<u64>,
         ask: Ask,
     ) -> ModelRequest {
-        let channel = answer::channel(ask, endpoint.provider.tool_choice_support(thinking));
+        let channel = endpoint.channel(ask);
         ModelRequest {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
             tools: answer::tools(channel),
