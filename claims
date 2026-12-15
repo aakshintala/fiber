@@ -530,3 +530,6 @@ crates/tui/src/view/notice_rows.rs:540-541	fiber-6138	plan	2026-12-15T09:29:35Z	
 crates/tui/src/view/notice_rows_tests.rs:1140-1141	fiber-6138	plan	2026-12-15T09:29:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 docs/tui.md:982-983	fiber-6138	plan	2026-12-15T09:29:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 docs/tui.md:1046-1046	fiber-6138	plan	2026-12-15T09:29:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+crates/tui/src/app/home/prompt/delete.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+.github/workflows/ci.yml	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
