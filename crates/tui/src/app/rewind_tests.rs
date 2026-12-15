@@ -1620,7 +1620,28 @@ fn space_on_the_end_of_log_checkbox_is_inert() {
     assert!(rows(&app).contains(&CHECK.to_owned()));
     assert!(!rows(&app).contains(&CHECKED.to_owned()));
 
-    // The last visible point is the attached log's end, so its disabled
+    // The end boundary is attached-session EOF. Focus movement keeps the
+    // chosen point fixed, so set it explicitly before checking the summary
+    // control (`docs/tui.md`, "Rewind").
+    let end = app
+        .rewind
+        .turn_bounds(1)
+        .last()
+        .cloned()
+        .expect("the latest turn has an end-of-log boundary");
+    assert!(rows(&app).iter().any(|row| row.contains("end of log")));
+    app.rewind
+        .cursor
+        .choose_point(Some((SessionId(end.0.clone()), end.1)));
+    assert_eq!(
+        app.rewind
+            .cursor
+            .point()
+            .map(|(session, seq)| (session.0, seq)),
+        Some(end)
+    );
+
+    // The selected point is the attached log's end, so its disabled
     // checkbox does not toggle with Space.
     let check = app.rewind.row_count() - 2;
     goto(&mut app, &clock, check);
