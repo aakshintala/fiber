@@ -2382,6 +2382,38 @@ fn a_replayed_fiber_exit_does_not_stop_the_attached_session() {
     let mut app = app();
     attach(&mut app, now, S_A);
     let session = contract::SessionId(S_A.to_owned());
+    let call = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::from_name("tool_call_requested"),
+        session.clone(),
+        0,
+        None,
+        Some(contract::ActionId("a_1".to_owned())),
+        None,
+        serde_json::json!({"name": "shell", "arguments": {"command": "npm test"}})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(call));
+    let request = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::from_name("permission_requested"),
+        session.clone(),
+        0,
+        None,
+        Some(contract::ActionId("a_1".to_owned())),
+        None,
+        serde_json::json!({
+            "request_id": "r_1",
+            "effects": ["executes"],
+            "reversible": true,
+            "step": "review",
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(request));
+    assert!(app.panel().is_some(), "the session has an approval request");
     app.passes
         .push((session.clone(), Pass::Until(contract::Seq(2))));
     let exit = crate::app::testkit::envelope_with_metadata(
@@ -2400,6 +2432,10 @@ fn a_replayed_fiber_exit_does_not_stop_the_attached_session() {
         .unwrap_or_default(),
     );
     app.on_line(Line::Session(exit));
+    assert!(
+        app.panel().is_some(),
+        "replaying the exit leaves the session's request in the queue"
+    );
     app.disconnected();
 
     assert_eq!(
