@@ -509,3 +509,11 @@ docs/tui.md:1046-1046	fiber-6138	plan	2026-12-15T09:29:35Z	roundhouse-1:/srv/lan
 crates/tui/src/app/home/prompt/delete.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 .github/workflows/ci.yml	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+xtask/src/models_dev_table.rs	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+xtask/src/models_dev_tests.rs	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+providers/databricks/thinking-overlay.json	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+providers/openai/providers/openai.json	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+providers/gemini/providers/gemini.json	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+providers/muse/providers/muse.json	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+providers/databricks/thinking.lua	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
+crates/config/tests/providers_data.rs	fiber-6201	plan	2026-12-15T09:57:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
