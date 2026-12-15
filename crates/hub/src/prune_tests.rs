@@ -464,7 +464,16 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
         json!({"freed": 0, "total": 1, "failures": []})
     );
     client.shutdown(Shutdown::Both).unwrap();
-    Deadline::after(DEADLINE).recv_or_fail(&finished, "connection ended");
+    // On expiry, say whether the serving thread completed and what the hub
+    // still counts, so a stuck teardown reads apart from a missing answer.
+    let ended = Deadline::after(DEADLINE).recv(&finished);
+    assert!(
+        ended.is_ok(),
+        "connection ended: serving thread completed: {}; hub clients: {}; unanswered: {}; wait: {ended:?}",
+        ended.is_ok(),
+        fed.clients(),
+        fed.unanswered_count(),
+    );
     assert!(!root.exists(), "the root is gone");
     assert!(!fork.exists(), "the dependent is gone");
     // The crashed entry is forgotten with the session it names.

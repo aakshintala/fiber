@@ -1110,8 +1110,23 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
                 Ok(rows) => format!("hub recent session states: {rows:?}"),
                 Err(_) => "hub recent session states unavailable".to_owned(),
             };
+            // The delete reached the Hub when the feed carries `session_deleted`
+            // for the parent; drain the feed for it, never gating the report.
+            let parent_id = parent.clone();
+            drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                until(&feed_watch, "the cascade's delete feed diagnostics", |line| {
+                    hub_lines.push(line.clone());
+                    line["kind"] == "session_deleted"
+                        && line["payload"]["session_id"] == parent_id.as_str()
+                });
+            })));
+            let delete_delivered = hub_lines.iter().any(|line| {
+                line["kind"] == "session_deleted"
+                    && line["payload"]["session_id"] == parent.as_str()
+            });
             format!(
-                "{}; {recent}",
+                "parent exit observed: {}; session_deleted observed: {delete_delivered}; {}; {recent}",
+                exited.is_ok(),
                 delete_timeout_diagnostics(&setup, &[&parent, &delegate], &hub_lines)
             )
         },
