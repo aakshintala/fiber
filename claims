@@ -26,9 +26,7 @@ crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhou
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/hub/src/retire.rs	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 crates/tui/src/turn_tests.rs	fiber-6200	plan	2026-12-15T08:43:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
-crates/hub/src/prune_tests.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/hub/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
-crates/main/tests/commands/delete.rs	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/src/	fiber-6213	grant	2026-12-15T09:04:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/tui/src/app/home/prompt/delete.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
@@ -490,3 +488,9 @@ crates/cli/src/login/reviewer.rs:303-303	fiber-6237	plan	2026-12-15T19:20:49Z	ro
 crates/cli/src/login/reviewer_tests.rs:2488-2489	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/main/tests/commands/delete.rs:422-423	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/main/tests/commands/delete.rs:1096-1096	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/main/tests/commands/delete.rs:1112-1113	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/main/tests/commands/delete.rs:1114-1114	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+crates/main/tests/commands/delete.rs:1118-1118	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
+docs/invocation.md:1769-1770	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
