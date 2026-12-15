@@ -2208,11 +2208,20 @@ fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (Str
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
     run.ready();
     run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    // Mouse reporting is on once the terminal has written its enable
+    // sequence: the pointer goes out only after it
+    // (`docs/testing/screens.md`, "Screens").
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
     let prompt = run.write(b"say hi\r");
     run.wait_screen(prompt, "the answer", |screen| shows(screen, "Hi there."));
     run.turn_finished(prompt);
     let old = only_session(setup);
     let open = run.write(b"/rewind\r");
+    // The view's rows come from the `history` answer, which holds this
+    // one session's whole log: no older segment follows it, since the
+    // session has no `forked_from` (`docs/invocation.md`, `history`). The
+    // turn row is that answer's effect, so the rows stay put under the
+    // pointer (`docs/testing/screens.md`, "Screens").
     run.wait_screen(open, "the Rewind view with its turn", |screen| {
         shows(screen, "before: say hi") && shows(screen, "[ ] Summarise the path after the point")
     });
@@ -2238,6 +2247,8 @@ fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (Str
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|id| *id != old)
         .collect();
+    // One session per rewind: it "starts a new session" (`docs/events.md`,
+    // "Rewind").
     assert_eq!(others.len(), 1, "the rewind made one session: {others:?}");
     (others.pop().unwrap(), run, sent)
 }
@@ -2273,6 +2284,11 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
         // settled: wait_screen returned the frame it matched.
         drawn.contents
     );
+    // The ⟲ line is the new session's last transcript line until a prompt:
+    // "It never starts a turn" (`docs/events.md`, "Rewind"), so the drawn
+    // control stays put under the pointer, which mouse reporting (waited
+    // for in `rewound_session`) has been on for since before the rewind
+    // (`docs/testing/screens.md`, "Screens").
     // A click opens it and a second click closes it.
     let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
     run.wait_screen(clicked, "the opened summary", |screen| {
@@ -2307,12 +2323,19 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
         // settled: wait_screen returned the frame it matched.
         reopened.contents
     );
+    // The resumed session only replays its log and runs nothing, so the
+    // ⟲ line's row is final once drawn; the new process enables mouse
+    // reporting before the click goes out.
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
     let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
     run.wait_screen(clicked, "the reopened summary opened", |screen| {
         shows(screen, REWIND_SUMMARY)
     });
     quit_terminal(run);
-    // Display only: the model was asked twice, once per call.
+    // Display only: the model was asked twice. The turn's reply has no tool
+    // call, so it ends the turn after one step (`docs/loop.md`, "One step"),
+    // and the summary is a turn of its own with one step (`docs/events.md`,
+    // "Rewind"). Opening and closing the summary asks it nothing more.
     assert_eq!(server.requests().len(), 2);
 }
 
