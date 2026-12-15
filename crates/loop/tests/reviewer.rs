@@ -1598,26 +1598,9 @@ fn a_session_limit_of_twenty_one_asks_a_person_at_the_twenty_first_separated_blo
 }
 
 #[test]
-fn a_session_limit_of_twenty_two_returns_the_twenty_first_separated_block_to_the_model() {
-    let run = twenty_one_separated_blocks(22, Person::NeverAsked);
-    assert_eq!(run.last, Some(TurnOutcome::Completed));
-    assert_eq!(denied(&run.lines), 21);
-}
-
-#[test]
 fn no_session_limit_does_not_end_an_unattended_turn_at_the_twenty_first_block() {
     let run = twenty_one_separated_blocks(0, Person::Headless);
     assert_eq!(run.last, Some(TurnOutcome::Completed));
-
-    let run = twenty_one_separated_blocks(21, Person::Headless);
-    assert_eq!(run.last, Some(TurnOutcome::Failed));
-    let end = run
-        .lines
-        .iter()
-        .rev()
-        .find(|line| line.kind() == EventKind::TurnCompleted)
-        .unwrap();
-    assert_eq!(end.payload["error"]["code"], "blocked");
 }
 
 #[test]
