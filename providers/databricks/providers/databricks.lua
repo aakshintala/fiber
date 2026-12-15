@@ -318,7 +318,6 @@ end
 local DEFERRED_CLAUDE = {
   ["claude-fable-5"] = true,
   ["claude-fable-5-1"] = true,
-  ["claude-fable-5-2"] = true,
   ["claude-haiku-4-5"] = true,
   ["claude-haiku-4-5-20251001"] = true,
   ["claude-haiku-5-5"] = true,

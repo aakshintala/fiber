@@ -66,7 +66,6 @@
         "input": 8,
         "output": 40
       },
-      "deferred_tools": true,
       "id": "claude-fable-5-2",
       "input": [
         "text",
@@ -410,7 +409,6 @@
         "web_search"
       ],
       "claude-fable-5-2": [
-        "deferred_tools",
         "web_search"
       ],
       "claude-haiku-4-5": [
