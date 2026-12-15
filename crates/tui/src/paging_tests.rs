@@ -7020,3 +7020,49 @@ fn short_interrupted_reply_remains_visible_without_paging() {
         assert!(shown.contains(&want.to_owned()), "{want:?} in {shown:?}");
     }
 }
+
+/// A failed call's streamed reply goes back at its own
+/// `assistant_message_completed`, after the thinking the call showed
+/// first, not where the call began.
+#[test]
+fn a_failed_calls_streamed_reply_returns_after_its_thinking() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    stream.durable("step_started", None, json!({}));
+    stream.durable("assistant_message_started", Some("a_m1"), json!({}));
+    stream.think("a_m1", "weighing sources");
+    stream.ephemeral(
+        "assistant_message_delta",
+        Some("a_m1"),
+        json!({"text": "Its source\n\n"}),
+    );
+    stream.durable(
+        "assistant_message_completed",
+        Some("a_m1"),
+        json!({"outcome": "failed", "error": {"code": "rate_limited",
+            "message": "slow down", "retry_after_ms": 1}}),
+    );
+    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    assert_eq!(differs(&got, &live), None);
+}
+
+/// An interrupted turn's streamed reply goes back where the turn ends,
+/// after the call its earlier step made, not at the turn's first line.
+#[test]
+fn interrupted_reply_returns_after_the_turns_earlier_calls() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    stream.durable("step_started", None, json!({}));
+    stream.durable("assistant_message_started", Some("a_m1"), json!({}));
+    stream.request("a_m1", 0, "c1", "read_file", "src/lib.rs");
+    stream.complete("c1", false);
+    streaming(&mut stream, "a_m2", "Its source\n\n");
+    stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    assert_eq!(differs(&got, &live), None);
+}

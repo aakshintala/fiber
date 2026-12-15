@@ -299,17 +299,14 @@ impl Turn {
     pub(crate) fn streamed_only(&self) -> Vec<(String, String)> {
         self.entries
             .iter()
-            .filter_map(|entry| match entry {
-                Entry::Reply { action, reply } if !self.parts.contains_key(action) => {
+            .filter_map(|entry| {
+                if let Entry::Reply { action, reply } = entry
+                    && !self.parts.contains_key(action)
+                {
                     Some((action.clone(), reply.text().to_owned()))
+                } else {
+                    None
                 }
-                Entry::Reply { .. }
-                | Entry::Steer(_)
-                | Entry::Group(_)
-                | Entry::Aside(_)
-                | Entry::Band(_)
-                | Entry::Answers(_)
-                | Entry::Message(_) => None,
             })
             .collect()
     }
