@@ -354,8 +354,8 @@ that provider reads, so `fiber login opencode-go` and
 
 At a terminal, `fiber login <provider>` asks which model reviews that
 provider's calls once the credential is stored, listing the provider's
-models with the saved pick preselected, else the package default; Enter
-keeps it. The answer is written to `providers."<name>".reviewer_model`
+recommended models, then `Other… (type to filter)`, with the saved pick
+preselected, else the package default; Enter keeps it. The answer is written to `providers."<name>".reviewer_model`
 in the global file, one pick per provider, so logging in to a second
 provider never overwrites the first. Without a terminal nothing is asked
 and nothing is written. A blank answer keeps a preselected pick and asks
@@ -650,6 +650,13 @@ declares") lists:
   entry, is ignored whole with one `config_invalid` notice naming the key
   ("When Fiber reads configuration"), and the default header is sent. Model
   discovery requests always send the default header.
+- `recommended` is an optional list of 2 to 4 model ids from `models`: the
+  setup model question, the login reviewer question and the model picker
+  list these first, then one `Other… (type to filter)` row that opens the
+  rest (`docs/model-routing.md`, "Recommended models"). Absent or empty, they
+  list every model flat. `cargo xtask models-dev` writes it into a first-party
+  provider's file from the package's table and fails on an id it does not
+  generate.
 - `login` is `browser` for a provider whose `fiber login` runs its
   `credential()` login instead of reading a key. Absent means a key.
 - `credential_label` is for a provider whose `credential()` reads nothing

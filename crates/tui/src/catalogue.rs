@@ -69,6 +69,10 @@ pub struct ModelEntry {
     pub roles: Vec<String>,
     /// Whether vendor discovery found no metadata source for this model.
     pub is_new: bool,
+    /// Whether its provider's data recommends it: the picker shows the
+    /// recommended models first and the rest behind "Other…"
+    /// (`docs/tui.md`, "The model picker").
+    pub recommended: bool,
     /// The model's prices, when its provider data names a cost.
     pub price: Option<Price>,
 }

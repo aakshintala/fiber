@@ -41,6 +41,7 @@ fn a_path_that_cannot_be_canonicalised_is_never_read() {
     fs::write(&planted, "planted-key").unwrap();
     let path = root.path().join("key");
     let provider = ProviderData {
+        recommended: Vec::new(),
         name: "acme".into(),
         credential_from: crate::CredentialFrom::Stored {
             credential: Some(CredentialSource::File(path.clone())),

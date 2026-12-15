@@ -101,7 +101,7 @@ const THINKING_BUDGET_DEFERRED: &str =
 const ANTHROPIC: Package = Package {
     path: "providers/anthropic/providers/anthropic.json",
     source: "anthropic",
-    provider: r#"{"credential":{"env":"ANTHROPIC_API_KEY"},"name":"anthropic","reviewer_model":"claude-sonnet-5-5"}"#,
+    provider: r#"{"credential":{"env":"ANTHROPIC_API_KEY"},"name":"anthropic","recommended":["claude-fable-5-2","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"],"reviewer_model":"claude-sonnet-5-5"}"#,
     protocol: ProtocolRule::Fixed("anthropic-messages"),
     base_url: "https://api.anthropic.com/v1",
     drop_deprecated: true,
@@ -165,7 +165,7 @@ const GOOGLE_SEARCH: &str = r#"{"web_search":"google_search"}"#;
 const GEMINI: Package = Package {
     path: "providers/gemini/providers/gemini.json",
     source: "google",
-    provider: r#"{"credential":{"env":"GEMINI_API_KEY"},"name":"gemini","reviewer_model":"gemini-3.8-flash"}"#,
+    provider: r#"{"credential":{"env":"GEMINI_API_KEY"},"name":"gemini","recommended":["gemini-3.8-flash","gemini-3.1-pro-preview","gemini-3.5-flash-lite"],"reviewer_model":"gemini-3.8-flash"}"#,
     protocol: ProtocolRule::Fixed("google-generative-ai"),
     base_url: "https://generativelanguage.googleapis.com/v1beta",
     drop_deprecated: true,
@@ -229,7 +229,7 @@ const OPENAI_SEARCH_DEFERRED: &str = r#"{"web_search":"web_search","deferred_too
 const OPENAI: Package = Package {
     path: "providers/openai/providers/openai.json",
     source: "openai",
-    provider: r#"{"credential":{"env":"OPENAI_API_KEY"},"name":"openai","reviewer_model":"gpt-6-luna"}"#,
+    provider: r#"{"credential":{"env":"OPENAI_API_KEY"},"name":"openai","recommended":["gpt-6-luna","gpt-6-sol","gpt-6-astra","gpt-6.3-astra"],"reviewer_model":"gpt-6-luna"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://api.openai.com/v1",
     drop_deprecated: true,
@@ -333,7 +333,7 @@ const OPENAI: Package = Package {
 const CODEX: Package = Package {
     path: "providers/codex/providers/codex.json",
     source: "openai",
-    provider: r#"{"headers":{"originator":"fiber"},"login":"browser","name":"codex","reviewer_model":"gpt-6-luna"}"#,
+    provider: r#"{"headers":{"originator":"fiber"},"login":"browser","name":"codex","recommended":["gpt-6-luna","gpt-6-sol","gpt-6-astra","gpt-6.3-astra"],"reviewer_model":"gpt-6-luna"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://chatgpt.com/backend-api/codex",
     drop_deprecated: true,
@@ -369,7 +369,7 @@ const CODEX: Package = Package {
 const MUSE: Package = Package {
     path: "providers/muse/providers/muse.json",
     source: "meta",
-    provider: r#"{"credential":{"env":"META_API_KEY"},"name":"muse","reviewer_model":"muse-spark-1.3"}"#,
+    provider: r#"{"credential":{"env":"META_API_KEY"},"name":"muse","recommended":["muse-spark-1.3","muse-ember-1.1","muse-wonder-1.0"],"reviewer_model":"muse-spark-1.3"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://api.meta.ai/v1",
     drop_deprecated: true,
@@ -418,7 +418,7 @@ const GATEWAY_THINKING_BUDGET: &str =
 const OPENCODE_GO: Package = Package {
     path: "providers/opencode/providers/opencode-go.json",
     source: "opencode-go",
-    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-go"}"#,
+    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-go","recommended":["gpt-6-luna","claude-haiku-5-5","deepseek-v4-pro","glm-5.4"]}"#,
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
@@ -582,7 +582,7 @@ const OPENCODE_GO: Package = Package {
 const OPENCODE_ZEN: Package = Package {
     path: "providers/opencode/providers/opencode-zen.json",
     source: "opencode",
-    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-zen","reviewer_model":"muse-spark-1.3"}"#,
+    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-zen","recommended":["muse-spark-1.3","claude-opus-5-5","gpt-6-luna","gemini-3.8-flash"],"reviewer_model":"muse-spark-1.3"}"#,
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/v1",
     drop_deprecated: true,
@@ -856,7 +856,7 @@ const OPENCODE_ZEN: Package = Package {
 const VERTEX: Package = Package {
     path: "providers/vertex/providers/vertex.json",
     source: "google-vertex",
-    provider: r#"{"credential_label":{"credential_paths":[{"env":"CLOUDSDK_CONFIG","join":"access_tokens.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"application_default_credentials.json","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"credentials.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"legacy_credentials","path":"~/.config/gcloud"}],"default":"the active gcloud configuration, or Application Default Credentials","names":"gcloud configuration"},"name":"vertex","placeholders":{"project":{"env":"GOOGLE_CLOUD_PROJECT"}},"reviewer_model":"gemini-3.8-flash"}"#,
+    provider: r#"{"credential_label":{"credential_paths":[{"env":"CLOUDSDK_CONFIG","join":"access_tokens.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"application_default_credentials.json","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"credentials.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"legacy_credentials","path":"~/.config/gcloud"}],"default":"the active gcloud configuration, or Application Default Credentials","names":"gcloud configuration"},"name":"vertex","placeholders":{"project":{"env":"GOOGLE_CLOUD_PROJECT"}},"recommended":["gemini-3.8-flash","gemini-3.1-pro-preview","gemini-3.5-flash"],"reviewer_model":"gemini-3.8-flash"}"#,
     protocol: ProtocolRule::Fixed("google-generative-ai"),
     base_url: "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google",
     drop_deprecated: true,

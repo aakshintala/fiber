@@ -225,6 +225,9 @@ command that already does that job:
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.
+   Each provider lists its recommended models, then one
+   `Other… (type to filter)` row that opens the full list
+   (`docs/model-routing.md`, "Recommended models").
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless

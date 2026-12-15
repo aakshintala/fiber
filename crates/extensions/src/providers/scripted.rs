@@ -59,6 +59,7 @@ impl Providers {
             .by_name
             .entry(SCRIPTED.to_owned())
             .or_insert_with(|| ProviderData {
+                recommended: Vec::new(),
                 name: SCRIPTED.to_owned(),
                 credential_from: config::CredentialFrom::Stored {
                     credential: None,

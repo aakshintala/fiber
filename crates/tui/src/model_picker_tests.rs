@@ -18,6 +18,7 @@ fn entry(
 ) -> ModelEntry {
     let (provider, id) = reference.split_once('/').unwrap();
     ModelEntry {
+        recommended: false,
         reference: reference.to_owned(),
         provider: provider.to_owned(),
         id: id.to_owned(),

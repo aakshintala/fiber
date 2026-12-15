@@ -310,6 +310,7 @@ fn entries(providers: &Providers, config: &Config) -> Vec<tui::ModelEntry> {
                     .and_then(|(value, _)| value.as_str().map(str::to_owned)),
                 roles: cli::roles_of(config, &reference),
                 is_new: model.is_new,
+                recommended: data.recommended.contains(&model.id),
                 price: price(model.cost.as_ref()),
             });
         }

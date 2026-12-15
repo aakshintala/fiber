@@ -221,6 +221,10 @@ impl App {
                 super::Effect::None
             }
             Spot::Cell(row, cell) => {
+                if self.model_picker.other_click(row) {
+                    self.keep_model_picker_top(false);
+                    return super::Effect::None;
+                }
                 if let Some(provider) = self.model_picker.install_click(row, cell) {
                     return self.start_install(provider);
                 }
@@ -1069,6 +1073,11 @@ impl App {
                 // approval.
                 if let Some(provider) = self.model_picker.install_target() {
                     return Some(self.start_install(provider));
+                }
+                // A focused "Other…" line opens its provider's full list.
+                if self.model_picker.open_focused_other() {
+                    self.keep_model_picker_top(false);
+                    return Some(super::Effect::None);
                 }
                 // Login-capable logged-out providers reuse the swapped
                 // `/login` view; a credential-label row stays focused.
