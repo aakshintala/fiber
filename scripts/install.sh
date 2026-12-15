@@ -185,9 +185,12 @@ elif [ "$channel" = nightly ]; then
   # The strip is escape-aware, so an escaped quote in a body never ends a
   # string early and its braces never count.
   # A nonempty GITHUB_TOKEN raises the API limit; only this request carries
-  # it, and never the `--base-url` list, which is not GitHub.
+  # it, and never the `--base-url` list, which is not GitHub. The header goes
+  # to curl on stdin (`-H @-`) from the `printf` builtin, so the token is in
+  # no process's argv.
   if [ -n "${GITHUB_TOKEN:-}" ] && [ -z "$base_arg" ]; then
-    list=$(curl -fsSL --proto-redir =https -H "Authorization: Bearer $GITHUB_TOKEN" "$list_url") ||
+    list=$(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" |
+      curl -fsSL --proto-redir =https -H @- "$list_url") ||
       fail "the nightly release list could not be downloaded from $list_url."
   else
     list=$(curl -fsSL --proto-redir =https "$list_url") ||
