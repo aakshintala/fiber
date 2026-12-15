@@ -498,3 +498,4 @@ crates/tui/src/app/rewind_tests.rs:3963-3964	fiber-6101	plan	2026-12-15T00:07:40
 crates/tui/src/app/rewind_tests.rs:3984-3985	fiber-6101	plan	2026-12-15T00:07:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
 crates/tui/src/app/rewind_tests.rs:3989-3990	fiber-6101	plan	2026-12-15T00:07:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
 crates/tui/src/app/rewind_tests.rs:4207-4208	fiber-6101	plan	2026-12-15T00:07:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6101-rewind-point-on-enter	
+providers/databricks/thinking-overlay.json	fiber-6197	grant	2026-12-15T00:09:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6197-thinking-levels	
