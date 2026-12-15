@@ -837,6 +837,10 @@ The `nightly-update-check` job in `.github/workflows/release.yml` proves the
 nightly a person on the previous nightly installs: it carries the same publish
 gate as the nightly build, installs the previous nightly into a fresh home,
 updates to the new nightly, and fails the run on the update's own failure.
+A job-local fixture serves the nightly release list and tag commit; release
+assets still redirect to their published GitHub URLs. This keeps the
+check off the shared GitHub API quota instead of waiting and retrying after a
+rate limit.
 The previous nightly comes from the job's own tags: the just-published version
 picks its predecessor through `cargo xtask nightly-pair`, and an empty listing
 fails the lookup instead of reading as a skip. Fewer than two nightlies fail

@@ -314,6 +314,7 @@ fn rewound_child_fork_inherits_thinking_and_credential() {
         None,
         Continuation::Fork {
             parent: Some(parent),
+            name: None,
         },
         vec![Scripted::text("fork-done")],
     );
@@ -2868,13 +2869,14 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
         &support::kinds(&b_lines),
         ("session_started", "session_named"),
         fakes::event_kinds::Relation::After,
-        "The new session's first lines after `session_started` include the parent's latest `session_named`, unchanged, when there is one. (`docs/events.md`, \"Rewind\")",
+        "The child's first lines after `session_started` include the source name with a provisional `fork of ` prefix when there is one.",
     );
     let named = b_lines
         .iter()
         .find(|line| line.kind() == EventKind::SessionNamed)
         .unwrap();
-    assert_eq!(named.payload["name"], json!("fork-name"));
+    assert_eq!(named.payload["name"], json!("fork of fork-name"));
+    assert_eq!(named.payload["by"], json!("fork"));
     assert!(
         b_lines.iter().all(|line| line.kind() != EventKind::Rewound),
         "the child holds no line from after the point"

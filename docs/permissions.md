@@ -635,7 +635,13 @@ extension declares"), else no reviewer. The provider setting and the package
 default are local IDs, prefixed once with the session provider. When no
 source names one, every reviewed call escalates as `reviewer_failed` with the
 error `no_model`, and a `notice` with code `no_model` says to set
-`reviewer.model`. There is no automatic fallback to the session's own model. A provider or
+`reviewer.model`. When a source names a model that cannot be used, such as a
+provider that lacks it or a model that declares no context window, the call
+still escalates as `reviewer_failed` with the error `no_model`, and the
+`notice` carries the same code. Its message names the model and the reason:
+"The reviewer model <ref> could not be used: <reason>". Fiber does not fall
+back to a lower source: a named model that is wrong is for the person to fix.
+There is no automatic fallback to the session's own model. A provider or
 package default that resolves to the session's own model selects no reviewer.
 Only an explicit `reviewer.model` may name the session's own model.
 

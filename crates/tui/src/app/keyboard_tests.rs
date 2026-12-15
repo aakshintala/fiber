@@ -2093,6 +2093,41 @@ fn ctrl_c_twice_quits_through_the_clear_question_on_a_stroke() {
 }
 
 #[test]
+fn ctrl_c_inside_quit_overlay_key_event_arms_then_quits() {
+    let mut app = hub_attached();
+    app.set_size(80, 24);
+    turn_starts(&mut app);
+    assert_eq!(app.quit(), Effect::None);
+    let opened = screen(&app);
+    assert!(opened.contains("1 session working"), "{opened}");
+
+    let at = now();
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    let armed = screen(&app);
+    assert!(armed.contains("1 session working"), "{armed}");
+    assert!(armed.contains("Press Ctrl+C again to quit"), "{armed}");
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_inside_quit_overlay_physical_stroke_arms_then_quits() {
+    let mut app = hub_attached();
+    app.set_size(80, 24);
+    turn_starts(&mut app);
+    assert_eq!(app.quit(), Effect::None);
+    let opened = screen(&app);
+    assert!(opened.contains("1 session working"), "{opened}");
+
+    let ctrl_c = Stroke::parse("ctrl+c").unwrap();
+    let at = now();
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    let armed = screen(&app);
+    assert!(armed.contains("1 session working"), "{armed}");
+    assert!(armed.contains("Press Ctrl+C again to quit"), "{armed}");
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+}
+
+#[test]
 fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
     let canned = Keyed::canned();
     canned.run_handled.set(true);

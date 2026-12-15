@@ -80,6 +80,7 @@ struct RunOptions {
 pub fn extension_test(
     path: Option<&Path>,
     fiber: Result<PathBuf, String>,
+    fiber_version: &str,
     clock: Arc<dyn Clock>,
 ) -> i32 {
     let fiber = match fiber {
@@ -99,6 +100,7 @@ pub fn extension_test(
     extension_test_with(
         path,
         &fiber,
+        fiber_version,
         &options,
         &mut io::stdout().lock(),
         &mut io::stderr().lock(),
@@ -108,6 +110,7 @@ pub fn extension_test(
 fn extension_test_with(
     path: Option<&Path>,
     fiber: &Path,
+    fiber_version: &str,
     options: &RunOptions,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -136,7 +139,7 @@ fn extension_test_with(
             return 2;
         }
     };
-    if let Err(code) = check_credential_declarations(&package, options, err) {
+    if let Err(code) = check_credential_declarations(&package, fiber_version, options, err) {
         return code;
     }
     let cases = match discover_cases(&package) {
@@ -155,7 +158,14 @@ fn extension_test_with(
     let mut failed = 0;
     for case in cases {
         let fallback_name = case_name(&case);
-        match run_case(&package, &case, &fallback_name, fiber, options) {
+        match run_case(
+            &package,
+            &case,
+            &fallback_name,
+            fiber,
+            fiber_version,
+            options,
+        ) {
             CaseOutcome::Passed { name } => {
                 passed += 1;
                 write_line(out, &format!("ok {name}")).unwrap_or(());
@@ -223,6 +233,7 @@ fn run_case(
     case: &Path,
     fallback_name: &str,
     fiber: &Path,
+    fiber_version: &str,
     options: &RunOptions,
 ) -> CaseOutcome {
     let outcome = |reason: String| CaseOutcome::failed(fallback_name, reason);
@@ -239,7 +250,7 @@ fn run_case(
         {
             return outcome(format!("temporary case files: {error}"));
         }
-        if let Err(error) = install_package(&home, package, options) {
+        if let Err(error) = install_package(&home, package, fiber_version, options) {
             return outcome(error);
         }
         let stdout = directory.path.join("o");
@@ -294,11 +305,16 @@ fn run_case(
     result
 }
 
-fn install_package(home: &Path, package: &Path, options: &RunOptions) -> Result<(), String> {
+fn install_package(
+    home: &Path,
+    package: &Path,
+    fiber_version: &str,
+    options: &RunOptions,
+) -> Result<(), String> {
     extensions::plan(
         home,
         &Request::Path(package.to_path_buf()),
-        env!("CARGO_PKG_VERSION"),
+        fiber_version,
         &Origin::github(),
         options.clock.as_ref(),
     )
@@ -317,6 +333,7 @@ fn install_package(home: &Path, package: &Path, options: &RunOptions) -> Result<
 /// returns the exit code.
 fn check_credential_declarations(
     package: &Path,
+    fiber_version: &str,
     options: &RunOptions,
     err: &mut dyn Write,
 ) -> Result<(), i32> {
@@ -345,7 +362,7 @@ fn check_credential_declarations(
     if let Err(error) = ::support::private_fs::create_private_dir(&home) {
         return fail(&[format!("temporary provider check files: {error}")]);
     }
-    if let Err(error) = install_package(&home, package, options) {
+    if let Err(error) = install_package(&home, package, fiber_version, options) {
         return fail(&[error]);
     }
     let dir = config::extensions_dir(&home).join(config::dir_name(&manifest.name));
