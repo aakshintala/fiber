@@ -49,11 +49,11 @@ pub(crate) fn tokens(n: u64) -> String {
 /// significant digits, with a carry at one cent shown as `$0.010`.
 pub(crate) fn money(dollars: f64) -> String {
     if dollars > 0.0 && dollars < 0.01 {
-        let exponent = dollars.log10().floor().clamp(-324.0, -3.0);
+        let exponent = dollars.log10().floor().max(-324.0);
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "the clamped exponent keeps precision between 4 and 325"
+            reason = "the lower bound keeps precision between 4 and 325"
         )]
         let mut precision = (1.0 - exponent) as usize;
         // Split the scale so subnormal inputs do not overflow before scaling.

@@ -238,6 +238,13 @@ fn money_formats_the_smallest_subnormal_with_two_significant_digits() {
 }
 
 #[test]
+fn money_carries_at_a_high_precision_rounding_boundary() {
+    let formatted = money(9.95e-309);
+    assert_eq!(formatted.len(), 312);
+    assert!(formatted.ends_with("010"));
+}
+
+#[test]
 fn spend_against_a_budget_reads_billed_cost_and_unknown() {
     // A set budget draws billed spend against it, `$0.00` included; a
     // still-null cost reads "unknown" (`docs/loop.md`, "Spending
