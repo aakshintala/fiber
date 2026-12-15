@@ -203,7 +203,7 @@ impl Rewind {
     }
 
     /// Whether the chosen point is the attached session's end of log.
-    pub(super) fn selected_at_end(&self) -> bool {
+    fn selected_at_end(&self) -> bool {
         self.cursor.point().is_some_and(|(session, seq)| {
             self.fold.bound_kind(&session, seq) == Some(fold::BoundKind::AtEnd)
         })
