@@ -56,6 +56,18 @@ fn person_git_snapshots_round_trip_on_messages_steers_and_interaction_answers() 
 }
 
 #[test]
+fn session_named_serializes_fork_provenance() {
+    let named = SessionNamed {
+        name: Some("fork of root".to_owned()),
+        by: NamedBy::Fork,
+    };
+    assert_eq!(
+        serde_json::to_value(named).unwrap(),
+        json!({"name": "fork of root", "by": "fork"})
+    );
+}
+
+#[test]
 fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() {
     let quota: QuotaInfo = serde_json::from_value(json!({
         "provider": "codex",

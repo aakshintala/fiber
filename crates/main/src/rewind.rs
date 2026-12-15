@@ -158,6 +158,7 @@ pub(crate) fn session_forked(
             ),
         ));
     }
+    let name = r#loop::Rewound::effective_name(from_dir.path(), from.seq, from_dir.path());
     let worktree = folded.worktree.clone();
     // The fork runs in the inherited worktree it did not create: it
     // shares the worktree's lock file for its life, so a recreation or
@@ -233,7 +234,7 @@ pub(crate) fn session_forked(
             factory: Some(crate::builtin::tool_search_factory()),
             from,
             worktree,
-            how: r#loop::Continuation::Fork { parent },
+            how: r#loop::Continuation::Fork { parent, name },
         }),
         context.reads,
         false,
@@ -397,10 +398,9 @@ pub(crate) fn session_rewound(
         },
         None => None,
     };
-    // Prefer the point session's name at the fork point; when it has none,
-    // carry the rewound session's latest name with its history.
-    let name =
-        r#loop::name_at_point(&dir, point.seq).or_else(|| r#loop::latest_name(old_dir.path()));
+    // Prefer the selected-point name; otherwise use the continuation's
+    // latest non-null name or cleaned first-prompt fallback.
+    let name = r#loop::Rewound::effective_name(&dir, point.seq, old_dir.path());
     match super::session_command::run_new(
         new,
         Vec::new(),
@@ -507,8 +507,8 @@ fn session_moved(
     if let Err(e) = r#loop::forked(old_dir.path(), moved.seq) {
         return ask_failed(failed(e.code(), e));
     }
-    // The name is the moved session's, as a rewind keeps the rewound one.
-    let name = r#loop::latest_name(old_dir.path());
+    // Use the moved session's effective name, including its cleaned first prompt.
+    let name = r#loop::Rewound::effective_name(old_dir.path(), moved.seq, old_dir.path());
     match super::session_command::run_new(
         new,
         Vec::new(),

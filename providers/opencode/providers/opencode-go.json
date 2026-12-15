@@ -1027,5 +1027,11 @@
     },
     "source": "opencode-go"
   },
-  "name": "opencode-go"
+  "name": "opencode-go",
+  "recommended": [
+    "gpt-6-luna",
+    "claude-haiku-5-5",
+    "deepseek-v4-pro",
+    "glm-5.4"
+  ]
 }

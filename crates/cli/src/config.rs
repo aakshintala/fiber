@@ -89,6 +89,17 @@ fn run_get(
         write_line(out, &notes)?;
         return Ok(());
     }
+    if key == "hubs" {
+        let value =
+            config::get_global(home, key)?.unwrap_or_else(|| Value::Object(Default::default()));
+        let text = serde_json::to_string(&value).map_err(|source| CliError::ConfigValue {
+            key: key.to_owned(),
+            source,
+        })?;
+        let source = config::Source::Global(config::global_config_file(home));
+        write_line(out, &format!("{text} from {source}"))?;
+        return Ok(());
+    }
     match config.get(key, None) {
         Some((value, source)) => {
             let text = serde_json::to_string(&value).map_err(|source| CliError::ConfigValue {
@@ -193,6 +204,14 @@ fn run_set(
     config::refuse_overlapping_repository(home, workspace, layer)?;
     let (_, project) = project_of(home, workspace)?;
     let parsed = serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.into()));
+    let _hub_default_lock = if layer == Layer::Global && key == "hub.default" {
+        parsed
+            .as_str()
+            .map(|name| lock_declared_hub(home, name))
+            .transpose()?
+    } else {
+        None
+    };
     let mut notices = Vec::new();
     if key == "model"
         && let Some(typed) = parsed.as_str()
@@ -229,6 +248,23 @@ fn run_set(
     let file = config::set(home, workspace, &project, layer, key, parsed)?;
     print_notices(err, &notices);
     Ok(file)
+}
+
+fn lock_declared_hub(home: &Path, name: &str) -> Result<config::CredentialLock, CliError> {
+    doors::hub::check_name(name).map_err(CliError::Hub)?;
+    // Serialize default changes with removal of this named hub.
+    let lock = config::CredentialFile::new(home, "hubs", name)?
+        .try_lock()?
+        .ok_or_else(|| CliError::HubListLocked {
+            name: name.to_owned(),
+        })?;
+    let exists = config::get_global(home, "hubs")?.is_some_and(|hubs| hubs.get(name).is_some());
+    if !exists {
+        return Err(CliError::HubNotFound {
+            name: name.to_owned(),
+        });
+    }
+    Ok(lock)
 }
 
 /// `fiber config set` for another front end, such as the terminal's

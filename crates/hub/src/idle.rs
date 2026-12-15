@@ -1,6 +1,10 @@
 //! Idle exit and signal shutdown: the accept loop, the wait while no
 //! client is connected, and stopping on the first SIGTERM, SIGINT or SIGHUP.
 //!
+//! The lock holder alone enters this loop. An on-demand contender exits
+//! successfully in `serve` before it can touch the owner's listener or idle
+//! timer.
+//!
 //! The hub counts open client connections. When the count reaches 0, at
 //! start or on a departure, it records the instant; while the count stays 0
 //! it waits on the injected clock until that instant plus `idle_exit`, and

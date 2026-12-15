@@ -24,7 +24,18 @@ pub(crate) fn run(command: cli::HubCommands, process: &crate::startup::Process) 
         cli::HubCommands::Remove { name } => ::cli::hub_remove(&name),
         cli::HubCommands::Install { port } => ::cli::hub_install(port, clock),
         cli::HubCommands::Uninstall => ::cli::hub_uninstall(clock),
-        cli::HubCommands::Status { json } => ::cli::hub_status(json, clock),
+        cli::HubCommands::Status { hub, json } => status(
+            hub.as_deref(),
+            json,
+            |name, json| {
+                client_command(Some(name), &process.exe, clock, |connect| {
+                    let mut stdout = std::io::stdout().lock();
+                    let mut stderr = std::io::stderr().lock();
+                    ::cli::hub_status_selected(connect, json, clock, &mut stdout, &mut stderr)
+                })
+            },
+            |json| ::cli::hub_status(json, clock),
+        ),
         cli::HubCommands::Refresh { hub } => client_command(
             hub.as_deref(),
             &process.exe,
@@ -63,6 +74,18 @@ pub(crate) fn run(command: cli::HubCommands, process: &crate::startup::Process) 
                 hub::Mode::OnDemand
             },
         ),
+    }
+}
+
+fn status(
+    named: Option<&str>,
+    json: bool,
+    selected: impl FnOnce(&str, bool) -> i32,
+    local: impl FnOnce(bool) -> i32,
+) -> i32 {
+    match named {
+        Some(name) => selected(name, json),
+        None => local(json),
     }
 }
 

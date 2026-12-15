@@ -12,7 +12,9 @@ use contract::clock::Clock;
 use crate::Error;
 use crate::git::Origin;
 use crate::install::{Scratch, io, remove, remove_stale_dirs, unique_name};
-use crate::manage::{Adopted, Plan, plan_updates};
+use crate::manage::{
+    AdoptRecord, Adopted, ArchiveMember, ArchiveUpdate, Plan, plan_extension_update, plan_updates,
+};
 use crate::prepare::{Observe, prepare_binary};
 use crate::release::{
     DOCS, EXTENSIONS, Release, fetch_tag_commit_observed, fetch_verified_observed, layout,
@@ -159,13 +161,7 @@ impl<'c> StagedUpdate<'c> {
         if let Some(staged) = &staged_binary {
             self.staged_binaries.push(staged.clone());
         }
-        self.plan.commit_prepared()?;
-        // A newly named member commits under its short, so the slugged
-        // directory an older install used is stale. A stale directory
-        // that cannot be removed fails the commit, so success leaves one
-        // directory.
-        remove_stale_dirs(&self.home, &self.adopted)?;
-        self.plan.unlock();
+        commit_extensions(&mut self.plan, &self.home, &self.adopted)?;
         if let Some(fresh) = &self.docs_fresh {
             swap_docs_in(&self.home, fresh)?;
         }
@@ -185,6 +181,69 @@ impl Drop for StagedUpdate<'_> {
             fs::remove_file(staged).unwrap_or(());
         }
     }
+}
+
+/// The staged `fiber extension update`: extension members only, with no
+/// Fiber binary or docs archive. Dropping the stage installs nothing and
+/// removes the unpacked release and prepared members.
+pub struct StagedExtensionsUpdate<'c> {
+    plan: Plan<'c>,
+    _scratch: Scratch,
+    home: PathBuf,
+    adopted: Vec<(String, String)>,
+}
+
+impl<'c> StagedExtensionsUpdate<'c> {
+    /// The extensions the commit will put in place.
+    pub fn plan(&self) -> &Plan<'c> {
+        &self.plan
+    }
+
+    /// Puts the prepared extensions in place and returns their names.
+    pub fn commit(mut self) -> Result<Vec<String>, Error> {
+        commit_extensions(&mut self.plan, &self.home, &self.adopted)
+    }
+}
+
+fn stage_archive_members(
+    scratch: &Scratch,
+    release: &Release,
+    fiber_version: &str,
+    observe: &Observe<'_>,
+) -> Result<Vec<ArchiveMember>, Error> {
+    let archive = fetch_verified_observed(release, EXTENSIONS, observe)?;
+    let directory = scratch.path().join("extensions");
+    fs::create_dir(&directory).map_err(io(&directory))?;
+    unpack_release_archive(&archive, &directory, EXTENSIONS)?;
+    Ok(layout(&directory, fiber_version)?
+        .into_iter()
+        .map(|(short, name)| ArchiveMember {
+            source: directory.join(&short),
+            short,
+            name,
+        })
+        .collect())
+}
+
+fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Error> {
+    for item in plan.items() {
+        prepare_binary(item.staged(), &item.manifest, observe)?;
+    }
+    Ok(())
+}
+
+fn commit_extensions(
+    plan: &mut Plan<'_>,
+    home: &Path,
+    adopted: &[(String, String)],
+) -> Result<Vec<String>, Error> {
+    let names = plan.commit_prepared()?;
+    // A newly named member commits under its short, so the slugged
+    // directory an older install used is stale. A stale directory that
+    // cannot be removed fails the commit, so success leaves one directory.
+    remove_stale_dirs(home, adopted)?;
+    plan.unlock();
+    Ok(names)
 }
 
 /// Fetches and checks the release's binary, docs and first-party
@@ -278,13 +337,9 @@ pub fn stage_update_observed<'c>(
             });
         }
     };
-    let extensions_archive = fetch_verified_observed(&archives, EXTENSIONS, observe)?;
-    let extensions_dir = scratch.path().join("extensions");
-    fs::create_dir(&extensions_dir).map_err(io(&extensions_dir))?;
-    unpack_release_archive(&extensions_archive, &extensions_dir, EXTENSIONS)?;
-    let members = layout(&extensions_dir, &compat(&release.version))?;
+    let members = stage_archive_members(&scratch, &archives, &compat(&release.version), observe)?;
     let tag = format!("v{}", release.version);
-    let skip: BTreeSet<String> = members.iter().map(|(_, name)| name.clone()).collect();
+    let skip: BTreeSet<String> = members.iter().map(|member| member.name.clone()).collect();
     let mut adopted = Vec::new();
     let plan = plan_updates(
         home,
@@ -295,31 +350,32 @@ pub fn stage_update_observed<'c>(
         |plan, installed| {
             let archive_installed: Vec<_> = members
                 .iter()
-                .filter_map(|(short, name)| {
+                .filter_map(|archive_member| {
                     installed
                         .iter()
-                        .find(|member| member.name == *name)
-                        .map(|member| (short, name, member))
+                        .find(|member| member.name == archive_member.name)
+                        .map(|member| (archive_member, member))
                 })
                 .collect();
             if archive_installed.is_empty() {
                 return Ok(());
             }
             let commit = fetch_tag_commit_observed(&release.api, &tag, observe)?;
-            for (short, name, member) in archive_installed {
+            for (archive_member, installed_member) in archive_installed {
                 plan.adopt(
                     home,
                     &compat(&release.version),
                     &Adopted {
-                        installed: member,
-                        short,
+                        installed: installed_member,
+                        short: &archive_member.short,
                         version: &release.version,
                         commit: &commit,
-                        source: &extensions_dir.join(short),
+                        source: &archive_member.source,
+                        record: AdoptRecord::Preserve,
                     },
                     installed,
                 )?;
-                adopted.push((short.clone(), name.clone()));
+                adopted.push((archive_member.short.clone(), archive_member.name.clone()));
             }
             Ok(())
         },
@@ -335,9 +391,7 @@ pub fn stage_update_observed<'c>(
         .transpose()?;
     // Only the member binaries pre-stage, before the person's approval:
     // each member's install step runs once after approval, at the commit.
-    for item in plan.items() {
-        prepare_binary(item.staged(), &item.manifest, observe)?;
-    }
+    prepare_extensions(&plan, observe)?;
     Ok(StagedUpdate {
         plan,
         _scratch: scratch,
@@ -353,6 +407,58 @@ pub fn stage_update_observed<'c>(
             .and_then(Path::parent)
             .map(Path::to_path_buf),
         staged_binaries: Vec::new(),
+    })
+}
+
+/// Stages installed extensions from the selected release's extensions
+/// archive. A named root and only dependencies that need archived members
+/// are staged; without a name, every installed extension is updated. This
+/// path never fetches or replaces Fiber's binary or docs.
+pub fn stage_extensions_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    name: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedExtensionsUpdate<'c>, Error> {
+    let scratch = Scratch::in_fetch_dir(home, "fiber-update")?;
+    let archives = Release {
+        base: release.base.clone(),
+        version: release.version.clone(),
+        commit: String::new(),
+    };
+    let compatible = compat(&release.version);
+    let members = stage_archive_members(&scratch, &archives, &compatible, observe)?;
+    let tag = format!("v{}", release.version);
+    let commit = fetch_tag_commit_observed(&release.api, &tag, observe)?;
+    let plan = plan_extension_update(
+        home,
+        &compatible,
+        origin,
+        clock,
+        ArchiveUpdate {
+            members: &members,
+            release_version: &release.version,
+            release_commit: &commit,
+            name,
+        },
+    )?;
+    prepare_extensions(&plan, observe)?;
+    let adopted = plan
+        .items()
+        .filter_map(|item| {
+            members
+                .iter()
+                .find(|member| member.name == item.name)
+                .map(|member| (member.short.clone(), member.name.clone()))
+        })
+        .collect();
+    Ok(StagedExtensionsUpdate {
+        plan,
+        _scratch: scratch,
+        home: home.into(),
+        adopted,
     })
 }
 

@@ -110,23 +110,22 @@ impl Cursor {
         self.expanded.clone()
     }
 
-    /// Selects a turn's row, with the point on its first boundary.
-    pub(super) fn select_turn(
-        &mut self,
-        key: Option<(SessionId, u64)>,
-        point: Option<(SessionId, u64)>,
-    ) {
-        self.selected = match key.clone() {
+    /// Focuses a turn's row without changing the chosen point.
+    pub(super) fn select_turn(&mut self, key: Option<(SessionId, u64)>) {
+        self.selected = match key {
             Some((session, start)) => Sel::Turn(session, start),
             None => Sel::Check,
         };
-        self.point = key.and(point);
     }
 
-    /// Selects a boundary's row, with the point on it.
-    pub(super) fn select_bound(&mut self, turn: (SessionId, u64), point: (SessionId, u64)) {
-        self.selected = Sel::Bound(turn.0, turn.1, point.1);
-        self.point = Some(point);
+    /// Focuses a boundary's row without changing the chosen point.
+    pub(super) fn select_bound(&mut self, turn: (SessionId, u64), boundary: (SessionId, u64)) {
+        self.selected = Sel::Bound(turn.0, turn.1, boundary.1);
+    }
+
+    /// Sets the chosen point independently of cursor focus.
+    pub(super) fn choose_point(&mut self, point: Option<(SessionId, u64)>) {
+        self.point = point;
     }
 
     /// Selects a chrome row: the checkbox, the button, or a refusal's
@@ -158,10 +157,9 @@ impl Cursor {
             })
     }
 
-    /// Anchors the cursor and the point on rows that still exist: the
-    /// expansion keeps its turn, the cursor keeps its row's identity,
-    /// and the point follows content rows. A missing anchor takes the
-    /// default; the first fold always does. Returns the selected row.
+    /// Keeps the open turn and focused row when they still exist. The
+    /// chosen point stays fixed while focus moves; a missing point takes
+    /// the default.
     pub(super) fn sync_selection(
         &mut self,
         turns: &[TurnRow],
@@ -319,6 +317,9 @@ pub(super) fn render(
     list: List,
 ) -> Frame {
     let turns = fold.turns();
+    let at_end = cursor
+        .point()
+        .is_some_and(|(session, seq)| fold.bound_kind(&session, seq) == Some(BoundKind::AtEnd));
     let show_choices = send.choices_shown();
     let mut rows = Vec::new();
     for vis in cursor.visible(turns, show_choices) {
@@ -348,18 +349,27 @@ pub(super) fn render(
                 rows.push(vec![(label, None, Ink::Plain)]);
             }
             Vis::Check => {
-                let mark = if send.summarise() { "[x]" } else { "[ ]" };
+                let mark = if !at_end && send.summarise() {
+                    "[x]"
+                } else {
+                    "[ ]"
+                };
                 let at = rows.len();
+                let ink = if at_end {
+                    Ink::Muted
+                } else {
+                    Ink::Bold(Role::Accent)
+                };
                 rows.push(vec![
                     (
                         mark.to_string(),
-                        Some(Spot::Cell(at, 0)),
-                        Ink::Bold(Role::Accent),
+                        (!at_end).then_some(Spot::Cell(at, 0)),
+                        ink,
                     ),
                     (
                         " Summarise the path after the point".to_owned(),
                         None,
-                        Ink::Plain,
+                        if at_end { Ink::Muted } else { Ink::Plain },
                     ),
                 ]);
             }
@@ -460,6 +470,14 @@ fn bound_label(bound: &Boundary) -> String {
                 "  end of turn".to_owned()
             } else {
                 format!("  end of turn · {first}")
+            }
+        }
+        BoundKind::AtEnd => {
+            let first = bound.summary.split('\n').next().unwrap_or_default().trim();
+            if first.is_empty() {
+                "  end of log".to_owned()
+            } else {
+                format!("  end of log · {first}")
             }
         }
     }

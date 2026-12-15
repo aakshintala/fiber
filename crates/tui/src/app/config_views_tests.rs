@@ -1146,6 +1146,7 @@ fn usage_of(input: u64) -> Line {
 fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry {
     let (provider, id) = reference.split_once('/').unwrap();
     crate::catalogue::ModelEntry {
+        recommended: false,
         reference: reference.to_owned(),
         provider: provider.to_owned(),
         id: id.to_owned(),

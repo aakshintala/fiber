@@ -9,11 +9,11 @@ expression: shot(&app)
       start of turn
       after input
       after step 1 · did things
-      end of turn
     before: 1 job finished
 
     [ ] Summarise the path after the point
     Rewind
+
 
 
 

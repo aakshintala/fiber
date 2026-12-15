@@ -215,6 +215,11 @@ pub struct ProviderData {
     /// extension declares").
     #[serde(default)]
     pub reviewer_model: Option<String>,
+    /// The model ids setup, the login reviewer prompt and the model picker
+    /// list first, in this order; absent or empty means no split
+    /// (`docs/model-routing.md`, "What a provider extension declares").
+    #[serde(default)]
+    pub recommended: Vec<String>,
 }
 
 /// Where a provider's credential comes from (`docs/configuration.md`, "A

@@ -591,7 +591,16 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.1 Terra",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "medium",
+      "thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -621,7 +630,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Astra",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -651,7 +668,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Astra Healthcare",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -681,7 +706,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Sol",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -711,7 +744,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Sol Healthcare",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -741,7 +782,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.3 Astra",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -838,5 +887,11 @@
     "source": "openai"
   },
   "name": "openai",
+  "recommended": [
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.3-astra"
+  ],
   "reviewer_model": "gpt-6-luna"
 }

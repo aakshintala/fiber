@@ -31,6 +31,24 @@ pub fn loaded_text(names: &[String]) -> String {
         .replace("{names}", &names.join(", "))
 }
 
+/// The label of the row a model chooser puts after the recommended rows: it
+/// opens the full list, which typing filters (`docs/model-routing.md`,
+/// "Recommended models").
+pub const OTHER_ROW: &str = "Other… (type to filter)";
+
+/// Splits `items`, each side in the order given, into the recommended ones
+/// and the rest, the order every chooser shows them in: recommended rows
+/// first, then the "Other…" list. `None` when either side is empty, so a
+/// provider that recommends nothing, or recommends every model, gets one
+/// flat list and no "Other…" row.
+pub fn split_recommended<T>(
+    items: Vec<T>,
+    recommended: impl Fn(&T) -> bool,
+) -> Option<(Vec<T>, Vec<T>)> {
+    let (recommended, other): (Vec<T>, Vec<T>) = items.into_iter().partition(recommended);
+    (!recommended.is_empty() && !other.is_empty()).then_some((recommended, other))
+}
+
 /// The stored images and PDFs a request sends, as the loop resolved them:
 /// each path a conversation names, exactly as the conversation holds it,
 /// mapped to the stored file's bytes as standard base64. A path the loop

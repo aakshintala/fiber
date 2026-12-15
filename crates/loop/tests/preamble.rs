@@ -951,7 +951,10 @@ fn a_forked_child_keeps_reasoning_with_its_inherited_preamble() {
                 project: None,
             },
             worktree: None,
-            how: Continuation::Fork { parent: None },
+            how: Continuation::Fork {
+                parent: None,
+                name: None,
+            },
             factory: None,
         },
     )

@@ -22,6 +22,7 @@ use rustix::io::Errno;
 use serde_json::Value;
 
 use super::installed;
+use crate::setup::{Answer, ModelList};
 
 /// The reviewer choice for one provider: its models as local IDs, in the
 /// provider's order, never padded with a stale saved ID, with the saved or
@@ -32,6 +33,10 @@ use super::installed;
 pub struct ReviewerModels {
     /// The provider's model IDs, in its order.
     pub models: Vec<String>,
+    /// The IDs its data recommends: the prompt lists these first, then
+    /// `Other…`, which opens the rest (`docs/model-routing.md`,
+    /// "Recommended models"). Empty lists every model flat.
+    pub recommended: Vec<String>,
     /// The saved pick, else the package default, kept even when the list
     /// does not name it.
     pub selected: Option<String>,
@@ -146,6 +151,7 @@ pub fn reviewer_models(
         // stands, with no notice.
         return Ok(ReviewerModels {
             models: fallback,
+            recommended: data.recommended,
             selected,
             notices: Vec::new(),
         });
@@ -171,6 +177,7 @@ pub fn reviewer_models(
         Err(_) => {
             return Ok(ReviewerModels {
                 models: fallback,
+                recommended: data.recommended,
                 selected,
                 notices: vec![redacted(name, &owner)],
             });
@@ -263,8 +270,12 @@ pub fn reviewer_models(
             "`{name}` lists no models; the credential stays, with no reviewer set."
         ));
     }
+    let recommended = temp
+        .get(name)
+        .map_or(data.recommended, |found| found.recommended.clone());
     Ok(ReviewerModels {
         models,
+        recommended,
         selected,
         notices,
     })
@@ -457,19 +468,15 @@ pub(crate) fn prompt_choice(
     if choices.models.is_empty() {
         return Ok(Pick::Cancelled);
     }
+    // The saved or package choice stays a row, recommended or not.
+    let keep = choices.selected.as_deref();
+    let mut list = ModelList::new(
+        vec![choices.models.clone()],
+        |id| choices.recommended.iter().any(|listed| listed == id),
+        keep,
+    );
     writeln!(err, "Reviewer for {name}:")?;
-    for (index, model) in choices.models.iter().enumerate() {
-        let saved = choices
-            .selected
-            .as_deref()
-            .is_some_and(|keep| keep == model);
-        writeln!(
-            err,
-            "  {}) {model}{}",
-            index + 1,
-            if saved { " (saved)" } else { "" }
-        )?;
-    }
+    write!(err, "{}", rows_text(&list, keep))?;
     if let Some(keep) = choices.selected.as_deref()
         && !choices.models.iter().any(|model| model == keep)
     {
@@ -555,10 +562,14 @@ pub(crate) fn prompt_choice(
             }
             continue;
         }
-        if let Some(pick) = parse_pick(answer, choices) {
-            return Ok(Pick::Chosen(pick));
-        }
-        let retry = format!("`{answer}` is not a listed reviewer; choose a number or name.\n");
+        let retry = match list.answer(answer) {
+            Answer::Picked(pick) => return Ok(Pick::Chosen(pick)),
+            // `Other…` or typed text narrowed the rows: show them again.
+            Answer::Listed => rows_text(&list, keep),
+            Answer::Unknown => {
+                format!("`{answer}` is not a listed reviewer; choose a number or name.\n")
+            }
+        };
         let cancelled = if terminal {
             write_all_wait(err, term, retry.as_bytes(), stopped, clock)?
         } else {
@@ -571,14 +582,15 @@ pub(crate) fn prompt_choice(
     }
 }
 
-/// A listed answer: an exact name first, then a 1-based number. Anything
-/// else is `None`: invalid input never becomes a model.
-fn parse_pick(answer: &str, choices: &ReviewerModels) -> Option<String> {
-    if choices.models.iter().any(|model| model == answer) {
-        return Some(answer.to_owned());
-    }
-    let number: usize = answer.parse().ok()?;
-    choices.models.get(number.checked_sub(1)?).cloned()
+/// The prompt's numbered rows, one per line, the saved choice marked.
+fn rows_text(list: &ModelList, saved: Option<&str>) -> String {
+    list.rows()
+        .enumerate()
+        .map(|(index, row)| {
+            let mark = if saved == Some(row) { " (saved)" } else { "" };
+            format!("  {}) {row}{mark}\n", index + 1)
+        })
+        .collect()
 }
 
 #[cfg(test)]

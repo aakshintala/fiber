@@ -62,6 +62,7 @@ impl Rewind {
         let at = self
             .cursor
             .sync_selection(self.fold.turns(), fresh, show_choices);
+        self.sync_summarise_for_point();
         Ok((at, self.row_count()))
     }
 
@@ -81,17 +82,14 @@ impl Rewind {
         self.visible().len()
     }
 
-    /// Moves the cursor onto a visible row and follows content rows
-    /// with the point.
+    /// Moves the cursor onto a visible row without changing the chosen point.
     pub(crate) fn select_at(&mut self, at: usize) {
         let Some(row) = self.visible_row(at) else {
             return;
         };
         match row {
             Vis::Turn(ti) => {
-                let key = self.fold.turn_key(ti);
-                let point = key.clone().and(self.fold.first_point(ti));
-                self.cursor.select_turn(key, point);
+                self.cursor.select_turn(self.fold.turn_key(ti));
             }
             Vis::Bound(ti, bound) => {
                 if let Some((turn, point)) = self.fold.bound_point(ti, bound) {
@@ -104,9 +102,10 @@ impl Rewind {
             Vis::NoSummary => self.cursor.select_simple(Sel::NoSummary),
             Vis::Cancel => self.cursor.select_simple(Sel::Cancel),
         }
+        self.sync_summarise_for_point();
     }
 
-    /// Follows a cursor move onto content rows with the point.
+    /// Follows a cursor move onto a visible row without changing the chosen point.
     pub(crate) fn follow_selection(&mut self, at: usize) {
         let Some(row) = self.visible_row(at) else {
             return;
@@ -114,10 +113,8 @@ impl Rewind {
         match row {
             Vis::Turn(ti) => {
                 if let Some(turn) = self.fold.turns().get(ti) {
-                    self.cursor.select_turn(
-                        Some((turn.session.clone(), turn.start)),
-                        self.fold.first_point(ti),
-                    );
+                    self.cursor
+                        .select_turn(Some((turn.session.clone(), turn.start)));
                 }
             }
             Vis::Bound(ti, bound) => {
@@ -131,6 +128,7 @@ impl Rewind {
             Vis::NoSummary => self.cursor.select_simple(Sel::NoSummary),
             Vis::Cancel => self.cursor.select_simple(Sel::Cancel),
         }
+        self.sync_summarise_for_point();
     }
 
     /// Enter on the cursor's row: what the app does next.
@@ -141,17 +139,19 @@ impl Rewind {
         match row {
             Vis::Turn(ti) => {
                 let key = self.fold.turn_key(ti);
+                self.cursor
+                    .choose_point(key.clone().and(self.fold.first_point(ti)));
                 self.cursor.toggle_expanded(key);
                 EnterAction::Reseat
             }
-            Vis::Bound(..) => {
-                // Enter on a boundary row sends from that point at
-                // once: reaching the Rewind row crosses content rows,
-                // which would move the point.
+            Vis::Bound(ti, bound) => {
+                if let Some((_, point)) = self.fold.bound_point(ti, bound) {
+                    self.cursor.choose_point(Some(point));
+                }
                 EnterAction::Send
             }
             Vis::Check => {
-                self.send.toggle_summarise();
+                self.toggle_summarise();
                 EnterAction::Reseat
             }
             Vis::Action => EnterAction::Send,
@@ -199,6 +199,27 @@ impl Rewind {
         })
     }
 
+    /// Whether the chosen point is the attached session's end of log.
+    fn selected_at_end(&self) -> bool {
+        self.cursor.point().is_some_and(|(session, seq)| {
+            self.fold.bound_kind(&session, seq) == Some(fold::BoundKind::AtEnd)
+        })
+    }
+
+    /// Toggles the summary checkbox when the chosen point supports it.
+    pub(super) fn toggle_summarise(&mut self) {
+        if !self.selected_at_end() {
+            self.send.toggle_summarise();
+        }
+    }
+
+    /// Keeps the disabled end-of-log checkbox off.
+    fn sync_summarise_for_point(&mut self) {
+        if self.selected_at_end() {
+            self.send.set_summarise(false);
+        }
+    }
+
     /// The source values the swapped-view slot reads. The list selection
     /// and scrolling stay terminal-owned.
     pub(in crate::app) fn slot_value(&self, jobs: &[String], flat: bool) -> serde_json::Value {
@@ -220,6 +241,7 @@ impl Rewind {
                                 serde_json::json!({"kind": "after_step", "step": step})
                             }
                             fold::BoundKind::End => serde_json::json!({"kind": "end"}),
+                            fold::BoundKind::AtEnd => serde_json::json!({"kind": "at_end"}),
                         };
                         serde_json::json!({
                             "session": bound.session,
@@ -257,7 +279,7 @@ impl Rewind {
             "turns": turns,
             "jobs": jobs,
             "send": {
-                "summarise": self.send.summarise(),
+                "summarise": self.send.summarise() && !self.selected_at_end(),
                 "choices": self.send.choices_shown(),
                 "action": action,
             },

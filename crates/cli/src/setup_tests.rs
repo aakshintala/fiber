@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use super::{
     Completions, Hub, SetupFlags, ask_line, ask_yes, completions_installed, display_home,
-    display_source, import_offered, model_offers, parse_pick, pick_many, pick_one, provider_offers,
+    display_source, import_offered, model_groups, parse_pick, pick_many, pick_one, provider_offers,
     receipt_completed, run, run_terminal, setup, shell_from_env, skipped_to, startup_line,
     step_completions, step_hub, step_import, step_model, step_providers, write_model,
 };
@@ -83,6 +83,19 @@ impl Setup {
         fs::write(self.home().join("config.json"), value.to_string()).unwrap();
     }
 
+    /// Names `recommended` ids in provider `name`'s data, as the generator does.
+    fn set_recommended(&self, name: &str, recommended: &[&str]) {
+        let path = self
+            .home()
+            .join("extensions")
+            .join(name)
+            .join("providers")
+            .join(format!("{name}.json"));
+        let mut data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        data["recommended"] = json!(recommended);
+        fs::write(path, data.to_string()).unwrap();
+    }
+
     fn set_reviewer_default(&self, name: &str, reviewer_model: &str) {
         let path = self
             .home()
@@ -94,6 +107,14 @@ impl Setup {
         data["reviewer_model"] = Value::String(reviewer_model.to_owned());
         fs::write(path, data.to_string()).unwrap();
     }
+}
+
+/// Every switched-on provider's offers, flat.
+fn model_offers(
+    providers: &Providers,
+    config: &config::Config,
+) -> Result<Vec<super::ModelOffer>, CliError> {
+    Ok(model_groups(providers, config).concat())
 }
 
 fn models(id: &str) -> Value {
@@ -185,6 +206,7 @@ fn model_choices_come_from_the_filtered_catalogue() {
         vec![super::ModelOffer {
             reference: "fake/m".to_owned(),
             levels: vec!["low".to_owned(), "high".to_owned()],
+            recommended: false,
         }]
     );
     let mut filtered = providers;
@@ -194,6 +216,7 @@ fn model_choices_come_from_the_filtered_catalogue() {
         vec![super::ModelOffer {
             reference: "fake/m".to_owned(),
             levels: vec!["low".to_owned(), "high".to_owned()],
+            recommended: false,
         }]
     );
 }
@@ -2336,4 +2359,133 @@ fn setup_terminal_run_offers_a_login_then_its_model() {
         config::get_global(&setup.home(), "model").unwrap(),
         Some(json!("fake/m"))
     );
+}
+
+/// A provider `name` with models `m1`..`m4`, the given ones recommended.
+fn install_recommending(setup: &Setup, name: &str, recommended: &[&str]) {
+    let rows: Vec<Value> = ["m1", "m2", "m3", "m4"]
+        .iter()
+        .map(|id| models(id)[0].clone())
+        .collect();
+    setup.install(name, Value::Array(rows));
+    setup.set_recommended(name, recommended);
+    store_credential(&setup.home(), name, "default", &Secret::new("k".into())).unwrap();
+}
+
+/// The text `step_model` printed answering `input`, and the model it saved.
+fn ask_model(setup: &Setup, input: &str) -> (String, Option<Value>) {
+    let providers = setup.providers();
+    let mut err = Vec::new();
+    assert_eq!(
+        step_model(
+            &setup.home(),
+            Some(&providers),
+            &SetupFlags::default(),
+            Some(&mut answers(input)),
+            &mut err
+        )
+        .unwrap(),
+        0
+    );
+    (
+        String::from_utf8(err).unwrap(),
+        config::get_global(&setup.home(), "model").unwrap(),
+    )
+}
+
+#[test]
+fn the_model_question_lists_recommended_models_then_other() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m3", "m2"]);
+    // A provider with no credential stays out, recommended or not.
+    setup.install("loggedout", models("lo1"));
+    setup.set_recommended("loggedout", &["lo1"]);
+    let (err, saved) = ask_model(&setup, "\n");
+    assert!(
+        err.starts_with(
+            "Default model:\n  1) fake/m2\n  2) fake/m3\n  3) Other… (type to filter)\nPick the default model"
+        ),
+        "{err:?}"
+    );
+    assert!(!err.contains("loggedout"), "{err:?}");
+    assert!(!err.contains("fake/m1"), "{err:?}");
+    assert_eq!(saved, None);
+}
+
+#[test]
+fn a_recommended_row_is_picked_by_number_before_other_opens() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m2", "m3"]);
+    let (err, saved) = ask_model(&setup, "2\n");
+    assert_eq!(saved, Some(json!("fake/m3")), "{err:?}");
+    assert!(!err.contains("fake/m4"), "{err:?}");
+}
+
+#[test]
+fn other_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m3"]);
+    let (err, saved) = ask_model(&setup, "2\n4\n");
+    assert!(
+        err.contains("  1) fake/m3\n  2) fake/m1\n  3) fake/m2\n  4) fake/m4\n"),
+        "{err:?}"
+    );
+    assert_eq!(saved, Some(json!("fake/m4")), "{err:?}");
+    // Typing Other's name opens it too.
+    let (err, _) = ask_model(&setup, "Other…\n\n");
+    assert!(err.contains("  4) fake/m4\n"), "{err:?}");
+}
+
+#[test]
+fn typing_filters_the_full_list_from_the_first_prompt() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m3"]);
+    // `m4` is no recommended row and no number: it filters the full list.
+    let (err, saved) = ask_model(&setup, "M4\n1\n");
+    assert!(err.contains("  1) fake/m4\nPick"), "{err:?}");
+    assert!(!err.contains("fake/m2"), "{err:?}");
+    assert_eq!(saved, Some(json!("fake/m4")), "{err:?}");
+    // A reference typed whole picks it, listed or not.
+    let (_, saved) = ask_model(&setup, "fake/m1\n");
+    assert_eq!(saved, Some(json!("fake/m1")));
+    // Text matching nothing, and a number past the list, ask again.
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m3"]);
+    let (err, saved) = ask_model(&setup, "zzz\n0\n9\n\n");
+    assert!(err.contains("`zzz` is not listed"), "{err:?}");
+    assert!(err.contains("`0` is not listed"), "{err:?}");
+    assert!(err.contains("`9` is not listed"), "{err:?}");
+    assert_eq!(saved, None);
+}
+
+#[test]
+fn a_provider_without_a_split_lists_flat_beside_one_that_has_one() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let setup = Setup::new();
+    install_recommending(&setup, "alpha", &["m1"]);
+    // `beta` recommends nothing: all four models list, and `alpha`'s other
+    // three wait behind Other.
+    install_recommending(&setup, "beta", &[]);
+    let (err, _) = ask_model(&setup, "\n");
+    assert!(
+        err.starts_with(
+            "Default model:\n  1) alpha/m1\n  2) beta/m1\n  3) beta/m2\n  4) beta/m3\n  5) beta/m4\n  6) Other… (type to filter)\n"
+        ),
+        "{err:?}"
+    );
+    // No provider splits: no Other row.
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &[]);
+    let (err, _) = ask_model(&setup, "\n");
+    assert!(!err.contains("Other"), "{err:?}");
+    assert!(err.contains("  4) fake/m4\n"), "{err:?}");
+    // Every model recommended: nothing hides behind Other.
+    let setup = Setup::new();
+    install_recommending(&setup, "fake", &["m1", "m2", "m3", "m4"]);
+    let (err, _) = ask_model(&setup, "\n");
+    assert!(!err.contains("Other"), "{err:?}");
 }

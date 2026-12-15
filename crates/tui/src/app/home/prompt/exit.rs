@@ -19,6 +19,9 @@ impl App {
     /// the terminal exits without asking. Opening the question clears
     /// the armed Ctrl+C.
     pub(crate) fn quit(&mut self) -> Effect {
+        if self.quit_open() {
+            return Effect::Quit;
+        }
         self.close_delete_prompt();
         if self.working().is_empty() {
             return Effect::Quit;

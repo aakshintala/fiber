@@ -198,18 +198,27 @@ fn shared_body(
             return Err(git_failed(repo, "worktree list", &out));
         }
         let registered_path = branch_worktree_path(&out.stdout, &head);
-        if registered_path
-            .as_deref()
-            .is_some_and(|registered| registered != path)
-        {
-            return Err(Error::Exists { path: head.into() });
-        }
+        let stale_registration = if let Some(registered) = registered_path.as_deref() {
+            match (canonicalize_missing(path), canonicalize_missing(registered)) {
+                (Some(destination), Some(canonical_registered))
+                    if destination == canonical_registered =>
+                {
+                    Some(canonical_registered)
+                }
+                (None, _) | (_, None) if path.as_os_str() == registered.as_os_str() => {
+                    Some(registered.to_owned())
+                }
+                _ => return Err(Error::Exists { path: head.into() }),
+            }
+        } else {
+            None
+        };
         let out = run(program, clock, repo, repo, &["merge-base", branch, "HEAD"])?;
         if !out.status.success() {
             return Err(git_failed(repo, "merge-base", &out));
         }
         let base = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        Some((base, registered_path.is_some()))
+        Some((base, stale_registration))
     } else {
         None
     };
@@ -217,7 +226,7 @@ fn shared_body(
     // cleanup is made at the repository's current HEAD. An unborn HEAD
     // fails before anything is created.
     let branch_created = existing_branch.is_none();
-    let (base, clear_stale_registration) = match existing_branch {
+    let (base, stale_registration) = match existing_branch {
         Some(existing) => existing,
         None => {
             let out = run(
@@ -230,19 +239,16 @@ fn shared_body(
             if !out.status.success() {
                 return Err(git_failed(repo, "rev-parse", &out));
             }
-            (
-                String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-                false,
-            )
+            (String::from_utf8_lossy(&out.stdout).trim().to_owned(), None)
         }
     };
-    if clear_stale_registration {
+    if let Some(stale_registration) = stale_registration {
         let mut command = support::git::command(program);
         command
             .arg("-C")
             .arg(repo)
             .args(["worktree", "remove", "--force"])
-            .arg(path);
+            .arg(stale_registration);
         let out = support::git::output_bounded(&mut command, DELEGATE_WORKTREE_BOUND, clock)
             .map_err(|source| super::command_failed(repo, "worktree remove", source))?;
         if !out.status.success() {
@@ -324,6 +330,19 @@ fn branch_worktree_path(output: &[u8], branch: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// The missing leaf cannot be passed to `canonicalize`; resolve its parent
+/// and append the leaf so Git and the caller compare the same destination.
+fn canonicalize_missing(path: &Path) -> Option<PathBuf> {
+    let leaf = path.file_name()?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::canonicalize(parent)
+        .ok()
+        .map(|parent| parent.join(leaf))
 }
 
 /// Removes what a failed `git worktree add` may have made: the worktree it

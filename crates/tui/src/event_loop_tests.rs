@@ -39,6 +39,7 @@ fn test_catalogue() -> crate::ReadModels {
     Arc::new(|_| {
         Ok(Catalogue {
             models: vec![ModelEntry {
+                recommended: false,
                 reference: "p/m".to_owned(),
                 provider: "p".to_owned(),
                 id: "m".to_owned(),
@@ -524,6 +525,7 @@ fn models_diagnostic_records_nonempty_post_apply_catalogue_size() {
     lp.diag = diag;
     lp.handle_inner(Input::Models(Ok(Catalogue {
         models: vec![ModelEntry {
+            recommended: false,
             reference: "p/m".to_owned(),
             provider: "p".to_owned(),
             id: "m".to_owned(),
@@ -3536,6 +3538,7 @@ fn a_cached_read_after_the_first_frame_fills_the_catalogue() {
         Ok(crate::Catalogue {
             installable: Vec::new(),
             models: vec![crate::ModelEntry {
+                recommended: false,
                 reference: "acme/m1".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m1".to_owned(),
@@ -3672,6 +3675,7 @@ fn one_model() -> crate::Catalogue {
     crate::Catalogue {
         installable: Vec::new(),
         models: vec![crate::ModelEntry {
+            recommended: false,
             reference: "zz/qq".to_owned(),
             provider: "zz".to_owned(),
             id: "qq".to_owned(),

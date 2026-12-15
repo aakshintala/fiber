@@ -69,6 +69,7 @@ fn catalogue() -> Catalogue {
         installable: Vec::new(),
         models: vec![
             ModelEntry {
+                recommended: false,
                 reference: "acme/m1".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m1".to_owned(),
@@ -86,6 +87,7 @@ fn catalogue() -> Catalogue {
                 }),
             },
             ModelEntry {
+                recommended: false,
                 reference: "acme/m2".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m2".to_owned(),
@@ -98,6 +100,7 @@ fn catalogue() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "zeta/z1".to_owned(),
                 provider: "zeta".to_owned(),
                 id: "z1".to_owned(),
@@ -110,6 +113,7 @@ fn catalogue() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "zeta/z2".to_owned(),
                 provider: "zeta".to_owned(),
                 id: "z2".to_owned(),
@@ -244,6 +248,7 @@ fn priced() -> Catalogue {
             .map(|(at, price)| {
                 let id = format!("p{}", at + 1);
                 ModelEntry {
+                    recommended: false,
                     reference: format!("acme/{id}"),
                     provider: "acme".to_owned(),
                     id,
@@ -987,6 +992,7 @@ fn logged_out_separator_takes_space_after_a_model_section() {
         toggle: None,
         buttons_at: 1,
         sections: vec![Section {
+            other: None,
             provider: "acme".to_owned(),
             state: Fresh::Unknown,
             models: vec![ModelRow {
@@ -1299,6 +1305,7 @@ fn wheel_moves_the_picker_top_by_three_body_rows() {
     let mut catalogue = catalogue();
     catalogue.models = (0..20)
         .map(|at| ModelEntry {
+            recommended: false,
             reference: format!("acme/m{at}"),
             provider: "acme".to_owned(),
             id: format!("m{at}"),
@@ -2720,6 +2727,7 @@ fn wheel_up_with_focus_on_the_new_exclusive_bottom_clamps_inside() {
     let mut catalogue = catalogue();
     catalogue.models = (0..20)
         .map(|at| ModelEntry {
+            recommended: false,
             reference: format!("acme/m{at}"),
             provider: "acme".to_owned(),
             id: format!("m{at}"),
@@ -2816,6 +2824,7 @@ fn wheel_up_resetting_to_zero_clamps_past_a_nonmatching_first_row() {
     let mut catalogue = catalogue();
     catalogue.models = (0..20)
         .map(|at| ModelEntry {
+            recommended: false,
             reference: format!("acme/m{at}"),
             provider: "acme".to_owned(),
             id: format!("m{at}"),
@@ -3038,6 +3047,7 @@ fn layout_view(
             at += 1;
         }
         out.push(Section {
+            other: None,
             provider: section.provider.to_owned(),
             state: Fresh::Unknown,
             models,

@@ -302,6 +302,21 @@ fn until_hub_gone(setup: &support::Setup) {
 }
 
 #[test]
+fn sessions_json_reports_the_cleaned_first_prompt_fallback() {
+    let (setup, _server) = listing_setup(1);
+    let prompt = "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
+    let id = asked(&fiber_in(&setup, &setup.workspace(), &["ask", prompt]));
+    let stdout = fiber_in(&setup, &setup.workspace(), &["sessions", "--json"]);
+    let row = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|row| row["id"].as_str() == Some(id.as_str()))
+        .unwrap_or_else(|| panic!("fiber sessions --json lists {id}: {stdout}"));
+    assert_eq!(row["name"], "one  two[31mend");
+    until_hub_gone(&setup);
+}
+
+#[test]
 fn the_list_is_the_repositorys_project_inside_one_and_every_project_outside() {
     let (setup, _server) = listing_setup(3);
     let repo = setup.workspace();

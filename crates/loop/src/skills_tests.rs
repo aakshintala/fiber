@@ -586,6 +586,36 @@ fn skill_header_validity_uses_the_loader_parser() {
         "Instructions without a front matter header.\n"
     ));
     assert!(!crate::valid_skill_header("---\nname: review\n"));
+    assert!(!crate::valid_skill_header(
+        "---\nname: review\ndescription: [unterminated\n---\n"
+    ));
+}
+
+#[test]
+fn a_malformed_description_is_left_out_with_one_notice_naming_its_path() {
+    let tree = Tree::new();
+    let place = tree.top().join(".agents/skills");
+    let malformed = write(
+        &place,
+        "a-malformed",
+        "---\nname: malformed\ndescription: [unterminated\n---\n",
+    );
+    skill(&place, "b-fine", "fine", "d");
+
+    let found = tree.discover();
+
+    assert_eq!(names(&found), ["fine"]);
+    let [notice] = found.notices.as_slice() else {
+        panic!("{:?}", messages(&found));
+    };
+    assert_eq!(notice.code, ErrorCode::SkillInvalid);
+    assert_eq!(
+        notice.message,
+        format!(
+            "Skill {} was left out: its header does not parse.",
+            malformed.display()
+        )
+    );
 }
 
 #[test]

@@ -99,7 +99,7 @@ fn status_with_no_hub_prints_not_running_and_starts_none() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "running: no\nversion: none\nport: none\nclients: 0\ndevices: none\ninstalled: no\n"
+        "running: no\nversion: none\ncommit: none\nport: none\nclients: 0\ndevices: none\ninstalled: no\n"
     );
     assert!(output.stderr.is_empty());
     assert!(
@@ -115,17 +115,18 @@ fn status_json_reports_a_running_hub_and_the_other_clients() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let status = status_json(&setup);
-    assert_eq!(
-        status,
-        serde_json::json!({
-            "running": true,
-            "version": env!("CARGO_PKG_VERSION"),
-            "port": null,
-            "clients": 1,
-            "devices": [],
-            "installed": false,
-        })
-    );
+    let mut expected = serde_json::json!({
+        "running": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "port": null,
+        "clients": 1,
+        "devices": [],
+        "installed": false,
+    });
+    if let Some(commit) = option_env!("FIBER_COMMIT") {
+        expected["commit"] = serde_json::json!(commit);
+    }
+    assert_eq!(status, expected);
     drop(client);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.kill("TERM");

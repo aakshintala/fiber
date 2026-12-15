@@ -162,6 +162,31 @@ fn naming_records_session_name_for_tool_call() {
 }
 
 #[test]
+fn model_names_are_cleaned_before_the_durable_event_is_written() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        stream(&[name_call(
+            "c1",
+            &json!({"name": "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end"}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let lines = ask_with(&setup, "go");
+    let id = session_id(&lines);
+    let log = read_lines(&session_dir(&setup, id).join("events.jsonl"));
+    let named = log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .unwrap();
+    assert_eq!(
+        named["payload"],
+        json!({"name": "one  two[31mend", "by": "model"})
+    );
+}
+
+#[test]
 fn length_limits_fail_invalid_arguments_and_write_no_name() {
     let setup = Setup::new();
     let long = "a".repeat(61);

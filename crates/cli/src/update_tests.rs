@@ -43,6 +43,46 @@ fn production_bases_point_at_the_release_roots() {
     assert_eq!(bases.api, "https://api.github.com/repos/aakshintala/fiber");
 }
 
+#[test]
+fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
+    let clock = fakes::clock::FakeClock::new();
+    let observe = extensions::Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+
+    let below = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version("0.1.0", Channel::Stable, &below.bases(), &observe).unwrap(),
+        ("0.2.0".to_owned(), false)
+    );
+    let equal = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version("0.2.0", Channel::Stable, &equal.bases(), &observe).unwrap(),
+        ("0.2.0".to_owned(), true)
+    );
+    let older = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version("0.3.0", Channel::Stable, &older.bases(), &observe).unwrap(),
+        ("0.3.0".to_owned(), true)
+    );
+
+    let nightly_list = serde_json::json!([
+        {"tag_name":"v0.2.0-nightly.20240102","prerelease":true,"draft":false}
+    ]);
+    let nightly = World::new(
+        "0.1.0",
+        "0.2.0-nightly.20240102",
+        "v0.2.0",
+        Some(nightly_list),
+        OLD_BINARY,
+    );
+    assert_eq!(
+        super::release_version("0.1.0", Channel::Nightly, &nightly.bases(), &observe).unwrap(),
+        ("0.2.0-nightly.20240102".to_owned(), false)
+    );
+}
+
 // `update` runs against a fixture release server and a local fiber git
 // stand-in (`docs/releasing.md`, "Updating"): the staged release replaces
 // the running binary, moves installed first-party members and installs

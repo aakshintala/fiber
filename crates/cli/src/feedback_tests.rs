@@ -175,8 +175,8 @@ fn linked(url: &str) -> (String, String) {
 }
 
 #[test]
-fn the_link_carries_the_full_report_at_1999_and_2000_chars() {
-    for target in [1999, 2000] {
+fn the_link_carries_the_full_report_at_6499_and_6500_chars() {
+    for target in [6499, 6500] {
         let description = "a".repeat(100);
         let doctor = "d".repeat(doctor_len_for(target));
         let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
@@ -191,18 +191,45 @@ fn the_link_carries_the_full_report_at_1999_and_2000_chars() {
 }
 
 #[test]
-fn the_link_falls_back_past_2000_chars_with_the_title_kept() {
+fn the_normal_report_link_carries_all_sections() {
+    // An ordinary report: a short description and a doctor listing of
+    // about 1.5 KB raw. Percent-encoding pushes its link past 2000
+    // characters, yet the link still carries every section whole and
+    // never tells the reader to attach the file.
+    let description = "The picker opened empty after I switched models.";
+    let doctor: String = (0..28)
+        .map(|n| format!("check {n:02}: ok (synthetic detail line, 40 chars)\n"))
+        .collect();
+    let report = build_report(VERSION, PLATFORM, INSTALL, description, &doctor);
+    assert!(
+        report.len() > 1400 && report.len() < 1700,
+        "{}",
+        report.len()
+    );
+    assert!(super::encode(&report).len() > 2000);
+    let (url, attach) = issue_link(&title(description), &report, description);
+    assert!(!attach);
+    let (linked_title, linked_body) = linked(&url);
+    assert_eq!(linked_title, title(description));
+    assert_eq!(linked_body, report);
+    assert!(linked_body.contains("## What happened"));
+    assert!(linked_body.contains("## Doctor"));
+    assert!(!linked_body.contains("attach the report file"));
+}
+
+#[test]
+fn the_link_falls_back_past_6500_chars_with_the_title_kept() {
     let description = "a".repeat(100);
-    let doctor = "d".repeat(doctor_len_for(2001));
+    let doctor = "d".repeat(doctor_len_for(6501));
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
-    // The would-be full link is exactly 2001 chars, so the fallback
+    // The would-be full link is exactly 6501 chars, so the fallback
     // fires: the body is no longer the report.
     let full = format!(
         "https://github.com/aakshintala/fiber/issues/new?title={}&body={}",
         super::encode(&title(&description)),
         super::encode(&report)
     );
-    assert_eq!(full.len(), 2001);
+    assert_eq!(full.len(), 6501);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
     let (linked_title, linked_body) = linked(&url);
@@ -231,7 +258,7 @@ fn the_link_short_fallback_keeps_the_whole_description() {
     // A long report with a short description: the fallback carries the
     // description whole, with no cut marker.
     let description = "a".repeat(100);
-    let doctor = "d".repeat(doctor_len_for(2001));
+    let doctor = "d".repeat(doctor_len_for(6501));
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
@@ -242,12 +269,14 @@ fn the_link_short_fallback_keeps_the_whole_description() {
 
 #[test]
 fn the_link_8k_description_falls_back_capped_with_attach() {
-    // RULING-4976-1: an 8 KiB description gives a link of at most 2000
+    // RULING-4976-1: an 8 KiB description gives a link of at most 6500
     // characters, and the body still carries the attach instruction.
     let description = "a".repeat(8192);
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, DOCTOR);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
+    // The cut fills the room: the link sits at the cap, not far under it.
+    assert!(url.len() <= 6500 && url.len() > 6400, "{}", url.len());
     let (linked_title, linked_body) = linked(&url);
     assert_eq!(linked_title, title(&description));
     let clipped = linked_body
@@ -262,11 +291,12 @@ fn the_link_clips_on_a_character_boundary_with_ellipsis() {
     // A description over the cap with multi-byte text at the cut: the
     // link stays capped, decodes to valid text, and ends the kept
     // description with `…` while the title and attach sentence stay whole.
-    let description = format!("{}tail", "é".repeat(2000));
+    let description = format!("{}tail", "é".repeat(3000));
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, DOCTOR);
     let expected_title = title(&description);
     let (url, attach) = issue_link(&expected_title, &report, &description);
     assert!(attach);
+    assert!(url.len() <= 6500, "{}", url.len());
     // Decoding unwraps the UTF-8, so a split character or `%XX`
     // escape fails the test instead of passing silently.
     let (linked_title, linked_body) = linked(&url);
@@ -298,9 +328,10 @@ fn the_link_four_byte_title_and_empty_description_still_fit() {
     // whole attach sentence within the cap.
     let title = title(&"𐀀".repeat(300));
     assert_eq!(title.chars().count(), 120);
-    let report = build_report(VERSION, PLATFORM, INSTALL, "", &"d".repeat(3000));
+    let report = build_report(VERSION, PLATFORM, INSTALL, "", &"d".repeat(9000));
     let (url, attach) = issue_link(&title, &report, "");
     assert!(attach);
+    assert!(url.len() <= 6500, "{}", url.len());
     let (linked_title, linked_body) = linked(&url);
     assert_eq!(linked_title, title);
     assert_eq!(linked_body, format!("\n\n{ATTACH}"));
@@ -522,7 +553,7 @@ fn the_file_ends_with_diagnostics_and_the_link_never_carries_them() {
 
     // A report too long for the link falls back to the description, and
     // that form carries no diagnostics either.
-    let long = || Ok("d".repeat(3000));
+    let long = || Ok("d".repeat(9000));
     let done = write(DESCRIPTION, None, &ctx(root.path(), clock.as_ref(), &long)).unwrap();
     let (_, body) = linked(&done.link);
     assert!(body.contains("attach the report file"), "{body}");
@@ -1641,7 +1672,7 @@ fn the_link_never_carries_shapes() {
     }
     // A report too long for the link falls back to the description, and
     // that form carries no shapes either.
-    let long = "a".repeat(3000);
+    let long = "a".repeat(9000);
     let done = write(
         &long,
         None,

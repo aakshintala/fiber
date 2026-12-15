@@ -1161,10 +1161,12 @@ fn launchd_uninstall_of_a_loaded_service_with_no_plist_boots_it_out() {
 fn launchd_uninstall_with_nothing_installed_says_so() {
     let setup = Setup::new();
     let service = setup.service(launchd());
+    config::replace_global(&setup.home(), "hub.port", Some(json!(4040))).unwrap();
     let stub = Stub::unloaded();
     let (result, out) = uninstalled(&service, &stub);
     result.unwrap();
     assert_eq!(stub.calls(), [print(&service)]);
+    assert_eq!(setup.port(), None);
     assert_eq!(out, NOT_INSTALLED);
 }
 
@@ -1184,6 +1186,22 @@ fn a_failed_bootout_leaves_the_plist_for_a_retry() {
     assert!(result.unwrap_err().to_string().contains("bootout"));
     assert!(service.unit.exists());
     assert_eq!(out, "");
+}
+
+#[test]
+fn systemd_uninstall_removes_the_configured_hub_port() {
+    let setup = Setup::new();
+    let service = setup.service(Manager::Systemd);
+    setup
+        .install(&service, Some(4040), &Stub::ok(), false)
+        .0
+        .unwrap();
+    assert_eq!(setup.port(), Some(json!(4040)));
+
+    let (result, _) = uninstalled(&service, &Stub::ok());
+
+    result.unwrap();
+    assert_eq!(setup.port(), None);
 }
 
 #[test]
@@ -1209,10 +1227,12 @@ fn systemd_uninstall_disables_deletes_then_reloads() {
 fn systemd_uninstall_with_no_unit_runs_nothing() {
     let setup = Setup::new();
     let service = setup.service(Manager::Systemd);
+    config::replace_global(&setup.home(), "hub.port", Some(json!(4040))).unwrap();
     let stub = Stub::ok();
     let (result, out) = uninstalled(&service, &stub);
     result.unwrap();
     assert!(stub.calls().is_empty());
+    assert_eq!(setup.port(), None);
     assert_eq!(out, NOT_INSTALLED);
 }
 

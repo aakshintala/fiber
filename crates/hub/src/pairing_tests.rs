@@ -727,10 +727,30 @@ fn a_token_is_43_base64url_characters() {
 
 #[test]
 fn device_names_hold_to_the_rule() {
-    for name in ["a", "A0_-.", "x.", &"a".repeat(63), &"a".repeat(64)] {
+    for name in [
+        "a",
+        "A0_-.",
+        "x.",
+        "loca",
+        "local1",
+        &"a".repeat(63),
+        &"a".repeat(64),
+    ] {
         assert!(DeviceName::parse(name).is_ok(), "{name}");
     }
-    for name in ["", ".x", "..", "a/b", "local", "é", &"a".repeat(65)] {
+    for name in [
+        "",
+        ".x",
+        "..",
+        "a/b",
+        "local",
+        "LOCAL",
+        "Local",
+        "lOcaL",
+        "locAL",
+        "é",
+        &"a".repeat(65),
+    ] {
         let refused = DeviceName::parse(name).err().unwrap();
         assert_eq!(refused.code, ErrorCode::InvalidArguments);
         assert_eq!(refused.message, NAME_RULE);

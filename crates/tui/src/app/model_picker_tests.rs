@@ -47,6 +47,7 @@ fn home() -> App {
 fn entry(reference: &str) -> ModelEntry {
     let (provider, id) = reference.split_once('/').unwrap();
     ModelEntry {
+        recommended: false,
         reference: reference.to_owned(),
         provider: provider.to_owned(),
         id: id.to_owned(),
@@ -414,6 +415,7 @@ fn three() -> Catalogue {
         installable: Vec::new(),
         models: vec![
             ModelEntry {
+                recommended: false,
                 reference: "acme/m1".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m1".to_owned(),
@@ -426,6 +428,7 @@ fn three() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "acme/m2".to_owned(),
                 provider: "acme".to_owned(),
                 id: "m2".to_owned(),
@@ -438,6 +441,7 @@ fn three() -> Catalogue {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "zeta/z1".to_owned(),
                 provider: "zeta".to_owned(),
                 id: "z1".to_owned(),
@@ -938,6 +942,7 @@ fn thirty() -> Catalogue {
             .map(|at| {
                 let reference = format!("acme/m{at:02}");
                 ModelEntry {
+                    recommended: false,
                     reference: reference.clone(),
                     provider: "acme".to_owned(),
                     id: format!("m{at:02}"),
@@ -2284,6 +2289,7 @@ fn a_suffix_named_model_is_not_chosen_by_mistake() {
         installable: Vec::new(),
         models: vec![
             ModelEntry {
+                recommended: false,
                 reference: "p/m".to_owned(),
                 provider: "p".to_owned(),
                 id: "m".to_owned(),
@@ -2296,6 +2302,7 @@ fn a_suffix_named_model_is_not_chosen_by_mistake() {
                 price: None,
             },
             ModelEntry {
+                recommended: false,
                 reference: "p/m:high".to_owned(),
                 provider: "p".to_owned(),
                 id: "m:high".to_owned(),
@@ -5370,6 +5377,7 @@ fn five() -> Catalogue {
     for reference in ["acme/m3", "acme/m4"] {
         let (provider, id) = reference.split_once('/').unwrap();
         catalogue.models.push(ModelEntry {
+            recommended: false,
             reference: reference.to_owned(),
             provider: provider.to_owned(),
             id: id.to_owned(),
@@ -5665,6 +5673,7 @@ fn wheel_outside_with_swapped_open_home_session_vs_home() {
     let mut many = five();
     for at in 5..20 {
         many.models.push(crate::catalogue::ModelEntry {
+            recommended: false,
             reference: format!("acme/m{at}"),
             provider: "acme".to_owned(),
             id: format!("m{at}"),

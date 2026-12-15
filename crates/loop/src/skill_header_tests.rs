@@ -159,9 +159,15 @@ fn a_block_keeps_hash_lines() {
 }
 
 #[test]
-fn a_gt_inside_a_value_is_plain_text() {
-    assert_eq!(description("description: > not a block"), "> not a block");
-    assert_eq!(description("description: |pipe"), "|pipe");
+fn an_indicator_at_the_start_of_a_value_does_not_parse() {
+    assert_eq!(
+        invalid(&header("name: n\ndescription: > not a block")),
+        Invalid::DoesNotParse
+    );
+    assert_eq!(
+        invalid(&header("name: n\ndescription: |pipe")),
+        Invalid::DoesNotParse
+    );
 }
 
 #[test]
@@ -234,17 +240,55 @@ fn a_repeated_key_does_not_parse() {
 }
 
 #[test]
-fn a_name_or_description_that_is_a_map_or_list_does_not_parse() {
+fn nested_values_for_required_fields_count_as_missing() {
     assert_eq!(
         invalid(&header("name:\n  first: a\ndescription: d")),
-        Invalid::DoesNotParse
+        Invalid::NoName
     );
     assert_eq!(
         invalid(&header("name: n\ndescription:\n  - a\n  - b")),
-        Invalid::DoesNotParse
+        Invalid::NoDescription
     );
     assert_eq!(
         invalid(&header("name: n\ndescription:\n  -\n  - b")),
+        Invalid::NoDescription
+    );
+}
+
+#[test]
+fn non_string_required_values_count_as_missing() {
+    for value in ["true", "17", "null", "[item]", "{key: value}"] {
+        assert_eq!(
+            invalid(&header(&format!("name: {value}\ndescription: d"))),
+            Invalid::NoName,
+            "name: {value}"
+        );
+        assert_eq!(
+            invalid(&header(&format!("name: n\ndescription: {value}"))),
+            Invalid::NoDescription,
+            "description: {value}"
+        );
+    }
+}
+
+#[test]
+fn continued_flow_values_for_required_fields_count_as_missing() {
+    assert_eq!(
+        invalid(&header("name: n\ndescription: [first,\n  second]")),
+        Invalid::NoDescription
+    );
+    assert_eq!(
+        invalid(&header(
+            "name: {first: one,\n  second: two}\ndescription: d"
+        )),
+        Invalid::NoName
+    );
+}
+
+#[test]
+fn malformed_flow_values_for_required_fields_do_not_parse() {
+    assert_eq!(
+        invalid(&header("name: n\ndescription: [unterminated")),
         Invalid::DoesNotParse
     );
 }
@@ -295,7 +339,7 @@ fn other_fields_are_ignored_whatever_their_shape() {
 }
 
 #[test]
-fn disable_model_invocation_reads_true_in_any_case() {
+fn disable_model_invocation_reads_yaml_true_booleans_only() {
     let flag = |value: &str| {
         parse(&header(&format!(
             "name: n\ndescription: d\ndisable-model-invocation: {value}"
@@ -306,9 +350,11 @@ fn disable_model_invocation_reads_true_in_any_case() {
     assert!(!flag("true"));
     assert!(!flag("True"));
     assert!(!flag("TRUE"));
-    assert!(!flag("'true'"));
+    assert!(flag("'true'"));
     assert!(flag("false"));
     assert!(flag("yes"));
+    assert!(flag("17"));
+    assert!(flag("[true]"));
     assert!(flag("truely"));
     assert!(
         parse(&header("name: n\ndescription: d"))
@@ -369,14 +415,14 @@ fn a_whitespace_only_line_in_a_folded_block_is_a_line_break() {
 }
 
 #[test]
-fn a_map_after_a_comment_or_blank_line_is_still_a_map() {
+fn a_map_after_a_comment_or_blank_line_is_still_a_non_string_value() {
     assert_eq!(
         invalid(&header("name: n\ndescription:\n  # note\n  a: b")),
-        Invalid::DoesNotParse
+        Invalid::NoDescription
     );
     assert_eq!(
         invalid(&header("name: n\ndescription:\n\n  - x")),
-        Invalid::DoesNotParse
+        Invalid::NoDescription
     );
 }
 
@@ -497,10 +543,150 @@ fn an_absent_or_empty_argument_hint_is_none() {
 }
 
 #[test]
-fn an_argument_hint_that_is_not_a_string_gives_no_hint_and_the_skill_stays() {
-    assert_eq!(hint("argument-hint:\n  first: a"), None);
-    assert_eq!(hint("argument-hint:\n  - a\n  - b"), None);
-    assert_eq!(hint("argument-hint: 'unclosed"), None);
+fn an_argument_hint_that_is_a_valid_non_string_gives_no_hint_and_the_skill_stays() {
+    for value in [
+        "true", "True", "TRUE", "false", "False", "FALSE", "17", "null",
+    ] {
+        let parsed = parse(&header(&format!(
+            "name: n\ndescription: d\nargument-hint: {value}"
+        )))
+        .unwrap();
+        assert_eq!(parsed.name, "n", "argument-hint: {value}");
+        assert_eq!(parsed.argument_hint, None, "argument-hint: {value}");
+    }
+    for nested in ["  - a\n  - b", "  first: a"] {
+        let parsed = parse(&header(&format!(
+            "name: n\ndescription: d\nargument-hint:\n{nested}"
+        )))
+        .unwrap();
+        assert_eq!(parsed.name, "n", "argument-hint:\n{nested}");
+        assert_eq!(parsed.argument_hint, None, "argument-hint:\n{nested}");
+    }
+}
+
+#[test]
+fn an_unclosed_argument_hint_does_not_parse() {
+    for value in ["'unclosed", "[unclosed", "{key: value"] {
+        assert_eq!(
+            invalid(&header(&format!(
+                "name: n\ndescription: d\nargument-hint: {value}"
+            ))),
+            Invalid::DoesNotParse,
+            "argument-hint: {value}"
+        );
+    }
+    for nested in ["  - [unclosed", "  first: [unclosed"] {
+        assert_eq!(
+            invalid(&header(&format!(
+                "name: n\ndescription: d\nargument-hint:\n{nested}"
+            ))),
+            Invalid::DoesNotParse,
+            "argument-hint:\n{nested}"
+        );
+    }
+}
+
+#[test]
+fn valid_flow_argument_hints_keep_their_trimmed_source_text() {
+    assert_eq!(hint("argument-hint: [file]"), Some("[file]".into()));
+    assert_eq!(
+        hint("argument-hint:  {base: value, files: [one, two]}  # note"),
+        Some("{base: value, files: [one, two]}".into())
+    );
+    assert_eq!(
+        hint("argument-hint: [first,\n  second]"),
+        Some("[first,\nsecond]".into())
+    );
+    assert_eq!(
+        hint("argument-hint: [first,\n  # note\n\n  second]"),
+        Some("[first,\nsecond]".into())
+    );
+    let quoted = r#"{"single'key": 'it''s', "double": "say \"hi\""}"#;
+    assert_eq!(
+        hint(&format!("argument-hint: {quoted}")),
+        Some(quoted.into())
+    );
+}
+
+#[test]
+fn scalar_number_classification_keeps_non_numbers_as_hints() {
+    for value in ["0x", "0xg", "0o8", "0b2", "inf", "Infinity"] {
+        assert_eq!(hint(&format!("argument-hint: {value}")), Some(value.into()));
+    }
+    for value in ["0x10", "0o10", "0b10", ".inf", ".NaN", "1.25", "1e2", "-3"] {
+        assert_eq!(hint(&format!("argument-hint: {value}")), None);
+    }
+}
+
+#[test]
+fn recognized_non_string_values_follow_each_field_rule() {
+    assert_eq!(
+        invalid(&header("name: [item]\ndescription: d")),
+        Invalid::NoName
+    );
+    assert_eq!(
+        invalid(&header("name: n\ndescription: {key: value}")),
+        Invalid::NoDescription
+    );
+
+    let parsed = parse(&header(
+        "name: n\ndescription: d\ndisable-model-invocation: {enabled: true}\nargument-hint: [file]",
+    ))
+    .unwrap();
+    assert!(parsed.model_invocable);
+    assert_eq!(parsed.argument_hint.as_deref(), Some("[file]"));
+}
+
+#[test]
+fn recognized_values_with_malformed_or_stray_indicator_syntax_do_not_parse() {
+    let malformed = [
+        "[unterminated",
+        "{key: value",
+        "{key value}",
+        "[one,,two]",
+        "[one}",
+        "{key: value]",
+        r#"['unclosed]"#,
+        r#"["unclosed]"#,
+        r#"["ends with \]"#,
+        "-",
+        "- item",
+        "?",
+        "? item",
+        ":",
+        ": item",
+        "&anchor",
+        "*alias",
+        "!tag value",
+        "|not-a-block",
+        "> not-a-block",
+        "%YAML 1.2",
+        "@reserved",
+        "`reserved",
+        ", item",
+        "] trailing",
+        "} trailing",
+    ];
+    for value in malformed {
+        let text = header(&format!("name: n\ndescription: {value}"));
+        assert_eq!(
+            invalid(&text),
+            Invalid::DoesNotParse,
+            "description: {value}"
+        );
+    }
+}
+
+#[test]
+fn plain_values_keep_indicator_characters_without_yaml_separation() {
+    assert_eq!(description("description: -word"), "-word");
+    assert_eq!(description("description: ?word"), "?word");
+    assert_eq!(description("description: :word"), ":word");
+    assert_eq!(description("description: words [one]"), "words [one]");
+    assert_eq!(
+        description("description: words {key: value}"),
+        "words {key: value}"
+    );
 }
 
 #[test]
