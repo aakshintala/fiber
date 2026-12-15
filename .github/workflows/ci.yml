@@ -937,7 +937,7 @@ jobs:
         run: brew install fish
       - name: Loop both tests
         run: |
-          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
+          export FIBER_DEADLINE_BACKTRACE=1
           cargo build -q -p fakes --examples
           cargo build -q -p main --examples
           cargo nextest run --profile stress --no-fail-fast --no-tests=fail \
