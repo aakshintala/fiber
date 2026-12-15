@@ -184,8 +184,15 @@ elif [ "$channel" = nightly ]; then
   # at the release entry's own depth, and only its closing brace decides.
   # The strip is escape-aware, so an escaped quote in a body never ends a
   # string early and its braces never count.
-  list=$(curl -fsSL --proto-redir =https "$list_url") ||
-    fail "the nightly release list could not be downloaded from $list_url."
+  # A nonempty GITHUB_TOKEN raises the API limit; only this request carries
+  # it, and never the `--base-url` list, which is not GitHub.
+  if [ -n "${GITHUB_TOKEN:-}" ] && [ -z "$base_arg" ]; then
+    list=$(curl -fsSL --proto-redir =https -H "Authorization: Bearer $GITHUB_TOKEN" "$list_url") ||
+      fail "the nightly release list could not be downloaded from $list_url."
+  else
+    list=$(curl -fsSL --proto-redir =https "$list_url") ||
+      fail "the nightly release list could not be downloaded from $list_url."
+  fi
   tag=$(printf '%s' "$list" | awk '
     {
       out = ""

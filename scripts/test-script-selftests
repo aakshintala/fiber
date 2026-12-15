@@ -17,7 +17,8 @@ for test_name in \
   class-data \
   measure-process-tree \
   models-catalog-pr-filter \
-  nightly-install-smoke
+  nightly-install-smoke \
+  install.sh
 do
   echo "== $test_name self-test"
   /bin/bash "scripts/test-$test_name"
