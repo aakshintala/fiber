@@ -1423,7 +1423,7 @@ install still running.
       | `compaction.tokens` | 100k, 200k, 400k, 600k, 800k, 1M tokens |
       | `budget.usd` | No limit, $1, $5, $10, $25, $50, $100 |
       | `reviewer.block_limits.consecutive` | 1, 2, 3, 5, 10 blocks |
-      | `reviewer.block_limits.session` | 5, 10, 20, 50, 100 blocks |
+      | `reviewer.block_limits.session` | No limit, 5, 10, 20, 50, 100 blocks |
       | `retry.initial_delay_ms` | 0.5 s, 1 s, 2 s, 5 s, 10 s |
       | `retry.max_delay_ms` | 10 s, 30 s, 1 min, 2 min, 5 min |
       | `hub.idle_exit_ms`, `session.idle_exit_ms` | 5 min, 15 min, 30 min, 1 h, 2 h |
@@ -1433,6 +1433,9 @@ install still running.
       Each list holds the key's default. A value a file sets that is not
       in the list shows with "(custom)" after it, and the next step goes
       to the nearest listed value in that direction.
+      The "No limit" of `reviewer.block_limits.session` writes 0, which turns
+      the session limit off while the key's default stays 20, and shows as
+      "No limit" (`docs/permissions.md`, "What happens on a block").
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
       the ticked ones first. Each row is marked `[x]` when ticked and

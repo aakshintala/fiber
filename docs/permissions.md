@@ -681,6 +681,11 @@ order. Escalating every block would
 send a person every call under load, and a person answering a stream of
 questions stops reading them.
 
+A session limit of 0 turns the session limit off: `reviewer.block_limits.session`
+set to 0 means no count of a session's blocks sends a call to a person, and
+only the consecutive-blocks limit does. Every block under the limit is returned
+to the model. Settings offers it as "No limit".
+
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider

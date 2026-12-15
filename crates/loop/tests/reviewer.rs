@@ -1496,6 +1496,130 @@ fn the_session_limit_escalates_with_a_raised_consecutive_limit() {
     assert_eq!(reviewer.requests().len(), 6);
 }
 
+/// Who is there when [`twenty_one_separated_blocks`] reaches a person.
+#[derive(Clone, Copy)]
+enum Person {
+    /// Allows the one call that is escalated, which must happen.
+    Allows,
+    /// Can answer but is never asked: an ask would stall the turn.
+    NeverAsked,
+    /// Nobody can answer.
+    Headless,
+}
+
+/// What [`twenty_one_separated_blocks`] left behind.
+struct Blocks {
+    lines: Vec<Envelope>,
+    tool: Arc<TestTool>,
+    reviewer: Arc<ScriptedProvider>,
+    /// How the last turn ended.
+    last: Option<TurnOutcome>,
+}
+
+/// 31 turns of one call each: 21 reviewer blocks, with a reviewer allow after
+/// every second block so the consecutive count never passes 2. The loop runs
+/// with `session_limit` as its session limit and 3 as its consecutive limit.
+fn twenty_one_separated_blocks(session_limit: u64, person: Person) -> Blocks {
+    let tool = shell(None, None);
+    let mut script = Vec::new();
+    for block in 1..=21 {
+        script.push(Scripted::text("check"));
+        script.push(Scripted::text("reason\nblock"));
+        if block % 2 == 0 && block < 21 {
+            script.push(Scripted::text("allow"));
+        }
+    }
+    let mut session =
+        Session::with_tools(paired_turns(31), None, vec![tool.clone() as Arc<dyn Tool>])
+            .answerable(!matches!(person, Person::Headless));
+    let reviewer = session.reviewer_limits(
+        script,
+        r#loop::BlockLimits {
+            consecutive: 3,
+            session: session_limit,
+        },
+    );
+    let answered = matches!(person, Person::Allows).then(|| {
+        on_request(&session, {
+            let inbox = session.inbox.clone();
+            move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+        })
+    });
+    let mut last = None;
+    for _ in 0..31 {
+        session.inbox.send(delivery("go")).unwrap();
+        last = session.turn();
+    }
+    if let Some(answered) = answered {
+        answered.join().unwrap();
+    }
+    Blocks {
+        lines: log::read(&session.dir).unwrap(),
+        tool,
+        reviewer,
+        last,
+    }
+}
+
+/// How many of the calls in `lines` ended `denied`.
+fn denied(lines: &[Envelope]) -> usize {
+    completed(lines)
+        .iter()
+        .filter(|line| line.payload["status"] == "denied")
+        .count()
+}
+
+#[test]
+fn no_session_limit_returns_the_twenty_first_separated_block_to_the_model() {
+    let run = twenty_one_separated_blocks(0, Person::NeverAsked);
+    assert!(
+        run.lines
+            .iter()
+            .all(|line| line.kind() != EventKind::PermissionRequested),
+        "no block went to a person"
+    );
+    assert_eq!(run.last, Some(TurnOutcome::Completed));
+    assert_eq!(denied(&run.lines), 21);
+    assert_eq!(run.tool.ran().len(), 10);
+    // Two stages for each of 21 blocks, one for each of 10 allows.
+    assert_eq!(run.reviewer.requests().len(), 52);
+}
+
+#[test]
+fn a_session_limit_of_twenty_one_asks_a_person_at_the_twenty_first_separated_block() {
+    let run = twenty_one_separated_blocks(21, Person::Allows);
+    let requested = line(&run.lines, "permission_requested");
+    assert_eq!(
+        requested.payload["escalation"],
+        json!({"cause": "session_blocks", "reason": "reason"})
+    );
+    assert_eq!(denied(&run.lines), 20);
+    assert_eq!(run.tool.ran().len(), 11);
+}
+
+#[test]
+fn a_session_limit_of_twenty_two_returns_the_twenty_first_separated_block_to_the_model() {
+    let run = twenty_one_separated_blocks(22, Person::NeverAsked);
+    assert_eq!(run.last, Some(TurnOutcome::Completed));
+    assert_eq!(denied(&run.lines), 21);
+}
+
+#[test]
+fn no_session_limit_does_not_end_an_unattended_turn_at_the_twenty_first_block() {
+    let run = twenty_one_separated_blocks(0, Person::Headless);
+    assert_eq!(run.last, Some(TurnOutcome::Completed));
+
+    let run = twenty_one_separated_blocks(21, Person::Headless);
+    assert_eq!(run.last, Some(TurnOutcome::Failed));
+    let end = run
+        .lines
+        .iter()
+        .rev()
+        .find(|line| line.kind() == EventKind::TurnCompleted)
+        .unwrap();
+    assert_eq!(end.payload["error"]["code"], "blocked");
+}
+
 #[test]
 fn a_persons_allow_with_remember_adds_a_grant_later_calls_match() {
     let tool = shell(Some("npm test"), Some("npm"));
