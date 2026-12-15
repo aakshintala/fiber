@@ -121,7 +121,7 @@
         "image"
       ],
       "max_output_tokens": 384000,
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [

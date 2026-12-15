@@ -485,7 +485,7 @@
         "image"
       ],
       "max_output_tokens": 384000,
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
       "thinking_levels": [
         "off",
@@ -515,7 +515,7 @@
         "image"
       ],
       "max_output_tokens": 32000,
-      "name": "DeepSeek V4.1 Flash Free",
+      "name": "DeepSeek V4.1 Flash 1214 Free",
       "protocol": "openai-completions",
       "thinking_levels": [
         "off",
@@ -542,7 +542,7 @@
         "image"
       ],
       "max_output_tokens": 384000,
-      "name": "DeepSeek V4.1 Flash Ultra Fast",
+      "name": "DeepSeek V4.1 Flash 1214 Ultra Fast",
       "protocol": "openai-completions",
       "thinking_levels": [
         "low",
@@ -1547,6 +1547,44 @@
       "compat": {
         "cache_key_header": "x-opencode-session"
       },
+      "context_window": 1050000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
       "context_window": 500000,
       "cost": {
         "cache_read": 0.3,
@@ -2120,29 +2158,6 @@
         "high",
         "max"
       ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session"
-      },
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "tinsel-alpha-free",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 524288,
-      "name": "Tinsel Alpha Free",
-      "protocol": "openai-responses",
-      "thinking_levels": [
-        "max"
-      ]
     }
   ],
   "models_dev": {
@@ -2308,6 +2323,9 @@
         "extra_body",
         "web_search"
       ],
+      "gpt-6.3-astra": [
+        "compat"
+      ],
       "grok-4.5": [
         "compat"
       ],
@@ -2366,9 +2384,6 @@
         "compat"
       ],
       "subq-savant-1.4-free": [
-        "compat"
-      ],
-      "tinsel-alpha-free": [
         "compat"
       ]
     },
