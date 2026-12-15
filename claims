@@ -263,12 +263,6 @@ crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-6222	plan	2026-12-15T17
 crates/loop/tests/support/review.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/main/tests/support/review_sweep.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/main/tests/extension_host/review_sweep.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
-.github/workflows/release.yml:1445-1446	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/releasing.md:281-283	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/user/install.md:33-34	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/install.sh:187-188	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-install	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T17:27:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 crates/main/tests/screens/journeys.rs:2180-2181	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 crates/tui/src/app.rs:253-254	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 crates/tui/src/app/home.rs:1190-1190	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
@@ -351,3 +345,12 @@ xtask/src/models_dev_tests.rs	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:
 providers/opencode/providers/opencode-go.json	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 providers/*/providers/*.json	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 docs/model-routing.md	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
+.github/workflows/release.yml:1445-1446	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+docs/releasing.md:261-261	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+docs/releasing.md:281-283	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+docs/user/install.md:33-34	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/install.sh:7-8	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/install.sh:187-187	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/test-install	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/test-install-curl	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T18:16:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
