@@ -1443,7 +1443,6 @@ jobs:
         # model, so the doctor check can find the finding the flag removes.
         env:
           DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
-          # Raises install.sh's release-list rate limit; no other request carries it.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
