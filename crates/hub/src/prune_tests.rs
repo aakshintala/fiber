@@ -66,6 +66,11 @@ fn exchange(machine: Arc<dyn crate::Machine>, commands: Vec<Value>) -> Vec<Value
         answers.push(serde_json::from_str(&line).unwrap());
     }
     client.shutdown(Shutdown::Both).unwrap();
+    // Closing both descriptors is what ends the server's read: on macOS the
+    // shutdown alone can leave a blocked read waiting (the thread sampled in
+    // `recvfrom` at its deadline).
+    drop(reader);
+    drop(client);
     Deadline::after(DEADLINE).recv_or_fail(&finished, "connection ended");
     answers
 }
@@ -465,6 +470,11 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
         json!({"freed": 0, "total": 1, "failures": []})
     );
     client.shutdown(Shutdown::Both).unwrap();
+    // Closing both descriptors is what ends the server's read: on macOS the
+    // shutdown alone can leave a blocked read waiting (the thread sampled in
+    // `recvfrom` at its deadline).
+    drop(reader);
+    drop(client);
     // On expiry, say whether the serving thread completed and what the hub
     // still counts, so a stuck teardown reads apart from a missing answer.
     // A second receive with no time left reaches `recv_or_fail`, whose panic
