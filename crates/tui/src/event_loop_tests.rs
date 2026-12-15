@@ -348,6 +348,7 @@ impl<B: Backend> Loop<B> {
             title: crate::osc::Title::default(),
             shape: crate::osc::Shape::default(),
             tick: crate::tick::TickThread::idle(),
+            close_deadline: None,
         }
     }
 }
