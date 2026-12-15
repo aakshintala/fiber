@@ -382,10 +382,14 @@ fn other_keys_and_ctrl_c_do_nothing_while_it_is_open() {
     assert_eq!(ctrl_c(&mut app), Effect::None);
     assert_eq!(app.quit_question(), Some((1, 0)));
     let clock = fakes::clock::FakeClock::new();
+    let at = clock.now();
     let shown = foot(&app);
-    assert_eq!(app.on_key(Key::Char('x'), clock.now()), Effect::None);
-    assert_eq!(app.on_key(Key::CtrlC, clock.now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), at), Effect::None);
     assert_eq!(foot(&app), shown);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert!(app.hint());
+    assert_eq!(foot(&app), "Press Ctrl+C again to quit");
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
     assert!(app.input().expand().is_empty());
 }
 
