@@ -232,9 +232,6 @@ crates/main/tests/commands/delete.rs:1112-1113	fiber-6213	plan	2026-12-15T19:27:
 crates/main/tests/commands/delete.rs:1114-1114	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/main/tests/commands/delete.rs:1118-1118	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 docs/invocation.md:1769-1770	fiber-6213	plan	2026-12-15T19:27:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
-docs/ci.md:919-919	fiber-6242	plan	2026-12-15T20:01:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
-docs/releasing.md:100-100	fiber-6242	plan	2026-12-15T20:01:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
-docs/workflow.md:395-395	fiber-6242	plan	2026-12-15T20:01:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
 crates/contract/src/provider.rs:57-58	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 crates/contract/src/provider.rs:81-82	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 crates/contract/src/provider.rs:130-131	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
@@ -397,3 +394,6 @@ crates/tui/src/window.rs:757-758	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse
 crates/tui/src/window.rs:759-760	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:840-841	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:2566-2567	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+docs/ci.md:919-919	fiber-6242	plan	2026-12-15T20:36:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
+docs/releasing.md:100-100	fiber-6242	plan	2026-12-15T20:36:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
+docs/workflow.md:395-395	fiber-6242	plan	2026-12-15T20:36:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
