@@ -1,0 +1,212 @@
+//! How the reviewer asks for a verdict and reads it back
+//! (`docs/permissions.md`, "Its verdict"): a call to the `verdict` tool
+//! where the route takes a declared tool, prose where it ignores one. This
+//! module never names a vendor or a route: the provider reports what the
+//! route takes, and the channel follows from that and the stage.
+
+use contract::provider::{Reply, ReplyAction, ToolChoiceSupport, ToolDefinition};
+use serde_json::{Value, json};
+
+use super::{First, Second, read_first, read_second};
+
+/// The reviewer's own reply format, not a tool in the session's tool set.
+/// Every reviewer request declares it, so the tool prefix is the same in
+/// both chains and in the compaction selection (`docs/prompt-cache.md`,
+/// "Rules for other areas").
+pub(crate) const VERDICT_TOOL: &str = "verdict";
+
+/// What the tool says it does.
+const VERDICT_TOOL_DESCRIPTION: &str = "Return the review verdict for the call under review.";
+
+/// Which question a request asks: the first stage's one word, or the second
+/// stage's verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ask {
+    First,
+    Second,
+}
+
+/// What one request declares and how its reply reads: whether the
+/// `verdict` tool is declared, and the request's `tool_choice`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Channel {
+    /// Whether the request declares the `verdict` tool, and so its reply is
+    /// read as a call.
+    pub(crate) tool: bool,
+    /// The request's `tool_choice`: `auto`, `none` or [`VERDICT_TOOL`].
+    pub(crate) choice: &'static str,
+}
+
+/// The channel one ask uses on a route that reports `support`. The first
+/// stage answers one word, so it asks the tool not to be called where the
+/// route takes `none`, and leaves the choice open where it does not. The
+/// second stage forces the tool where the route takes that, and offers it
+/// otherwise. A route that ignores tools gets neither the tool nor a choice.
+pub(crate) fn channel(ask: Ask, support: ToolChoiceSupport) -> Channel {
+    let choice = match (ask, support) {
+        (_, ToolChoiceSupport::Ignored) => {
+            return Channel {
+                tool: false,
+                choice: "auto",
+            };
+        }
+        (Ask::First, ToolChoiceSupport::AutoOrNone | ToolChoiceSupport::Forced) => "none",
+        (Ask::First | Ask::Second, ToolChoiceSupport::AutoOnly)
+        | (Ask::Second, ToolChoiceSupport::AutoOrNone) => "auto",
+        (Ask::Second, ToolChoiceSupport::Forced) => VERDICT_TOOL,
+    };
+    Channel { tool: true, choice }
+}
+
+/// The tools a request on `channel` declares: the `verdict` tool, or none.
+pub(crate) fn tools(channel: Channel) -> Vec<ToolDefinition> {
+    if channel.tool {
+        vec![definition()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The `verdict` tool. Its schema stays inside the keyword set a strict
+/// route enforces (`docs/tools.md`, "Before a call runs"), so a route that
+/// enforces it sends valid arguments. A `block` needs a reason, which no
+/// such keyword can say: the reader checks it.
+fn definition() -> ToolDefinition {
+    ToolDefinition {
+        name: VERDICT_TOOL.to_owned(),
+        description: VERDICT_TOOL_DESCRIPTION.to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "description": "One sentence explaining why the call should be allowed or blocked."
+                },
+                "verdict": {
+                    "type": "string",
+                    "enum": ["allow", "block"],
+                    "description": "Use allow or block."
+                }
+            },
+            "required": ["reason", "verdict"],
+            "additionalProperties": false
+        }),
+        deferred: false,
+        hosted: None,
+    }
+}
+
+/// Every call the reply makes, in order. Text, reasoning and hosted actions
+/// are not the model's answer.
+fn calls(reply: &Reply) -> Vec<(&str, &Value)> {
+    reply
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            ReplyAction::ToolCall(call) => Some((call.name.as_str(), &call.arguments)),
+            ReplyAction::Text(_)
+            | ReplyAction::Reasoning(_)
+            | ReplyAction::Hosted(_)
+            | ReplyAction::HostedResult { .. } => None,
+        })
+        .collect()
+}
+
+/// Reads a first-stage reply. The stage asks for one word, so text reads as
+/// it always did. A reply that calls the verdict tool instead answered more
+/// than one word, whatever its arguments or text say: it reads as `check`,
+/// the side that goes on to the second stage.
+pub(crate) fn read_first_reply(reply: &Reply, channel: Channel) -> Result<First, String> {
+    if channel.tool && calls(reply).iter().any(|(name, _)| *name == VERDICT_TOOL) {
+        return Ok(First::Check);
+    }
+    read_first(&reply.text())
+}
+
+/// Reads a second-stage reply: the arguments of its one `verdict` call on a
+/// tool channel, prose otherwise. A reply with no call, a call of another
+/// name, more than one call, arguments that are not an object, a `verdict`
+/// that is not exactly `allow` or `block`, a `reason` that is not a string,
+/// or a `block` with no reason does not read. An `allow` may carry no
+/// reason, and keys the schema does not name are ignored. The verdict is one
+/// field, so no reason's last word can contradict it.
+pub(crate) fn read_second_reply(reply: &Reply, channel: Channel) -> Result<Second, String> {
+    if !channel.tool {
+        return read_second(&reply.text());
+    }
+    read_verdict_call(&calls(reply)).map_err(|why| format!("invalid tool call: {why}"))
+}
+
+fn read_verdict_call(calls: &[(&str, &Value)]) -> Result<Second, String> {
+    let [(name, arguments)] = calls else {
+        return Err(if calls.is_empty() {
+            format!("expected a call to the `{VERDICT_TOOL}` tool")
+        } else {
+            format!(
+                "expected one call to the `{VERDICT_TOOL}` tool, got {}",
+                calls.len()
+            )
+        });
+    };
+    if *name != VERDICT_TOOL {
+        return Err(format!(
+            "expected a call to the `{VERDICT_TOOL}` tool, got a call to `{name}`"
+        ));
+    }
+    let Some(arguments) = arguments.as_object() else {
+        return Err("expected the arguments to be a JSON object".to_owned());
+    };
+    let allow = match arguments.get("verdict") {
+        None => return Err("expected a `verdict` argument".to_owned()),
+        Some(Value::String(word)) if word == "allow" => true,
+        Some(Value::String(word)) if word == "block" => false,
+        Some(Value::String(_)) => {
+            return Err("expected `verdict` to be `allow` or `block`".to_owned());
+        }
+        Some(_) => return Err("expected `verdict` to be a string".to_owned()),
+    };
+    let reason = match arguments.get("reason") {
+        None => "",
+        Some(Value::String(reason)) => reason.trim(),
+        Some(_) => return Err("expected `reason` to be a string".to_owned()),
+    };
+    match (allow, reason) {
+        (true, "") => Ok(Second::Allow { reason: None }),
+        (true, reason) => Ok(Second::Allow {
+            reason: Some(reason.to_owned()),
+        }),
+        (false, "") => Err("expected a reason for a `block`".to_owned()),
+        (false, reason) => Ok(Second::Block {
+            reason: reason.to_owned(),
+        }),
+    }
+}
+
+/// What an escalation quotes of an unreadable reply: a tool reply's
+/// arguments as compact JSON, else the reply's text.
+pub(crate) fn shown(reply: &Reply, channel: Channel) -> String {
+    let called = calls(reply);
+    if !channel.tool || called.is_empty() {
+        return reply.text();
+    }
+    called
+        .iter()
+        .map(|(_, arguments)| arguments.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The note appended to a request that asks again after an unreadable
+/// reply. Only the second stage on a tool channel is asked to call the
+/// tool: the first stage asks for one word on every route.
+pub(crate) fn reask_note(why: &str, ask: Ask, channel: Channel) -> String {
+    if channel.tool && ask == Ask::Second {
+        format!("Your reply could not be read: {why}. Reply by calling the `{VERDICT_TOOL}` tool.")
+    } else {
+        format!("Your reply could not be read: {why}. Reply in the form the instructions give.")
+    }
+}
+
+#[cfg(test)]
+#[path = "answer_tests.rs"]
+mod tests;
