@@ -813,7 +813,7 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
         json!(["low", "medium", "high", "xhigh", "max"])
     );
     assert!(fable.get("thinking_default").is_none());
-    assert_eq!(fable["deferred_tools"], true);
+    assert!(fable.get("deferred_tools").is_none());
 
     let openai_models = generated_by_package
         .get("providers/openai/providers/openai.json")
