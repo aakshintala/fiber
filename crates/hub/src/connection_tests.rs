@@ -2191,6 +2191,7 @@ fn rate_unanswered_count_is_scoped_to_its_writer() {
     second.send(&command("c_shared", "status", json!({})));
     let (id, _) = accepted(&second.next("the second writer's status answer"));
     assert_eq!(id, "c_shared");
+    // The socket read can precede response_written recording the answer.
     assert_eq!(
         hub.unanswered_count(),
         1,
