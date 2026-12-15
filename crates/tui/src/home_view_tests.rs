@@ -6351,6 +6351,20 @@ fn sixel_home(width: u16, height: u16, variable: Option<&str>) -> App {
     app
 }
 
+/// The frame `app` draws at `width` by `height`, read back from a
+/// ratatui `TestBackend` (`docs/testing/screens.md`, "Screens").
+fn backend_frame(app: &App, width: u16, height: u16) -> Buffer {
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height))
+        .unwrap_or_else(|err| panic!("the test backend opens: {err}"));
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            render(app, area, frame.buffer_mut(), None);
+        })
+        .unwrap_or_else(|err| panic!("the test backend draws: {err}"));
+    terminal.backend().buffer().clone()
+}
+
 /// Whether `symbol` is a half block of the pixel logo.
 fn half_block(symbol: &str) -> bool {
     matches!(symbol, "▀" | "▄" | "█")
@@ -6368,8 +6382,7 @@ fn multiplexed_sixel_keeps_the_half_block_logo() {
         for variable in ["TMUX", "STY"] {
             let app = sixel_home(width, height, Some(variable));
             let area = Rect::new(0, 0, width, height);
-            let mut buf = Buffer::empty(area);
-            render(&app, area, &mut buf, None);
+            let buf = backend_frame(&app, width, height);
             let what = format!("{variable} at {width}x{height}");
             assert!(!has_placeholder(&buf), "{what}: no placeholders");
             assert_eq!(crate::view::logo_rect(&app, area), None, "{what}: no rect");
@@ -6403,8 +6416,7 @@ fn direct_sixel_blanks_the_logo_cells_for_the_image() {
     for (width, height) in [(80, 24), (160, 48)] {
         let app = sixel_home(width, height, None);
         let area = Rect::new(0, 0, width, height);
-        let mut buf = Buffer::empty(area);
-        render(&app, area, &mut buf, None);
+        let buf = backend_frame(&app, width, height);
         let what = format!("{width}x{height}");
         assert_eq!(
             crate::view::logo_rect(&app, area),
