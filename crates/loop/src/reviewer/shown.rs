@@ -20,7 +20,8 @@ use serde_json::Value;
 /// the renderer below is the only writer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
-    /// The agent's tool call, by its action.
+    /// The agent's tool call, by its action, or a finished delegate's
+    /// reported branch, by its job.
     Call(ActionId),
     /// A person's message, by the line that holds it.
     Person(KeptMessage),
@@ -153,6 +154,16 @@ pub fn render_tool_call_text(name: &str, arguments: &Value) -> String {
         serde_json::to_string(arguments).unwrap_or_default(),
     );
     format!("Tool call: {rendered}")
+}
+
+/// Renders the line a finished delegate's reported branch shows the
+/// reviewer (`docs/permissions.md`, "What it is shown"): the branch alone.
+pub(super) fn render_delegate_finished_text(branch: &str) -> String {
+    let rendered = format!(
+        "{{\"branch\":{}}}",
+        serde_json::to_string(branch).unwrap_or_default(),
+    );
+    format!("Delegate finished: {rendered}")
 }
 
 /// Adds what `event` puts in what the reviewer is shown: each person's
@@ -371,8 +382,26 @@ pub fn render_reviewed(
         | Event::ExtensionHello(_)
         | Event::ExtensionRequest(_)
         | Event::ExtensionExec(_) => {}
+        // A finish shows only the branch it reports: the final text and
+        // artifacts are the delegate's words, never the reviewer's to read.
+        // A finish with no branch adds nothing.
+        Event::DelegateFinished(finished) => {
+            if let Some(isolated) = &finished.worktree {
+                clear_held_reply(reviewed);
+                asks.break_links();
+                reviewed.push(Reviewed {
+                    // Held beside the calls: like one, it is dropped at a
+                    // compaction, and it is never the call under review.
+                    shown: Shown::Call(ActionId(finished.job_id.0.clone())),
+                    input: Input::User {
+                        text: render_delegate_finished_text(&isolated.worktree.branch),
+                        images: Vec::new(),
+                    },
+                });
+            }
+        }
         Event::JobStarted(_) | Event::DelegateStarted(_) | Event::JobDelta(_) => {}
-        Event::JobLine(_) | Event::DelegateFinished(_) | Event::JobCompleted(_) => {}
+        Event::JobLine(_) | Event::JobCompleted(_) => {}
         Event::KeeperStarted(_) | Event::KeeperBound(_) => {}
         Event::WorkspaceIdentified(_) => {}
         Event::JobsPendingNotified(_) | Event::CommandAccepted(_) | Event::CommandRejected(_) => {}
