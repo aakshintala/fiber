@@ -619,6 +619,31 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
 }
 
 #[test]
+fn another_sessions_fiber_started_does_not_clear_the_attached_sessions_stop() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    fold(
+        &mut app,
+        from(
+            S_B,
+            "fiber_started",
+            Some(3),
+            json!({"version": "0.0.1", "resumed": true}),
+        ),
+    );
+
+    app.disconnected();
+
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+}
+
+#[test]
 fn a_resumed_fiber_started_clears_explicit_stop_before_a_later_drop() {
     let mut app = home();
     linked(&mut app);
