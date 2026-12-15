@@ -256,14 +256,6 @@ fn hub_closed(session: &str) -> crate::link::Line {
     })
 }
 
-/// The selected point's holding session and seq, as the sent `rewind`
-/// would name them: the selected row's first boundary.
-fn point(app: &crate::app::App) -> Option<(String, u64)> {
-    let frame = app.session_view_screen(80)?;
-    let at = frame.list.selected();
-    app.rewind.turn_bounds(at).first().cloned()
-}
-
 #[test]
 fn rewind_history_answers_and_refusals_settle_their_tags() {
     use crate::app::Waiting;
@@ -411,8 +403,8 @@ fn two_segments_fold_with_the_default_on_the_latest_turn() {
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 2);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 3)));
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 3, "summarise": false}));
     let bounds = app.rewind.turn_bounds(2);
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(
@@ -501,8 +493,8 @@ fn a_summary_turn_lists_but_does_not_take_the_default() {
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 2);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 5)));
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 5, "summarise": false}));
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(
         app.rewind.turn_bounds(1),
@@ -1091,9 +1083,10 @@ fn finish_rewind_attach(
     parent: &str,
     point: u64,
     ancestors: Vec<Vec<Envelope>>,
-) {
+) -> Value {
     use std::collections::VecDeque;
 
+    let child_started = rewound_started(parent, point);
     let mut pending = VecDeque::from(commands);
     for _ in 0..8 {
         let Some(line) = pending.pop_front() else {
@@ -1128,7 +1121,7 @@ fn finish_rewind_attach(
             0,
             None,
             None,
-            rewound_started(parent, point),
+            child_started.clone(),
         )]);
         let mut ancestors = VecDeque::from(ancestors);
         while app.tail_next().is_some() {
@@ -1150,6 +1143,7 @@ fn finish_rewind_attach(
             )));
         }
     }
+    child_started
 }
 
 fn rendered_screen(app: &crate::app::App) -> String {
@@ -1368,10 +1362,10 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
         rows(&app),
         ["before: first", "before: second", CHECK, ACTION]
     );
-    // Enter on a boundary row sends from that point at once.
+    // Space on a boundary chooses and sends that point.
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 3);
-    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    let out = sent(app.on_key(crate::keys::Key::Char(' '), clock.now()));
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
     assert_eq!(out.len(), 1);
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
@@ -1380,6 +1374,30 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
     assert_eq!(out[0]["session_id"], SESSION);
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
     assert_eq!(out[0]["args"], json!({"seq": 4, "summarise": false}));
+}
+
+/// Space follows Enter on a turn, choosing its first boundary
+/// (`docs/tui.md`, "Rewind").
+#[test]
+fn space_on_a_turn_keeps_its_point_when_focus_moves_to_rewind() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let next = accept(&mut app, &lines[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let first = rows(&app)
+        .iter()
+        .position(|row| row == "before: first")
+        .expect("the first turn is listed");
+    goto(&mut app, &clock, first);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert!(rows(&app).iter().any(|row| row == "  start of turn"));
+
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 #[test]
@@ -1392,8 +1410,8 @@ fn the_send_names_an_ancestor_holding_session() {
     accept(&mut app, &asked["id"], segment_b());
     // The default point is the latest turn's start on the attached
     // session: open the ancestor's turn and send from its start
-    // boundary. Enter on the boundary sends at once, since reaching the
-    // Rewind row would cross content rows and move the point.
+    // Enter on the boundary sends the chosen point immediately. Focus
+    // could also move to the Rewind row without changing that point.
     goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 1);
@@ -1411,33 +1429,57 @@ fn the_send_names_an_ancestor_holding_session() {
     );
 }
 
+/// Moving focus across step boundaries does not move the detail point.
 #[test]
-fn the_point_past_the_calls_details_nothing() {
+fn moving_focus_across_boundaries_keeps_details_at_the_chosen_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
     accept(&mut app, &lines[0]["id"], calls_segment());
     app.on_key(crate::keys::Key::Enter, clock.now());
-    // The turn's end sits past every call: the detail empties.
-    goto(&mut app, &clock, 4);
+    let detail = below(&app);
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
+    assert_eq!(
+        detail,
+        [
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
+            "None of it is undone.",
+            "Jobs that stop: none",
+        ]
+    );
+    goto(&mut app, &clock, 4);
+    assert_eq!(rows(&app)[4], "  end of turn");
+    assert_eq!(below(&app), detail);
+    goto(&mut app, &clock, 1);
+    assert_eq!(rows(&app)[1], "  start of turn");
+    assert_eq!(below(&app), detail);
+}
+
+/// A cursor point at the end boundary still details nothing past every call.
+#[test]
+fn a_cursor_point_past_every_call_details_nothing() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], calls_segment());
+    app.on_key(crate::keys::Key::Enter, clock.now());
+
+    let (session, seq) = app
+        .rewind
+        .turn_bounds(0)
+        .last()
+        .cloned()
+        .expect("the turn has an end boundary");
+    app.rewind
+        .cursor
+        .choose_point(Some((SessionId(session), seq)));
+
     assert_eq!(
         below(&app),
         [
             "Files written since the point: none",
             "Calls that may have changed files: none",
-            "None of it is undone.",
-            "Jobs that stop: none",
-        ]
-    );
-    // The start sits before every call: everything lists.
-    goto(&mut app, &clock, 1);
-    // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
-    assert_eq!(
-        below(&app),
-        [
-            "Files written since the point: /w/a.rs",
-            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: none",
         ]
@@ -1476,15 +1518,15 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
             "Jobs that stop: task one, delegate work",
         ]
     );
-    // Past the calls the detail empties, while the delegate still lists
-    // with no marker of its own.
+    // The detail stays at the chosen start point when focus moves past
+    // the calls; the delegate still lists with no marker of its own.
     goto(&mut app, &clock, 4);
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
     assert_eq!(
         below(&app),
         [
-            "Files written since the point: none",
-            "Calls that may have changed files: none",
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: task one, delegate work",
         ]
@@ -2761,12 +2803,11 @@ fn the_default_skips_a_newest_summary_turn() {
     ];
     let done = accept(&mut app, &lines[0]["id"], held);
     assert!(done.is_empty());
-    // The latest non-summary turn with a boundary takes the default.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 0);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// The default skips a newest turn left with no boundaries: an
@@ -2822,13 +2863,11 @@ fn the_default_skips_a_newest_turn_with_no_boundaries() {
     ];
     let done = accept(&mut app, &lines[0]["id"], held);
     assert!(done.is_empty());
-    // The unanswered call drops the newest turn's every boundary, so
-    // the first turn takes the default.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 0);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// The cursor stays on the checkbox while the next page folds: a kept
@@ -2881,7 +2920,10 @@ fn a_selected_end_boundary_survives_the_next_page() {
     // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
     goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
-    goto(&mut app, &clock, 3);
+    let at = 3;
+    goto(&mut app, &clock, at);
+    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(out[0]["args"], json!({"seq": 3, "summarise": false}));
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], segment_b());
     assert!(done.is_empty());
@@ -2911,7 +2953,13 @@ fn a_selected_parent_boundary_keeps_its_session_when_the_root_reuses_its_seq() {
     goto(&mut app, &clock, older);
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, older + 2);
-
+    // The selected after-input boundary is explicitly chosen, so its
+    // holding session remains part of the outgoing point at the fork seam.
+    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(
+        out[0]["args"],
+        json!({"from_session_id": OTHER, "seq": 1, "summarise": false})
+    );
     let asked: Value = serde_json::from_str(&root_request[0]).unwrap_or_default();
     let root = vec![
         history_line(ROOT, "session_started", 0, None, None, started(None)),
@@ -2954,16 +3002,17 @@ fn reselecting_a_turn_row_survives_the_next_page() {
     let mut app = attached();
     let lines = open(&mut app, &clock);
     let next = accept(&mut app, &lines[0]["id"], segment_a());
-    // Back onto the first turn: its session and start name it.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    app.on_key(crate::keys::Key::Up, clock.now());
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
+    // Choose the first turn before paging, then keep it focused as the
+    // older turn is inserted above it.
+    goto(&mut app, &clock, 0);
+    app.on_key(crate::keys::Key::Enter, clock.now());
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], segment_b());
     assert!(done.is_empty());
     let frame = app.session_view_screen(80).expect("the view is open");
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 1);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// Entering the second turn keeps the cursor on its row: the row's
@@ -3111,11 +3160,9 @@ fn a_dropped_boundary_resets_the_point_to_the_default() {
     // The chain pages as one history, one request on the wire (`docs/tui.md`, "History and paging").
     let asked_o: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     assert_eq!(asked_o["args"], json!({"session_id": OTHER, "to_seq": 6}),);
-    // Back onto the newest turn, open it, then sit on its end boundary.
-    // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
+    // Choose the newest turn before its boundary disappears from the
+    // later page; the point must fall back to the surviving default.
     goto(&mut app, &clock, 0);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((OTHER.to_owned(), 7)));
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 3);
     let held_o_old = vec![
@@ -3158,13 +3205,10 @@ fn a_dropped_boundary_resets_the_point_to_the_default() {
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], held_o_old);
     assert!(done.is_empty());
-    // The unanswered call drops the newest turn's every boundary, so
-    // the point falls back to the latest turn that holds one.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 7)));
     let frame = app.session_view_screen(80).expect("the view is open");
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 3);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 7, "summarise": false}));
 }
 
 /// A call completed after its boundary drops that boundary: only calls
@@ -3827,11 +3871,10 @@ fn wheel_over_rewind_moves_the_list_not_the_conversation() {
     );
 }
 
-/// The wheel that carries focus offscreen moves the selection and follows
-/// it to the new row's rewind target, never the conversation
-/// (`docs/tui.md`, "Swapped views").
+/// The wheel that carries focus offscreen moves the selection while the
+/// chosen rewind point remains fixed (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_carrying_focus_offscreen_follows_the_new_target() {
+fn wheel_carrying_focus_offscreen_keeps_the_chosen_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     app.set_size(80, 24);
@@ -3894,7 +3937,7 @@ fn wheel_carrying_focus_offscreen_follows_the_new_target() {
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(frame.list.selected(), 0, "page-ups reach the first row");
     assert_eq!(frame.list.top(), 0);
-    let before = point(&app);
+    app.on_key(crate::keys::Key::Enter, clock.now());
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
     let frame = app.session_view_screen(80).expect("the view is open");
@@ -3904,23 +3947,15 @@ fn wheel_carrying_focus_offscreen_follows_the_new_target() {
         3,
         "the focus follows into the window"
     );
-    assert_ne!(
-        point(&app),
-        before,
-        "the rewind target follows the selection"
-    );
-    assert_eq!(
-        point(&app),
-        app.rewind.turn_bounds(3).first().cloned(),
-        "the target is the new row's first boundary"
-    );
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
-/// A wheel-down that clamps the selection into the window also moves the
-/// detail's point: the lines under the rows name the new row's turn, never
-/// the conversation (`docs/tui.md`, "Swapped views").
+/// A wheel-down that clamps focus into the window keeps the chosen
+/// point's detail; the lines still describe that point rather than the
+/// conversation (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
+fn wheel_down_clamping_into_the_window_keeps_the_detail_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     app.set_size(80, 24);
@@ -3960,8 +3995,9 @@ fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
     }
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(frame.list.selected(), 0, "page-ups reach the first row");
-    // The cursor sits on the first turn's start, past its writing call:
-    // everything after it lists.
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    // Choosing the first turn's start keeps the detail on its calls even
+    // after the wheel moves focus to another turn.
     assert_eq!(
         below(&app),
         [
@@ -3981,13 +4017,13 @@ fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
         3,
         "the clamped selection follows into the window"
     );
-    // The new row's turn wrote nothing: without the follow the detail
-    // would still name the first turn's files.
+    // The chosen point still includes the first turn's calls after focus
+    // clamps into a later row.
     assert_eq!(
         below(&app),
         [
-            "Files written since the point: none",
-            "Calls that may have changed files: none",
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: none",
         ]
@@ -4203,5 +4239,152 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
             .map(|x| buffer[(action.x + x, action.y)].symbol())
             .collect::<String>(),
         "Rewin"
+    );
+}
+
+/// Choosing a turn fixes the point while focus moves through later turns
+/// and onto the summary and Rewind controls (`docs/tui.md`, "Rewind").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn rewinding_from_turn_two_survives_moving_to_the_button() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 24);
+
+    let mut history = segment_a();
+    history.extend([
+        history_line(
+            SESSION,
+            "turn_started",
+            7,
+            Some("t_3"),
+            None,
+            message_input("third"),
+        ),
+        history_line(SESSION, "step_started", 8, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            9,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            10,
+            Some("t_4"),
+            None,
+            message_input("fourth"),
+        ),
+        history_line(SESSION, "step_started", 11, Some("t_4"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            12,
+            Some("t_4"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], history.clone());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert_eq!(asked["command"], "history");
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let turn_two = rows(&app)
+        .iter()
+        .position(|row| row == "before: second")
+        .expect("turn two is listed");
+    goto(&mut app, &clock, turn_two);
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    let checkbox = app.rewind.row_count() - 2;
+    goto(&mut app, &clock, checkbox);
+    assert_eq!(rows(&app)[checkbox], CHECK);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert_eq!(rows(&app)[checkbox], CHECKED);
+    app.on_key(crate::keys::Key::Down, clock.now());
+    let action = app.rewind.row_count() - 1;
+    assert_eq!(
+        app.session_view_screen(80)
+            .expect("the view is open")
+            .list
+            .selected(),
+        action
+    );
+    let rewind = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(rewind.len(), 1);
+    let point = rewind[0]["args"]["seq"]
+        .as_u64()
+        .expect("the rewind sends a point");
+
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        13,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let parent_history_len = usize::try_from(point)
+        .expect("the fixture seq fits usize")
+        .checked_add(1)
+        .expect("the fixture includes the point");
+    let child_started = finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        point,
+        vec![
+            history.iter().take(parent_history_len).cloned().collect(),
+            segment_b(),
+        ],
+    );
+
+    let screen = rendered_screen(&app);
+    let rendered_rows = screen.lines().collect::<Vec<_>>();
+    let turn_one_row = rendered_rows
+        .iter()
+        .position(|row| row.contains("first"))
+        .expect("turn one is rendered");
+    let rewind_row = rendered_rows
+        .iter()
+        .position(|row| row.contains('⟲'))
+        .expect("the rewind marker is rendered");
+    assert!(
+        turn_one_row < rewind_row,
+        "turn one must render above the rewind marker: {rendered_rows:#?}"
+    );
+    let observed = json!({
+        "command": rewind[0]["command"],
+        "args": rewind[0]["args"],
+        "forked_from_seq": child_started["forked_from"]["seq"],
+        "turn_one_visible": screen.contains("first"),
+        "rewind_markers": screen.matches('⟲').count(),
+        "cut_turns_visible": [
+            screen.contains("second"),
+            screen.contains("third"),
+            screen.contains("fourth"),
+        ],
+    });
+    assert_eq!(
+        observed,
+        json!({
+            "command": "rewind",
+            "args": {"seq": 3, "summarise": true},
+            "forked_from_seq": 3,
+            "turn_one_visible": true,
+            "rewind_markers": 1,
+            "cut_turns_visible": [false, false, false],
+        })
     );
 }
