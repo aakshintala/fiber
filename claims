@@ -568,3 +568,6 @@ crates/tui/src/app/rewind_tests.rs:4207-4208	fiber-6182	plan	2026-12-15T05:39:41
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:12-12	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap:23-24	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 docs/tui.md:2158-2158	fiber-6182	plan	2026-12-15T05:39:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
+crates/tui/src/app/home/prompt/exit.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
+crates/tui/src/app/commands.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
+crates/tui/src/app/keyboard_tests.rs	fiber-6116	grant	2026-12-15T07:06:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-tui-qa-small	
