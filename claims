@@ -400,8 +400,6 @@ scripts/install.sh:187-187	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/sr
 scripts/test-install	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 scripts/test-install-curl	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-crates/cli/src/login/reviewer.rs	fiber-6237	grant	2026-12-15T19:10:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/cli/src/login/reviewer_tests.rs	fiber-6237	grant	2026-12-15T19:10:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 crates/loop/prompt/reviewer.md:101-101	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/src/compaction/carry.rs:271-271	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/src/compaction/carry.rs:288-288	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
@@ -484,3 +482,11 @@ docs/testing/fakes.md:264-264	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:
 docs/testing/fakes.md:283-283	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:285-285	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:307-308	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/cli/src/login/reviewer.rs:149-149	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/cli/src/login/reviewer.rs:154-155	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/cli/src/login/reviewer.rs:180-180	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/cli/src/login/reviewer.rs:299-299	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/cli/src/login/reviewer.rs:303-303	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/cli/src/login/reviewer_tests.rs:2488-2489	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T19:20:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
