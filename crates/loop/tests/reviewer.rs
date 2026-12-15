@@ -4894,3 +4894,83 @@ fn an_unreadable_batch_stage_2_is_asked_for_once_more() {
         assert_eq!(purposes, expected[n], "call {n}");
     }
 }
+
+/// The `no_model` notice a session writes for one reviewed call when its
+/// reviewer failed with `failure`. An attended session is closed once the
+/// escalation waits, so it needs no answer.
+fn notice_for_reviewer_failure(failure: Failure, attended: bool) -> Envelope {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(attended);
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            Err(failure),
+            r#loop::BlockLimits {
+                consecutive: 4,
+                session: 20,
+            },
+        )
+    });
+    let closer = attended.then(|| {
+        on_request(&session, {
+            let inbox = session.inbox.clone();
+            move |_| {
+                inbox.send(Delivery::Close(ignore())).unwrap();
+            }
+        })
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    session.turn();
+    let lines = session.lines();
+    if let Some(closer) = closer {
+        closer.join().unwrap();
+    }
+    let notices: Vec<&Envelope> = lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::Notice)
+        .collect();
+    assert_eq!(notices.len(), 1);
+    notices[0].clone()
+}
+
+fn no_model_failure(message: &str) -> Failure {
+    Failure {
+        code: ErrorCode::NoModel,
+        message: message.to_owned(),
+        retry_after_ms: None,
+        provider: None,
+    }
+}
+
+/// A reviewer that is named but does not resolve says which reference and
+/// why; a reviewer nothing names keeps the two fixed texts, attended or
+/// headless. The `no_model` code is the same for both, so the code alone
+/// cannot tell them apart.
+#[test]
+fn named_reviewer_model_resolution_failure_notice() {
+    let named = "The reviewer model codex/gpt-6-luna could not be used: The provider `codex` has no model `gpt-6-luna`. Run `fiber models` and name one it lists.";
+    for attended in [true, false] {
+        let notice = notice_for_reviewer_failure(no_model_failure(named), attended);
+        assert_eq!(notice.payload["code"], "no_model");
+        assert_eq!(notice.payload["message"], named);
+
+        let unnamed =
+            notice_for_reviewer_failure(no_model_failure(r#loop::NO_MODEL_MESSAGE), attended);
+        assert_eq!(unnamed.payload["code"], "no_model");
+        assert_eq!(
+            unnamed.payload["message"],
+            if attended {
+                r#loop::NO_MODEL_MESSAGE
+            } else {
+                HEADLESS_NO_MODEL_NOTICE
+            }
+        );
+    }
+}
