@@ -2509,6 +2509,7 @@ fn login_discovery_of_an_unreachable_host_names_only_the_account_being_logged_in
             setup.clock(),
         )
         .unwrap();
+        // One line per login: `docs/model-routing.md`, "A per-account host".
         assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
         choices.notices[0].clone()
     };
