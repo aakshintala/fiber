@@ -2514,10 +2514,10 @@ fn login_discovery_of_an_unreachable_host_names_only_the_account_being_logged_in
     };
     let work = line_for("work");
     assert!(work.contains("(label `work`)"), "{work}");
-    assert!(!work.contains("home"), "{work}");
+    assert!(!work.contains("`home`"), "{work}");
     let home = line_for("home");
     assert!(home.contains("(label `home`)"), "{home}");
-    assert!(!home.contains("work"), "{home}");
+    assert!(!home.contains("`work`"), "{home}");
     assert!(
         home.starts_with(&format!("Couldn't reach {host}: ")),
         "{home}"

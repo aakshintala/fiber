@@ -829,10 +829,11 @@ answer holds for every other project and session.
 The login then checks the host by way of the reviewer's model discovery, with
 no probe of its own. A DNS or connection failure does not refuse the login:
 the credential stays stored, since the failure may be transient, and the login
-prints one line naming the host and the cause, then exits 0:
+prints one line naming the host, the cause and the credential label being
+logged in, then exits 0:
 
 ```text
-Couldn't reach adb-1.example.net: failed to lookup address information: Name or service not known. Check `workspace`; the login is saved.
+Couldn't reach adb-1.example.net: failed to lookup address information: Name or service not known (label `work`). Check `workspace`; the login is saved.
 ```
 
 A timeout or a TLS failure keeps the generic
