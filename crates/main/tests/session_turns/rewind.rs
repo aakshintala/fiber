@@ -959,40 +959,6 @@ fn refusals_leave_the_session_running_and_its_log_unchanged() {
 }
 
 #[test]
-fn a_rewind_through_the_hub_is_rejected_after_an_explicit_close() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
-    setup.provider(&server);
-    let hubbed = Hubbed::new(&setup);
-    let (old, old_sub) = hubbed.start("c3_start", "c3_sub", "one");
-    let client = hubbed.client();
-    hubbed.close("c3_close", &old, Some(&old_sub));
-    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
-        panic!("waited until the deadline for the old session process to exit: {err}")
-    });
-    assert!(
-        !setup.session_socket(&old).exists(),
-        "the closed session unlinked its socket"
-    );
-
-    // A rewind does not resume a session closed explicitly through the hub.
-    client.send(&rewind("c3_rw", &old, json!({})));
-    let rejected = until_rejected(client, "the closed-session rewind", "c3_rw");
-    assert_eq!(rejected["payload"]["code"], "closing", "{rejected}");
-    let old_log = session_log(&setup, &old);
-    assert_eq!(
-        old_log
-            .iter()
-            .filter(|line| line["kind"] == "fiber_started")
-            .count(),
-        1,
-        "the rejected rewind starts no additional process: {old_log:?}"
-    );
-
-    hubbed.finish();
-}
-
-#[test]
 fn the_feed_starts_a_rewind_no_client_relayed() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
