@@ -1283,14 +1283,19 @@ impl Loop {
     }
 
     /// The `no_model` notice, once per session, before the escalation it
-    /// explains.
+    /// explains. A failure carrying `NO_MODEL_MESSAGE` means nothing names
+    /// a reviewer, and gets the fixed text for who can answer; any other
+    /// `no_model` failure is a named reviewer that did not resolve, and its
+    /// own message says which and why.
     fn no_model_notice(&mut self, turn: &TurnId, failure: &Failure) -> Result<(), Error> {
         if failure.code == ErrorCode::NoModel && !self.no_model_noticed {
             self.no_model_noticed = true;
             self.append(
                 &Event::Notice(Notice {
                     code: ErrorCode::NoModel,
-                    message: if self.no_answer_possible() {
+                    message: if failure.message != NO_MODEL_MESSAGE {
+                        failure.message.clone()
+                    } else if self.no_answer_possible() {
                         NO_MODEL_HEADLESS_MESSAGE.to_owned()
                     } else {
                         NO_MODEL_MESSAGE.to_owned()
