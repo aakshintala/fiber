@@ -258,6 +258,9 @@ pub(crate) fn run_with(
         std::env::var(name).ok()
     });
     app.set_logo_depth(look.depth());
+    app.set_multiplexed(crate::app::in_multiplexer(&|name| {
+        std::env::var_os(name).is_some()
+    }));
     screen.set_look(look);
     if let Some(notice) = notice {
         app.push_notice(ErrorCode::ConfigInvalid, notice);

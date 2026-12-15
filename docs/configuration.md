@@ -128,7 +128,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `reviewer.model` | none | no | The reviewer's model: when set it wins, else the provider's saved pick, else the package default (`docs/permissions.md`, "The reviewer"). |
 | `reviewer.context` | none | no | The person's notes about their environment, in prose, which the reviewer reads after its fixed instructions; the global and per-project values are both read, the project's winning where they conflict (`docs/permissions.md`, "What the person tells it"). Only Fiber home's global and per-project files set it; `-c` is ignored with a `notice`. |
 | `reviewer.block_limits.consecutive` | 3 | no | Consecutive blocks before a person is asked. |
-| `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked. |
+| `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked; 0 is no limit, and only `reviewer.block_limits.consecutive` then sends a block to a person (`docs/permissions.md`, "What happens on a block"). |
 | `compaction.enabled` | true | yes | Whether automatic compaction runs (`docs/compaction.md`). |
 | `compaction.tokens` | 400000 | yes | The token trigger. |
 | `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window; it must be a number in (0, 1]. |

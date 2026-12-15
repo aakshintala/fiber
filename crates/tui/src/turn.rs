@@ -635,15 +635,17 @@ impl Turn {
                 | Entry::Answers(_)
                 | Entry::Message(_) => None,
             }),
-            Target::Orphans(id) => self.entries.iter_mut().find_map(|entry| match entry {
-                Entry::Aside(aside) => aside.toggle(Target::Orphans(id)),
-                Entry::Reply { .. }
-                | Entry::Steer(_)
-                | Entry::Group(_)
-                | Entry::Band(_)
-                | Entry::Answers(_)
-                | Entry::Message(_) => None,
-            }),
+            Target::Orphans(_) | Target::Summary(_) => {
+                self.entries.iter_mut().find_map(|entry| match entry {
+                    Entry::Aside(aside) => aside.toggle(target),
+                    Entry::Reply { .. }
+                    | Entry::Steer(_)
+                    | Entry::Group(_)
+                    | Entry::Band(_)
+                    | Entry::Answers(_)
+                    | Entry::Message(_) => None,
+                })
+            }
             Target::Login
             | Target::Image(_)
             | Target::Copy { .. }
@@ -790,14 +792,17 @@ pub(crate) fn fold_line(
         } else {
             format!(" · jobs stopped: {}", jobs.join(", "))
         };
-        crash::place(
-            turns,
-            fold,
-            crash::Aside::Line(Line::raw(format!(
-                "⟲ {} · nothing restored{jobs}",
-                envelope.session_id.0
-            ))),
-        );
+        let line = format!("⟲ {} · nothing restored{jobs}", envelope.session_id.0);
+        let aside = match rewind.summary {
+            Some(summary) => crash::Aside::Rewind {
+                id: fold.id(),
+                line,
+                summary,
+                open: false,
+            },
+            None => crash::Aside::Line(Line::raw(line)),
+        };
+        crash::place(turns, fold, aside);
         return true;
     }
     // A model call that got through ends the wait to retry.

@@ -1195,7 +1195,11 @@ impl App {
                         Some(super::Waiting::Subscribe { .. }) => {
                             // A session answer names its source session:
                             // only the session the subscribe went out
-                            // for folds it here.
+                            // for folds it here. A rewound open's `full`
+                            // raise refused for the level the hub already
+                            // gave this connection is accepted.
+                            let accepted = accepted
+                                || self.home.subs.raise_already_held(&envelope.session_id, id);
                             if let Some(lines) = self.subscribe_answer(
                                 id,
                                 accepted,

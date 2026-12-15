@@ -31,6 +31,11 @@ or `FIBER_CHANNEL=nightly` installs the newest nightly pre-release instead.
 An explicit `FIBER_VERSION` wins over the channel. What each channel reads
 is [Installing](../releasing.md).
 
+The nightly channel reads GitHub's release list, which allows 60 requests an hour
+for each address. If you set `GITHUB_TOKEN`, `install.sh` sends it as a Bearer
+token with that one request to raise the limit. No other request carries it,
+and the token is not placed on any command line.
+
 ## Updating
 
 `fiber update` updates the binary and every installed extension together, and nothing else: never configuration, credentials, sessions, rules, approvals, pinned copies or extension data. How it stages every download before the first rename, and what it does when the hub is running, is [Updating](../releasing.md).

@@ -64,7 +64,7 @@ pub struct Reviewer {
 pub struct BlockLimits {
     /// Consecutive blocks before a person is asked.
     pub consecutive: u64,
-    /// Blocks in a session before a person is asked.
+    /// Blocks in a session before a person is asked; `0` is no session limit.
     pub session: u64,
 }
 
@@ -598,7 +598,7 @@ impl Loop {
             Escalation::ConsecutiveBlocks {
                 reason: reason.clone(),
             }
-        } else if self.session_blocks >= self.limits.session {
+        } else if self.session_limit_reached() {
             Escalation::SessionBlocks {
                 reason: reason.clone(),
             }
@@ -607,6 +607,12 @@ impl Loop {
             return Ok(Err(completed));
         };
         self.escalate(under, cause, reason, reviewer)
+    }
+
+    /// Whether the session's blocks reached its limit. A limit of `0` is off,
+    /// and only the consecutive limit then sends a block to a person.
+    fn session_limit_reached(&self) -> bool {
+        self.limits.session != 0 && self.session_blocks >= self.limits.session
     }
 
     /// A reviewer failure: counted and escalated. Never an allow. `reviewer`
@@ -1223,7 +1229,7 @@ impl Loop {
     /// reached in a session with no person to answer, the turn ends
     /// `failed` with code `blocked` once the step's calls complete.
     fn check_block_end(&mut self) {
-        if self.session_blocks >= self.limits.session
+        if self.session_limit_reached()
             || (self.no_answer_possible() && self.consecutive >= self.limits.consecutive)
         {
             self.turn_blocked = Some(Failure {

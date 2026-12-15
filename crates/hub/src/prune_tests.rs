@@ -17,6 +17,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, atomic::AtomicBool, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -65,6 +66,11 @@ fn exchange(machine: Arc<dyn crate::Machine>, commands: Vec<Value>) -> Vec<Value
         answers.push(serde_json::from_str(&line).unwrap());
     }
     client.shutdown(Shutdown::Both).unwrap();
+    // Closing both descriptors is what ends the server's read: on macOS the
+    // shutdown alone can leave a blocked read waiting (the thread sampled in
+    // `recvfrom` at its deadline).
+    drop(reader);
+    drop(client);
     Deadline::after(DEADLINE).recv_or_fail(&finished, "connection ended");
     answers
 }
@@ -464,7 +470,25 @@ fn the_passed_callback_deletes_through_the_hubs_own_delete() {
         json!({"freed": 0, "total": 1, "failures": []})
     );
     client.shutdown(Shutdown::Both).unwrap();
-    Deadline::after(DEADLINE).recv_or_fail(&finished, "connection ended");
+    // Closing both descriptors is what ends the server's read: on macOS the
+    // shutdown alone can leave a blocked read waiting (the thread sampled in
+    // `recvfrom` at its deadline).
+    drop(reader);
+    drop(client);
+    // On expiry, say whether the serving thread completed and what the hub
+    // still counts, so a stuck teardown reads apart from a missing answer.
+    // A second receive with no time left reaches `recv_or_fail`, whose panic
+    // carries the stuck thread's stack.
+    if Deadline::after(DEADLINE).recv(&finished).is_err() {
+        let state = format!(
+            "hub clients: {}; unanswered: {}; serving thread completed: {}",
+            fed.clients(),
+            fed.unanswered_count(),
+            finished.try_recv().is_ok(),
+        );
+        Deadline::after(Duration::ZERO)
+            .recv_or_fail(&finished, &format!("connection ended ({state})"));
+    }
     assert!(!root.exists(), "the root is gone");
     assert!(!fork.exists(), "the dependent is gone");
     // The crashed entry is forgotten with the session it names.

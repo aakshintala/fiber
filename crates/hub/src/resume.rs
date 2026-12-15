@@ -40,7 +40,7 @@ use crate::start::{self, Bind, Cause};
 pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(5);
 
 /// How often the hub tries an exiting session again on the injected clock.
-const HELD_POLL: Duration = Duration::from_millis(100);
+pub(crate) const HELD_POLL: Duration = Duration::from_millis(100);
 
 /// A connection to `session`'s socket: the running session's, or, when
 /// none accepts, a resumed one's. `session` has the minted shape. Under the
@@ -103,7 +103,7 @@ pub(crate) fn last_kind(home: &Path, session: &SessionId) -> Option<String> {
 }
 
 /// Whether the log in `dir` ends in `fiber_exited`.
-fn exited_in(dir: &Path) -> bool {
+pub(crate) fn exited_in(dir: &Path) -> bool {
     log::last_kind(dir).as_deref() == Some("fiber_exited")
 }
 

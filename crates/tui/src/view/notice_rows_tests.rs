@@ -1138,3 +1138,64 @@ fn an_empty_replacement_hides_the_notice_without_a_key() {
     assert!(keys.is_empty());
     assert!(!crate::view::text(&buf).contains("io_failed"));
 }
+
+#[test]
+fn plain_message_notices_match_documentation() {
+    use crate::view;
+
+    let cases = [
+        (ErrorCode::IoFailed, crate::editor::NO_EDITOR.to_owned()),
+        (ErrorCode::Workspace, "/workspace/fiber".to_owned()),
+        (ErrorCode::StaleRequest, "No requests waiting.".to_owned()),
+        (
+            ErrorCode::IoFailed,
+            crate::paste_image::NO_CLIPBOARD.to_owned(),
+        ),
+    ];
+    let area = Rect::new(0, 0, 120, 30);
+    let mut mismatches = Vec::new();
+    for (code, message) in cases {
+        let mut app = App::new(PathBuf::from("/w"));
+        app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+        app.settle();
+        app.set_size(area.width, area.height);
+        app.push_notice(code.clone(), message.clone());
+        assert_eq!(app.notice(), Some(message.as_str()));
+        assert!(
+            app.notices().iter().any(|line| matches!(
+                line,
+                crate::app::NoticeLine::Notice { code: stored_code, text: stored_text, .. }
+                    if stored_code == &code && stored_text == &message
+            )),
+            "the stored event keeps {} and its message",
+            code.name()
+        );
+        let mut buffer = Buffer::empty(area);
+        view::render(&app, area, &mut buffer, None);
+        let shown = view::text(&buffer);
+        let prefix = format!("⚠ {} ·", code.name());
+        if !shown.contains(&message) || shown.contains('⚠') || shown.contains(&prefix) {
+            mismatches.push((code.name().to_owned(), message, shown));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "plain notice rows match their documented text: {mismatches:#?}"
+    );
+
+    let mut app = App::new(PathBuf::from("/w"));
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    app.settle();
+    app.set_size(area.width, area.height);
+    app.push_notice(
+        ErrorCode::IoFailed,
+        "Could not read config.json.".to_owned(),
+    );
+    let mut buffer = Buffer::empty(area);
+    view::render(&app, area, &mut buffer, None);
+    let shown = view::text(&buffer);
+    assert!(
+        shown.contains("⚠ io_failed · Could not read config.json."),
+        "generic io_failed notices keep their code prefix: {shown}"
+    );
+}

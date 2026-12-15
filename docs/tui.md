@@ -214,7 +214,7 @@ accent gradient, the version dim.
   image replaces the pixel letters in exactly the same cells: a smooth wave
   and the name set in JetBrains Mono ExtraBold, in the gradient. Detection
   never delays the first frame. The pixel logo draws first, and the image
-  replaces it when the terminal's reply arrives. When the terminal reports a cell larger than 64 × 128 pixels, or of zero size, the pixel logo stays.
+  replaces it when the terminal's reply arrives. When the terminal reports a cell larger than 64 × 128 pixels, or of zero size, the pixel logo stays. Inside tmux or screen (`TMUX` or `STY` set), a Sixel reply is the multiplexer's, not the terminal's, so the pixel logo stays.
 - **The image is an alpha mask built from the font with `cargo xtask logo-mask` and checked in,** tinted
   with the theme's accents at run time. Fiber bundles no font, and the logo
   follows any theme.
@@ -991,6 +991,8 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  Nonzero costs below one cent use two significant digits, such as `$0.0018`;
+  zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
   subscription · nothing billed", "nothing on subscription" or "nothing
   billed · nothing on subscription". A zero in a kept column reads "–". An
@@ -1054,7 +1056,7 @@ install still running.
     model       codex/gpt-6-luna · thinking medium
     credential  <label>
     context     <bar>  10k of 272k tokens · 4%
-    spend       <$0.01 on subscription · nothing billed
+    spend       $0.0018 on subscription · nothing billed
 
   Fiber
     permissions auto
@@ -1332,7 +1334,7 @@ install still running.
     dim, then the tab bar: Appearance, Notifications, Models, Permissions,
     Sessions, Advanced. The open tab is bold on an `accent` fill with the
     `background` colour for its text; the other tabs are dim. ←→ moves
-    between tabs and wraps from the last tab to the first and back. The
+    between tabs from any row, never changes a value, and wraps from the last tab to the first and back. The
     view opens on Appearance.
   - **Tabs:** each key with no `*` in its path belongs to exactly one tab,
     named in its `KEYS` entry, unless a screen row covers it: then that row
@@ -1399,8 +1401,9 @@ install still running.
       "Default ($EDITOR: nvim)", or reads "Default (none set)" dim when
       neither is set.
     - A number with a natural range is a slider, `▕████░░░░▏` in `info`
-      followed by the value and its unit. ←→ on the focused row, and Enter,
-      move it one step; Enter steps up and wraps from the top of the range to the bottom.
+      followed by the value and its unit. Enter steps it up one step and
+      wraps from the top of the range to the bottom. ←→ never change it:
+      they move between tabs.
 
       | Key | Range | Step | Shown as |
       |---|---|---|---|
@@ -1411,19 +1414,19 @@ install still running.
       | `cache.warm_cap` | 0–11 | 1 | "2 cache lifetimes" |
       | `retry.attempts` | 0–10 | 1 | "3 retries" |
 
-      An off-range slider fills or empties its bar at the bound it passes, arrows step to the nearest in-range tick in their direction (from above the maximum, ← lands on the maximum), and Enter steps up or, from above the maximum, wraps to the minimum.
+      An off-range slider fills or empties its bar at the bound it passes, and Enter steps up to the next in-range tick or, from the maximum or above it, wraps to the minimum.
 
       The column count for a width is what the share gives on the current
       screen, after the rail's 22–48 and the panel's 30–60 column limits.
     - A number with no natural top is a list of values that Enter steps
-      through, wrapping at the end; ←→ step back and forward.
+      through, wrapping at the end; ←→ never change it.
 
       | Key | Values |
       |---|---|
       | `compaction.tokens` | 100k, 200k, 400k, 600k, 800k, 1M tokens |
       | `budget.usd` | No limit, $1, $5, $10, $25, $50, $100 |
       | `reviewer.block_limits.consecutive` | 1, 2, 3, 5, 10 blocks |
-      | `reviewer.block_limits.session` | 5, 10, 20, 50, 100 blocks |
+      | `reviewer.block_limits.session` | No limit, 5, 10, 20, 50, 100 blocks |
       | `retry.initial_delay_ms` | 0.5 s, 1 s, 2 s, 5 s, 10 s |
       | `retry.max_delay_ms` | 10 s, 30 s, 1 min, 2 min, 5 min |
       | `hub.idle_exit_ms`, `session.idle_exit_ms` | 5 min, 15 min, 30 min, 1 h, 2 h |
@@ -1432,7 +1435,10 @@ install still running.
 
       Each list holds the key's default. A value a file sets that is not
       in the list shows with "(custom)" after it, and the next step goes
-      to the nearest listed value in that direction.
+      to the nearest listed value above it.
+      The "No limit" of `reviewer.block_limits.session` writes 0, which turns
+      the session limit off while the key's default stays 20, and shows as
+      "No limit" (`docs/permissions.md`, "What happens on a block").
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
       the ticked ones first. Each row is marked `[x]` when ticked and
@@ -1534,6 +1540,7 @@ install still running.
     Enter/Space change, Tab layer, Delete reset, Ctrl+G open file and Esc
     close. Field editors instead name Type edit, Backspace erase, Enter save
     and Esc cancel. Page controls name the actions active on that page.
+    Only Enter and Space change a value; ←→ only change the tab.
 
   ```
   Settings  /settings
@@ -2179,7 +2186,11 @@ shown by session views.
   jobs that actually stopped. When none stopped, it omits the `jobs stopped:` segment. A
   rewound session keeps the point session's latest name at or before the fork
   point, or the rewound session's latest name when the point has none.
-  The new session waits for a prompt.
+  The new session waits for a prompt. When the rewind carried a summary, the ⟲
+  line ends with `▸ summary`, closed: a click, or Enter on the focused line,
+  opens the summary text under it and the same action closes it, as `▸ note`
+  does in a compaction band; with no summary there is no `▸ summary`, and the
+  model is sent the same either way.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.

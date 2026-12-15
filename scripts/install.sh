@@ -4,8 +4,9 @@
 # Usage: sh install.sh [--dir <path>] [--path | --no-path] [--no-setup] [-- setup-args...]
 #
 # Reads FIBER_INSTALL_DIR (default ~/.local/bin; empty means unset),
-# FIBER_VERSION (default the newest release; one leading `v` is allowed)
-# and FIBER_CHANNEL (default stable; empty means unset). It installs `fiber`
+# FIBER_VERSION (default the newest release; one leading `v` is allowed),
+# FIBER_CHANNEL (default stable; empty means unset) and, for the nightly
+# release list only, an optional GITHUB_TOKEN. It installs `fiber`
 # and its `fiber-keeper` sibling, then runs `fiber` once with the internal
 # release install step, which puts that release's docs and first-party
 # extensions in Fiber home. Finally it runs `fiber setup`, which asks the rest.
@@ -184,7 +185,16 @@ elif [ "$channel" = nightly ]; then
   # at the release entry's own depth, and only its closing brace decides.
   # The strip is escape-aware, so an escaped quote in a body never ends a
   # string early and its braces never count.
-  list=$(curl -fsSL --proto-redir =https "$list_url") ||
+  # A nonempty GITHUB_TOKEN raises the API limit; only this request carries
+  # it, and never the `--base-url` list, which is not GitHub. The header goes
+  # to curl on stdin (`-H @-`) from the `printf` builtin, so the token is in
+  # no process's argv.
+  if [ -n "${GITHUB_TOKEN:-}" ] && [ -z "$base_arg" ]; then
+    list=$(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" |
+      curl -fsSL --proto-redir =https -H @- "$list_url")
+  else
+    list=$(curl -fsSL --proto-redir =https "$list_url")
+  fi ||
     fail "the nightly release list could not be downloaded from $list_url."
   tag=$(printf '%s' "$list" | awk '
     {

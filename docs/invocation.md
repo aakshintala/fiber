@@ -622,8 +622,9 @@ Settled by
 **`rewind` starts a new session process.** The session being rewound closes
 with `rewound` while it still holds its lock, and the hub starts the new one,
 whose `session_started` names, in `forked_from`, the old session or the ancestor whose log the point is in. Each client
-connected to the old session is sent the new session's id and subscribes to
-it. When the new session's start is refused, the rewind is rejected with the start's code, and no client is moved to the new id. The hub starts it again when the old session's process exits, as it does for a rewind no client relays. Until a start succeeds, a command for that id is rejected `session_not_found` while the new session has no log; once it has one, the command resumes it as for any session ("Lifecycle"). For a session no process holds, the hub starts a session process for it, and
+connected to the old session is sent the new session's id and is subscribed to
+it by the hub at the level it held, with no `stream_reopened`; a client's own
+`subscribe` at that level is then rejected `invalid_arguments` like any other. When the new session's start is refused, the rewind is rejected with the start's code, and no client is moved to the new id. The hub starts it again when the old session's process exits, as it does for a rewind no client relays. Until a start succeeds, a command for that id is rejected `session_not_found` while the new session has no log; once it has one, the command resumes it as for any session ("Lifecycle"). For a session no process holds, the hub starts a session process for it, and
 that process rewinds it.
 
 **`change_workspace` moves the session as a rewind from its tip.** It is a
@@ -1772,6 +1773,10 @@ session:
 - **A running session is refused** with `session_held`, as is any session
   whose lock another process holds; the refusal lists every held session in
   `held` (`docs/errors.md`).
+  A session whose log ends in `fiber_exited` is the exception while its process
+  is still shutting down: the real delete tries its lock again every 100 ms,
+  for up to the 5-second shutdown bound for the whole set, and refuses
+  `session_held` only once the bound has passed. A dry run never waits.
 - The terminal's `/delete` asks before stopping. After confirmation, it sends
   each live session in the confirmed set `close` with `now` (`Shutdown`). It
   then waits for fresh `session_left` `exited` evidence only for held sessions

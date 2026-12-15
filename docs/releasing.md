@@ -258,7 +258,8 @@ The binary unpacks the archives itself and refuses any entry that is not a
 file, a directory or a relative symlink inside its directory.
 
 The script is `install.sh` in the repository's `scripts/` directory. It reads only
-`FIBER_INSTALL_DIR`, `FIBER_VERSION` and `FIBER_CHANNEL`; the binary reads `FIBER_HOME`.
+`FIBER_INSTALL_DIR`, `FIBER_VERSION`, `FIBER_CHANNEL` and an optional `GITHUB_TOKEN`
+(see the nightly channel below); the binary reads `FIBER_HOME`.
 
 `FIBER_VERSION=1.0.0` installs that version instead of the newest, with that
 version's docs and first-party extensions. Rolling back is installing an older
@@ -278,9 +279,15 @@ release list instead, `https://api.github.com/repos/aakshintala/fiber/releases?p
 and picks the newest entry whose tag matches `v<N>-nightly.YYYYMMDD` with
 `"prerelease": true` and `"draft": false`, installing from that tag's
 `download/<tag>/` URLs. The list is a GitHub API call and so is held to the
-API's limit of 60 requests an hour for each address. A failed list fetch
-fails the install naming the URL, and no matching nightly fails naming the
-channel.
+API's limit of 60 requests an hour for each address. When `GITHUB_TOKEN` is set
+and nonempty, `install.sh` sends it with that one request as
+`Authorization: Bearer <token>`, which raises the limit. The header goes to curl
+on stdin, so the token is in no process's argv. No other `install.sh` request
+carries it, and neither does the test-only `--base-url` list. Unset or empty,
+the request goes without the header. The `nightly-install-smoke` job in
+`release.yml` sets `GITHUB_TOKEN` to the workflow's token for its install step
+only. A failed list fetch fails the install naming the URL, and no matching
+nightly fails naming the channel.
 
 Running `install.sh` again reinstalls the first-party extensions, including
 one a person removed. `fiber update` never does: it updates only what is

@@ -251,6 +251,8 @@ pub(crate) enum Target {
     Image(u32),
     /// The jobs a resumed process marked orphaned.
     Orphans(usize),
+    /// A rewound session's summary, opened from its ⟲ line.
+    Summary(usize),
     /// A reply's `block`th code block's `copy` cells: they copy its code.
     Copy { reply: usize, block: usize },
 }
@@ -329,6 +331,10 @@ pub(crate) struct App {
     /// the logo's bound: out-of-bound or unmeasured cells keep the
     /// pixel logo (`docs/tui.md`, "The logo").
     sixel: bool,
+    /// Whether `TMUX` or `STY` was set at startup: a multiplexer answers
+    /// the Sixel bit for itself, so it never arms Sixel (`docs/tui.md`,
+    /// "The logo").
+    multiplexed: bool,
     /// The measured cell in pixels, while the tty reports one: Sixel
     /// sizes from it, never from the fallback (`docs/tui.md`,
     /// "The logo").
@@ -519,6 +525,7 @@ impl App {
             graphics: false,
             iterm: false,
             sixel: false,
+            multiplexed: false,
             measured_cell: None,
             logo_depth: crate::look::Depth::True,
             logo_rejected: false,
@@ -1289,6 +1296,12 @@ impl App {
         self.refresh_image_sizing();
     }
 
+    /// Records whether a multiplexer (`TMUX` or `STY`) was set at
+    /// startup, before any device-attributes reply can arrive.
+    pub(crate) fn set_multiplexed(&mut self, multiplexed: bool) {
+        self.multiplexed = multiplexed;
+    }
+
     /// Records an iTerm2-family XTVERSION reply: the terminal speaks
     /// iTerm2's image protocol (`docs/tui.md`, "The logo").
     pub(crate) fn set_iterm(&mut self) {
@@ -1303,11 +1316,13 @@ impl App {
     /// Records a Sixel device-attributes reply: the terminal speaks
     /// Sixel only with a measured cell inside the logo's bound, so an
     /// unmeasured or out-of-bound cell keeps the pixel logo for the
-    /// session, silently (`docs/tui.md`, "The logo").
+    /// session, silently (`docs/tui.md`, "The logo"). Inside a
+    /// multiplexer the reply is the multiplexer's, so it arms nothing.
     pub(crate) fn set_sixel(&mut self) {
-        if self
-            .measured_cell
-            .is_some_and(crate::graphics::logo::cell_ok)
+        if !self.multiplexed
+            && self
+                .measured_cell
+                .is_some_and(crate::graphics::logo::cell_ok)
         {
             self.sixel = true;
             self.logo_cell_ok = true;
@@ -2935,6 +2950,12 @@ impl App {
         let height = self.conversation_height();
         self.screen.page(up, height);
     }
+}
+
+/// Whether a terminal multiplexer wraps the terminal: `TMUX` (tmux) or
+/// `STY` (screen) is set in `is_set`'s environment.
+pub(crate) fn in_multiplexer(is_set: &dyn Fn(&str) -> bool) -> bool {
+    is_set("TMUX") || is_set("STY")
 }
 
 /// The text parts of a message, joined.
