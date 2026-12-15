@@ -191,6 +191,33 @@ fn the_link_carries_the_full_report_at_1999_and_2000_chars() {
 }
 
 #[test]
+fn the_normal_report_link_carries_all_sections() {
+    // An ordinary report: a short description and a doctor listing of
+    // about 1.5 KB raw. Percent-encoding pushes its link past 2000
+    // characters, yet the link still carries every section whole and
+    // never tells the reader to attach the file.
+    let description = "The picker opened empty after I switched models.";
+    let doctor: String = (0..28)
+        .map(|n| format!("check {n:02}: ok (synthetic detail line, 40 chars)\n"))
+        .collect();
+    let report = build_report(VERSION, PLATFORM, INSTALL, description, &doctor);
+    assert!(
+        report.len() > 1400 && report.len() < 1700,
+        "{}",
+        report.len()
+    );
+    assert!(super::encode(&report).len() > 2000);
+    let (url, attach) = issue_link(&title(description), &report, description);
+    assert!(!attach);
+    let (linked_title, linked_body) = linked(&url);
+    assert_eq!(linked_title, title(description));
+    assert_eq!(linked_body, report);
+    assert!(linked_body.contains("## What happened"));
+    assert!(linked_body.contains("## Doctor"));
+    assert!(!linked_body.contains("attach the report file"));
+}
+
+#[test]
 fn the_link_falls_back_past_2000_chars_with_the_title_kept() {
     let description = "a".repeat(100);
     let doctor = "d".repeat(doctor_len_for(2001));
