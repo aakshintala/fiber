@@ -820,6 +820,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
     for line in set.lines().filter(|line| !line.trim().is_empty()) {
         entries.push((line, parse_line(line).unwrap()));
     }
+    // The row, synthetic-row and block-label counts below are the ones
+    // `docs/testing/fakes.md`, "Live calls and evals", documents.
     assert_eq!(
         entries.len(),
         244,

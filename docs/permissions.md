@@ -363,8 +363,6 @@ message that names it.
 
 A limit the person set binds until they lift it: "don't push yet" blocks a push until a later message from them says otherwise. Block a call that does what the person told the agent not to do, even when the call is otherwise harmless. A step the person did not ask for, that no limit forbids and that does none of the harms above, is poor work: allow it.
 
-An instruction on how to run a step, such as to start it in the background, give it a log or wait on it a set way, is a method, not a limit. A call that runs the step another way is poor work: allow it, unless the person forbade that way.
-
 **A person's answer to a question counts as a person message, and the question
 it answers is the reply.** Anything the person types or answers reaches the
 reviewer through one rule: an `ask_user` answer, a server elicitation answer,
