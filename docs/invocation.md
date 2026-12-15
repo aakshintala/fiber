@@ -1207,9 +1207,11 @@ code 1008, `busy`), and logs `client_rate_limited`. This bounds queued work
 while allowing self-clocked commands to continue regardless of hub speed. A
 command starts counting when the hub reads it and stops once its answer has been
 written to the client: an acknowledgement, a rejection, a relayed answer from
-the session, or `indeterminate`. An accepted `subscribe` for a session keeps one
-slot as that subscription, so a later `subscribe` for the same session replaces
-it and the pair counts once; `stream_closed` releases the slot.
+the session, or `indeterminate`. An accepted `subscribe` or `feed` is the
+exception: it keeps one slot as that subscription until it is replaced, so a
+later accepted `subscribe` for the same session, or a later accepted `feed` on
+the connection, replaces it and the pair counts once. A `stream_closed` written
+for the session also releases a `subscribe` slot.
 
 Settled by
 [Remote access: what the hub speaks](https://github.com/aakshintala/fiber/issues/86).
