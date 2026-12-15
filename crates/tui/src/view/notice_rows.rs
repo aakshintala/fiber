@@ -95,7 +95,7 @@ pub(super) fn draw(
                 let Some(row) = bottom.checked_sub(1).filter(|row| *row >= area.y) else {
                     break;
                 };
-                let (drawn, copied) = notice_row_and_copy(code.name(), text, width);
+                let (drawn, copied) = notice_row_and_copy(code, text, width);
                 buf.set_line(area.x, row, &drawn, area.width);
                 noted.push(crate::app::SpanRow {
                     y: row,
@@ -512,12 +512,12 @@ fn wrap_joined_runs(
 }
 
 /// Whether this built-in notice's plain text omits its warning prefix.
-fn plain_message(code: &str, text: &str) -> bool {
-    match code {
-        "workspace" | "stale_request" => true,
-        "io_failed" => text == crate::editor::NO_EDITOR || text == crate::paste_image::NO_CLIPBOARD,
-        _ => false,
-    }
+fn plain_message(code: &contract::ErrorCode, text: &str) -> bool {
+    matches!(
+        code,
+        contract::ErrorCode::Workspace | contract::ErrorCode::StaleRequest
+    ) || (matches!(code, contract::ErrorCode::IoFailed)
+        && (text == crate::editor::NO_EDITOR || text == crate::paste_image::NO_CLIPBOARD))
 }
 
 /// An ordinary notice's row `width` cells: "  ⚠ " and `code` in
@@ -527,13 +527,15 @@ fn plain_message(code: &str, text: &str) -> bool {
 /// A newline in the message draws as a space.
 #[cfg(test)]
 fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
-    notice_row_and_copy(code, text, width).0
+    let code = contract::ErrorCode::from_name(code);
+    notice_row_and_copy(&code, text, width).0
 }
 
 /// The built-in notice row's spans at `width`, for the seam's
 /// decorator path: the drawn row, without the copy text.
 pub(crate) fn builtin_spans(code: &str, text: &str, width: usize) -> Vec<Vec<crate::ext::RawSpan>> {
-    let (line, _) = notice_row_and_copy(code, text, width);
+    let code = contract::ErrorCode::from_name(code);
+    let (line, _) = notice_row_and_copy(&code, text, width);
     vec![crate::ext::spans::from_ratatui(&line.spans)]
 }
 
@@ -541,13 +543,17 @@ pub(crate) fn builtin_spans(code: &str, text: &str, width: usize) -> Vec<Vec<cra
 /// tail as drawn, without the "…" a cut adds and without the closing
 /// blank and ✕ (`docs/tui.md`, "Selection and copy"). Trailing pad
 /// stays in the text; the copy drops trailing spaces on each row.
-fn notice_row_and_copy(code: &str, text: &str, width: usize) -> (Line<'static>, String) {
+fn notice_row_and_copy(
+    code: &contract::ErrorCode,
+    text: &str,
+    width: usize,
+) -> (Line<'static>, String) {
     let text = text.replace('\n', " ");
     let plain = plain_message(code, &text);
     let head = if plain {
         String::new()
     } else {
-        format!("  ⚠ {code}")
+        format!("  ⚠ {}", code.name())
     };
     let tail = if plain { text } else { format!(" · {text}") };
     // The cells before the closing blank and ✕.
