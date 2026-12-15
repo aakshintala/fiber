@@ -553,6 +553,23 @@ fn session_start_composition_parity() {
     assert!(parts.resolve.catalogue.contains("fiber:acme/m"));
 }
 
+/// A request with nothing in it: these tests need a call, not its content.
+fn empty_request() -> contract::provider::ModelRequest {
+    contract::provider::ModelRequest {
+        system_prompt: String::new(),
+        tools: Vec::new(),
+        thinking: None,
+        tool_choice: "auto".to_owned(),
+        cache_lifetime: contract::events::CacheLifetime::OneHour,
+        cache_key: "s_test".to_owned(),
+        conversation: Vec::new().into(),
+        previous_end: None,
+        sent_tools: None,
+        max_output_tokens: None,
+        media: Default::default(),
+    }
+}
+
 /// A session on `acme/m`, whose host refuses every connection, with a key
 /// stored under `work` and `home`, started under `label`; its first model
 /// call's failure message.
@@ -599,19 +616,7 @@ fn refused_call_message(label: &str) -> String {
         RepositoryScope::default(),
     )
     .unwrap_or_else(|failure| panic!("the session starts: {}", failure.message));
-    let request = contract::provider::ModelRequest {
-        system_prompt: String::new(),
-        tools: Vec::new(),
-        thinking: None,
-        tool_choice: "auto".to_owned(),
-        cache_lifetime: contract::events::CacheLifetime::OneHour,
-        cache_key: "s_test".to_owned(),
-        conversation: Vec::new().into(),
-        previous_end: None,
-        sent_tools: None,
-        max_output_tokens: None,
-        media: Default::default(),
-    };
+    let request = empty_request();
     match parts.provider.call(&request).run(&mut |_| {}) {
         Err(contract::provider::CallError::Failed { failure, .. }) => {
             assert_eq!(failure.code, ErrorCode::ConnectionFailed);
@@ -653,4 +658,85 @@ fn only_a_failure_to_reach_the_host_gets_the_account_label() {
     assert_eq!(super::name_account(other.clone(), "work"), other);
     let other = failure(ErrorCode::ConnectionFailed, "the hub dropped.");
     assert_eq!(super::name_account(other.clone(), "work"), other);
+}
+
+/// A provider whose every answer differs from the trait's default.
+struct Distinct {
+    defers: bool,
+    warms: bool,
+}
+
+struct FixedCost;
+
+impl contract::provider::CostLookup for FixedCost {
+    fn cost(&self, _generation_id: &contract::GenerationId) -> Option<f64> {
+        Some(0.25)
+    }
+}
+
+impl contract::provider::Provider for Distinct {
+    fn call(
+        &self,
+        _request: &contract::provider::ModelRequest,
+    ) -> Box<dyn contract::provider::ModelCall> {
+        unreachable!("the forwarding test never calls the model")
+    }
+
+    fn wire_tools(
+        &self,
+        tools: &[contract::provider::ToolDefinition],
+    ) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        tools
+            .iter()
+            .map(|tool| {
+                let mut wire = serde_json::Map::new();
+                wire.insert("name".to_owned(), json!(tool.name));
+                wire
+            })
+            .collect()
+    }
+
+    fn cost_lookup(&self) -> Option<Arc<dyn contract::provider::CostLookup>> {
+        Some(Arc::new(FixedCost))
+    }
+
+    fn defers(&self) -> bool {
+        self.defers
+    }
+
+    fn warms(&self, _request: &contract::provider::ModelRequest) -> bool {
+        self.warms
+    }
+}
+
+#[test]
+fn the_labelled_provider_forwards_what_the_inner_provider_answers() {
+    use contract::provider::Provider;
+    let labelled = |defers, warms| super::Labelled {
+        inner: Arc::new(Distinct { defers, warms }),
+        label: "work".to_owned(),
+    };
+    let request = empty_request();
+    // Each flag in both states, so a constant answer fails one of them.
+    let on = labelled(true, true);
+    assert!(on.defers());
+    assert!(on.warms(&request));
+    let off = labelled(false, false);
+    assert!(!off.defers());
+    assert!(!off.warms(&request));
+    let cost = on.cost_lookup().expect("the inner lookup is forwarded");
+    assert_eq!(
+        cost.cost(&contract::GenerationId("g".to_owned())),
+        Some(0.25)
+    );
+    let tool = contract::provider::ToolDefinition {
+        name: "read".to_owned(),
+        description: String::new(),
+        input_schema: json!({}),
+        deferred: false,
+        hosted: None,
+    };
+    let wire = on.wire_tools(&[tool]);
+    assert_eq!(wire.len(), 1);
+    assert_eq!(wire[0]["name"], json!("read"));
 }
