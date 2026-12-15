@@ -14,7 +14,7 @@
 
 use crate::support;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
     install_vendor_picker_provider, only_session, provider_full, provider_heading, reply, shows,
-    shows_row, stalled, tui_off, working_elapsed,
+    shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
     Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
@@ -1830,17 +1830,6 @@ fn journey_interrupt_then_retried_answer() {
     assert_eq!(output.status.code(), Some(0));
 }
 
-/// A reply that streams `Its source` and two more paragraphs, then stalls:
-/// the turn stays running until cancelled.
-fn stalled_paragraphs() -> Response {
-    let delta = "Its source\\n\\nrises in the hills\\n\\nand runs to the sea\\n\\n";
-    let prefix = format!(
-        "event: response.output_text.delta\ndata: {{\"type\":\"response.output_text.delta\",\"delta\":\"{delta}\"}}\n\n"
-    );
-    Response::stall(200, prefix.clone(), prefix.len() + 100000)
-        .header("content-type", "text/event-stream")
-}
-
 /// A reply the terminal drew before Esc is still there when the person
 /// scrolls back to it after the next prompt, next to the `▣ interrupted`
 /// row. The screen is short and the second answer long, so the page that
@@ -1856,7 +1845,10 @@ fn journey_interrupted_turn_keeps_streamed_text_after_next_prompt() {
     let mut responses: Vec<Response> = (0..filler)
         .map(|i| reply(&format!("Filler {i}.")))
         .collect();
-    responses.push(stalled_paragraphs());
+    // Three paragraphs in one delta, then a stall until cancelled.
+    responses.push(stalled_with(
+        "Its source\\n\\nrises in the hills\\n\\nand runs to the sea\\n\\n",
+    ));
     let second: String = (1..=12)
         .map(|n| format!("Second answer {n}.\n\n"))
         .collect();
@@ -1900,37 +1892,46 @@ fn journey_interrupted_turn_keeps_streamed_text_after_next_prompt() {
         shows(screen, "Second answer 12.")
     });
     let __pty_mark_f = run.turn_finished(__pty_mark_e);
-    run.wait_screen(__pty_mark_f, "the second turn closed", |screen| {
-        shows(screen, "▣ completed") && !shows(screen, "Esc to interrupt")
+    // The figure folds after the turn closes, so the wait for it settles the
+    // tail before the first PageUp.
+    let mut screen = run.wait_screen(__pty_mark_f, "the second turn closed", |screen| {
+        shows(screen, "Second answer 12.")
+            && shows(screen, "▣ completed")
+            && !shows(screen, "Esc to interrupt")
+            && ctx_size_drawn(screen)
     });
     // PageUp from the tail up to the prompt that started the interrupted
-    // turn, keeping every screen on the way: the streamed rows sit between
-    // that prompt and the interrupted row. Each page changes the rows, so
-    // the wait is for a screen unlike the one before.
-    let mut screen = run.screen();
-    let mut seen = screen.contents.clone();
+    // turn, keeping every transcript row on the way: the streamed rows sit
+    // between that prompt and the interrupted row. Scrolling up only ever
+    // shows older rows, so a page took effect when it shows a transcript row
+    // no earlier screen did; a redraw of the status row shows none.
+    let mut seen: HashSet<String> = transcript_rows(&screen).into_iter().collect();
     for _ in 0..40 {
-        if shows(&screen, "write about rivers") {
+        if seen.iter().any(|row| row.contains("write about rivers")) {
             break;
         }
         let paged = run.write(b"\x1b[5~");
-        let before = screen.contents.clone();
-        screen = run.wait_screen(paged, "a page up", |next| next.contents != before);
-        seen.push_str(&screen.contents);
+        screen = run.wait_screen(paged, "an older transcript row", |next| {
+            transcript_rows(next).iter().any(|row| !seen.contains(row))
+        });
+        seen.extend(transcript_rows(&screen));
     }
+    let shown = |needle: &str| seen.iter().any(|row| row.contains(needle));
     assert!(
-        shows(&screen, "write about rivers"),
-        "the prompt of the interrupted turn is reachable:\n{}",
-        screen.contents
+        shown("write about rivers"),
+        "the prompt of the interrupted turn is reachable in {} rows seen",
+        seen.len()
     );
     assert!(
-        seen.contains("▣ interrupted"),
-        "the interrupted row stays:\n{seen}"
+        shown("▣ interrupted"),
+        "the interrupted row stays in {} rows seen",
+        seen.len()
     );
     for row in ["Its source", "rises in the hills", "and runs to the sea"] {
         assert!(
-            seen.contains(row),
-            "the streamed row {row:?} stays after the next prompt:\n{seen}"
+            shown(row),
+            "the streamed row {row:?} stays after the next prompt, in {} rows seen",
+            seen.len()
         );
     }
     let __pty_mark_g = run.write(b"\x03\x03\r");
@@ -1940,6 +1941,27 @@ fn journey_interrupted_turn_keeps_streamed_text_after_next_prompt() {
         |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
     );
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The rows of a grid a wait returned that hold transcript text from the
+/// interrupted-turn journey: the status row and the prompt box are left out.
+fn transcript_rows(screen: &Grid) -> Vec<String> {
+    const TEXT: [&str; 8] = [
+        "filler",
+        "Filler",
+        "write about rivers",
+        "Its source",
+        "rises in the hills",
+        "and runs to the sea",
+        "▣ interrupted",
+        "Second answer",
+    ];
+    // settled: callers pass the grid a wait returned.
+    let rows = &screen.rows;
+    rows.iter()
+        .filter(|row| TEXT.iter().any(|text| row.contains(text)))
+        .cloned()
+        .collect()
 }
 
 /// The first cell holding `needle`, 0-based, matching cell by cell so

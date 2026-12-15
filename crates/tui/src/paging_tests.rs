@@ -6903,12 +6903,6 @@ fn click_shown_keeps_row_texts_aligned_with_lines() {
     assert!(!text.decoration);
 }
 
-/// A driver prompt's `turn_started` payload.
-fn prompt(text: &str) -> Value {
-    json!({"input": [{"type": "message", "source": "driver",
-        "content": [{"type": "text", "text": text}]}]})
-}
-
 /// A reply that streamed `text` under `message` and never got a
 /// `text_completed`.
 fn streaming(stream: &mut Stream, message: &str, text: &str) {
@@ -6941,11 +6935,11 @@ fn reloaded_rows(lines: &[Envelope]) -> (Vec<Row>, Vec<Row>) {
 #[test]
 fn interrupted_reply_survives_page_reload() {
     let mut stream = Stream::new(true);
-    stream.durable("turn_started", None, prompt("write about rivers"));
+    begun(&mut stream, "write about rivers");
     streaming(&mut stream, "a_m1", "Its source\n\nrises in the hills\n\n");
     stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
     pad(&mut stream);
-    stream.durable("turn_started", None, prompt("again"));
+    begun(&mut stream, "again");
     let (live, got) = reloaded_rows(&stream.lines);
     let shown = texts(&live);
     assert!(
@@ -6964,12 +6958,12 @@ fn interrupted_reply_survives_page_reload() {
 fn each_interrupted_turns_reply_returns_to_its_own_turn() {
     let mut stream = Stream::new(true);
     for (turn, text) in [("first", "alpha\n\n"), ("second", "beta\n\n")] {
-        stream.durable("turn_started", None, prompt(turn));
+        begun(&mut stream, turn);
         streaming(&mut stream, &format!("a_{turn}"), text);
         stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
     }
     pad(&mut stream);
-    stream.durable("turn_started", None, prompt("again"));
+    begun(&mut stream, "again");
     let (live, got) = reloaded_rows(&stream.lines);
     let count =
         |rows: &[Row], text: &str| texts(rows).iter().filter(|row| row.contains(text)).count();
@@ -6982,7 +6976,7 @@ fn each_interrupted_turns_reply_returns_to_its_own_turn() {
 #[test]
 fn a_failed_calls_streamed_reply_survives_page_reload() {
     let mut stream = Stream::new(true);
-    stream.durable("turn_started", None, prompt("write about rivers"));
+    begun(&mut stream, "write about rivers");
     streaming(&mut stream, "a_m1", "Its source\n\n");
     stream.durable(
         "assistant_message_completed",
@@ -6999,7 +6993,7 @@ fn a_failed_calls_streamed_reply_survives_page_reload() {
     );
     stream.durable("turn_completed", None, json!({"outcome": "completed"}));
     pad(&mut stream);
-    stream.durable("turn_started", None, prompt("again"));
+    begun(&mut stream, "again");
     let (live, got) = reloaded_rows(&stream.lines);
     let shown = texts(&live);
     assert!(shown.contains(&" Its source".to_owned()), "{shown:?}");
@@ -7012,10 +7006,10 @@ fn a_failed_calls_streamed_reply_survives_page_reload() {
 #[test]
 fn short_interrupted_reply_remains_visible_without_paging() {
     let mut stream = Stream::new(true);
-    stream.durable("turn_started", None, prompt("write about rivers"));
+    begun(&mut stream, "write about rivers");
     streaming(&mut stream, "a_m1", "Its source\n\nrises in the hills\n\n");
     stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
-    stream.durable("turn_started", None, prompt("again"));
+    begun(&mut stream, "again");
     let mut pages = Pages::new(60);
     for line in &stream.lines {
         pages.apply(line);
