@@ -75,7 +75,11 @@ impl Setup {
             .env("FIBER_HOME", self.home())
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
             .envs(env.iter().copied())
-            .stdin(Stdio::piped())
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let (mut child, watchdog) = support::spawn_watched(&mut command);
@@ -310,6 +314,82 @@ fn a_model_flag_with_nobody_signed_in_still_writes_the_model() {
         "{}",
         run.stderr
     );
+}
+
+#[test]
+fn unknown_model_matches_config_set() {
+    let setup = Setup::new();
+    let config = setup.run_setup(&["config", "set", "model", "fake/typo"], None, &[]);
+    assert_eq!(config.code, Some(1), "stderr: {}", config.stderr);
+    assert!(
+        config
+            .stderr
+            .contains("No installed model matches `fake/typo`.")
+            && config.stderr.contains("Closest: `fake/m`."),
+        "{}",
+        config.stderr
+    );
+    let before = fs::read(setup.home().join("config.json")).unwrap();
+
+    let run = setup.run_setup(&["setup", "--model", "fake/typo"], None, &[]);
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert_eq!(run.stderr, config.stderr);
+    assert_eq!(fs::read(setup.home().join("config.json")).unwrap(), before);
+}
+
+#[test]
+fn bad_thinking_writes_nothing() {
+    let setup = Setup::new();
+    let config_file = setup.home().join("config.json");
+    fs::write(
+        &config_file,
+        r#"{"model":"fake/m","reviewer":{"model":"existing/reviewer"},"model_lists":{"models_dev":false}}"#,
+    )
+    .unwrap();
+    let before = fs::read(&config_file).unwrap();
+
+    let run = setup.run_setup(
+        &[
+            "setup",
+            "--model",
+            "fake/m",
+            "--thinking",
+            "not-a-level",
+            "--reviewer-model",
+            "candidate/reviewer",
+        ],
+        None,
+        &[],
+    );
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+}
+
+#[test]
+fn existing_model_suppresses_skipped_model() {
+    let setup = Setup::new();
+
+    let run = setup.run_setup(&["setup"], None, &[]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(!run.stderr.contains("skipped model:"), "{}", run.stderr);
+    assert!(run.stderr.contains("skipped providers:"), "{}", run.stderr);
+    assert!(run.stderr.contains("skipped import:"), "{}", run.stderr);
 }
 
 #[test]

@@ -719,27 +719,231 @@ fn recreate_refuses_a_plain_a_root_and_a_missing_repository() {
 }
 
 #[test]
-fn recreate_with_an_existing_branch_keeps_it_where_it_was() {
+fn recreate_with_an_existing_branch_reuses_its_original_commit() {
     fakes::within(
-        "recreate_with_an_existing_branch_keeps_it_where_it_was",
+        "recreate_with_an_existing_branch_reuses_its_original_commit",
         Deadline::after(BUDGET),
         || {
             let home = repo("worktree-recreate-branch");
             git(home.path(), &["branch", "fiber/y"]);
             let sha = git(home.path(), &["rev-parse", "fiber/y"]);
             let path = home.path().join("wt");
-            let err = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap_err();
-            match &err {
+            let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
+
+            assert_eq!(created.base, sha);
+            assert_eq!(created.branch, "fiber/y");
+            assert_eq!(created.path, fs::canonicalize(&path).unwrap());
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(path.join("file.txt").is_file());
+            assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn recreate_clears_a_stale_registration_for_the_missing_destination() {
+    fakes::within(
+        "worktree-recreate-stale-registration",
+        Deadline::after(Duration::from_secs(40)),
+        || {
+            let home = repo("worktree-recreate-stale-registration");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let real_parent = home.path().join("real");
+            fs::create_dir(&real_parent).unwrap();
+            let alias_parent = home.path().join("alias");
+            std::os::unix::fs::symlink(&real_parent, &alias_parent).unwrap();
+            let path = alias_parent.join("wt");
+            let registered_path = fs::canonicalize(&real_parent).unwrap().join("wt");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    path.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            fs::remove_dir_all(&path).unwrap();
+            let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(registered_path.to_str().unwrap()),
+                "the deleted directory still has a Git worktree registration"
+            );
+
+            let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
+
+            assert_eq!(created.branch, "fiber/y");
+            assert_eq!(created.path, registered_path);
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(path.join("file.txt").is_file());
+            assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn recreate_clears_an_exact_stale_registration_when_the_parent_is_missing() {
+    fakes::within(
+        "worktree-recreate-missing-parent-registration",
+        Deadline::after(Duration::from_secs(40)),
+        || {
+            let home = repo("worktree-recreate-missing-parent-registration");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let parent = home.path().join("parent");
+            fs::create_dir(&parent).unwrap();
+            let path = parent.join("wt");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    path.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            let path = fs::canonicalize(&path).unwrap();
+            fs::remove_dir_all(&parent).unwrap();
+            assert!(!parent.exists(), "the registered path's parent is gone");
+            let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(path.to_str().unwrap()),
+                "the deleted directory still has a Git worktree registration"
+            );
+
+            let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
+
+            assert_eq!(created.branch, "fiber/y");
+            assert_eq!(created.path, path);
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(path.join("file.txt").is_file());
+            assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
+        },
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn recreate_refuses_a_different_spelling_when_the_parent_is_missing() {
+    fakes::within(
+        "worktree-recreate-missing-parent-different-spelling",
+        Deadline::after(Duration::from_secs(40)),
+        || {
+            let home = repo("worktree-recreate-missing-parent-different-spelling");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let parent = home.path().join("parent");
+            fs::create_dir(&parent).unwrap();
+            let registered_path = parent.join("wt");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    registered_path.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            fs::remove_dir_all(&parent).unwrap();
+            let requested_path = parent.join("unresolved").join("..").join("wt");
+
+            let error = recreate(
+                &home.path().join(".git"),
+                &requested_path,
+                "fiber/y",
+                &direct,
+            )
+            .expect_err("a different spelling cannot claim the stale registration");
+
+            assert!(
+                matches!(error, Error::Exists { ref path } if path == &PathBuf::from("refs/heads/fiber/y")),
+                "expected branch Exists, found {error:?}"
+            );
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+            assert!(!requested_path.exists());
+            let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
+            assert!(
+                registrations.contains(registered_path.to_str().unwrap()),
+                "refusal leaves the stale registration untouched"
+            );
+        },
+    );
+}
+
+#[test]
+fn recreate_failure_keeps_an_existing_branch_at_its_original_commit() {
+    fakes::within(
+        "worktree-recreate-existing-branch-failure",
+        Deadline::after(Duration::from_secs(40)),
+        || {
+            let home = repo("worktree-recreate-existing-branch-failure");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let path = home.path().join("wt");
+            let fail_after_add = |command: &mut Command| -> io::Result<Output> {
+                command.output()?;
+                Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"))
+            };
+
+            let error =
+                recreate(&home.path().join(".git"), &path, "fiber/y", &fail_after_add).unwrap_err();
+
+            assert!(
+                matches!(error, Error::Io { ref source, .. } if source.kind() == io::ErrorKind::Interrupted),
+                "the injected add failure is returned: {error:?}"
+            );
+            assert!(!exists(&path), "the failed worktree is rolled back");
+            assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
+        },
+    );
+}
+
+#[test]
+fn recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it() {
+    fakes::within(
+        "recreate_refuses_an_existing_branch_checked_out_elsewhere_without_moving_it",
+        Deadline::after(Duration::from_secs(40)),
+        || {
+            let home = repo("worktree-recreate-branch-in-use");
+            git(home.path(), &["branch", "fiber/y"]);
+            let sha = git(home.path(), &["rev-parse", "fiber/y"]);
+            let existing = home.path().join("existing");
+            git(
+                home.path(),
+                &[
+                    "worktree",
+                    "add",
+                    "--quiet",
+                    existing.to_str().unwrap(),
+                    "fiber/y",
+                ],
+            );
+            let path = home.path().join("wt");
+
+            let error = recreate(&home.path().join(".git"), &path, "fiber/y", &direct)
+                .expect_err("a branch checked out elsewhere cannot be reused");
+
+            match &error {
                 Error::Exists { path } => {
                     assert_eq!(path, &PathBuf::from("refs/heads/fiber/y"));
                 }
                 Error::GitMissing
                 | Error::NotARepository { .. }
                 | Error::Git { .. }
-                | Error::Io { .. } => panic!("expected Exists, found {err:?}"),
+                | Error::Io { .. } => {
+                    panic!("expected Exists, found {error:?}")
+                }
             }
             assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
-            assert!(!exists(&path), "the path was left alone");
+            assert!(existing.join("file.txt").is_file());
+            assert!(!path.exists(), "the missing destination stays absent");
+            assert_eq!(worktree_of(inspect(&existing).unwrap()).branch, "fiber/y");
         },
     );
 }

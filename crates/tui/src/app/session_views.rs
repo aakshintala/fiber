@@ -1071,7 +1071,8 @@ impl App {
             Open::Call(view) => Some(view.frame()),
             Open::Rewind(list) => {
                 let jobs = self.rewind_stopping();
-                Some(super::rewind::frame(&self.rewind, &jobs, *list))
+                let detached = self.rewind_detached();
+                Some(super::rewind::frame(&self.rewind, &jobs, &detached, *list))
             }
             Open::Hooks(list) => {
                 let rows = self.session_views.hooks_rows.as_deref().unwrap_or(&[]);

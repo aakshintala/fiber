@@ -1,6 +1,7 @@
 //! Tests for the asides and what shows after a crash, driven through the
 //! app.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -164,6 +165,34 @@ fn open(app: &mut App, text: &str) {
 }
 
 #[test]
+fn a_detached_job_id_survives_crash_fold_seeding() {
+    let payload = json!({
+        "job_id": "j_detached",
+        "description": "sleep 300",
+        "output_path": "/tmp/out",
+        "kind": "detached",
+    });
+    let event = crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name("job_started"),
+        contract::SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        Some(contract::Seq(0)),
+        payload.as_object().cloned().expect("job_started payload"),
+    );
+    let mut fold = super::Fold::default();
+    let mut turns = Vec::new();
+    super::fold(&mut turns, &mut fold, &event);
+
+    let expected: HashSet<String> = ["j_detached".to_owned()].into_iter().collect();
+    assert_eq!(fold.detached_jobs(), expected);
+
+    let seeded = super::Fold::seeded(0, false, None, false, HashMap::new(), expected.clone());
+    assert_eq!(seeded.detached_jobs(), expected);
+}
+
+#[test]
 fn a_resumed_process_closes_the_cut_short_turn() {
     let mut app = crashed();
     // While the turn runs, a started call is running.
@@ -230,7 +259,7 @@ fn a_rewound_session_places_the_line_naming_the_new_session() {
     assert!(
         lines
             .iter()
-            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored · jobs stopped: none"),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "{lines:?}"
     );
 }
@@ -238,8 +267,8 @@ fn a_rewound_session_places_the_line_naming_the_new_session() {
 #[test]
 fn a_rewound_session_lists_the_jobs_that_stopped() {
     let mut app = crashed();
-    // Two jobs still running when the session is rewound: both stop
-    // with it (`docs/tui.md`, "Rewind"; `docs/events.md`, "Rewind").
+    // Two jobs stop with the rewind; a detached job is not listed as stopped
+    // (`docs/tui.md`, "Rewind"; `docs/tools.md`, "Background jobs").
     feed_durable(
         &mut app,
         "job_started",
@@ -252,11 +281,18 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
         11_000,
         json!({"job_id": "j_1", "description": "first task", "output_path": "/tmp/out"}),
     );
+    feed_durable(
+        &mut app,
+        "job_started",
+        12_000,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
     // The stop wait writes each cancelled completion before `rewound`.
     feed_durable(
         &mut app,
         "job_completed",
-        12_000,
+        13_000,
         json!({"job_id": "j_2", "status": "cancelled"}),
     );
     // Hook notices are ephemeral and may appear between durable stops.
@@ -264,29 +300,65 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
         &mut app,
         "notice",
         None,
-        12_500,
+        13_500,
         json!({"code": "hook_failed", "message": "end hook failed"}),
     );
     feed_durable(
         &mut app,
         "job_completed",
-        13_000,
+        14_000,
         json!({"job_id": "j_1", "status": "cancelled"}),
     );
     // End hooks may also write durable state lines during the stop run.
     feed_durable(
         &mut app,
         "extension_state_set",
-        14_000,
+        15_000,
         json!({"extension": "example", "key": "status", "value": "stopped"}),
     );
     rewound(&mut app, 60_000);
     let lines = texts(&app);
-    // Sorted by description, so the line is stable no matter which
-    // `job_started` arrived first.
+    // The stopped descriptions are sorted; the detached job start that
+    // Rewind does not stop is absent from the old-session line
+    // (`docs/tui.md`, "Rewind").
     assert!(
         lines.iter().any(|line| line.trim_start()
             == "⟲ s_ccc · nothing restored · jobs stopped: first task, second task"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_detached_job_cancelled_before_rewind_is_not_reported_as_stopped() {
+    let mut app = crashed();
+    feed_durable(
+        &mut app,
+        "job_started",
+        10_000,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
+    feed_durable(
+        &mut app,
+        "job_completed",
+        11_000,
+        json!({"job_id": "j_detached", "status": "cancelled"}),
+    );
+    rewound(&mut app, 60_000);
+    let lines = texts(&app);
+
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("jobs stopped:")),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("sleep 300")),
         "{lines:?}"
     );
 }
@@ -352,7 +424,7 @@ fn a_durable_line_between_the_stop_and_rewound_drops_the_stop() {
     assert!(
         lines
             .iter()
-            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored · jobs stopped: none"),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "{lines:?}"
     );
     assert!(

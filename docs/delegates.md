@@ -305,8 +305,10 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   run boundary from the delegate's project, including when `workspace` selected
   a different repository from the parent's. A removed worktree starts from its
   recorded repository, then is recreated at the same path and branch before
-  `fiber_started`. The resumed session removes a clean recreated worktree and
-  keeps a dirty one; the parent reports its state without removing it again.
+  `fiber_started`: on the surviving branch at its tip, or on a new branch from
+  repository HEAD if that branch is gone. The resumed session removes a clean
+  recreated worktree and keeps a dirty one; the parent reports its state
+  without removing it again.
 - If neither the workspace nor its recorded repository is available, resume
   fails before launch with `io_failed`, naming the missing workspace. Without
   a recorded worktree, a missing workspace fails the same way. An unreadable

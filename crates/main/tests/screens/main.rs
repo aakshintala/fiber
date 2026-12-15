@@ -33,6 +33,7 @@ mod rail_focus;
 mod rail_shown;
 mod rail_state_tints;
 mod resume_bind_timeout;
+mod resume_missing_worktree;
 mod steer_drawn;
 mod terminal;
 mod terminal_overrides;

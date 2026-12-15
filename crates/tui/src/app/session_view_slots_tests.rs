@@ -562,6 +562,30 @@ fn input_rewind_has_folded_turns_jobs_and_action() {
 }
 
 #[test]
+fn rewind_slot_contains_only_jobs_that_will_stop() {
+    let mut app = attached();
+    app.on_line(event(
+        "job_started",
+        json!({"job_id": "j_job", "description": "build docs", "output_path": "/tmp/out",
+            "kind": "job"}),
+        Some(ACTION),
+    ));
+    start_job(&mut app, "j_legacy", "inspect tests", 11);
+    app.on_line(event(
+        "job_started",
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+        Some(ACTION),
+    ));
+    let _ = app.open_session_view(SessionView::Rewind);
+
+    let (slot, input, _) = projected(&app);
+    assert_eq!(slot, "view:rewind");
+    assert_keys(&input, &["turns", "jobs", "send", "flat"]);
+    assert_eq!(input.value["jobs"], json!(["build docs", "inspect tests"]));
+}
+
+#[test]
 fn rewind_input_projects_action_availability_and_expansion() {
     let mut app = attached();
     let _ = app.open_session_view(SessionView::Rewind);
