@@ -101,14 +101,6 @@ docs/testing/fakes.md:264-264	fiber-6232	plan	2026-12-15T15:17:55Z	roundhouse-1:
 docs/testing/fakes.md:283-283	fiber-6232	plan	2026-12-15T15:17:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:285-285	fiber-6232	plan	2026-12-15T15:17:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:304-305	fiber-6232	plan	2026-12-15T15:17:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
-crates/jobs/src/delegate.rs:36-37	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate.rs:306-306	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/delegate_tests.rs:823-824	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/fork.rs:14-14	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/fork.rs:43-43	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/jobs/src/delegate/fork_tests.rs:491-492	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-crates/main/src/tool_budget_tests.rs:21-21	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
-docs/delegates.md:20-21	fiber-6223	plan	2026-12-15T15:31:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6223-delegate-timeout-text	
 crates/main/tests/screens/journeys.rs:2180-2181	fiber-6200	plan	2026-12-15T15:36:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 crates/tui/src/app.rs:253-254	fiber-6200	plan	2026-12-15T15:36:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 crates/tui/src/app/home.rs:1190-1190	fiber-6200	plan	2026-12-15T15:36:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
