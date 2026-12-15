@@ -618,3 +618,7 @@ crates/tui/src/remote_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1
 crates/tui/src/remote_run_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 crates/tui/src/app/items_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 crates/tui/src/app/home/chips_tests.rs	fiber-6136	plan	2026-12-15T07:27:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/tui/src/app.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
+crates/tui/src/event_loop.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
+crates/tui/src/app/home.rs	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
+docs/tui.md	fiber-6115	plan	2026-12-15T07:46:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
