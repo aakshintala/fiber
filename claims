@@ -257,10 +257,6 @@ crates/routing/src/reviewer_tests.rs:586-586	fiber-6210	plan	2026-12-15T09:58:49
 crates/routing/src/reviewer_tests.rs:665-665	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 crates/routing/src/reviewer_tests.rs:738-739	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 docs/permissions.md:638-638	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
-crates/extensions/src/hooks/start.rs	fiber-6185	grant	2026-12-15T10:01:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
-crates/extensions/src/hooks_tests.rs	fiber-6185	grant	2026-12-15T10:01:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
-crates/config/src/keys.rs	fiber-6185	grant	2026-12-15T10:06:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
-crates/config/src/keys_tests.rs	fiber-6185	grant	2026-12-15T10:06:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
 providers/databricks/thinking.lua:87-88	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
 providers/muse/providers/muse.json:116-117	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
 providers/muse/providers/muse.json:140-141	fiber-6201	plan	2026-12-15T10:22:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6201-direct-vendor-thinking	
