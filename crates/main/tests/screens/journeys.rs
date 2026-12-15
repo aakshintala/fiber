@@ -2324,9 +2324,14 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     let server = ProviderServer::start([reply("Hi there.")]).unwrap();
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (new, run, _) = rewound_session(&setup, &env, false);
-    // settled: rewound_session waited for the ⟲ line before returning.
-    let live = run.screen();
+    let (new, mut run, _) = rewound_session(&setup, &env, false);
+    // The rewound session stays on screen awaiting its prompt: a typed key
+    // lands in its box after the session's first frames have settled, with
+    // the ⟲ line still drawn, and Home has not taken over.
+    let typed = run.write(b"z");
+    let live = run.wait_screen(typed, "the key in the rewound session's box", |screen| {
+        shows(screen, "⟲") && shows(screen, "› z")
+    });
     assert!(
         !shows(&live, "▸ summary"),
         "no summary control:\n{}",
