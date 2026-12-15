@@ -294,6 +294,50 @@ fn posted(
 }
 
 #[test]
+fn a_refused_connection_names_the_url_host_and_the_cause() {
+    // `localhost` differs from the loopback address the connect is refused
+    // at, so only the URL's own host can supply the name.
+    let (result, _) = posted(
+        "http://localhost:1/v1".to_owned(),
+        &[],
+        b"{}",
+        None,
+        &std::sync::Arc::default(),
+        None,
+    );
+    let Err(crate::Error::Connection(why)) = result else {
+        panic!("a refused connect was not a connection failure: {result:?}");
+    };
+    assert!(
+        why.starts_with("localhost: "),
+        "the message leads with the URL's host: {why}"
+    );
+    assert!(
+        why.len() > "localhost: ".len(),
+        "the connect's own cause follows the host: {why}"
+    );
+}
+
+#[test]
+fn a_connection_error_names_the_host_without_its_credentials_or_path() {
+    let (result, _) = posted(
+        "http://user:pass@localhost:1/v1/path-secret".to_owned(),
+        &[],
+        b"{}",
+        None,
+        &std::sync::Arc::default(),
+        None,
+    );
+    let Err(crate::Error::Connection(why)) = result else {
+        panic!("a refused connect was not a connection failure: {result:?}");
+    };
+    assert!(why.starts_with("localhost: "), "the host leads: {why}");
+    for leaked in ["user", "pass", "path-secret"] {
+        assert!(!why.contains(leaked), "the message omits {leaked}: {why}");
+    }
+}
+
+#[test]
 fn a_cancel_is_not_stopped_until_it_is_cancelled() {
     use net::Keep as _;
     let cancel: std::sync::Arc<super::Cancel> = std::sync::Arc::default();

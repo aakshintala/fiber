@@ -1869,6 +1869,18 @@ fn connection_error_message_is_redacted_with_secrets() {
 }
 
 #[test]
+fn connection_failure_names_the_host_and_the_cause() {
+    let error = Error::Connection("api.example.test: Connection refused".to_owned());
+
+    let failure = error.failure("provider", crate::LoginAdvice::Omitted, &Secrets::default());
+    assert_eq!(failure.code, contract::ErrorCode::ConnectionFailed);
+    assert_eq!(
+        failure.message,
+        "provider could not be reached: api.example.test: Connection refused."
+    );
+}
+
+#[test]
 fn a_404_that_names_the_model_keeps_the_provider_wording() {
     let message = recorded("provider-errors/raw/muse-messages.unknown-model.json")
         .failure("muse", crate::LoginAdvice::Advised, &Secrets::default())
