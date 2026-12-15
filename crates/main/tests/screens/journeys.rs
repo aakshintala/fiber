@@ -2221,8 +2221,16 @@ fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (Str
     // one session's whole log: no older segment follows it, since the
     // session has no `forked_from` (`docs/invocation.md`, `history`). The
     // turn row is that answer's effect, so the rows stay put under the
-    // pointer (`docs/testing/screens.md`, "Screens").
-    run.wait_screen(open, "the Rewind view with its turn", |screen| {
+    // pointer once the frame drawing it is out. The answer is ephemeral, so
+    // no log line carries it: the signal is that frame's bytes after the
+    // write, the picker journey's idiom (`docs/testing/screens.md`,
+    // "Screens").
+    let drew = run.wait_bytes(
+        open,
+        b"before: say hi",
+        "the history answer's turn row drew",
+    );
+    run.wait_screen(drew, "the Rewind view with its turn", |screen| {
         shows(screen, "before: say hi") && shows(screen, "[ ] Summarise the path after the point")
     });
     if summarise {
@@ -2273,8 +2281,13 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
     let (new, mut run, sent) = rewound_session(&setup, &env, true);
+    // The summary is part of the new session's one ⟲ line, so the frame that
+    // draws the control holds its final row; the pointer goes out after it.
+    // The needle is the control's last word: the redraw emits the line's
+    // cells in pieces, `▸` and `summary` apart.
+    let drew = run.wait_bytes(sent, b"summary", "the summary control drew");
     let drawn = run.wait_screen(
-        sent,
+        drew,
         "the closed summary control on the ⟲ line",
         |screen| shows(screen, "▸ summary"),
     );
@@ -2313,8 +2326,13 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     // Reopened from the log: closed, and a click opens it.
     let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
-    let ready = run.ready();
-    let reopened = run.wait_screen(ready, "the reopened ⟲ line", |screen| {
+    run.ready();
+    // The log's last line is the ⟲ line: its frame is the replay's last, and
+    // the pointer goes out after its bytes. The ⟲ line may draw in the first
+    // frame, so the wait starts at the new process's first byte, not at
+    // `ready`.
+    let drew = run.wait_bytes_any(b"summary", "the reopened summary control drew");
+    let reopened = run.wait_screen(drew, "the reopened ⟲ line", |screen| {
         shows(screen, "⟲") && shows(screen, "▸ summary")
     });
     assert!(
