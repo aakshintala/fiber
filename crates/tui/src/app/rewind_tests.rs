@@ -264,6 +264,16 @@ fn point(app: &crate::app::App) -> Option<(String, u64)> {
     app.rewind.turn_bounds(at).first().cloned()
 }
 
+/// The rendered row containing `content`.
+fn rendered_row(app: &crate::app::App, content: &str) -> usize {
+    app.session_view_screen(80)
+        .expect("the view is open")
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text.contains(content)))
+        .unwrap_or_else(|| panic!("no rendered row contains {content:?}"))
+}
+
 #[test]
 fn rewind_history_answers_and_refusals_settle_their_tags() {
     use crate::app::Waiting;
@@ -4306,6 +4316,28 @@ fn qa_view(
     (app, child)
 }
 
+/// Mounts a child history and its parent segment at the child's fork point.
+fn qa_view_with_segments(
+    clock: &Arc<fakes::clock::FakeClock>,
+    child: Vec<Envelope>,
+    parent: Vec<Envelope>,
+    parent_to_seq: u64,
+) -> crate::app::App {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child);
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(
+        next["args"],
+        json!({"session_id": QA_PARENT, "to_seq": parent_to_seq})
+    );
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], parent).is_empty());
+    app
+}
+
 /// Opens the mounted view with a later turn beginning after a process-only gap.
 fn qa_view_with_later_start(
     clock: &Arc<fakes::clock::FakeClock>,
@@ -4359,6 +4391,17 @@ fn mounted_rewind_keeps_later_turn_start_after_process_gap() {
         .expect("the later turn follows the process-only gap");
     assert_eq!(gap[3], "turn_started");
 
+    let earlier_turn = app.rewind.turn_bounds(2);
+    assert_eq!(
+        earlier_turn,
+        vec![
+            (QA_CHILD.to_owned(), 4),
+            (QA_CHILD.to_owned(), 5),
+            (QA_CHILD.to_owned(), 20),
+        ],
+        "the completed turn has no selectable End before process-only lines"
+    );
+
     let later_turn = app.rewind.turn_bounds(3);
     assert_eq!(
         later_turn,
@@ -4374,6 +4417,169 @@ fn mounted_rewind_keeps_later_turn_start_after_process_gap() {
     let sent = send_rewind(&mut app, &clock);
     assert_eq!(sent[0]["session_id"], QA_CHILD);
     assert_eq!(sent[0]["args"], json!({"seq": 30, "summarise": false}));
+}
+
+#[test]
+fn attached_child_at_end_ignores_larger_parent_sequences() {
+    let clock = fakes::clock::FakeClock::new();
+    let child = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 23))),
+        ),
+        history_line(
+            QA_CHILD,
+            "fiber_started",
+            1,
+            None,
+            None,
+            json!({"version": "test", "resumed": false}),
+        ),
+        history_line(
+            QA_CHILD,
+            "turn_started",
+            2,
+            Some("t_child_compact"),
+            None,
+            message_input("compact child"),
+        ),
+        history_line(
+            QA_CHILD,
+            "step_started",
+            3,
+            Some("t_child_compact"),
+            None,
+            json!({}),
+        ),
+        history_line(
+            QA_CHILD,
+            "turn_completed",
+            4,
+            Some("t_child_compact"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    assert_eq!(
+        child
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>(),
+        [
+            "session_started",
+            "fiber_started",
+            "turn_started",
+            "step_started",
+            "turn_completed",
+        ]
+    );
+    let parent = qa_parent_history();
+    assert!(
+        parent.iter().any(|line| {
+            line.kind == EventKind::TurnStarted && line.seq == Some(contract::Seq(6))
+        })
+    );
+    assert_eq!(
+        parent.last().map(|line| line.kind.name()),
+        Some("turn_completed")
+    );
+    assert_eq!(
+        parent.last().and_then(|line| line.seq),
+        Some(contract::Seq(23))
+    );
+    let app = qa_view_with_segments(&clock, child, parent, 23);
+    let slot = app.rewind.slot_value(&[], false);
+    let child_turn = slot["turns"]
+        .as_array()
+        .expect("folded turns")
+        .iter()
+        .find(|turn| turn["session"] == QA_CHILD)
+        .expect("the attached child turn is folded");
+    let at_end = child_turn["bounds"]
+        .as_array()
+        .expect("child boundaries")
+        .last()
+        .expect("the attached end-of-log point");
+    assert_eq!(at_end["kind"], json!({"kind": "at_end"}));
+    assert_eq!(at_end["seq"], 4);
+    assert_eq!(at_end["session"], QA_CHILD);
+}
+
+#[test]
+fn ancestor_process_tail_does_not_become_attached_at_end() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut parent = qa_parent_history();
+    parent.extend([
+        history_line(
+            QA_PARENT,
+            "fiber_exited",
+            24,
+            None,
+            None,
+            json!({"exit_code": 0, "usage": {}}),
+        ),
+        history_line(
+            QA_PARENT,
+            "fiber_started",
+            25,
+            None,
+            None,
+            json!({"version": "test", "resumed": true}),
+        ),
+    ]);
+    let tail = &parent[parent.len() - 3..];
+    assert_eq!(
+        tail.iter().map(|line| line.kind.name()).collect::<Vec<_>>(),
+        ["turn_completed", "fiber_exited", "fiber_started"]
+    );
+    assert_eq!(
+        tail.iter()
+            .map(|line| line.seq.unwrap().0)
+            .collect::<Vec<_>>(),
+        [23, 24, 25]
+    );
+    let child = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 25))),
+        ),
+        history_line(
+            QA_CHILD,
+            "fiber_started",
+            1,
+            None,
+            None,
+            json!({"version": "test", "resumed": false}),
+        ),
+    ];
+    assert_eq!(
+        child
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>(),
+        ["session_started", "fiber_started"]
+    );
+    let app = qa_view_with_segments(&clock, child, parent, 25);
+    let slot = app.rewind.slot_value(&[], false);
+    assert_eq!(
+        app.rewind.turn_bounds(1),
+        vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)]
+    );
+    assert!(slot["turns"].as_array().unwrap().iter().all(|turn| {
+        turn["bounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|bound| bound["kind"]["kind"] != "at_end")
+    }));
 }
 
 #[test]
@@ -4451,28 +4657,56 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
 
     for process_tail in [false, true] {
         let (mut app, _) = qa_view(&clock, process_tail);
-        goto(&mut app, &clock, 2);
+        let child_row = rendered_row(&app, "continued child");
+        goto(&mut app, &clock, child_row);
         app.on_key(crate::keys::Key::Enter, clock.now());
-        let slot = app.rewind.slot_value(&[], false);
-        let end = &slot["turns"][2]["bounds"][3];
-        assert_eq!(end["kind"], json!({"kind": "at_end"}));
-        assert_eq!(end["seq"], if process_tail { 29 } else { 28 });
-        assert_eq!(end["session"], QA_CHILD);
 
-        let check = app.rewind.row_count() - 2;
+        let after_input = rendered_row(&app, "after input");
+        goto(&mut app, &clock, after_input);
         assert_eq!(
-            app.session_view_click(crate::swapped::Spot::Cell(check, 0)),
+            app.rewind
+                .cursor
+                .point()
+                .map(|(session, seq)| (session.0, seq)),
+            Some((QA_CHILD.to_owned(), 5)),
+            "the checkbox click starts from a non-AtEnd boundary"
+        );
+        let point_before_click = app.rewind.cursor.point();
+        let checkbox_row = rendered_row(&app, "Summarise the path after the point");
+        assert_eq!(
+            app.session_view_click(crate::swapped::Spot::Cell(checkbox_row, 0)),
             Effect::None
         );
+        assert_eq!(app.rewind.cursor.point(), point_before_click);
+        assert!(app.rewind.send.summarise());
         assert!(rows(&app).contains(&CHECKED.to_owned()));
 
-        let end_row = rows(&app)
-            .iter()
-            .position(|row| row.contains("end of log"))
-            .expect("the attached end-of-log point is visible");
+        let end_row = rendered_row(&app, "end of log");
         goto(&mut app, &clock, end_row);
+        let slot = app.rewind.slot_value(&[], false);
+        let child_turn = slot["turns"]
+            .as_array()
+            .expect("folded turns")
+            .iter()
+            .find(|turn| turn["session"] == QA_CHILD)
+            .expect("the attached child turn is folded");
+        let at_end = child_turn["bounds"]
+            .as_array()
+            .expect("child boundaries")
+            .iter()
+            .find(|bound| bound["kind"]["kind"] == "at_end")
+            .expect("the attached end-of-log boundary is exposed through the test slot");
+        assert_eq!(at_end["seq"], if process_tail { 29 } else { 28 });
+        assert!(!app.rewind.send.summarise());
         assert!(rows(&app).contains(&CHECK.to_owned()));
         assert!(!rows(&app).contains(&CHECKED.to_owned()));
+        assert_eq!(
+            app.rewind
+                .cursor
+                .point()
+                .map(|(session, seq)| (session.0, seq)),
+            Some((QA_CHILD.to_owned(), if process_tail { 29 } else { 28 }))
+        );
         let frame = app.session_view_screen(80).expect("the view is open");
         let checkbox = frame
             .rows
@@ -4483,19 +4717,39 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
         assert_eq!(checkbox.1, None, "AtEnd has no clickable checkbox target");
         assert_eq!(checkbox.2, crate::swapped::Ink::Muted);
 
-        let check = app.rewind.row_count() - 2;
-        goto(&mut app, &clock, check);
+        let checkbox_row = rendered_row(&app, "Summarise the path after the point");
+        goto(&mut app, &clock, checkbox_row);
         app.on_key(crate::keys::Key::Enter, clock.now());
+        assert!(
+            !app.rewind.send.summarise(),
+            "Enter cannot enable it at AtEnd"
+        );
         app.on_key(crate::keys::Key::Char(' '), clock.now());
-        assert!(rows(&app).contains(&CHECK.to_owned()));
-        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+        assert!(
+            !app.rewind.send.summarise(),
+            "Space cannot enable it at AtEnd"
+        );
         assert_eq!(
-            app.session_view_click(crate::swapped::Spot::Cell(check, 0)),
+            app.session_view_click(crate::swapped::Spot::Cell(checkbox_row, 0)),
             Effect::None
         );
+        assert!(
+            !app.rewind.send.summarise(),
+            "click cannot enable it at AtEnd"
+        );
+        assert!(rows(&app).contains(&CHECK.to_owned()));
         assert!(!rows(&app).contains(&CHECKED.to_owned()));
 
+        let after_input = rendered_row(&app, "after input");
+        goto(&mut app, &clock, after_input);
+        assert!(!app.rewind.send.summarise());
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+
+        let end_row = rendered_row(&app, "end of log");
+        goto(&mut app, &clock, end_row);
         let end_send = send_rewind(&mut app, &clock);
+        assert_eq!(end_send[0]["session_id"], QA_CHILD);
         assert_eq!(end_send[0]["args"], json!({"at_end": true}));
     }
 }

@@ -549,14 +549,11 @@ impl Fold {
         if self.serving.as_ref() != Some(&building.session) || building.end.is_none() {
             return None;
         }
-        let end = building.end?;
-        if self.lines.iter().any(|line| {
-            line.session_id == building.session
-                && line.seq.is_some_and(|seq| seq.0 > end)
-                && matches!(line.kind(), EventKind::TurnStarted | EventKind::StepStarted)
-        }) {
-            return None;
-        }
+        // `rebuild` calls this only for its final current turn. A later
+        // `turn_started` closes its predecessor in that event arm; a
+        // `step_started` opens a step before `turn_completed` closes that
+        // turn (`docs/events.md`, "Session and turn"). Process lines may
+        // follow the completion, but no later boundary start can.
         let last = self
             .lines
             .iter()
