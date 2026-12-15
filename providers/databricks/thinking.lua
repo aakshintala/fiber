@@ -9,6 +9,7 @@
 return {
   ["claude-fable-5"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["claude-fable-5-1"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
+  ["claude-fable-5-2"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["claude-haiku-4-5"] = { levels = { "off", "minimal", "low", "medium", "high" } },
   ["claude-haiku-4-5-20251001"] = { levels = { "off", "minimal", "low", "medium", "high" } },
   ["claude-haiku-5-5"] = { levels = { "off", "low", "medium", "high" }, default = "medium" },
@@ -68,7 +69,10 @@ return {
   ["gpt-6-1-sol"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" } },
   ["gpt-6-1-terra"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" } },
   ["gpt-6-2-astra"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
+  ["gpt-6-2-astra-healthcare"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["gpt-6-2-sol"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
+  ["gpt-6-2-sol-healthcare"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
+  ["gpt-6-3-astra"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["gpt-6-astra"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["gpt-6-luna"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" }, default = "medium" },
   ["gpt-6-sol"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" }, default = "medium" },
