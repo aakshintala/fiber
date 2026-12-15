@@ -317,3 +317,12 @@ crates/tui/src/view/notice_rows.rs:540-541	fiber-6138	plan	2026-12-15T17:25:37Z	
 crates/tui/src/view/notice_rows_tests.rs:1140-1141	fiber-6138	plan	2026-12-15T17:25:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 docs/tui.md:982-983	fiber-6138	plan	2026-12-15T17:25:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
 docs/tui.md:1046-1046	fiber-6138	plan	2026-12-15T17:25:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6138-tui-notice-cost-budget	
+docs/testing/fakes.md	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/src/prompt_tests.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/src/reviewer_tests.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/support/review.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/main/tests/support/review_sweep.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/main/tests/extension_host/review_sweep.rs	fiber-6222	plan	2026-12-15T17:27:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
