@@ -316,8 +316,15 @@ fn plain(inline: &str, rest: &[&str]) -> Result<YamlValue, Invalid> {
         return Ok(scalar_value(text));
     }
     if first.starts_with(['[', '{']) {
-        FlowParser::new(first).parse()?;
-        return Ok(YamlValue::Flow(first.to_owned()));
+        let mut lines = vec![first];
+        lines.extend(
+            rest.iter()
+                .map(|line| line.trim())
+                .filter(|line| !line.is_empty() && !line.starts_with('#')),
+        );
+        let source = lines.join("\n");
+        FlowParser::new(&source).parse()?;
+        return Ok(YamlValue::Flow(source));
     }
     if is_stray_indicator(first) {
         return Err(Invalid::DoesNotParse);

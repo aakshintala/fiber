@@ -272,6 +272,20 @@ fn non_string_required_values_count_as_missing() {
 }
 
 #[test]
+fn continued_flow_values_for_required_fields_count_as_missing() {
+    assert_eq!(
+        invalid(&header("name: n\ndescription: [first,\n  second]")),
+        Invalid::NoDescription
+    );
+    assert_eq!(
+        invalid(&header(
+            "name: {first: one,\n  second: two}\ndescription: d"
+        )),
+        Invalid::NoName
+    );
+}
+
+#[test]
 fn malformed_flow_values_for_required_fields_do_not_parse() {
     assert_eq!(
         invalid(&header("name: n\ndescription: [unterminated")),
@@ -576,6 +590,14 @@ fn valid_flow_argument_hints_keep_their_trimmed_source_text() {
     assert_eq!(
         hint("argument-hint:  {base: value, files: [one, two]}  # note"),
         Some("{base: value, files: [one, two]}".into())
+    );
+    assert_eq!(
+        hint("argument-hint: [first,\n  second]"),
+        Some("[first,\nsecond]".into())
+    );
+    assert_eq!(
+        hint("argument-hint: [first,\n  # note\n\n  second]"),
+        Some("[first,\nsecond]".into())
     );
 }
 
