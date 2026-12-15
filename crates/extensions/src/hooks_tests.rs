@@ -1168,8 +1168,8 @@ fn memory_mib_raises_the_cap_a_hook_runs_under() {
     );
 }
 
-/// A timeout is a whole number above 0 (`docs/extensions.md`, "Every
-/// callback declares its timeout"), so a zero override is a wrong value:
+/// A timeout is a whole number above 0 (`docs/extensions.md`, "How an
+/// extension runs"), so a zero override is a wrong value:
 /// config load refuses it as `config_invalid`, naming the key.
 #[test]
 fn a_hook_timeout_ms_of_zero_is_config_invalid_and_one_overrides() {
