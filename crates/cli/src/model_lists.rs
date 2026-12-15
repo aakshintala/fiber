@@ -372,17 +372,24 @@ fn refreshed(
 
 /// The role names marking `reference`: a role marks its model when its
 /// value, a string or an object's `model`, is `fiber:<reference>` exactly,
-/// or names it before a `:<level>` suffix. Any other reference marks
-/// nothing. Role names sorted.
+/// or names it before a `:<level>` suffix. The top-level `reviewer.model`
+/// marks only the exact plain reference. Role names sorted.
 pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
     let wanted = format!("fiber:{reference}");
-    let roles = config.merged(None);
-    let Some(roles) = roles.get("roles").and_then(|roles| roles.as_object()) else {
-        return Vec::new();
+    let merged = config.merged(None);
+    let mut marked = Vec::new();
+    let reviewer_model = merged
+        .get("reviewer")
+        .and_then(|reviewer| reviewer.get("model"))
+        .and_then(|model| model.as_str());
+    if reviewer_model == Some(reference) {
+        marked.push("reviewer".to_owned());
+    }
+    let Some(roles) = merged.get("roles").and_then(|roles| roles.as_object()) else {
+        return marked;
     };
     let mut names: Vec<&String> = roles.keys().collect();
     names.sort();
-    let mut marked = Vec::new();
     for name in names {
         let model = match roles.get(name) {
             Some(serde_json::Value::String(text)) => Some(text.as_str()),
@@ -403,6 +410,8 @@ pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
             marked.push(name.clone());
         }
     }
+    marked.sort();
+    marked.dedup();
     marked
 }
 
