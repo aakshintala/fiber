@@ -152,12 +152,6 @@ docs/performance.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:
 docs/ci.md	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 scripts/bug-red	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 scripts/check	fiber-6182	plan	2026-12-14T22:10:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
-.github/workflows/release.yml:970-973	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-.github/workflows/release.yml:1071-1072	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-.github/workflows/release.yml:1075-1075	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-.github/workflows/release.yml:1077-1078	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-.github/workflows/release.yml:1081-1111	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
-docs/ci.md:839-840	fiber-6176	plan	2026-12-14T22:14:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6176-nightly-update-check-rate-limit	
 crates/hub/src/retire.rs	fiber-6120	plan	2026-12-14T23:05:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 crates/contract/src/commands.rs	fiber-6182	plan	2026-12-14T23:23:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
 crates/contract/src/events/session.rs:396-397	fiber-6137	plan	2026-12-15T01:58:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6137-session-name-cap	
