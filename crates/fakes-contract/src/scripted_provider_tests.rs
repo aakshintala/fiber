@@ -504,7 +504,10 @@ fn a_scripted_tool_call_is_one_call_with_no_text_and_the_counts_of_a_text_reply(
         .iter()
         .filter_map(|action| match action {
             ReplyAction::ToolCall(call) => Some(call),
-            _ => None,
+            ReplyAction::Text(_)
+            | ReplyAction::Reasoning(_)
+            | ReplyAction::Hosted(_)
+            | ReplyAction::HostedResult { .. } => None,
         })
         .collect();
     assert_eq!(got.actions.len(), 1);
