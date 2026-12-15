@@ -819,7 +819,14 @@ fn assert_rewound_child_settings_round_trip(
 
 #[test]
 fn rewound_child_fork_records_parent_model_thinking_and_credential() {
-    assert_rewound_child_settings_round_trip(Continuation::Fork { parent: None }, true, None);
+    assert_rewound_child_settings_round_trip(
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        true,
+        None,
+    );
 }
 
 #[test]
@@ -949,6 +956,105 @@ fn latest_name_is_none_without_a_session_named() {
     std::fs::create_dir_all(&empty).unwrap();
     std::fs::write(empty.join("events.jsonl"), "").unwrap();
     assert!(latest_name(&empty).is_none());
+}
+
+#[test]
+fn effective_name_prefers_the_selected_point_name() {
+    use contract::events::NamedBy;
+    let root = fakes::TempDir::new("loop-effective-name-point");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("At point", NamedBy::Person)),
+            envelope(2, "a_2", &parent_built()),
+            envelope(3, "a_3", &parent_named("Later", NamedBy::Model)),
+            envelope(4, "a_4", &compaction_turn("first prompt")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&dir, Seq(2), &dir),
+        Some(contract::events::SessionNamed {
+            name: Some("At point".to_owned()),
+            by: NamedBy::Person,
+        })
+    );
+}
+
+#[test]
+fn effective_name_uses_the_latest_non_null_name_after_an_unnamed_point() {
+    use contract::events::{NamedBy, SessionNamed};
+    let root = fakes::TempDir::new("loop-effective-name-latest");
+    let point_dir = root.path().join("s_point");
+    let continuation_dir = root.path().join("s_continuation");
+    write_log(
+        &point_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+        ],
+    );
+    write_log(
+        &continuation_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("Latest", NamedBy::Model)),
+            envelope(
+                2,
+                "a_2",
+                &Event::SessionNamed(SessionNamed {
+                    name: None,
+                    by: NamedBy::Person,
+                }),
+            ),
+            envelope(3, "a_3", &compaction_turn("first prompt")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&point_dir, Seq(1), &continuation_dir),
+        Some(SessionNamed {
+            name: Some("Latest".to_owned()),
+            by: NamedBy::Model,
+        })
+    );
+}
+
+#[test]
+fn effective_name_uses_the_cleaned_first_prompt_when_no_name_exists() {
+    use contract::events::{NamedBy, SessionNamed};
+    let root = fakes::TempDir::new("loop-effective-name-prompt");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+            envelope(2, "a_2", &compaction_turn("first\n\tprompt\u{202e}")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&dir, Seq(1), &dir),
+        Some(SessionNamed {
+            name: Some("first  prompt".to_owned()),
+            by: NamedBy::Model,
+        })
+    );
+}
+
+#[test]
+fn effective_name_ignores_an_empty_first_prompt() {
+    let root = fakes::TempDir::new("loop-effective-name-empty-prompt");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+            envelope(2, "a_2", &compaction_turn("")),
+        ],
+    );
+    assert_eq!(Rewound::effective_name(&dir, Seq(1), &dir), None);
 }
 
 /// `latest_name` is `None` when the log cannot be read: no directory, or
@@ -1896,6 +2002,10 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
                         .expect("canonical session ID"),
                     delegate_id: contract::JobId("j_fork".into()),
                 }),
+                name: Some(contract::events::SessionNamed {
+                    name: Some("fork of fork of root".to_owned()),
+                    by: contract::events::NamedBy::Fork,
+                }),
             },
         },
     )
@@ -1907,10 +2017,28 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds,
+        &[
+            EventKind::SessionStarted,
+            EventKind::SessionNamed,
+            EventKind::PreambleBuilt,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "session_named"),
+        fakes::event_kinds::Relation::After,
+        "The child's first lines after `session_started` include the source name with a provisional `fork of ` prefix when there is one.",
+    );
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines[0].payload["parent"]["delegate_id"], "j_fork");
     assert!(lines[0].payload.get("rewind").is_none());
+    assert_eq!(lines[1].payload["name"], "fork of root");
+    assert_eq!(lines[1].payload["by"], "fork");
 }
 
 /// The old log's last line for a rewound session: its kind with a payload.
