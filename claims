@@ -351,10 +351,6 @@ docs/testing/fakes.md:331-331	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:
 research/reviewer-verdict-tool/README.md	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/glm-5.3-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
-crates/main/src/parts.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/src/reload.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
-crates/main/tests/providers/main.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/screens/journeys.rs:17-17	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs:30-30	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/main/tests/screens/journeys.rs:1832-1833	fiber-6116	plan	2026-12-15T20:20:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
@@ -427,3 +423,10 @@ xtask/tests/models_dev.rs:235-236	fiber-6083	plan	2026-12-15T20:56:17Z	roundhous
 crates/hub/src/connection_tests.rs:2071-2072	fiber-6070	plan	2026-12-15T21:10:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
 crates/hub/src/connection_tests.rs:2139-2140	fiber-6070	plan	2026-12-15T21:10:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
 docs/invocation.md:1207-1207	fiber-6070	plan	2026-12-15T21:10:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
+crates/main/src/parts.rs:605-606	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+crates/main/src/parts.rs:616-616	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+crates/main/src/reload.rs:607-608	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+crates/main/src/reload.rs:616-616	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+crates/main/tests/providers/main.rs:39-40	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
+docs/model-routing.md:812-812	fiber-6086	plan	2026-12-15T21:13:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
