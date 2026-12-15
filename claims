@@ -524,3 +524,5 @@ crates/routing/src/reviewer_tests.rs:738-739	fiber-6210	plan	2026-12-15T09:58:49
 docs/permissions.md:638-638	fiber-6210	plan	2026-12-15T09:58:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6210-named-model-error	
 crates/extensions/src/hooks/start.rs	fiber-6185	grant	2026-12-15T10:01:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
 crates/extensions/src/hooks_tests.rs	fiber-6185	grant	2026-12-15T10:01:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
+crates/config/src/keys.rs	fiber-6185	grant	2026-12-15T10:06:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
+crates/config/src/keys_tests.rs	fiber-6185	grant	2026-12-15T10:06:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/extensions/6185-hook-timeout-zero	
