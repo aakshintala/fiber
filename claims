@@ -352,10 +352,6 @@ docs/testing/fakes.md:331-331	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:
 research/reviewer-verdict-tool/README.md	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 research/reviewer-verdict-tool/raw/glm-5.3-flash.json	fiber-6209	plan	2026-12-15T20:07:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
-crates/loop/tests/reviewer.rs:1600-1606	fiber-6236	plan	2026-12-15T20:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
-crates/loop/tests/reviewer.rs:1611-1620	fiber-6236	plan	2026-12-15T20:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
-crates/tui/src/settings_view_tests.rs:7198-7198	fiber-6236	plan	2026-12-15T20:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
-crates/tui/src/settings_view_tests.rs:7220-7239	fiber-6236	plan	2026-12-15T20:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
 crates/main/src/parts.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/src/reload.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/tests/providers/unconfigured_notices.rs	fiber-6086	grant	2026-12-15T20:19:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
