@@ -36,6 +36,8 @@ pub(crate) enum Kind {
     Count,
     /// A whole number below the given ceiling: `cache.warm_cap`.
     CountBelow(u64),
+    /// A whole number above zero: `extensions.*.hook_timeout_ms`.
+    PositiveCount,
     Number,
     /// A number greater than zero and at most one: a compaction window fraction.
     Fraction,
@@ -70,6 +72,7 @@ impl Kind {
             Self::Bool => value.is_boolean(),
             Self::Count => value.is_u64(),
             Self::CountBelow(ceiling) => value.as_u64().is_some_and(|n| n < ceiling),
+            Self::PositiveCount => value.as_u64().is_some_and(|n| n > 0),
             Self::Number => value.is_number(),
             Self::Fraction => value
                 .as_f64()
@@ -129,6 +132,7 @@ impl Kind {
             Self::Model => SettingControl::Model,
             Self::Theme => SettingControl::Theme,
             Self::Bool => SettingControl::Boolean,
+            Self::PositiveCount => SettingControl::Number,
             Self::Count | Self::CountBelow(_) | Self::Number | Self::Fraction => {
                 SettingControl::Number
             }
@@ -152,6 +156,7 @@ impl Kind {
             Self::Bool => "true or false".into(),
             Self::Count => "a whole number of zero or more".into(),
             Self::CountBelow(ceiling) => format!("a whole number less than {ceiling}"),
+            Self::PositiveCount => "a whole number above 0".into(),
             Self::Number => "a number".into(),
             Self::Fraction => "a number in (0, 1]".into(),
             Self::OneOf(allowed) => format!("one of \"{}\"", allowed.join("\", \"")),
@@ -323,8 +328,8 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
 
 use Kind::{
     Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap, Fraction,
-    Model, Number, OneOf, RepositoryExtensions, RequestTags, Role, Str, StrList, StrOrStrList,
-    Theme,
+    Model, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags, Role, Str, StrList,
+    StrOrStrList, Theme,
 };
 
 /// Metadata for a key `/settings` lists on `tab`.
@@ -987,7 +992,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "extensions.*.hook_timeout_ms",
-        Count,
+        PositiveCount,
         NO,
         None,
         untabbed(
