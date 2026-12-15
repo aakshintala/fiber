@@ -605,3 +605,4 @@ crates/cli/tests/process_extension_cases.rs:80-81	fiber-6103	plan	2026-12-15T03:
 crates/cli/tests/process_extension_cases.rs:124-125	fiber-6103	plan	2026-12-15T03:42:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
 crates/main/src/main.rs:322-323	fiber-6103	plan	2026-12-15T03:42:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
 crates/main/tests/extension_host/extension_test.rs:32-32	fiber-6103	plan	2026-12-15T03:42:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6103-extension-test-fiber-version	
+docs/dependencies.md	fiber-6126	plan	2026-12-15T04:00:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6126-skill-header-parse	6202
