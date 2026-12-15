@@ -38,6 +38,7 @@ pub use error::{Error, LoginAdvice};
 use std::sync::Arc;
 
 use contract::Secret;
+use contract::provider::ToolChoiceSupport;
 use contract::signing::Signer;
 use serde_json::{Map, Value};
 
@@ -222,6 +223,10 @@ pub struct Compat {
     /// carries the thinking level (`docs/model-routing.md`, "Thinking").
     /// Absent, no level is sent.
     pub reasoning_field: Option<ReasoningField>,
+    /// What the route takes as `tool_choice`: `ignored`, `auto`, `none` or
+    /// `forced`. Absent, the route takes `auto` only, so a request that
+    /// needs a tool's answer offers the tool and never forces it.
+    pub tool_choice: Option<ToolChoiceSupport>,
 }
 
 /// The field a `bedrock-converse` model reads its thinking level from,
@@ -262,7 +267,20 @@ impl Compat {
                 Some("reasoningConfig") => Some(ReasoningField::ReasoningConfig),
                 Some(_) | None => None,
             },
+            tool_choice: match data.get("tool_choice").and_then(Value::as_str) {
+                Some("ignored") => Some(ToolChoiceSupport::Ignored),
+                Some("auto") => Some(ToolChoiceSupport::AutoOnly),
+                Some("none") => Some(ToolChoiceSupport::AutoOrNone),
+                Some("forced") => Some(ToolChoiceSupport::Forced),
+                Some(_) | None => None,
+            },
         }
+    }
+
+    /// The declared `tool_choice`, or `auto` only when the model declares
+    /// none.
+    pub fn tool_choice_support(&self) -> ToolChoiceSupport {
+        self.tool_choice.unwrap_or(ToolChoiceSupport::AutoOnly)
     }
 }
 

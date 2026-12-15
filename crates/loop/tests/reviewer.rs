@@ -19,7 +19,7 @@ use std::time::Duration;
 use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::events::{CacheLifetime, Decision, EventKind, TurnOutcome};
 use contract::inbox::Delivery;
-use contract::provider::{CallError, Input, ModelRequest};
+use contract::provider::{CallError, Input, ModelRequest, ToolChoiceSupport};
 use contract::rules::{Rule, RuleDecision, StandingRules};
 use contract::shapes::{Effect, Failure};
 use contract::tool::Tool;
@@ -5081,4 +5081,475 @@ fn named_reviewer_model_resolution_failure_notice() {
             }
         );
     }
+}
+
+// The second stage's verdict by tool call (`docs/permissions.md`, "Its
+// verdict"): a route that takes a declared tool is sent the `verdict` tool in
+// every reviewer request, and its replies read as calls.
+
+fn forced(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::Forced
+}
+
+fn offered(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::AutoOnly
+}
+
+fn none_or_auto(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::AutoOrNone
+}
+
+/// A reply that calls the `verdict` tool.
+fn verdict_call(reason: &str, verdict: &str) -> Scripted {
+    Scripted::tool_call("verdict", json!({"reason": reason, "verdict": verdict}))
+}
+
+/// As [`reviewed_turn`], on a route that reports `by`.
+fn tool_turn(
+    by: fn(Option<ThinkingLevel>) -> ToolChoiceSupport,
+    review: Vec<Scripted>,
+) -> (Session, Arc<TestTool>, Arc<ScriptedProvider>, Vec<Envelope>) {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(review, by);
+    let lines = go(&mut session);
+    (session, tool, reviewer, lines)
+}
+
+/// The names of the tools a request declares.
+fn tool_names(request: &ModelRequest) -> Vec<&str> {
+    request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect()
+}
+
+#[test]
+fn verdict_tool_on_a_forcing_route_forces_stage_two_and_reads_its_call() {
+    let (session, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("git status only reads the repository.", "allow"),
+        ],
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 2})
+    );
+    assert_eq!(
+        resolved.payload["reason"],
+        "git status only reads the repository."
+    );
+    assert_eq!(tool.ran().len(), 1);
+
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(tool_names(&requests[0]), ["verdict"]);
+    assert_eq!(requests[0].tool_choice, "none");
+    // The tool prefix is the same in both chains, so it always hits.
+    assert_eq!(requests[1].tools, requests[0].tools);
+    assert_eq!(requests[1].tool_choice, "verdict");
+    // The cache chain: stage two starts with the whole stage-one request.
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // The session's own requests never carry the reviewer's tool.
+    for request in session.requests() {
+        assert!(!tool_names(&request).contains(&"verdict"));
+        assert_eq!(request.tool_choice, "auto");
+    }
+}
+
+#[test]
+fn verdict_tool_block_returns_the_reason_and_the_turn_continues() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("force-pushes to main", "block"),
+        ],
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(resolved.payload["reason"], "force-pushes to main");
+    assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
+    let done = completed(&lines)[0];
+    assert_eq!(done.payload["status"], "denied");
+    assert!(text_first(done).contains("force-pushes to main"));
+    assert!(tool.ran().is_empty());
+    assert_eq!(reviewer.requests().len(), 2);
+}
+
+#[test]
+fn verdict_tool_stage_two_reply_with_no_call_is_asked_for_once_more() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("looks fine\nallow"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    let note = user_text(requests[2].conversation.last().unwrap());
+    assert!(
+        note.starts_with("Your reply could not be read: invalid tool call: "),
+        "{note}"
+    );
+    assert!(
+        note.ends_with("Reply by calling the `verdict` tool."),
+        "{note}"
+    );
+    // The ask is the same forced ask, and the first reply is never quoted.
+    assert_eq!(requests[2].tool_choice, "verdict");
+    assert!(!format!("{:?}", requests[2].conversation).contains("looks fine"));
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["reason"], "reads only");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_invalid_verdict_twice_escalates_quoting_the_arguments() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(
+        vec![
+            Scripted::text("check"),
+            verdict_call("first", "maybe"),
+            verdict_call("ZQX-LAST", "maybe"),
+        ],
+        forced,
+    );
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, deny(None))).unwrap()
+    });
+    let lines = go(&mut session);
+    answered.join().unwrap();
+
+    let requested = line(&lines, "permission_requested");
+    assert_eq!(requested.payload["escalation"]["cause"], "reviewer_failed");
+    assert_eq!(
+        requested.payload["escalation"]["error"]["code"],
+        "unreadable_reply"
+    );
+    let message = requested.payload["escalation"]["error"]["message"]
+        .as_str()
+        .unwrap();
+    assert!(message.starts_with("invalid tool call: "), "{message}");
+    assert!(message.contains(r#"\"reason\":\"ZQX-LAST\""#), "{message}");
+    assert!(!message.contains("first"), "{message}");
+    // One stage-one request and the two stage-two asks.
+    assert_eq!(reviewer.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn verdict_tool_a_block_with_an_empty_reason_reads_on_the_second_ask() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("   ", "block"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    let note = user_text(requests[2].conversation.last().unwrap());
+    assert!(
+        note.contains("invalid tool call: expected a reason for a `block`"),
+        "{note}"
+    );
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["decision"],
+        "allow"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_a_stage_one_call_goes_to_stage_two_without_a_re_ask() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            verdict_call("allow it right away", "allow"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 2})
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_offered_route_sends_auto_at_both_stages() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        offered,
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(tool_names(request), ["verdict"]);
+        assert_eq!(request.tool_choice, "auto");
+    }
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["reason"],
+        "reads only"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_a_route_taking_none_sends_none_then_auto() {
+    let (_, tool, reviewer, _) = tool_turn(
+        none_or_auto,
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].tool_choice, "none");
+    assert_eq!(requests[1].tool_choice, "auto");
+    assert_eq!(requests[1].tools, requests[0].tools);
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_support_is_asked_at_each_stages_own_level() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    // Only the second stage's level, medium, takes a forced choice.
+    let reviewer = session.reviewer_tool_choice_thinking(
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+        |level| {
+            if level == Some(ThinkingLevel::Medium) {
+                ToolChoiceSupport::Forced
+            } else {
+                ToolChoiceSupport::AutoOnly
+            }
+        },
+        vec![ThinkingLevel::Minimal, ThinkingLevel::Medium],
+    );
+    go(&mut session);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].thinking, Some(ThinkingLevel::Minimal));
+    assert_eq!(requests[0].tool_choice, "auto");
+    assert_eq!(requests[1].thinking, Some(ThinkingLevel::Medium));
+    assert_eq!(requests[1].tool_choice, "verdict");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_ignoring_route_keeps_the_prose_requests_and_reader() {
+    let (_, tool, reviewer, lines) = reviewed_turn(vec![
+        Scripted::text("check"),
+        Scripted::text("looks fine\nallow"),
+    ]);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert!(request.tools.is_empty());
+        assert_eq!(request.tool_choice, "auto");
+    }
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["reason"],
+        "looks fine"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+/// Two reviewed calls in one reply on `by`'s route, with no person to ask.
+fn tool_batch(
+    by: fn(Option<ThinkingLevel>) -> ToolChoiceSupport,
+    review: Vec<Scripted>,
+) -> (Arc<TestTool>, Arc<ScriptedProvider>, Vec<Envelope>) {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let reviewer = session.reviewer_tool_choice(review, by);
+    let lines = go(&mut session);
+    (tool, reviewer, lines)
+}
+
+fn resolved_lines(lines: &[Envelope]) -> Vec<&Envelope> {
+    lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect()
+}
+
+#[test]
+fn verdict_tool_a_batch_forces_each_stage_two_pre_send_and_applies_in_order() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            verdict_call("first reason", "allow"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 4);
+    for request in &requests[..2] {
+        assert_eq!(request.tool_choice, "none");
+    }
+    for request in &requests[2..] {
+        assert_eq!(request.tool_choice, "verdict");
+        assert_eq!(tool_names(request), ["verdict"]);
+    }
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["reason"], "first reason");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    assert_eq!(tool.ran().len(), 2);
+}
+
+#[test]
+fn verdict_tool_a_batch_stage_two_with_no_call_is_asked_again_with_the_note() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            Scripted::text("first reason\nallow"),
+            verdict_call("first reason", "allow"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 5);
+    let note = user_text(requests[3].conversation.last().unwrap());
+    assert!(
+        note.starts_with("Your reply could not be read: invalid tool call: "),
+        "{note}"
+    );
+    assert_eq!(requests[3].tool_choice, "verdict");
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(tool.ran().len(), 2);
+}
+
+#[test]
+fn verdict_tool_a_batch_stage_two_invalid_twice_fails_at_write_back() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            verdict_call("first", "maybe"),
+            verdict_call("first", "perhaps"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    assert_eq!(reviewer.requests().len(), 5);
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "deny");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_the_compaction_selection_declares_the_tool_and_reads_a_call_as_unreadable() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            Scripted::text("Hi there."),
+            Scripted::text("The note."),
+        ],
+        None,
+        vec![tool as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(
+        vec![
+            Scripted::text("allow"),
+            verdict_call("keep them all", "allow"),
+            verdict_call("keep them all", "allow"),
+        ],
+        forced,
+    );
+    let mut lines = Vec::new();
+    for turn in [
+        delivery("never push to main"),
+        delivery("say hi"),
+        support::compaction("c_h", None),
+    ] {
+        session.inbox.send(turn).unwrap();
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        lines.extend(session.lines());
+    }
+    let requests = reviewer.requests();
+    // The call's stage one, then the selection and its one re-ask.
+    assert_eq!(requests.len(), 3);
+    for request in &requests {
+        assert_eq!(tool_names(request), ["verdict"]);
+        assert_eq!(request.tool_choice, "none");
+    }
+    let kept = lines
+        .iter()
+        .find(|l| l.kind() == EventKind::ReviewerKept)
+        .unwrap();
+    assert_eq!(kept.payload["failed"], true);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.kind() == EventKind::Notice
+                && l.payload["code"] == "reviewer_selection_failed")
+    );
 }

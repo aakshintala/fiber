@@ -27,6 +27,7 @@ use std::sync::LazyLock;
 use contract::events::{
     CallStatus, ReasoningCompleted, TextCompleted, TextDelta, ToolCallRequested,
 };
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, HostedCall, Input, InputSize, ModelRequest, Provider, Reply,
     ReplyAction, ToolDefinition,
@@ -3196,5 +3197,54 @@ fn a_required_nullable_property_uses_strict_mode() {
     assert_eq!(
         sent_body(&server, 0)["toolConfig"],
         json!({"functionCallingConfig": {"mode": "VALIDATED"}})
+    );
+}
+
+/// What `Gemini` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    harness::reported_support(Gemini::new, endpoint, declared, thinking)
+}
+
+#[test]
+fn tool_choice_support_is_the_declared_value_at_every_thinking_level() {
+    harness::assert_support_is_the_declared_value(support);
+}
+
+#[test]
+fn tool_choice_naming_the_one_declared_tool_allows_only_that_tool_in_any_mode() {
+    let server = ProviderServer::start([Response::stream(stream(&[chunk(
+        json!([{"text": "ok"}]),
+        Some("STOP"),
+    )]))])
+    .unwrap();
+    let verdict = ToolDefinition {
+        name: "verdict".into(),
+        description: "Return the review verdict.".into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "reason": {"type": "string"},
+                "verdict": {"type": "string", "enum": ["allow", "block"]}
+            },
+            "required": ["reason", "verdict"],
+            "additionalProperties": false
+        }),
+        deferred: false,
+        hosted: None,
+    };
+    let request = ModelRequest {
+        tools: vec![verdict],
+        tool_choice: "verdict".into(),
+        ..request()
+    };
+    run(Box::new(Gemini::new(endpoint(&server)).request(&request)))
+        .0
+        .unwrap();
+    assert_eq!(
+        sent_body(&server, 0)["toolConfig"]["functionCallingConfig"],
+        json!({"allowedFunctionNames": ["verdict"], "mode": "ANY"})
     );
 }

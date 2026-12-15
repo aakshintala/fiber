@@ -10,8 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use config::Secret;
+use contract::ThinkingLevel;
 use contract::diag::Observe;
-use contract::provider::{ModelCall, ModelRequest, Provider, ToolDefinition};
+use contract::provider::{ModelCall, ModelRequest, Provider, ToolChoiceSupport, ToolDefinition};
 use serde_json::{Map, Value, json};
 use support::clock::Parker;
 
@@ -792,6 +793,10 @@ impl Provider for Quoted {
 
     fn defers(&self) -> bool {
         self.inner.defers()
+    }
+
+    fn tool_choice_support(&self, thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.inner.tool_choice_support(thinking)
     }
 
     fn cost_lookup(&self) -> Option<Arc<dyn contract::provider::CostLookup>> {

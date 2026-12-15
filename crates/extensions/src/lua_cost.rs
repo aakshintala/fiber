@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use config::Secret;
 use contract::GenerationId;
-use contract::provider::{CostLookup, ModelCall, ModelRequest, Provider, ToolDefinition};
+use contract::ThinkingLevel;
+use contract::provider::{
+    CostLookup, ModelCall, ModelRequest, Provider, ToolChoiceSupport, ToolDefinition,
+};
 use serde_json::{Map, Value, json};
 
 use crate::{Error, LuaProvider};
@@ -96,6 +99,10 @@ impl Provider for Costed {
 
     fn defers(&self) -> bool {
         self.inner.defers()
+    }
+
+    fn tool_choice_support(&self, thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.inner.tool_choice_support(thinking)
     }
 
     fn cost_lookup(&self) -> Option<Arc<dyn CostLookup>> {
