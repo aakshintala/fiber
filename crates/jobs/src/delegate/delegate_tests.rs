@@ -821,6 +821,16 @@ fn timeout_schema_and_argument_edges() {
     let property = &schema["properties"]["timeout_ms"];
     assert_eq!(property["type"], "integer");
     assert_eq!(property["minimum"], 1);
+    assert_eq!(
+        property["description"],
+        "Stops the job after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline: delegate work often runs past an hour. Use `jobs` to check or stop it."
+    );
+    assert!(
+        spawned
+            .definition()
+            .description
+            .ends_with("there is no default.")
+    );
     assert!(
         !schema["required"]
             .as_array()
