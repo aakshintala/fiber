@@ -823,12 +823,13 @@ fn timeout_schema_and_argument_edges() {
     assert_eq!(property["minimum"], 1);
     assert_eq!(
         property["description"],
-        "Stops the delegate after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline or the task has a hard time limit: a delegate can run for over an hour, and `jobs` checks or stops it. Optional, with no default."
+        "Stops the job after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline: delegate work often runs past an hour. Use `jobs` to check or stop it."
     );
     assert!(
-        spawned.definition().description.ends_with(
-            "there is no default. Omit it unless the person asked for a deadline or the task has a hard time limit: a delegate can run for over an hour, and `jobs` checks or stops it."
-        )
+        spawned
+            .definition()
+            .description
+            .ends_with("there is no default.")
     );
     assert!(
         !schema["required"]

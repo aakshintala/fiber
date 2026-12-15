@@ -11,7 +11,7 @@ use contract::shapes::{DeclaredEffects, Effect};
 use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool};
 use serde_json::{Map, Value, json};
 
-use super::{DelegateFork, check_effects_arguments, receipt};
+use super::{DelegateFork, TIMEOUT_MS_DESCRIPTION, check_effects_arguments, receipt};
 
 impl Tool for DelegateFork {
     fn definition(&self) -> ToolDefinition {
@@ -23,9 +23,7 @@ impl Tool for DelegateFork {
                  log path; wait for it with `jobs wait`. The point is read \
                  from the calling action when the call is made. Optional \
                  `timeout_ms` stops the fork at its deadline, failed with code \
-                 `timeout`; there is no default. Omit it unless the person asked \
-                 for a deadline or the task has a hard time limit: a fork can \
-                 run for over an hour, and `jobs` checks or stops it."
+                 `timeout`; there is no default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -42,7 +40,7 @@ impl Tool for DelegateFork {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Stops the fork after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline or the task has a hard time limit: a fork can run for over an hour, and `jobs` checks or stops it. Optional, with no default."
+                        "description": TIMEOUT_MS_DESCRIPTION
                     }
                 },
                 "required": ["description", "prompt"],

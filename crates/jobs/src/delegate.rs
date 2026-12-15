@@ -34,6 +34,9 @@ use run::Runner;
 use crate::error::JobsError;
 use crate::registry::{Registry, mint_job_id};
 
+/// The `timeout_ms` property text `delegate_spawn` and `delegate_fork` share.
+const TIMEOUT_MS_DESCRIPTION: &str = "Stops the job after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline: delegate work often runs past an hour. Use `jobs` to check or stop it.";
+
 fn process_identity_cleanup(child: &mut Child, source: std::io::Error) -> std::io::Error {
     let cleanup = match support::group::signal(child.id(), Signal::KILL) {
         Ok(()) => child.wait().map(|_| ()),
@@ -287,8 +290,7 @@ impl Tool for DelegateSpawn {
                  role name or a full `fiber:` model reference, checked when the \
                  call is made. A bare `provider/model` resolves to \
                  `fiber:provider/model`. List the valid roles and references with \
-                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default. \
-                 Omit it unless the person asked for a deadline or the task has a hard time limit: a delegate can run for over an hour, and `jobs` checks or stops it."
+                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -304,7 +306,7 @@ impl Tool for DelegateSpawn {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Stops the delegate after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline or the task has a hard time limit: a delegate can run for over an hour, and `jobs` checks or stops it. Optional, with no default."
+                        "description": TIMEOUT_MS_DESCRIPTION
                     },
                     "isolation": { "type": "string", "enum": ["none", "worktree"] },
                     "workspace": { "type": "string" },
