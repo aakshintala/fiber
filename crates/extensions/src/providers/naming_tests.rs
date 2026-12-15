@@ -607,3 +607,20 @@ fn a_logged_out_function_holder_renders_no_login_advice() {
     assert!(message.contains("No credential for `bedrock`"), "{message}");
     assert!(!message.contains("fiber login"), "{message}");
 }
+
+#[test]
+fn choose_applies_switched_on_filter_to_bare_ids() {
+    let providers = registry(&[("pa", vec![model("m")]), ("pb", vec![model("m")])]);
+    let (root, _) = credentialed(&["pa"]);
+    let home = root.path().join("home");
+    let config = Config::load(Sources {
+        home: home.clone(),
+        workspace: home,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: vec!["model=m".to_owned()],
+    })
+    .unwrap();
+
+    let made = providers.choose(None, &config).unwrap();
+    assert_eq!(made.reference(), "pa/m");
+}

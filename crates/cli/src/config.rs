@@ -297,7 +297,7 @@ pub fn config_set_text(
 /// the value is accepted, and no network is touched for any key. The typed
 /// text is written as typed, never normalised. Returns every notice the
 /// check's loads raised, for the caller to print once per command run.
-fn check_model(
+pub(crate) fn check_model(
     home: &Path,
     workspace: &Path,
     project: &ProjectKey,

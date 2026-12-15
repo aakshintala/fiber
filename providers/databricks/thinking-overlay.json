@@ -96,7 +96,16 @@
   "gpt-6-2-astra": {
     "levels": ["low", "medium", "high", "xhigh", "max"]
   },
+  "gpt-6-2-astra-healthcare": {
+    "levels": ["low", "medium", "high", "xhigh", "max"]
+  },
   "gpt-6-2-sol": {
+    "levels": ["low", "medium", "high", "xhigh", "max"]
+  },
+  "gpt-6-2-sol-healthcare": {
+    "levels": ["low", "medium", "high", "xhigh", "max"]
+  },
+  "gpt-6-3-astra": {
     "levels": ["low", "medium", "high", "xhigh", "max"]
   },
   "gpt-6-astra": {
