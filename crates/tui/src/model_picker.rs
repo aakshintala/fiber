@@ -1061,9 +1061,9 @@ impl ModelPicker {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        if !open.expanded.iter().any(|name| name == provider) {
-            open.expanded.push(provider.to_owned());
-        }
+        // Only `contains` reads this, and a provider's line is gone once
+        // opened, so a repeat push cannot happen from the UI.
+        open.expanded.push(provider.to_owned());
         let revealed = self.open.as_ref().and_then(|open| {
             self.shown(open).into_iter().find(|index| {
                 !before.contains(index)
