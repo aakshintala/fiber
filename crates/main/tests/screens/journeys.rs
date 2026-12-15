@@ -2178,3 +2178,163 @@ fn journey_drag_approval_copies_its_text() {
     );
     assert_eq!(osc52_copy(&mut run, from), "run it");
 }
+
+/// What the summary run's model answers, and so what the new session's
+/// `rewind.summary` carries.
+const REWIND_SUMMARY: &str = "Tried the cache fix and reverted it.";
+
+/// The row of `screen` whose trimmed text is `text`, last first: the
+/// Rewind view's title row and its Rewind button read the same.
+fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
+    let y = screen.rows.iter().rposition(|row| row.trim() == text)?;
+    let x = screen.rows[y].find(text)?;
+    Some((
+        u16::try_from(screen.rows[y][..x].chars().count()).ok()?,
+        u16::try_from(y).ok()?,
+    ))
+}
+
+/// Runs a turn, then rewinds to its start in the Rewind view, with the summary
+/// box ticked when `summarise`. The model answers the turn and, with the box
+/// ticked, the summary. Returns the rewound session's id, the running terminal
+/// and the mark of the click that sent the rewind.
+fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (String, Run, Mark) {
+    let mut run = Run::spawn(setup, 120, 32, &[], env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let prompt = run.write(b"say hi\r");
+    run.wait_screen(prompt, "the answer", |screen| shows(screen, "Hi there."));
+    run.turn_finished(prompt);
+    let old = only_session(setup);
+    let open = run.write(b"/rewind\r");
+    run.wait_screen(open, "the Rewind view with its turn", |screen| {
+        shows(screen, "before: say hi") && shows(screen, "[ ] Summarise the path after the point")
+    });
+    if summarise {
+        let ticked = run.click_where("the summary box", |grid| {
+            grid.text_at("[ ] Summarise the path after the point")
+        });
+        run.wait_screen(ticked, "the ticked summary box", |screen| {
+            shows(screen, "[x] Summarise the path after the point")
+        });
+    }
+    let sent = run.click_where("the Rewind button", |grid| last_row_cell(grid, "Rewind"));
+    // The new session's first line is drawn once the terminal switches to
+    // it; the ⟲ line names it.
+    run.wait_screen(sent, "the rewound session's ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "nothing restored")
+    });
+    let dir = support::session_dir(setup, &old);
+    let sessions = dir.parent().unwrap();
+    let mut others: Vec<String> = fs::read_dir(sessions)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|id| *id != old)
+        .collect();
+    assert_eq!(others.len(), 1, "the rewind made one session: {others:?}");
+    (others.pop().unwrap(), run, sent)
+}
+
+/// Quits the terminal and waits for it to exit.
+fn quit_terminal(mut run: Run) {
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Through the real terminal: a rewind that asked for a summary draws
+/// `▸ summary` on its ⟲ line, closed. A click or Enter on the focused line
+/// opens the text under it and the same action closes it; reopening the
+/// session from its log draws the same closed block.
+#[test]
+fn rewind_summary_opens_and_closes_under_the_rewind_line() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Hi there."), reply(REWIND_SUMMARY)]).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let (new, mut run, sent) = rewound_session(&setup, &env, true);
+    let drawn = run.wait_screen(
+        sent,
+        "the closed summary control on the ⟲ line",
+        |screen| shows(screen, "▸ summary"),
+    );
+    assert!(
+        !shows(&drawn, REWIND_SUMMARY),
+        "closed by default:\n{}",
+        drawn.contents
+    );
+    // A click opens it and a second click closes it.
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the opened summary", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the closed summary", |screen| {
+        !shows(screen, REWIND_SUMMARY) && shows(screen, "▸ summary")
+    });
+    // Shift+Tab focuses the newest item, the ⟲ line; Enter opens, Enter
+    // closes.
+    run.write(b"\x1b[Z");
+    let entered = run.write(b"\r");
+    run.wait_screen(entered, "the summary opened by Enter", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    let entered = run.write(b"\r");
+    run.wait_screen(entered, "the summary closed by Enter", |screen| {
+        !shows(screen, REWIND_SUMMARY) && shows(screen, "▸ summary")
+    });
+    quit_terminal(run);
+    // Reopened from the log: closed, and a click opens it.
+    let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let ready = run.ready();
+    let reopened = run.wait_screen(ready, "the reopened ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "▸ summary")
+    });
+    assert!(
+        !shows(&reopened, REWIND_SUMMARY),
+        "closed on reopen:\n{}",
+        reopened.contents
+    );
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the reopened summary opened", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    quit_terminal(run);
+    // Display only: the model was asked twice, once per call.
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// Through the real terminal: a rewind with no summary draws no
+/// `▸ summary`, live and after reopening the session from its log.
+#[test]
+fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Hi there.")]).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let (new, run, _) = rewound_session(&setup, &env, false);
+    let live = run.screen();
+    assert!(
+        !shows(&live, "▸ summary"),
+        "no summary control:\n{}",
+        live.contents
+    );
+    quit_terminal(run);
+    let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let ready = run.ready();
+    let reopened = run.wait_screen(ready, "the reopened ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "nothing restored")
+    });
+    assert!(
+        !shows(&reopened, "▸ summary"),
+        "no summary control:\n{}",
+        reopened.contents
+    );
+    quit_terminal(run);
+}
