@@ -7305,6 +7305,119 @@ fn closed_then_exited(now: bool) -> Ended {
     ended
 }
 
+struct RewindResumeStarter {
+    home: std::path::PathBuf,
+    child: crate::fake::FakeStarter,
+    next: SessionId,
+    resumed: std::sync::Mutex<Vec<SessionId>>,
+    server: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl RewindResumeStarter {
+    fn resumed(&self) -> Vec<SessionId> {
+        lock(&self.resumed).clone()
+    }
+
+    fn join_server(&self) {
+        if let Some(server) = lock(&self.server).take() {
+            join_within_deadline(server);
+        }
+    }
+}
+
+struct RunningTestSession;
+
+impl crate::Started for RunningTestSession {
+    fn exited(&self) -> Option<contract::shapes::Failure> {
+        None
+    }
+}
+
+impl crate::Starter for RewindResumeStarter {
+    fn start(
+        &self,
+        id: &SessionId,
+        workspace: &std::path::Path,
+        model: Option<&str>,
+        overrides: &[&str],
+        env: &[&str],
+        worktree: bool,
+        continues: Option<&SessionId>,
+        supervised: bool,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        crate::Starter::start(
+            &self.child,
+            id,
+            workspace,
+            model,
+            overrides,
+            env,
+            worktree,
+            continues,
+            supervised,
+        )
+    }
+
+    fn resume(
+        &self,
+        id: &SessionId,
+        _workspace: &std::path::Path,
+        _credential: Option<&str>,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::net::UnixListener;
+
+        lock(&self.resumed).push(id.clone());
+        let run = self.home.join("run");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&run)?;
+        let listener = UnixListener::bind(run.join(id.as_str()))?;
+        let next = self.next.clone();
+        let server = std::thread::Builder::new()
+            .name("closed-rewind-resume".to_owned())
+            .spawn(move || {
+                let (stream, _) = listener.accept().expect("hub connects to resumed session");
+                stream
+                    .set_read_timeout(Some(MUST_SUCCEED_WITHIN))
+                    .expect("bound resumed-session read");
+                let mut reader = BufReader::new(stream.try_clone().expect("clone session socket"));
+                let mut writer = stream;
+                loop {
+                    let mut text = String::new();
+                    if reader.read_line(&mut text).expect("read hub command") == 0 {
+                        return;
+                    }
+                    let command: Value = serde_json::from_str(&text).expect("hub command JSON");
+                    let name = command["command"].as_str().expect("hub command name");
+                    let mut payload = json!({"command_id": command["id"]});
+                    if name == "subscribe" {
+                        payload["result"] = json!({"last_seq": 1});
+                    } else if matches!(name, "rewind" | "change_workspace") {
+                        payload["result"] = json!({"new_session_id": next.as_str()});
+                    }
+                    let ack = json!({"kind": "command_accepted", "payload": payload});
+                    writeln!(writer, "{ack}").expect("answer hub command");
+                    if matches!(name, "rewind" | "change_workspace") {
+                        return;
+                    }
+                }
+            })?;
+        *lock(&self.server) = Some(server);
+        Ok(Box::new(RunningTestSession))
+    }
+
+    fn rewind(
+        &self,
+        id: &SessionId,
+        workspace: &std::path::Path,
+        from: &SessionId,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        crate::Starter::rewind(&self.child, id, workspace, from)
+    }
+}
+
 /// An exited relay whose session never accepted a `close`.
 fn exited_unmarked() -> Ended {
     let mut ended = Ended::start("turn_completed", true, &[], &[]);
@@ -7465,6 +7578,65 @@ fn a_closed_mark_stale_attach_allows_full_subscribe_to_resume() {
             .starter
             .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN)
     );
+}
+
+#[test]
+fn an_accepted_close_then_exit_resumes_for_rewind_and_workspace_change() {
+    for (command, args, next) in [
+        ("rewind", json!({}), "s_bbbbbbbbbbbbbbbb"),
+        (
+            "change_workspace",
+            json!({"path": "../other"}),
+            "s_cccccccccccccccc",
+        ),
+    ] {
+        let mut ended = closed_then_exited(true);
+        let next = SessionId::parse(next).expect("canonical new session ID");
+        let child = crate::fake::FakeStarter::bind_and_hold(&ended.dir);
+        let starter = std::sync::Arc::new(RewindResumeStarter {
+            home: ended.dir.clone(),
+            child: child.clone(),
+            next: next.clone(),
+            resumed: std::sync::Mutex::new(Vec::new()),
+            server: std::sync::Mutex::new(None),
+        });
+        std::sync::Arc::get_mut(&mut ended.hub)
+            .expect("the ended relay released its hub")
+            .starter = starter.clone();
+
+        ended.route_new("c_resume", command, args);
+        let line = ended.line();
+
+        assert_eq!(line["kind"], "command_accepted", "{command}: {line}");
+        assert_eq!(
+            line["payload"]["command_id"], "c_resume",
+            "{command}: {line}"
+        );
+        assert_eq!(
+            line["payload"]["result"]["new_session_id"],
+            next.as_str(),
+            "{command}: the accepted transition names its child"
+        );
+        assert_eq!(starter.resumed(), [SessionId(END_SID.to_owned())]);
+        assert_eq!(
+            child.rewound(),
+            [(
+                next.clone(),
+                ended.dir.join("w"),
+                SessionId(END_SID.to_owned())
+            )],
+            "{command}: the transition starts its named session"
+        );
+        assert!(
+            !ended.hub.closed(&SessionId(END_SID.to_owned())),
+            "{command}: a successful resume clears the closed mark"
+        );
+        starter.join_server();
+        assert!(
+            child.stop(&next, MUST_SUCCEED_WITHIN),
+            "{command}: the new session stops cleanly"
+        );
+    }
 }
 
 #[test]

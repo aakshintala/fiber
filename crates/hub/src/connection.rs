@@ -127,8 +127,9 @@ pub(crate) struct Hub {
     /// takes the shared gate instead (`docs/invocation.md`, "Lifecycle").
     pub(crate) starting: Mutex<HashMap<SessionId, StartSlot>>,
     /// Sessions whose relayed `close` was accepted, until one resumes:
-    /// after its `fiber_exited` only a `prompt` or a `full` `subscribe`
-    /// resumes such a session (`docs/invocation.md`, "Lifecycle"). Held in
+    /// after its `fiber_exited` only a `prompt`, a `full` `subscribe`,
+    /// `rewind` or `change_workspace` resumes such a session
+    /// (`docs/invocation.md`, "Lifecycle"). Held in
     /// memory only; never held with another lock.
     closed: Mutex<HashSet<SessionId>>,
     /// Tests only: a one-shot pause run before `hub_hello` is sent. It

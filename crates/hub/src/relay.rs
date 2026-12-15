@@ -434,11 +434,11 @@ pub(crate) fn relay_command(
 /// through the hub, after its exit.
 const CLOSED: &str = "The session was closed; a prompt resumes it.";
 
-/// Whether `stripped` resumes a session closed through the hub: a `prompt`
-/// or a `full` `subscribe`, a person acting on that session.
+/// Whether `stripped` resumes a session closed through the hub: `prompt`,
+/// a `full` `subscribe`, `rewind` or `change_workspace`.
 fn resumes_closed(stripped: &Map<String, Value>) -> bool {
     match stripped.get("command").and_then(Value::as_str) {
-        Some("prompt") => true,
+        Some("prompt" | "rewind" | "change_workspace") => true,
         Some("subscribe") => subscribe_level(stripped) == Some(SubscribeLevel::Full),
         _ => false,
     }
@@ -779,7 +779,8 @@ pub(crate) fn route(
         }
     };
     // A session closed through the hub stays closed after its exit: only a
-    // person acting on it resumes it (`docs/invocation.md`, "Lifecycle").
+    // prompt, full subscribe, rewind or workspace change resumes it
+    // (`docs/invocation.md`, "Lifecycle").
     let closed_exit = hub.closed(&session_id) && crate::resume::exited(&hub.home, &session_id);
     if closed_exit && !resumes_closed(&stripped) {
         crate::retire::refuse(
@@ -887,7 +888,7 @@ pub(crate) fn route(
             // that also fails is refused with the resume's own failure,
             // never a new `session_not_found` for a log that exists. A
             // session closed through the hub is not resumed for it unless
-            // a person acts on it.
+            // it is a prompt, full subscribe, rewind or workspace change.
             if hub.closed(&session_id) && !retry_resumes {
                 crate::retire::refuse(
                     writer,
