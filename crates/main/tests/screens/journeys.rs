@@ -2338,6 +2338,12 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
         // settled: wait_screen returned the frame it matched.
         live.contents
     );
+    // Backspace empties the box, so the quit's first Ctrl+C is not spent
+    // clearing the draft.
+    let erased = run.write(b"\x7f");
+    run.wait_screen(erased, "the emptied box", |screen| {
+        shows(screen, "⟲") && !shows(screen, "› z")
+    });
     quit_terminal(run);
     let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
