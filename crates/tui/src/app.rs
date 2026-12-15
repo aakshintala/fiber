@@ -329,6 +329,10 @@ pub(crate) struct App {
     /// the logo's bound: out-of-bound or unmeasured cells keep the
     /// pixel logo (`docs/tui.md`, "The logo").
     sixel: bool,
+    /// Whether `TMUX` or `STY` was set at startup: a multiplexer answers
+    /// the Sixel bit for itself, so it never arms Sixel (`docs/tui.md`,
+    /// "The logo").
+    multiplexed: bool,
     /// The measured cell in pixels, while the tty reports one: Sixel
     /// sizes from it, never from the fallback (`docs/tui.md`,
     /// "The logo").
@@ -519,6 +523,7 @@ impl App {
             graphics: false,
             iterm: false,
             sixel: false,
+            multiplexed: false,
             measured_cell: None,
             logo_depth: crate::look::Depth::True,
             logo_rejected: false,
@@ -1270,6 +1275,12 @@ impl App {
     pub(crate) fn set_graphics(&mut self) {
         self.graphics = true;
         self.refresh_image_sizing();
+    }
+
+    /// Records whether a multiplexer (`TMUX` or `STY`) was set at
+    /// startup, before any device-attributes reply can arrive.
+    pub(crate) fn set_multiplexed(&mut self, multiplexed: bool) {
+        self.multiplexed = multiplexed;
     }
 
     /// Records an iTerm2-family XTVERSION reply: the terminal speaks
@@ -2917,6 +2928,12 @@ impl App {
         let height = self.conversation_height();
         self.screen.page(up, height);
     }
+}
+
+/// Whether a terminal multiplexer wraps the terminal: `TMUX` (tmux) or
+/// `STY` (screen) is set in `is_set`'s environment.
+pub(crate) fn in_multiplexer(is_set: &dyn Fn(&str) -> bool) -> bool {
+    is_set("TMUX") || is_set("STY")
 }
 
 /// The text parts of a message, joined.
