@@ -303,3 +303,5 @@ crates/tui/src/window.rs:1336-1337	fiber-6200	plan	2026-12-15T17:31:46Z	roundhou
 crates/tui/src/window.rs:1371-1371	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 docs/invocation.md:622-623	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
 docs/tui.md:2167-2167	fiber-6200	plan	2026-12-15T17:31:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/tui/6200-rewind-summary-block	
+crates/loop/src/reviewer/shown.rs	fiber-6222	plan	2026-12-15T17:35:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/src/reviewer/shown_tests.rs	fiber-6222	plan	2026-12-15T17:35:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
