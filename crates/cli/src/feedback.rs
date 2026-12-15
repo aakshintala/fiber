@@ -133,13 +133,15 @@ fn title(description: &str) -> String {
 }
 
 /// The new-issue link for the report, with whether it fell back to the
-/// description. At most 8000 characters: at or under it the body carries
+/// description. At most 6500 characters: at or under it the body carries
 /// the full report, over it the body carries the description, clipped
 /// only as needed to fit, with the line saying to attach the file
-/// instead. The title is always carried.
+/// instead. The title is always carried. GitHub's edge answers a
+/// new-issue link with HTTP 500 somewhere past 6500 characters, so no
+/// link goes longer.
 fn issue_link(title: &str, report: &str, description: &str) -> (String, bool) {
     const BASE: &str = "https://github.com/aakshintala/fiber/issues/new";
-    const LIMIT: usize = 8000;
+    const LIMIT: usize = 6500;
     let tail = format!("\n\n{ATTACH_INSTRUCTION}");
     let full = format!("{BASE}?title={}&body={}", encode(title), encode(report));
     if full.len() <= LIMIT {

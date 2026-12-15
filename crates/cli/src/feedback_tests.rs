@@ -175,8 +175,8 @@ fn linked(url: &str) -> (String, String) {
 }
 
 #[test]
-fn the_link_carries_the_full_report_at_7999_and_8000_chars() {
-    for target in [7999, 8000] {
+fn the_link_carries_the_full_report_at_6499_and_6500_chars() {
+    for target in [6499, 6500] {
         let description = "a".repeat(100);
         let doctor = "d".repeat(doctor_len_for(target));
         let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
@@ -218,18 +218,18 @@ fn the_normal_report_link_carries_all_sections() {
 }
 
 #[test]
-fn the_link_falls_back_past_8000_chars_with_the_title_kept() {
+fn the_link_falls_back_past_6500_chars_with_the_title_kept() {
     let description = "a".repeat(100);
-    let doctor = "d".repeat(doctor_len_for(8001));
+    let doctor = "d".repeat(doctor_len_for(6501));
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
-    // The would-be full link is exactly 8001 chars, so the fallback
+    // The would-be full link is exactly 6501 chars, so the fallback
     // fires: the body is no longer the report.
     let full = format!(
         "https://github.com/aakshintala/fiber/issues/new?title={}&body={}",
         super::encode(&title(&description)),
         super::encode(&report)
     );
-    assert_eq!(full.len(), 8001);
+    assert_eq!(full.len(), 6501);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
     let (linked_title, linked_body) = linked(&url);
@@ -258,7 +258,7 @@ fn the_link_short_fallback_keeps_the_whole_description() {
     // A long report with a short description: the fallback carries the
     // description whole, with no cut marker.
     let description = "a".repeat(100);
-    let doctor = "d".repeat(doctor_len_for(8001));
+    let doctor = "d".repeat(doctor_len_for(6501));
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, &doctor);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
@@ -269,14 +269,14 @@ fn the_link_short_fallback_keeps_the_whole_description() {
 
 #[test]
 fn the_link_8k_description_falls_back_capped_with_attach() {
-    // RULING-4976-1: an 8 KiB description gives a link of at most 8000
+    // RULING-4976-1: an 8 KiB description gives a link of at most 6500
     // characters, and the body still carries the attach instruction.
     let description = "a".repeat(8192);
     let report = build_report(VERSION, PLATFORM, INSTALL, &description, DOCTOR);
     let (url, attach) = issue_link(&title(&description), &report, &description);
     assert!(attach);
     // The cut fills the room: the link sits at the cap, not far under it.
-    assert!(url.len() <= 8000 && url.len() > 7900, "{}", url.len());
+    assert!(url.len() <= 6500 && url.len() > 6400, "{}", url.len());
     let (linked_title, linked_body) = linked(&url);
     assert_eq!(linked_title, title(&description));
     let clipped = linked_body
@@ -296,7 +296,7 @@ fn the_link_clips_on_a_character_boundary_with_ellipsis() {
     let expected_title = title(&description);
     let (url, attach) = issue_link(&expected_title, &report, &description);
     assert!(attach);
-    assert!(url.len() <= 8000, "{}", url.len());
+    assert!(url.len() <= 6500, "{}", url.len());
     // Decoding unwraps the UTF-8, so a split character or `%XX`
     // escape fails the test instead of passing silently.
     let (linked_title, linked_body) = linked(&url);
@@ -331,7 +331,7 @@ fn the_link_four_byte_title_and_empty_description_still_fit() {
     let report = build_report(VERSION, PLATFORM, INSTALL, "", &"d".repeat(9000));
     let (url, attach) = issue_link(&title, &report, "");
     assert!(attach);
-    assert!(url.len() <= 8000, "{}", url.len());
+    assert!(url.len() <= 6500, "{}", url.len());
     let (linked_title, linked_body) = linked(&url);
     assert_eq!(linked_title, title);
     assert_eq!(linked_body, format!("\n\n{ATTACH}"));
