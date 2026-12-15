@@ -32,7 +32,6 @@ crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6213	plan	2026-12-15T09:48:
 .github/workflows/ci.yml	fiber-6213	plan	2026-12-15T09:48:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/state/6213-nightly-prune-delete	
 crates/tui/src/window/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/turn/	fiber-6116	plan	2026-12-15T16:41:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
-scripts/test-install.sh	fiber-6084	plan	2026-12-15T17:18:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 crates/loop/tests/fixtures/reviewer_consent/	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 responses.rs	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
 xtask/src/models_dev_table.rs	fiber-6209	plan	2026-12-15T17:53:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6209-verdict-tool-call	
@@ -137,15 +136,6 @@ docs/invocation.md:775-775	fiber-6120	plan	2026-12-15T18:25:06Z	roundhouse-1:/sr
 docs/tui.md:1681-1682	fiber-6120	plan	2026-12-15T18:25:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3111-3112	fiber-6120	plan	2026-12-15T18:25:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/agents/	fiber-6242	grant	2026-12-15T18:37:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
-.github/workflows/release.yml:1445-1446	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/releasing.md:261-261	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/releasing.md:281-283	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-docs/user/install.md:33-34	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/install.sh:7-8	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/install.sh:187-187	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-install	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-install-curl	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
-scripts/test-script-selftests:20-20	fiber-6084	plan	2026-12-15T19:08:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
 crates/loop/prompt/reviewer.md:101-101	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/src/compaction/carry.rs:271-271	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/src/compaction/carry.rs:288-288	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
