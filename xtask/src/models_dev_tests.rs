@@ -780,31 +780,111 @@ fn thinking_entries_name_snapshot_models_and_known_levels() {
     assert!(listed > 0, "no package lists a thinking entry");
 }
 
+const VENDOR_THINKING_EXCEPTIONS: &[&str] = &[
+    "gpt-6.1-terra",              // #6201
+    "gemini-4-carbon",            // #6201
+    "gemini-4-hydrogen",          // #6201
+    "muse-spark-1.2",             // #6201
+    "muse-spark-1.2-contributor", // #6201
+];
+
 #[test]
 fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
     let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let generated_by_package = outputs
+        .iter()
+        .map(|output| (output.path, generated(output)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let model_for = |models: &[Value], id: &str| {
+        models
+            .iter()
+            .find(|model| model["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+
+    let anthropic_models = generated_by_package
+        .get("providers/anthropic/providers/anthropic.json")
+        .unwrap();
+    let fable = model_for(anthropic_models, "claude-fable-5-2");
+    assert_eq!(
+        fable["thinking_levels"],
+        json!(["low", "medium", "high", "xhigh", "max"])
+    );
+    assert!(fable.get("thinking_default").is_none());
+    assert_eq!(fable["deferred_tools"], true);
+
+    let openai_models = generated_by_package
+        .get("providers/openai/providers/openai.json")
+        .unwrap();
+    for id in [
+        "gpt-6.2-astra",
+        "gpt-6.2-astra-healthcare",
+        "gpt-6.2-sol",
+        "gpt-6.2-sol-healthcare",
+        "gpt-6.3-astra",
+    ] {
+        let model = model_for(openai_models, id);
+        assert_eq!(
+            model["thinking_levels"],
+            json!(["low", "medium", "high", "xhigh", "max"]),
+            "{id}"
+        );
+        assert_eq!(model["thinking_default"], "low", "{id}");
+    }
+
+    let databricks = databricks_thinking(&PACKAGES).unwrap();
+    assert!(
+        databricks.text.contains(
+            "  [\"claude-fable-5-2\"] = { levels = { \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
+        ),
+        "{}",
+        databricks.text
+    );
+    for (id, key) in [
+        ("gpt-6.2-astra", "gpt-6-2-astra"),
+        ("gpt-6.2-astra-healthcare", "gpt-6-2-astra-healthcare"),
+        ("gpt-6.2-sol", "gpt-6-2-sol"),
+        ("gpt-6.2-sol-healthcare", "gpt-6-2-sol-healthcare"),
+        ("gpt-6.3-astra", "gpt-6-3-astra"),
+    ] {
+        let expected = format!(
+            "  [\"{key}\"] = {{ levels = {{ \"low\", \"medium\", \"high\", \"xhigh\", \"max\" }} }},\n"
+        );
+        assert!(
+            databricks.text.contains(&expected),
+            "{id} normalized to {key}: {}",
+            databricks.text
+        );
+    }
+
     let mut missing = Vec::new();
     for vendor in PACKAGES
         .iter()
         .filter(|package| is_thinking_vendor(package))
     {
-        let vendor_models = snapshot[vendor.source]["models"].as_object().unwrap();
+        let vendor_models = generated_by_package.get(vendor.path).unwrap();
         for sibling in PACKAGES.iter().filter(|package| {
             is_gateway(package) || (!is_thinking_vendor(package) && package.source == vendor.source)
         }) {
-            let sibling_models = snapshot[sibling.source]["models"].as_object().unwrap();
-            for (id, _, _) in sibling
-                .thinking
-                .iter()
-                .filter(|(_, levels, _)| !levels.is_empty())
-            {
-                if !vendor_models.contains_key(*id) || !sibling_models.contains_key(*id) {
+            let sibling_models = generated_by_package.get(sibling.path).unwrap();
+            for model in sibling_models.iter().filter(|model| {
+                model["thinking_levels"]
+                    .as_array()
+                    .is_some_and(|levels| !levels.is_empty())
+            }) {
+                let id = model["id"].as_str().unwrap();
+                if VENDOR_THINKING_EXCEPTIONS.contains(&id) {
                     continue;
                 }
-                let vendor_has_levels =
-                    vendor.thinking.iter().any(|(vendor_id, vendor_levels, _)| {
-                        vendor_id == id && !vendor_levels.is_empty()
-                    });
+                let Some(vendor_model) = vendor_models.iter().find(|model| model["id"] == id)
+                else {
+                    continue;
+                };
+                let vendor_has_levels = vendor_model["thinking_levels"]
+                    .as_array()
+                    .is_some_and(|levels| !levels.is_empty());
                 if !vendor_has_levels {
                     missing.push(format!(
                         "{} is missing thinking levels for `{id}`, provided by {}",

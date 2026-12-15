@@ -120,6 +120,7 @@ const ANTHROPIC: Package = Package {
         ("claude-opus-4-5-20251101", THINKING_BUDGET_DEFERRED),
         ("claude-fable-5", DEFERRED),
         ("claude-fable-5-1", DEFERRED),
+        ("claude-fable-5-2", DEFERRED),
         ("claude-haiku-5-5", DEFERRED),
         ("claude-opus-4-6", DEFERRED),
         ("claude-opus-4-7", DEFERRED),
@@ -132,6 +133,7 @@ const ANTHROPIC: Package = Package {
     thinking: &[
         ("claude-fable-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-fable-5-1", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-fable-5-2", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-4-6", OFF_LOW_MEDIUM_HIGH_MAX, None),
         ("claude-opus-4-7", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-4-8", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
@@ -283,6 +285,19 @@ const OPENAI: Package = Package {
         ("gpt-6-luna", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6-sol", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6.1-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("gpt-6.2-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        (
+            "gpt-6.2-astra-healthcare",
+            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("low"),
+        ),
+        ("gpt-6.2-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        (
+            "gpt-6.2-sol-healthcare",
+            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("low"),
+        ),
+        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         (
             "gpt-daybreak-blue-latest",
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
