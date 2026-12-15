@@ -729,8 +729,8 @@ const OPENCODE_ZEN: Package = Package {
         // takes low, high and max; models.dev names the same three for
         // this id.
         ("glm-5.3-flash-free", LOW_HIGH_MAX, None),
-        // Minimal through high, the levels OpenAI's own `gpt-5` row gave
-        // before models.dev dropped that id; Zen keeps its own row.
+        // Minimal through high; OpenAI keeps no row for this id, so Zen's
+        // own row carries it.
         ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-gpt-5-codex.json: the route
         // enumerates low, medium and high as the supported efforts.

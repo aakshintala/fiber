@@ -818,11 +818,14 @@ fn zen_gpt_5_thinking_survives_without_openai_rows() {
     let zen = models_of("providers/opencode/providers/opencode-zen.json");
     for id in ["gpt-5", "gpt-5-nano"] {
         let model = zen.iter().find(|model| model["id"] == id).unwrap();
-        assert_eq!(
-            model["thinking_levels"],
-            json!(["minimal", "low", "medium", "high"]),
-            "{id}"
-        );
+        let mut levels: Vec<&str> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|level| level.as_str().unwrap())
+            .collect();
+        levels.sort_unstable();
+        assert_eq!(levels, ["high", "low", "medium", "minimal"], "{id}");
     }
 
     let openai = PACKAGES

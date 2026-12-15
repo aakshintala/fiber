@@ -233,8 +233,8 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     // or the table's unmatched-row check after its row is added.
     catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
         serde_json::Value::from("deprecated");
-    // models.dev now lists tinsel-alpha-free as deprecated, which the
-    // generator leaves out; the max-only row is tested with it active.
+    // The generator leaves out a deprecated model; the max-only row is
+    // tested with tinsel-alpha-free active.
     catalog["opencode"]["models"]["tinsel-alpha-free"]["status"] =
         serde_json::Value::from("active");
     let snapshot = dir.path().join("models-dev.json");
