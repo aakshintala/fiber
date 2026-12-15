@@ -865,6 +865,89 @@ fn a_first_turn_without_a_message_leaves_no_name_to_fall_back_on() {
     assert_eq!(w.status().name, "");
 }
 
+fn direct_prompt_log(name: &str) -> (fakes::TempDir, log::Log) {
+    let root = fakes::TempDir::new(name);
+    let log = log::Log::create(
+        root.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    (root, log)
+}
+
+fn append_prompt_turn(log: &log::Log, turn_id: &str, input: Vec<contract::events::InputItem>) {
+    use contract::TurnId;
+    use contract::events::{Event, TurnStarted};
+
+    log.append(
+        &Event::TurnStarted(TurnStarted { input }),
+        Some(TurnId(turn_id.to_owned())),
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_direct_log_keeps_an_initial_empty_turn_as_an_empty_first_prompt() {
+    let (_root, log) = direct_prompt_log("status-first-prompt-empty");
+    append_prompt_turn(&log, "t_1", Vec::new());
+    assert_eq!(super::first_prompt(log.dir()), Some(String::new()));
+}
+
+#[test]
+fn a_direct_log_does_not_treat_a_non_driver_message_as_an_empty_first_prompt() {
+    use contract::events::InputItem;
+    use contract::shapes::{ContentPart, Origin, Sender};
+
+    let (_root, log) = direct_prompt_log("status-first-prompt-non-driver");
+    append_prompt_turn(
+        &log,
+        "t_1",
+        vec![InputItem::Message {
+            content: vec![ContentPart::Text {
+                text: "extension context".into(),
+            }],
+            sender: Sender {
+                origin: Origin::Extension {
+                    extension: "test".into(),
+                },
+                command_id: None,
+            },
+            git: None,
+            changed_by: None,
+        }],
+    );
+    assert_eq!(super::first_prompt(log.dir()), None);
+}
+
+#[test]
+fn a_direct_log_does_not_use_a_later_empty_turn_as_its_first_prompt() {
+    use contract::events::InputItem;
+    use contract::shapes::{ContentPart, Origin, Sender};
+
+    let (_root, log) = direct_prompt_log("status-first-prompt-later-empty");
+    append_prompt_turn(
+        &log,
+        "t_1",
+        vec![InputItem::Message {
+            content: vec![ContentPart::Text {
+                text: "extension context".into(),
+            }],
+            sender: Sender {
+                origin: Origin::Extension {
+                    extension: "test".into(),
+                },
+                command_id: None,
+            },
+            git: None,
+            changed_by: None,
+        }],
+    );
+    append_prompt_turn(&log, "t_2", Vec::new());
+    assert_eq!(super::first_prompt(log.dir()), None);
+}
+
 #[test]
 fn a_session_message_first_turn_names_nothing_until_a_driver_prompt() {
     let mut w = world();
