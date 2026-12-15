@@ -308,3 +308,11 @@ docs/testing/fakes.md:264-264	fiber-6232	plan	2026-12-15T14:28:56Z	roundhouse-1:
 docs/testing/fakes.md:283-283	fiber-6232	plan	2026-12-15T14:28:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:285-285	fiber-6232	plan	2026-12-15T14:28:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 docs/testing/fakes.md:304-305	fiber-6232	plan	2026-12-15T14:28:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/src/reviewer.rs	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+crates/loop/tests/reviewer.rs	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+crates/config/src/keys.rs	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+crates/tui/src/settings_view.rs	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+crates/tui/src/settings_view_tests.rs	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+docs/configuration.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+docs/tui.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
+docs/permissions.md	fiber-6221	plan	2026-12-15T14:30:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6221-session-block-limit-off	
