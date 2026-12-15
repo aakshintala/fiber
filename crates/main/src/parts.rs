@@ -789,6 +789,22 @@ fn parts_inner(
         &extensions,
         &launch,
     )?;
+    // The provider crate knows no account, so the session names the
+    // credential label on a call that could not connect
+    // (`docs/errors.md`, "A failed model call").
+    let provider = Arc::new(Labelled {
+        inner: provider,
+        label: label.clone(),
+    }) as Arc<dyn Provider>;
+    let observe = observe.map(|observe| {
+        let label = label.clone();
+        Arc::new(move |request: &contract::provider::ModelRequest, attempt| {
+            Box::new(LabelledCall {
+                inner: observe(request, attempt),
+                label: label.clone(),
+            }) as Box<dyn contract::provider::ModelCall>
+        }) as Observe
+    });
     // The credentials read at startup, seeding `Switching`'s keys: the
     // session's entry first, so a reviewer on its provider reuses them.
     let mut credentials: switch::Credentials = BTreeMap::new();
@@ -1246,6 +1262,95 @@ pub(crate) fn choose_reviewer(
         },
         chosen.observe,
     ))
+}
+
+/// The session's provider, naming the credential `label` on a model call
+/// that could not connect.
+///
+/// debt: wraps the startup route only; the route `switch.rs` builds after a
+/// model or credential switch stays unlabelled, upgrade when a switch needs
+/// the label (wrap its provider and observe with `got.label`).
+struct Labelled {
+    inner: Arc<dyn Provider>,
+    label: String,
+}
+
+impl Provider for Labelled {
+    fn call(
+        &self,
+        request: &contract::provider::ModelRequest,
+    ) -> Box<dyn contract::provider::ModelCall> {
+        Box::new(LabelledCall {
+            inner: self.inner.call(request),
+            label: self.label.clone(),
+        })
+    }
+
+    fn wire_tools(
+        &self,
+        tools: &[contract::provider::ToolDefinition],
+    ) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        self.inner.wire_tools(tools)
+    }
+
+    fn cost_lookup(&self) -> Option<Arc<dyn contract::provider::CostLookup>> {
+        self.inner.cost_lookup()
+    }
+
+    fn defers(&self) -> bool {
+        self.inner.defers()
+    }
+
+    fn warms(&self, request: &contract::provider::ModelRequest) -> bool {
+        self.inner.warms(request)
+    }
+}
+
+/// One model call of [`Labelled`].
+struct LabelledCall {
+    inner: Box<dyn contract::provider::ModelCall>,
+    label: String,
+}
+
+impl contract::provider::ModelCall for LabelledCall {
+    #[allow(
+        clippy::result_large_err,
+        reason = "the seam returns the call's error by value"
+    )]
+    fn run(
+        &self,
+        sink: &mut dyn FnMut(contract::provider::Delta),
+    ) -> Result<contract::provider::Reply, contract::provider::CallError> {
+        self.inner.run(sink).map_err(|error| match error {
+            contract::provider::CallError::Failed {
+                failure,
+                should_retry,
+                usage,
+            } => contract::provider::CallError::Failed {
+                failure: name_account(failure, &self.label),
+                should_retry,
+                usage,
+            },
+            cancelled @ contract::provider::CallError::Cancelled { .. } => cancelled,
+        })
+    }
+
+    fn cancel(&self) {
+        self.inner.cancel();
+    }
+}
+
+/// `failure` with ` (label `<label>`)` before its closing full stop when it
+/// is a model call that could not reach its host
+/// (`docs/errors.md`, "A failed model call"); any other failure unchanged.
+fn name_account(mut failure: Failure, label: &str) -> Failure {
+    if failure.code == ErrorCode::ConnectionFailed
+        && failure.message.contains(" could not be reached: ")
+        && let Some(said) = failure.message.strip_suffix('.')
+    {
+        failure.message = format!("{said} (label `{label}`).");
+    }
+    failure
 }
 
 #[cfg(test)]

@@ -2486,6 +2486,50 @@ fn login_discovery_of_an_unreachable_host_names_the_host_and_cause_in_one_line()
     assert!(!line.contains(SECRET), "{line}");
 }
 
+#[test]
+fn login_discovery_of_an_unreachable_host_names_only_the_account_being_logged_in() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    for label in ["work", "home"] {
+        store_credential(
+            &setup.home(),
+            "databricks",
+            label,
+            &Secret::new(SECRET.to_owned()),
+        )
+        .unwrap();
+    }
+    let providers = setup.providers();
+    let line_for = |label: &str| {
+        let choices = reviewer_models(
+            &setup.home(),
+            &providers,
+            "databricks",
+            Some(label),
+            setup.clock(),
+        )
+        .unwrap();
+        // One line per login: `docs/model-routing.md`, "A per-account host".
+        assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+        choices.notices[0].clone()
+    };
+    let work = line_for("work");
+    assert!(work.contains("(label `work`)"), "{work}");
+    assert!(!work.contains("`home`"), "{work}");
+    let home = line_for("home");
+    assert!(home.contains("(label `home`)"), "{home}");
+    assert!(!home.contains("`work`"), "{home}");
+    assert!(
+        home.starts_with(&format!("Couldn't reach {host}: ")),
+        "{home}"
+    );
+    assert!(home.contains("Connection refused"), "{home}");
+    assert!(
+        home.ends_with(". Check `workspace`; the login is saved."),
+        "{home}"
+    );
+}
+
 const HOST_CHILD: &str = "FIBER_CLI_TEST_HOST_CHILD";
 
 /// An empty `workspace` setting is no host: discovery falls through to the

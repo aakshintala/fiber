@@ -146,12 +146,14 @@ fn unreachable_cause(message: &str) -> Option<&str> {
 }
 
 /// The one line for an unreachable host: the configured per-account hosts,
-/// the cause, the setting to check, and that the credential is saved. `None`
+/// the cause, the credential `label` being logged in, the setting to check,
+/// and that the credential is saved. `None`
 /// when the provider declares no per-account host or none has a value.
 fn unreachable_line(
     data: &config::ProviderData,
     config: &Config,
     owner: &str,
+    label: &str,
     cause: &str,
 ) -> Option<String> {
     let mut settings = Vec::new();
@@ -177,7 +179,7 @@ fn unreachable_line(
         return None;
     }
     Some(format!(
-        "Couldn't reach {}: {cause}. Check {}; the login is saved.",
+        "Couldn't reach {}: {cause} (label `{label}`). Check {}; the login is saved.",
         hosts.join(", "),
         settings.join(", "),
     ))
@@ -296,11 +298,11 @@ pub fn reviewer_models(
     // A login whose host never answered keeps its credential and says so in
     // one line, instead of the generic notice (`docs/model-routing.md`, "A
     // per-account host").
-    let unreachable = key_login_label.and_then(|_| {
+    let unreachable = key_login_label.and_then(|label| {
         let cause = discovery_notices
             .iter()
             .find_map(|discovery| unreachable_cause(&discovery.notice.message))?;
-        unreachable_line(&data, &config, &owner, cause)
+        unreachable_line(&data, &config, &owner, label, cause)
     });
     let mut notices: Vec<String> = match unreachable {
         Some(line) => vec![line],
