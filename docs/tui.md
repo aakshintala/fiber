@@ -3099,6 +3099,9 @@ footer entries remain keyboard hints.
     (`docs/invocation.md`, "Lifecycle").
   - "Close all" sends each working session `close` with `now`. The prompt says how many of them are also
     open elsewhere: a session's `clients` on its `session_status`, less the terminal's own `full` connection to it when it holds one.
+    After choosing Close all, the terminal keeps the quit overlay open with
+    `closing…` until every close request is answered or the 2-second
+    unanswered-request deadline expires, then exits.
 - **Stopping one session** is `/close`, the ✕ on its live home row, or Delete on
   its focused home row or rail card. It sends `close` with `now`, which ends
   its turn, stops its jobs and delegates, and exits it
