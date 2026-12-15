@@ -1297,11 +1297,13 @@ impl App {
     /// Records a Sixel device-attributes reply: the terminal speaks
     /// Sixel only with a measured cell inside the logo's bound, so an
     /// unmeasured or out-of-bound cell keeps the pixel logo for the
-    /// session, silently (`docs/tui.md`, "The logo").
+    /// session, silently (`docs/tui.md`, "The logo"). Inside a
+    /// multiplexer the reply is the multiplexer's, so it arms nothing.
     pub(crate) fn set_sixel(&mut self) {
-        if self
-            .measured_cell
-            .is_some_and(crate::graphics::logo::cell_ok)
+        if !self.multiplexed
+            && self
+                .measured_cell
+                .is_some_and(crate::graphics::logo::cell_ok)
         {
             self.sixel = true;
             self.logo_cell_ok = true;
