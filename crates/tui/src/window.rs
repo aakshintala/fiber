@@ -67,6 +67,20 @@ pub(crate) struct Seed {
     /// the page's durable lines only, without the ephemeral lines that
     /// timed them.
     spans: Vec<(u64, u64)>,
+    /// The replies the page streamed that no `text_completed` supplied,
+    /// set once the page closes: a reload folds the page's durable lines
+    /// only, which hold no deltas, so these put back what was shown.
+    streamed: Vec<Streamed>,
+}
+
+/// One reply's text as it streamed, with the turn of its page it belongs
+/// to: what an interrupted or failed model call showed before it ended.
+#[derive(Debug, Clone)]
+struct Streamed {
+    /// The turn's position among the page's turns.
+    turn: usize,
+    action: String,
+    text: String,
 }
 
 impl Seed {
@@ -87,6 +101,7 @@ impl Seed {
             carried: HashMap::new(),
             detached: open.fold.detached_jobs(),
             spans: Vec::new(),
+            streamed: Vec::new(),
         }
     }
 }
@@ -104,6 +119,8 @@ pub(crate) struct Part {
     /// The page's first card piece goes on from the page before: it draws
     /// no top edge (`docs/tui.md`, "History and paging").
     joins_previous: bool,
+    /// The streamed replies a reload has yet to put back.
+    streamed: Vec<Streamed>,
 }
 
 impl Part {
@@ -123,6 +140,38 @@ impl Part {
             aside_start: 0,
             joins_next: false,
             joins_previous: seed.joins_previous,
+            streamed: seed.streamed,
+        }
+    }
+
+    /// The replies streamed here that no `text_completed` supplied.
+    fn streamed_replies(&self) -> Vec<Streamed> {
+        let mut out = Vec::new();
+        for (turn, card) in self.turns.iter().enumerate() {
+            for (action, text) in card.streamed_only() {
+                out.push(Streamed { turn, action, text });
+            }
+        }
+        out
+    }
+
+    /// Streams the text a reload lacks back into the open turn, before the
+    /// line that ends what showed it: `action`'s `assistant_message_completed`,
+    /// or with none, the turn's `turn_completed`.
+    fn restore_streamed(&mut self, action: Option<&str>) {
+        let Some(turn) = self.turns.len().checked_sub(1) else {
+            return;
+        };
+        let (due, rest): (Vec<Streamed>, Vec<Streamed>) = std::mem::take(&mut self.streamed)
+            .into_iter()
+            .partition(|streamed| {
+                streamed.turn == turn && action.is_none_or(|action| streamed.action == action)
+            });
+        self.streamed = rest;
+        for streamed in due {
+            if let Some(card) = self.turns.last_mut() {
+                card.text_delta(&streamed.action, &streamed.text, &mut self.fold);
+            }
         }
     }
 }
@@ -755,8 +804,10 @@ impl Pages {
         let mut part = std::mem::replace(&mut self.open, Part::seeded(seed.clone()));
         self.open.fold.carry_from(&mut part.fold);
         let spans = group_spans(&part);
+        let streamed = part.streamed_replies();
         if let Some(closing) = self.seeds.get_mut(at) {
             closing.spans = spans;
+            closing.streamed = streamed;
             closing.carried = part.fold.take_carried();
         }
         self.residency.push(part);
@@ -838,6 +889,7 @@ impl Pages {
         if let Some(closing) = self.seeds.get_mut(at) {
             closing.cut = true;
             closing.spans = spans;
+            closing.streamed = before.streamed_replies();
             closing.carried = before.fold.take_carried();
             closing.joins_next = joins;
         }
@@ -2564,6 +2616,17 @@ fn set(part: &mut Part, target: &Target, open: bool) -> bool {
 /// current rendering path.
 pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients<'_>) -> Folded {
     let kind = envelope.kind();
+    // A reload has no deltas: the line that ends a reply's call, or its
+    // turn, is where the text it streamed goes back.
+    if !part.streamed.is_empty() {
+        if kind == EventKind::AssistantMessageCompleted
+            && let Some(action) = &envelope.action_id
+        {
+            part.restore_streamed(Some(&action.0));
+        } else if kind == EventKind::TurnCompleted {
+            part.restore_streamed(None);
+        }
+    }
     let was_open = part.turns.last().is_some_and(Turn::is_open);
     let changed = crate::turn::fold_line(&mut part.turns, &mut part.fold, envelope, recipients);
     if let Some(turn) = part.turns.last_mut() {

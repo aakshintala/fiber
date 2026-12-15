@@ -293,6 +293,27 @@ impl Turn {
         true
     }
 
+    /// The replies whose text only streamed, as `(action, text)`: no
+    /// `text_completed` has replaced them, and the log, which keeps no
+    /// deltas, cannot give them back.
+    pub(crate) fn streamed_only(&self) -> Vec<(String, String)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Reply { action, reply } if !self.parts.contains_key(action) => {
+                    Some((action.clone(), reply.text().to_owned()))
+                }
+                Entry::Reply { .. }
+                | Entry::Steer(_)
+                | Entry::Group(_)
+                | Entry::Aside(_)
+                | Entry::Band(_)
+                | Entry::Answers(_)
+                | Entry::Message(_) => None,
+            })
+            .collect()
+    }
+
     /// `text_completed`: the message's next text part replaces the reply
     /// streamed for it, or is a new reply. An empty part shows nothing,
     /// and is false.
