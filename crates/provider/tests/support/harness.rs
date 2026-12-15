@@ -14,12 +14,14 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use contract::ThinkingLevel;
 use contract::events::CacheLifetime;
 use contract::provider::{
-    CallError, Delta, Input, Media, ModelCall, ModelRequest, Reply, ToolDefinition,
+    CallError, Delta, Input, Media, ModelCall, ModelRequest, Provider, Reply, ToolChoiceSupport,
+    ToolDefinition,
 };
 use fakes::{Deadline, ProviderServer, Response};
-use provider::Endpoint;
+use provider::{Compat, Endpoint};
 use serde_json::{Value, json};
 
 pub(crate) const DEADLINE: Duration = Duration::from_secs(10);
@@ -82,6 +84,61 @@ pub(crate) fn endpoint(provider: &str, server: &ProviderServer) -> Endpoint {
         key: Some(contract::Secret::new("sk-secret".into())),
         direct: true,
         ..Endpoint::default()
+    }
+}
+
+/// What the provider `build` makes reports for a model that declares
+/// `declared` as its `tool_choice`, at `thinking`, on the endpoint `endpoint`
+/// makes for a fake server.
+pub(crate) fn reported_support<P: Provider>(
+    build: fn(Endpoint) -> P,
+    endpoint: fn(&ProviderServer) -> Endpoint,
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<ThinkingLevel>,
+) -> ToolChoiceSupport {
+    let server = ProviderServer::start([]).unwrap();
+    let endpoint = Endpoint {
+        compat: Compat {
+            tool_choice: declared,
+            ..Compat::default()
+        },
+        ..endpoint(&server)
+    };
+    build(endpoint).tool_choice_support(thinking)
+}
+
+/// Asserts that `support` reports each declared value as it is, and an
+/// undeclared one as `auto` only, at every thinking level: the check for a
+/// protocol whose report ignores the level.
+#[track_caller]
+pub(crate) fn assert_support_is_the_declared_value(
+    support: impl Fn(Option<ToolChoiceSupport>, Option<ThinkingLevel>) -> ToolChoiceSupport,
+) {
+    for level in [
+        None,
+        Some(ThinkingLevel::Off),
+        Some(ThinkingLevel::Minimal),
+        Some(ThinkingLevel::Max),
+    ] {
+        for (declared, expected) in [
+            (None, ToolChoiceSupport::AutoOnly),
+            (Some(ToolChoiceSupport::Ignored), ToolChoiceSupport::Ignored),
+            (
+                Some(ToolChoiceSupport::AutoOnly),
+                ToolChoiceSupport::AutoOnly,
+            ),
+            (
+                Some(ToolChoiceSupport::AutoOrNone),
+                ToolChoiceSupport::AutoOrNone,
+            ),
+            (Some(ToolChoiceSupport::Forced), ToolChoiceSupport::Forced),
+        ] {
+            assert_eq!(
+                support(declared, level),
+                expected,
+                "{declared:?} at {level:?}"
+            );
+        }
     }
 }
 

@@ -62,7 +62,10 @@ fn install_url(
             .collect(),
     );
     support::write_json(&source.join("extension.json"), &manifest);
-    let mut model = json!({"id": "m", "protocol": protocol, "base_url": format!("{url}/v1"), "context_window": 100000});
+    // The reviewer asks in prose here: the fake servers script its replies
+    // as text and tell its requests from a session's by their lack of tools.
+    let mut model = json!({"id": "m", "protocol": protocol, "base_url": format!("{url}/v1"), "context_window": 100000,
+        "compat": {"tool_choice": "ignored"}});
     for (key, value) in extra.as_object().unwrap() {
         model[key] = value.clone();
     }

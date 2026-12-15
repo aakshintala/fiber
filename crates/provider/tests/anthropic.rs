@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use contract::events::{CacheLifetime, ReasoningCompleted, TextDelta, ToolCallRequested};
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, Input, InputSize, ModelRequest, Provider, Reply, ReplyAction,
     ToolDefinition,
@@ -3358,4 +3359,64 @@ fn a_non_object_call_replays_under_its_provider_id_with_its_paired_result() {
     assert_eq!(tool_use["id"], "toolu_1");
     assert_eq!(tool_use["input"], json!({}));
     assert_eq!(tool_result["tool_use_id"], "toolu_1");
+}
+
+/// What `Messages` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    harness::reported_support(Messages::new, endpoint, declared, thinking)
+}
+
+#[test]
+fn tool_choice_support_drops_forced_to_none_only_while_thinking_is_on() {
+    use contract::ThinkingLevel::{Max, Minimal, Off};
+    let forced = Some(ToolChoiceSupport::Forced);
+    // `Off` is no thinking: the forced choice stands.
+    for level in [None, Some(Off)] {
+        assert_eq!(
+            support(forced, level),
+            ToolChoiceSupport::Forced,
+            "{level:?}"
+        );
+    }
+    for level in [Some(Minimal), Some(Max)] {
+        assert_eq!(
+            support(forced, level),
+            ToolChoiceSupport::AutoOrNone,
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn tool_choice_support_keeps_the_other_declarations_at_every_thinking_level() {
+    for level in [
+        None,
+        Some(contract::ThinkingLevel::Off),
+        Some(contract::ThinkingLevel::Minimal),
+        Some(contract::ThinkingLevel::Max),
+    ] {
+        assert_eq!(
+            support(Some(ToolChoiceSupport::AutoOrNone), level),
+            ToolChoiceSupport::AutoOrNone,
+            "none at {level:?}"
+        );
+        assert_eq!(
+            support(None, level),
+            ToolChoiceSupport::AutoOnly,
+            "undeclared at {level:?}"
+        );
+        assert_eq!(
+            support(Some(ToolChoiceSupport::Ignored), level),
+            ToolChoiceSupport::Ignored,
+            "ignored at {level:?}"
+        );
+        assert_eq!(
+            support(Some(ToolChoiceSupport::AutoOnly), level),
+            ToolChoiceSupport::AutoOnly,
+            "auto at {level:?}"
+        );
+    }
 }

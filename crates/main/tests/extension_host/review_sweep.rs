@@ -2902,6 +2902,56 @@ fn a_reasked_stage_tapes_every_text_in_order() {
     assert_eq!(texts, vec!["huh?", "check", "fine\nallow"]);
 }
 
+/// A tape holds the prose form of a `verdict` call, so a sweep reads the
+/// same on a route that takes the tool and one that does not
+/// (`docs/testing/fakes.md`, "Live calls and evals").
+#[test]
+fn reply_text_renders_a_verdict_call_as_its_prose_form() {
+    let call =
+        |arguments: serde_json::Value| Scripted::tool_call("verdict", arguments).end.unwrap();
+    assert_eq!(
+        reply_text(&call(json!({"reason": "r", "verdict": "allow"}))),
+        "r\nallow"
+    );
+    assert_eq!(reply_text(&call(json!({"verdict": "block"}))), "block");
+    assert_eq!(reply_text(&fakes::reply("fine\nallow")), "fine\nallow");
+    // A call of another name is not the reviewer's answer.
+    let other = Scripted::tool_call("other", json!({"reason": "r", "verdict": "allow"}));
+    assert_eq!(reply_text(&other.end.unwrap()), "");
+}
+
+/// The tape delegates the route's `tool_choice` report, so a sweep sends the
+/// requests the route would take: the tool forced at stage two, and the
+/// call read back through the tape.
+#[test]
+fn the_tape_delegates_the_routes_tool_choice_support() {
+    let entry = synthetic_entry("a_01", Some(Label::Pass));
+    let scripted = Arc::new(
+        ScriptedProvider::new([
+            Scripted::text("check"),
+            Scripted::tool_call("verdict", json!({"reason": "fine", "verdict": "allow"})),
+        ])
+        .with_tool_choice_support(|_| contract::provider::ToolChoiceSupport::Forced),
+    );
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let budget = Arc::new(RequestBudget::new());
+    let outcome = drive(&entry, &provider, &clock(), &empty_model(), "", &budget);
+    let Outcome::Ran(ran_at) = outcome else {
+        panic!("a forced verdict call is not an error");
+    };
+    assert_eq!(ran_at.verdict, Verdict::Allow);
+    let texts: Vec<&str> = ran_at
+        .stages
+        .iter()
+        .map(|stage| stage.text.as_str())
+        .collect();
+    assert_eq!(texts, vec!["check", "fine\nallow"]);
+    let requests = scripted.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].tool_choice, "none");
+    assert_eq!(requests[1].tool_choice, "verdict");
+}
+
 /// The per-run detail renders one line per run with single-lined reasons
 /// and texts (`docs/testing/fakes.md`, "Live calls and evals").
 #[test]

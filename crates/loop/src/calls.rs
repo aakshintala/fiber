@@ -26,8 +26,8 @@ use super::before_tool::Prepared;
 use super::completion::{completed, denied, resolved};
 use super::permission::Verdict;
 use super::reviewer::{
-    First, ReviewEndpoint, Sections, Stage1Worker, StagedSecond, StagedStage1, UnderReview,
-    fanout_stage1, read_first, read_second, reviewer_retry, sections,
+    Ask, First, ReviewEndpoint, Sections, Stage1Worker, StagedSecond, StagedStage1, UnderReview,
+    fanout_stage1, read_first_reply, read_second_reply, reask_note, reviewer_retry, sections,
 };
 use crate::asking::Release;
 use crate::inner_calls::{InnerRunning, InnerSlot};
@@ -1066,6 +1066,10 @@ impl Loop {
         prompt: &Sections,
         turn: &TurnId,
     ) -> Result<(), Error> {
+        // What each stage's requests declare, so each reply reads the way its
+        // request asked for it.
+        let first_channel = endpoint.channel(Ask::First);
+        let second_channel = endpoint.channel(Ask::Second);
         'prefetch: for (entry, slot) in pending.iter().zip(staged.iter_mut()) {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
                 continue;
@@ -1138,7 +1142,7 @@ impl Loop {
                     }
                 }
                 match staged.sent.last() {
-                    Some(Ok(first)) => match read_first(&first.text()) {
+                    Some(Ok(first)) => match read_first_reply(first, first_channel) {
                         Ok(First::Allow) => break false,
                         Ok(First::Check) => break true,
                         Err(unread) => {
@@ -1146,9 +1150,7 @@ impl Loop {
                                 break false;
                             }
                             reasked = true;
-                            note = Some(format!(
-                                "Your reply could not be read: {unread}. Reply in the form the instructions give."
-                            ));
+                            note = Some(reask_note(&unread, Ask::First, first_channel));
                             let (resent, chain) = self.resend_stage1(
                                 &under,
                                 endpoint,
@@ -1215,16 +1217,14 @@ impl Loop {
                     }
                 }
                 match second.sent.last() {
-                    Some(Ok(first)) => match read_second(&first.text()) {
+                    Some(Ok(first)) => match read_second_reply(first, second_channel) {
                         Ok(_) => break,
                         Err(unread) => {
                             if reasked {
                                 break;
                             }
                             reasked = true;
-                            note = Some(format!(
-                                "Your reply could not be read: {unread}. Reply in the form the instructions give."
-                            ));
+                            note = Some(reask_note(&unread, Ask::Second, second_channel));
                             let resent =
                                 self.send_stage2(endpoint, prompt, &staged.chain, note.as_deref());
                             second.sent.push(resent);

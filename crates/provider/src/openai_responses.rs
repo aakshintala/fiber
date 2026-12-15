@@ -13,10 +13,10 @@ use contract::events::{
 };
 use contract::provider::{
     CallUsage, Delta, Finish, HostedCall, Input, InputSize, ModelCall, ModelRequest, Provider,
-    Reply, ReplyAction, TOOL_SEARCH, ToolDefinition,
+    Reply, ReplyAction, TOOL_SEARCH, ToolChoiceSupport, ToolDefinition,
 };
 use contract::shapes::Tokens;
-use contract::{ActionId, ProviderCallId};
+use contract::{ActionId, ProviderCallId, ThinkingLevel};
 use serde_json::{Map, Value, json};
 
 pub use crate::call::Call;
@@ -125,6 +125,10 @@ impl Provider for Responses {
     fn defers(&self) -> bool {
         self.deferred_tools
     }
+
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.endpoint.compat.tool_choice_support()
+    }
 }
 
 /// Each tool in Responses' shape, in name order: a hosted tool is the
@@ -172,6 +176,20 @@ fn wire_tools(tools: &[ToolDefinition], deferring: bool) -> Vec<Map<String, Valu
         .collect()
 }
 
+/// `tool_choice` on the wire: `auto`, `none` and `required` are Responses'
+/// own values. A name that is the request's one tool is sent as `required`,
+/// the form the endpoint was probed with (`research/codex-responses-probe`,
+/// "Which fields does the endpoint accept"); a name among several tools is
+/// the named-function form, unprobed.
+fn tool_choice(request: &ModelRequest) -> Value {
+    let choice = request.tool_choice.as_str();
+    match (choice, request.tools.as_slice()) {
+        ("auto" | "none" | "required", _) => json!(choice),
+        (name, [only]) if only.name == name => json!("required"),
+        (name, _) => json!({"type": "function", "name": name}),
+    }
+}
+
 /// The request body. Its objects serialise with their keys sorted, because
 /// serde_json's `preserve_order` is never on (`docs/prompt-cache.md`,
 /// "Bytes").
@@ -188,7 +206,7 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         Value::Array(input(endpoint, request, deferring)),
     );
     body.insert("tools".into(), Value::Array(tools));
-    body.insert("tool_choice".into(), json!(request.tool_choice));
+    body.insert("tool_choice".into(), tool_choice(request));
     body.insert("prompt_cache_key".into(), json!(request.cache_key));
     // OpenAI offers one cache lifetime, so `cache_lifetime` is not sent, and
     // its cache has no markers (`docs/prompt-cache.md`, "Cache lifetime").

@@ -1204,7 +1204,14 @@ authenticated. The 33rd receives `hub_hello`, a `command_rejected` with code
 at most 4,096 unanswered commands; when another command would exceed that
 limit, the hub refuses it with `busy`, closes the connection (websockets use
 code 1008, `busy`), and logs `client_rate_limited`. This bounds queued work
-while allowing self-clocked commands to continue regardless of hub speed.
+while allowing self-clocked commands to continue regardless of hub speed. A
+command starts counting when the hub reads it and stops once its answer has been
+written to the client: an acknowledgement, a rejection, a relayed answer from
+the session, or `indeterminate`. An accepted `subscribe` or `feed` is the
+exception: it keeps one slot as that subscription until it is replaced, so a
+later accepted `subscribe` for the same session, or a later accepted `feed` on
+the connection, replaces it and the pair counts once. A `stream_closed` written
+for the session also releases a `subscribe` slot.
 
 Settled by
 [Remote access: what the hub speaks](https://github.com/aakshintala/fiber/issues/86).
@@ -1546,9 +1553,10 @@ are written.
 
 A client that stops reading blocks its own output relay. The hub disconnects
 it when backpressure fills instead of queueing output without bound. The
-4,096-command limit is separate: it counts requests still waiting for answers,
-not replies a client has not read. A slow reader fills the bounded output
-queue and is disconnected, not refused as `busy`.
+4,096-command limit is separate: it counts requests still waiting for answers
+and the slots that accepted `subscribe` and `feed` commands keep, not replies
+a client has not read. A slow reader fills the bounded output queue and is
+disconnected, not refused as `busy`.
 
 Unauthenticated clients count toward the port's 32-connection limit. The
 33rd receives `hub_hello`, a `command_rejected` with code `busy`, then

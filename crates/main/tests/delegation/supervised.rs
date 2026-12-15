@@ -321,6 +321,7 @@ fn read_log(setup: &Setup, id: &str) -> Vec<Value> {
 /// reviewer ever judged.
 fn reviewing(setup: &Setup, server: &ProviderServer) {
     setup.provider(server);
+    setup.reviewer_in_prose();
     support::write_json(
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}}),

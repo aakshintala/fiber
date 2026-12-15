@@ -916,7 +916,7 @@ deletes or rolls back a release. The next scheduled nightly that runs the smoke
 and passes closes the issue, as does a same-commit rerun of the failed jobs.
 A manually dispatched run fails red and reports nothing, like any other manual
 nightly failure: manual runs are for experiments. A failed smoke is a red
-nightly, so merges pause (`docs/workflow.md`, "Merging"). The stable release is
+nightly. The stable release is
 protected apart from CI: its go/no-go requires a passing smoke on the nightly
 it is cut from (`docs/releasing.md`, "Cutting a release").
 

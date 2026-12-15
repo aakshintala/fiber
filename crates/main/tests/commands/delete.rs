@@ -1026,6 +1026,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     })
     .unwrap();
     setup.provider(&server_parent);
+    setup.reviewer_in_prose();
     write_json(
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"},

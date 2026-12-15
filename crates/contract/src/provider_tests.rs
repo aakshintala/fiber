@@ -548,3 +548,10 @@ fn the_other_row_reads_as_documented() {
     // Row order and count: `docs/model-routing.md`, "Recommended models".
     assert_eq!(OTHER_ROW, "Other… (type to filter)");
 }
+
+#[test]
+fn tool_choice_support_defaults_to_ignored_at_every_thinking_level() {
+    for level in [None, Some(ThinkingLevel::Off), Some(ThinkingLevel::Max)] {
+        assert_eq!(Fake.tool_choice_support(level), ToolChoiceSupport::Ignored);
+    }
+}
