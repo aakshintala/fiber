@@ -155,6 +155,16 @@ pub fn render_tool_call_text(name: &str, arguments: &Value) -> String {
     format!("Tool call: {rendered}")
 }
 
+/// Renders the line a finished delegate's reported branch shows the
+/// reviewer (`docs/permissions.md`, "What it is shown"): the branch alone.
+pub(super) fn render_delegate_finished_text(branch: &str) -> String {
+    let rendered = format!(
+        "{{\"branch\":{}}}",
+        serde_json::to_string(branch).unwrap_or_default(),
+    );
+    format!("Delegate finished: {rendered}")
+}
+
 /// Adds what `event` puts in what the reviewer is shown: each person's
 /// message, each tool call, and the reply each person message answers,
 /// nothing else. `seq` is the durable line's
