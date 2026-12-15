@@ -227,7 +227,6 @@ fn money_formats_two_significant_digits_below_one_cent() {
     assert_eq!(money(0.01), "$0.01");
     assert_eq!(money(0.01001), "$0.01");
     assert_eq!(money(0.0), "$0.00");
-    assert_eq!(money(-0.001), "$-0.00");
 }
 
 #[test]

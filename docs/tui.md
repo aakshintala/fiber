@@ -979,10 +979,10 @@ install still running.
   "in", "out", "cache read", "cache write", "billed" and "subscription";
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
-  "◆ <delegate description>". Nonzero costs below one cent use two significant
-  digits, such as `$0.0018`; zero and costs of one cent or more use two decimals.
-  "outside a turn" and "session <id>" labels stay. All-zero columns are left out
-  with a dim note on the heading line: "all on
+  "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  Nonzero costs below one cent use two significant digits, such as `$0.0018`;
+  zero and costs of one cent or more use two decimals.
+  All-zero columns are left out with a dim note on the heading line: "all on
   subscription · nothing billed", "nothing on subscription" or "nothing
   billed · nothing on subscription". A zero in a kept column reads "–". An
   unknown billed cost reads "unknown" dim; totals with unknown rows show the

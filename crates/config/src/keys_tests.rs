@@ -479,7 +479,7 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 19] = [
+    let cases: [(Kind, SettingControl); 18] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
@@ -504,7 +504,6 @@ fn every_kind_has_the_control_its_type_calls_for() {
             SettingControl::RepositoryExtensions,
         ),
         (Kind::Duration, SettingControl::Text),
-        (Kind::RequestTags, SettingControl::Json),
     ];
     for (kind, want) in cases {
         assert_eq!(kind.control(), want);

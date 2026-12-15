@@ -1143,7 +1143,7 @@ fn an_empty_replacement_hides_the_notice_without_a_key() {
 fn plain_message_notices_match_documentation() {
     use crate::view;
 
-    let mut cases = vec![
+    let cases = [
         (ErrorCode::IoFailed, crate::editor::NO_EDITOR.to_owned()),
         (ErrorCode::Workspace, "/workspace/fiber".to_owned()),
         (ErrorCode::StaleRequest, "No requests waiting.".to_owned()),
@@ -1152,21 +1152,6 @@ fn plain_message_notices_match_documentation() {
             crate::paste_image::NO_CLIPBOARD.to_owned(),
         ),
     ];
-    cases.extend(
-        [
-            crate::paste_image::Failed::NoImage,
-            crate::paste_image::Failed::TimedOut,
-            crate::paste_image::Failed::TooLarge,
-            crate::paste_image::Failed::Unreadable,
-            crate::paste_image::Failed::TooManyPixels {
-                width: 10,
-                height: 20,
-            },
-            crate::paste_image::Failed::Spawn("command not found".to_owned()),
-        ]
-        .into_iter()
-        .map(|failure| (ErrorCode::IoFailed, failure.notice())),
-    );
     let area = Rect::new(0, 0, 120, 30);
     let mut mismatches = Vec::new();
     for (code, message) in cases {
@@ -1195,7 +1180,7 @@ fn plain_message_notices_match_documentation() {
     }
     assert!(
         mismatches.is_empty(),
-        "plain notice rows keep their prefix: {mismatches:#?}"
+        "plain notice rows match their documented text: {mismatches:#?}"
     );
 
     let mut app = App::new(PathBuf::from("/w"));

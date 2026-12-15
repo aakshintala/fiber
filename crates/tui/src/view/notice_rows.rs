@@ -511,36 +511,20 @@ fn wrap_joined_runs(
     rows
 }
 
-/// An ordinary notice's row `width` cells: "  ⚠ " and `code` in
-/// `attention`, " · " and the message dim, cut with one "…" so the text
-/// ends before the closing blank, and "✕" dim in the last column. A
-/// documented plain-message notice omits the warning, code and separator.
-/// A newline in the message draws as a space.
-/// An ordinary notice's row `width` cells: "  ⚠ " and `code` in
-/// `attention`, " · " and the message dim, cut with one "…" so the text
-/// ends before the closing blank, and "✕" dim in the last column. A
-/// documented plain-message notice omits the warning, code and separator.
-/// A newline in the message draws as a space.
+/// Whether this built-in notice's plain text omits its warning prefix.
 fn plain_message(code: &str, text: &str) -> bool {
     match code {
         "workspace" | "stale_request" => true,
-        "io_failed" => {
-            text == crate::editor::NO_EDITOR
-                || text == crate::paste_image::NO_CLIPBOARD
-                || matches!(
-                    text,
-                    "No image on the clipboard."
-                        | "Reading the clipboard took longer than 10 seconds."
-                        | "The image on the clipboard is over 256 MiB."
-                        | "The image on the clipboard could not be read."
-                )
-                || text.starts_with("The image on the clipboard cannot be read: ")
-                || text.starts_with("Could not read the clipboard: ")
-        }
+        "io_failed" => text == crate::editor::NO_EDITOR || text == crate::paste_image::NO_CLIPBOARD,
         _ => false,
     }
 }
 
+/// An ordinary notice's row `width` cells: "  ⚠ " and `code` in
+/// `attention`, " · " and the message dim, cut with one "…" so the text
+/// ends before the closing blank, and "✕" dim in the last column. A
+/// documented plain-message notice omits the warning, code and separator.
+/// A newline in the message draws as a space.
 #[cfg(test)]
 fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
     notice_row_and_copy(code, text, width).0
