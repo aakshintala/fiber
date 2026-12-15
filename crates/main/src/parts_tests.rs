@@ -552,3 +552,105 @@ fn session_start_composition_parity() {
     assert_eq!(parts.model.reference, "acme/m");
     assert!(parts.resolve.catalogue.contains("fiber:acme/m"));
 }
+
+/// A session on `acme/m`, whose host refuses every connection, with a key
+/// stored under `work` and `home`, started under `label`; its first model
+/// call's failure message.
+fn refused_call_message(label: &str) -> String {
+    let temp = fakes::TempDir::new("fiber-session-refused-label");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    let models = json!([{
+        "id": "m",
+        "protocol": "openai-responses",
+        "base_url": format!("{}/v1", fakes::refused::url()),
+        "context_window": 1000
+    }]);
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({"name":"acme-ext", "version":"v1.0.0", "fiber":"0.1.0", "api":extensions::API}),
+        &[("acme", json!({"name":"acme", "models":models}))],
+    );
+    for account in ["work", "home"] {
+        config::store_credential(&home, "acme", account, &config::Secret::new("test".into()))
+            .unwrap();
+    }
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/m"}).to_string(),
+    )
+    .unwrap();
+    let parts = parts_in(
+        home,
+        workspace,
+        Vec::new(),
+        None,
+        Labels::new(Some(label), None),
+        None,
+        fakes::clock::FakeClock::new(),
+        None,
+        None,
+        Arc::new(crate::switch::Reads::default()),
+        log::diag::Process::Session,
+        extensions::StateSeed::new(),
+        RepositoryScope::default(),
+    )
+    .unwrap_or_else(|failure| panic!("the session starts: {}", failure.message));
+    let request = contract::provider::ModelRequest {
+        system_prompt: String::new(),
+        tools: Vec::new(),
+        thinking: None,
+        tool_choice: "auto".to_owned(),
+        cache_lifetime: contract::events::CacheLifetime::OneHour,
+        cache_key: "s_test".to_owned(),
+        conversation: Vec::new().into(),
+        previous_end: None,
+        sent_tools: None,
+        max_output_tokens: None,
+        media: Default::default(),
+    };
+    match parts.provider.call(&request).run(&mut |_| {}) {
+        Err(contract::provider::CallError::Failed { failure, .. }) => {
+            assert_eq!(failure.code, ErrorCode::ConnectionFailed);
+            failure.message
+        }
+        other => panic!("the refused host must fail the call: {other:?}"),
+    }
+}
+
+#[test]
+fn an_unreachable_host_failure_names_the_account_the_session_runs_under() {
+    // `docs/errors.md`, "A failed model call": host, cause and label in one message.
+    let work = refused_call_message("work");
+    assert!(work.contains("(label `work`)"), "{work}");
+    assert!(!work.contains("`home`"), "{work}");
+    assert!(work.contains("127.0.0.1"), "names the host: {work}");
+    assert!(
+        work.contains("Connection refused"),
+        "names the cause: {work}"
+    );
+    assert!(work.ends_with("(label `work`)."), "{work}");
+    let home = refused_call_message("home");
+    assert!(home.contains("(label `home`)"), "{home}");
+    assert!(!home.contains("`work`"), "{home}");
+}
+
+#[test]
+fn only_a_failure_to_reach_the_host_gets_the_account_label() {
+    let failure = |code, message: &str| contract::shapes::Failure {
+        code,
+        message: message.to_owned(),
+        retry_after_ms: None,
+        provider: None,
+    };
+    let other = failure(
+        ErrorCode::Timeout,
+        "acme could not be reached: 127.0.0.1: slow.",
+    );
+    assert_eq!(super::name_account(other.clone(), "work"), other);
+    let other = failure(ErrorCode::ConnectionFailed, "the hub dropped.");
+    assert_eq!(super::name_account(other.clone(), "work"), other);
+}
