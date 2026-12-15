@@ -429,3 +429,5 @@ crates/main/src/parts.rs:1250-1251	fiber-6237	plan	2026-12-15T22:40:55Z	roundhou
 crates/main/src/parts_tests.rs:554-555	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T22:40:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
+crates/main/tests/tool_calls/sandbox.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/support/mod.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
