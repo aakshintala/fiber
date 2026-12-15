@@ -365,10 +365,6 @@ crates/main/src/parts.rs:1250-1251	fiber-6237	plan	2026-12-15T21:18:15Z	roundhou
 crates/main/src/parts_tests.rs:554-555	fiber-6237	plan	2026-12-15T21:18:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:832-832	fiber-6237	plan	2026-12-15T21:18:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
 docs/model-routing.md:835-835	fiber-6237	plan	2026-12-15T21:18:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6237-unreachable-host-label	
-crates/hub/src/connection_tests.rs:2071-2072	fiber-6070	plan	2026-12-15T21:39:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
-crates/hub/src/connection_tests.rs:2139-2140	fiber-6070	plan	2026-12-15T21:39:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
-docs/invocation.md:1207-1207	fiber-6070	plan	2026-12-15T21:39:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
-docs/invocation.md:1549-1551	fiber-6070	plan	2026-12-15T21:39:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6070-unanswered-count	
 crates/main/src/parts.rs:605-606	fiber-6086	plan	2026-12-15T21:47:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/src/parts.rs:616-616	fiber-6086	plan	2026-12-15T21:47:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
 crates/main/src/reload.rs:607-608	fiber-6086	plan	2026-12-15T21:47:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6086-empty-host-no-notice	
