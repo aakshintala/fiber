@@ -593,3 +593,4 @@ crates/tui/src/view/quit.rs:48-49	fiber-6120	plan	2026-12-15T04:31:30Z	roundhous
 docs/invocation.md:772-772	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:1670-1671	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3097-3098	fiber-6120	plan	2026-12-15T04:31:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/hub/src/connection_tests.rs	fiber-6058	grant	2026-12-15T05:16:43Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6058-hub-rate-flake	
