@@ -323,3 +323,8 @@ crates/tui/src/view/quit.rs:48-49	fiber-6120	plan	2026-12-15T15:59:25Z	roundhous
 docs/invocation.md:775-775	fiber-6120	plan	2026-12-15T15:59:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:1681-1682	fiber-6120	plan	2026-12-15T15:59:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
 docs/tui.md:3111-3112	fiber-6120	plan	2026-12-15T15:59:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6120-close-all-leaves-idle	
+crates/cli/src/login.rs	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/cli/src/login/reviewer_tests.rs	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+crates/provider/	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+docs/model-routing.md	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+providers/databricks/	fiber-6127	grant	2026-12-15T16:23:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
