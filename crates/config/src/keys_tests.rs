@@ -479,7 +479,7 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 17] = [
+    let cases: [(Kind, SettingControl); 19] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
@@ -487,6 +487,7 @@ fn every_kind_has_the_control_its_type_calls_for() {
         (Kind::Count, SettingControl::Number),
         (Kind::CountBelow(12), SettingControl::Number),
         (Kind::Number, SettingControl::Number),
+        (Kind::NonNegative, SettingControl::Number),
         (Kind::Fraction, SettingControl::Number),
         (
             Kind::OneOf(&["b", "a"]),
@@ -503,6 +504,7 @@ fn every_kind_has_the_control_its_type_calls_for() {
             SettingControl::RepositoryExtensions,
         ),
         (Kind::Duration, SettingControl::Text),
+        (Kind::RequestTags, SettingControl::Json),
     ];
     for (kind, want) in cases {
         assert_eq!(kind.control(), want);
@@ -614,6 +616,7 @@ fn scalar_keys_get_boolean_number_and_text_controls() {
     );
     assert_eq!(control_of("hub.port"), SettingControl::Number);
     assert_eq!(control_of("session.keep_exited"), SettingControl::Number);
+    assert_eq!(control_of("budget.usd"), SettingControl::Number);
     assert_eq!(
         control_of("model_lists.refresh_after"),
         SettingControl::Text
@@ -669,13 +672,19 @@ fn negative_budget_is_rejected_on_config_load() {
         })
     };
 
-    for value in ["0", "0.25"] {
+    for value in ["0", "0.0001", "0.25"] {
         assert!(load(value).is_ok(), "budget.usd={value} is accepted");
     }
-    let error = load("-0.001").expect_err("a negative budget must be refused");
+    let error = load("-0.0001").expect_err("a negative budget must be refused");
     assert!(
         matches!(&error, crate::ConfigError::WrongType { key, .. } if key == "budget.usd"),
         "the error names budget.usd: {error:?}"
     );
     assert!(error.to_string().contains("budget.usd"), "{error}");
+    let key = KEYS
+        .iter()
+        .find(|key| key.path == "budget.usd")
+        .expect("the budget key is registered");
+    assert!(matches!(key.kind, Kind::NonNegative));
+    assert_eq!(key.kind.expected(), "a non-negative number");
 }

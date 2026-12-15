@@ -1143,26 +1143,53 @@ fn an_empty_replacement_hides_the_notice_without_a_key() {
 fn plain_message_notices_match_documentation() {
     use crate::view;
 
-    let cases = [
-        (ErrorCode::IoFailed, crate::editor::NO_EDITOR),
-        (ErrorCode::Workspace, "/workspace/fiber"),
-        (ErrorCode::StaleRequest, "No requests waiting."),
-        (ErrorCode::IoFailed, crate::paste_image::NO_CLIPBOARD),
+    let mut cases = vec![
+        (ErrorCode::IoFailed, crate::editor::NO_EDITOR.to_owned()),
+        (ErrorCode::Workspace, "/workspace/fiber".to_owned()),
+        (ErrorCode::StaleRequest, "No requests waiting.".to_owned()),
+        (
+            ErrorCode::IoFailed,
+            crate::paste_image::NO_CLIPBOARD.to_owned(),
+        ),
     ];
-    let area = Rect::new(0, 0, 100, 30);
+    cases.extend(
+        [
+            crate::paste_image::Failed::NoImage,
+            crate::paste_image::Failed::TimedOut,
+            crate::paste_image::Failed::TooLarge,
+            crate::paste_image::Failed::Unreadable,
+            crate::paste_image::Failed::TooManyPixels {
+                width: 10,
+                height: 20,
+            },
+            crate::paste_image::Failed::Spawn("command not found".to_owned()),
+        ]
+        .into_iter()
+        .map(|failure| (ErrorCode::IoFailed, failure.notice())),
+    );
+    let area = Rect::new(0, 0, 120, 30);
     let mut mismatches = Vec::new();
     for (code, message) in cases {
         let mut app = App::new(PathBuf::from("/w"));
         app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
         app.settle();
         app.set_size(area.width, area.height);
-        app.push_notice(code.clone(), message.to_owned());
-        assert_eq!(app.notice(), Some(message));
+        app.push_notice(code.clone(), message.clone());
+        assert_eq!(app.notice(), Some(message.as_str()));
+        assert!(
+            app.notices().iter().any(|line| matches!(
+                line,
+                crate::app::NoticeLine::Notice { code: stored_code, text: stored_text, .. }
+                    if stored_code == &code && stored_text == &message
+            )),
+            "the stored event keeps {} and its message",
+            code.name()
+        );
         let mut buffer = Buffer::empty(area);
         view::render(&app, area, &mut buffer, None);
         let shown = view::text(&buffer);
         let prefix = format!("⚠ {} ·", code.name());
-        if !shown.contains(message) || shown.contains('⚠') || shown.contains(&prefix) {
+        if !shown.contains(&message) || shown.contains('⚠') || shown.contains(&prefix) {
             mismatches.push((code.name().to_owned(), message, shown));
         }
     }

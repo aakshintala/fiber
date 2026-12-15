@@ -804,7 +804,7 @@ fn spend_is_left_out_at_zero_and_shown_below_a_cent() {
     }));
     assert_eq!(
         shown(&sessions),
-        ["✓  fix the parser", "✓  tidy docs  <$0.01"]
+        ["✓  fix the parser", "✓  tidy docs  $0.0010"]
     );
 }
 

@@ -904,7 +904,7 @@ fn every_kind_of_token_counts_and_one_call_is_singular() {
     end(&mut app, "interrupted", 999);
     assert_eq!(
         last(&app),
-        " ▣ interrupted · 1 call · 11.1k tokens · <$0.01"
+        " ▣ interrupted · 1 call · 11.1k tokens · $0.0040"
     );
 }
 
