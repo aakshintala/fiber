@@ -216,6 +216,7 @@ fn money_formats_two_decimal_amounts_and_subcent_significant_digits() {
 
 #[test]
 fn money_formats_two_significant_digits_below_one_cent() {
+    assert_eq!(money(0.000_001), "$0.0000010");
     assert_eq!(money(0.000_001_8), "$0.0000018");
     assert_eq!(money(0.00099), "$0.00099");
     assert_eq!(money(0.0009999), "$0.0010");
@@ -227,6 +228,13 @@ fn money_formats_two_significant_digits_below_one_cent() {
     assert_eq!(money(0.01), "$0.01");
     assert_eq!(money(0.01001), "$0.01");
     assert_eq!(money(0.0), "$0.00");
+}
+
+#[test]
+fn money_formats_the_smallest_subnormal_with_two_significant_digits() {
+    let formatted = money(f64::from_bits(1));
+    assert_eq!(formatted.len(), 328);
+    assert!(formatted.ends_with("49"));
 }
 
 #[test]
