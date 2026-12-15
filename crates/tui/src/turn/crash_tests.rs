@@ -873,3 +873,121 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
         ]
     );
 }
+
+/// A durable `session_started` that continues a rewind, with `summary`
+/// when given.
+fn rewound_start(app: &mut App, summary: Option<&str>) {
+    feed_durable(
+        app,
+        "session_started",
+        1,
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+            "rewind": {"summary": summary, "note": ""},
+        }),
+    );
+}
+
+/// The conversation rows with their margins trimmed.
+fn trimmed(app: &App) -> Vec<String> {
+    texts(app)
+        .into_iter()
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// The drawn row that ends in the summary toggle, margins and all.
+fn summary_row(app: &App) -> String {
+    texts(app)
+        .into_iter()
+        .find(|line| line.ends_with("▸ summary"))
+        .expect("a row ends in the summary toggle")
+}
+
+#[test]
+fn a_rewound_session_with_a_summary_ends_its_line_in_a_closed_toggle() {
+    let mut app = app();
+    rewound_start(&mut app, Some("first\nsecond"));
+    // Closed by default: the line keeps its wording and ends in the toggle.
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+    // The toggle opens the summary under the line, a dim row per line.
+    let row = summary_row(&app);
+    open(&mut app, &row);
+    assert_eq!(
+        trimmed(&app),
+        [
+            format!("⟲ {SESSION} · nothing restored · ▸ summary"),
+            "first".to_owned(),
+            "second".to_owned(),
+        ]
+    );
+    // The same action closes it again.
+    let row = summary_row(&app);
+    open(&mut app, &row);
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+}
+
+#[test]
+fn a_rewound_session_without_a_summary_has_no_toggle() {
+    let mut app = app();
+    rewound_start(&mut app, None);
+    assert_eq!(trimmed(&app), [format!("⟲ {SESSION} · nothing restored")]);
+    assert!(
+        app.targets()
+            .iter()
+            .all(|(_, target)| !matches!(target, Target::Summary(_))),
+        "no row opens a summary"
+    );
+}
+
+#[test]
+fn an_empty_summary_still_gets_its_toggle() {
+    // A present summary, even an empty one, is the ticket's `Some`: the
+    // distinction from an absent one stays.
+    let mut app = app();
+    rewound_start(&mut app, Some(""));
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+}
+
+#[test]
+fn set_open_and_toggle_find_only_their_own_summary() {
+    let is_open = |aside: &super::Aside| matches!(aside, super::Aside::Rewind { open: true, .. });
+    let mut aside = super::Aside::Rewind {
+        id: 7,
+        line: "⟲ s".to_owned(),
+        summary: "text".to_owned(),
+        open: false,
+    };
+    assert!(aside.set_open(&Target::Summary(7), true));
+    assert!(is_open(&aside));
+    assert!(aside.set_open(&Target::Summary(7), false));
+    assert!(!is_open(&aside));
+    // Another id and another kind of target change nothing.
+    assert!(!aside.set_open(&Target::Summary(8), true));
+    assert!(!aside.set_open(&Target::Orphans(7), true));
+    assert!(!is_open(&aside));
+    assert_eq!(aside.toggle(Target::Summary(8)), None);
+    assert_eq!(aside.toggle(Target::Orphans(7)), None);
+    // Toggling flips it and says where it landed.
+    assert_eq!(aside.toggle(Target::Summary(7)), Some(true));
+    assert_eq!(aside.toggle(Target::Summary(7)), Some(false));
+    // A summary target opens no orphaned-jobs line.
+    let mut orphans = super::Aside::Orphans {
+        id: 7,
+        jobs: Vec::new(),
+        open: false,
+    };
+    assert!(!orphans.set_open(&Target::Summary(7), true));
+    assert_eq!(orphans.toggle(Target::Summary(7)), None);
+}

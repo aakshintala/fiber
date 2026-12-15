@@ -1333,8 +1333,9 @@ impl Pages {
     /// refold: calls key on the call id, groups and thoughts on the
     /// action that made them, copy targets on their reply's ordinal
     /// with the block kept, images on their path, and `Login` as is. A
-    /// target the fold lacks is dropped: notes and orphaned-job lines
-    /// carry no identity the fold can match, so they never carry.
+    /// target the fold lacks is dropped: notes, orphaned-job lines and
+    /// rewind summaries carry no identity the fold can match, so they never
+    /// carry.
     pub(crate) fn same_target(&self, target: Target, fold: &Pages) -> Option<Target> {
         match target {
             Target::Call(id) => self
@@ -1368,7 +1369,7 @@ impl Pages {
                 .map(Target::Image),
             Target::Shell(slot) => self.find_shell(slot, fold).map(Target::Shell),
             Target::Login => Some(Target::Login),
-            Target::Note(_) | Target::Orphans(_) => None,
+            Target::Note(_) | Target::Orphans(_) | Target::Summary(_) => None,
         }
     }
 

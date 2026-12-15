@@ -138,6 +138,15 @@ pub(crate) enum Aside {
         jobs: Vec<(String, String)>,
         open: bool,
     },
+    /// A rewound session's ⟲ line, ending in "▸ summary" that opens the
+    /// summary under it, as a compaction's "▸ note" opens its note
+    /// (`docs/tui.md`, "Rewind").
+    Rewind {
+        id: usize,
+        line: String,
+        summary: String,
+        open: bool,
+    },
 }
 
 impl Aside {
@@ -152,6 +161,9 @@ impl Aside {
                     .iter()
                     .map(|span| span.content.as_ref())
                     .collect(),
+            },
+            Self::Rewind { line, .. } => crate::ext::TurnAside::Line {
+                text: summary_line(line),
             },
             Self::Warning { message } => crate::ext::TurnAside::Warning { message },
             Self::Orphans { jobs, open, .. } => crate::ext::TurnAside::Orphans {
@@ -180,30 +192,49 @@ impl Aside {
                 }
                 out.end_scope();
             }
+            Self::Rewind {
+                id,
+                line,
+                summary,
+                open,
+            } => {
+                out.push((Line::raw(summary_line(line)), Some(Target::Summary(*id))));
+                if out.open_scope(Target::Summary(*id), *open) {
+                    format::opened(summary, "  ", out);
+                }
+                out.end_scope();
+            }
+        }
+    }
+
+    /// The open flag `target` opens, when it is this aside's.
+    fn flag(&mut self, target: &Target) -> Option<&mut bool> {
+        match self {
+            Self::Orphans { id, open, .. } if target == &Target::Orphans(*id) => Some(open),
+            Self::Rewind { id, open, .. } if target == &Target::Summary(*id) => Some(open),
+            Self::Orphans { .. } | Self::Rewind { .. } | Self::Line(_) | Self::Warning { .. } => {
+                None
+            }
         }
     }
 
     /// Sets what `target` opens to `open`; false when it is not this aside's.
     pub(crate) fn set_open(&mut self, target: &Target, open: bool) -> bool {
-        match self {
-            Self::Orphans { id, open: flag, .. } if target == &Target::Orphans(*id) => {
-                *flag = open;
-                true
-            }
-            Self::Orphans { .. } | Self::Line(_) | Self::Warning { .. } => false,
-        }
+        self.flag(target).map(|flag| *flag = open).is_some()
     }
 
     /// Toggles what `target` opens, returning its new state when found.
     pub(crate) fn toggle(&mut self, target: Target) -> Option<bool> {
-        match self {
-            Self::Orphans { id, open, .. } if target == Target::Orphans(*id) => {
-                *open = !*open;
-                Some(*open)
-            }
-            Self::Orphans { .. } | Self::Line(_) | Self::Warning { .. } => None,
-        }
+        self.flag(&target).map(|flag| {
+            *flag = !*flag;
+            *flag
+        })
     }
+}
+
+/// A rewound session's ⟲ line with its summary toggle at the end.
+fn summary_line(line: &str) -> String {
+    format!("{line} · ▸ summary")
 }
 
 impl Turn {
@@ -249,7 +280,10 @@ fn orphans<'a>(
         .chain(in_turns)
         .find_map(|aside| match aside {
             Aside::Orphans { id: has, jobs, .. } if *has == id => Some(jobs),
-            Aside::Orphans { .. } | Aside::Line(_) | Aside::Warning { .. } => None,
+            Aside::Orphans { .. }
+            | Aside::Rewind { .. }
+            | Aside::Line(_)
+            | Aside::Warning { .. } => None,
         })
 }
 
