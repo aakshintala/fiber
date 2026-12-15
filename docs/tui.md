@@ -2169,7 +2169,7 @@ shown by session views.
   not know whether those still run.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
+  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox. At the end-of-log point, the checkbox is off and disabled.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session, says what was not restored and lists only the
   jobs that actually stopped. When none stopped, it omits the `jobs stopped:` segment. A
