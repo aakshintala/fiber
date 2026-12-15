@@ -1676,7 +1676,7 @@ fn recreate_with_an_existing_branch_reuses_its_original_commit() {
                 super::Recreated::Present(_) => panic!("the path is absent"),
             };
 
-            assert_eq!(made.path(), path);
+            assert_eq!(made.path(), registered_path);
             assert_eq!(made.worktree().branch, branch);
             assert_eq!(git(repo.path(), &["rev-parse", branch]), tip);
             assert!(path.join("user.txt").is_file());

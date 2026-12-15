@@ -807,6 +807,7 @@ fn recreate_clears_an_exact_stale_registration_when_the_parent_is_missing() {
                     "fiber/y",
                 ],
             );
+            let path = fs::canonicalize(&path).unwrap();
             fs::remove_dir_all(&parent).unwrap();
             assert!(!parent.exists(), "the registered path's parent is gone");
             let registrations = git(home.path(), &["worktree", "list", "--porcelain"]);
@@ -818,7 +819,7 @@ fn recreate_clears_an_exact_stale_registration_when_the_parent_is_missing() {
             let created = recreate(&home.path().join(".git"), &path, "fiber/y", &direct).unwrap();
 
             assert_eq!(created.branch, "fiber/y");
-            assert_eq!(created.path, fs::canonicalize(&path).unwrap());
+            assert_eq!(created.path, path);
             assert_eq!(git(home.path(), &["rev-parse", "fiber/y"]), sha);
             assert!(path.join("file.txt").is_file());
             assert_eq!(worktree_of(inspect(&path).unwrap()).branch, "fiber/y");
