@@ -315,3 +315,5 @@ crates/loop/prompt/reviewer.md	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-
 crates/loop/tests/fixtures/reviewer_consent/	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/tests/review_jig.rs	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 crates/loop/tests/reviewer_eval.rs	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+scripts/test-install	fiber-6084	grant	2026-12-15T17:23:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
+.github/workflows/release.yml	fiber-6084	grant	2026-12-15T17:23:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6084-install-token	
