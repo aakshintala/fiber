@@ -1,0 +1,43 @@
+name: Loop 6213
+
+# Temporary (#6213): loops the two nightly delete tests on one macOS job,
+# retries off, on a draft pull request only. Removed before the PR is ready.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  loop_6213:
+    name: Loop the nightly delete tests (macOS arm64)
+    if: github.event.pull_request.draft
+    runs-on: macos-26
+    timeout-minutes: 78
+    env:
+      LOOPS: '100'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-line-tables
+          save-if: false
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      - name: Install fish
+        run: brew install fish
+      - name: Loop both tests
+        run: |
+          export FIBER_DEADLINE_BACKTRACE=1
+          cargo build -q -p fakes --examples
+          cargo build -q -p main --examples
+          cargo nextest run --profile stress --no-fail-fast --no-tests=fail \
+            -p hub -p main --stress-count "$LOOPS" \
+            -E 'test(=prune::tests::the_passed_callback_deletes_through_the_hubs_own_delete) | test(/cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row/)'

@@ -917,33 +917,6 @@ jobs:
           echo "== cargo clippy -q --all-targets -- -D warnings"
           cargo clippy -q --all-targets "${package_spec_args[@]}" -- -D warnings
 
-  # Temporary (#6213): loops the two nightly delete tests on one macOS job,
-  # retries off, on a draft pull request only. Removed before the PR is ready.
-  loop_6213:
-    name: Loop the nightly delete tests (macOS arm64)
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft
-    runs-on: macos-26
-    timeout-minutes: 78
-    env:
-      LOOPS: '100'
-    steps:
-      - *checkout-full
-      - *toolchain
-      - *cache-restore
-      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
-        with:
-          tool: cargo-nextest
-      - name: Install fish
-        run: brew install fish
-      - name: Loop both tests
-        run: |
-          export FIBER_DEADLINE_BACKTRACE=1
-          cargo build -q -p fakes --examples
-          cargo build -q -p main --examples
-          cargo nextest run --profile stress --no-fail-fast --no-tests=fail \
-            -p hub -p main --stress-count "$LOOPS" \
-            -E 'test(=prune::tests::the_passed_callback_deletes_through_the_hubs_own_delete) | test(/cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row/)'
-
   # Run scripts/check's platform-specific self-tests with the system Bash
   # on macOS when a pull request changes a script; the push backstop's test
   # job already runs the macOS leg.
