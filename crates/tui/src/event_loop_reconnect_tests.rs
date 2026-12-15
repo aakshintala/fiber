@@ -2,8 +2,8 @@
 //! and for the hub thread ending with the loop (`docs/tui.md`, "A dropped
 //! connection").
 
-use std::collections::VecDeque;
-use std::io::{self, BufReader, Write};
+use std::collections::{BTreeSet, VecDeque};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -79,6 +79,70 @@ fn signalled(rx: &Receiver<()>, what: &str, wait: &Deadline) {
         Ok(()) => {}
         Err(err) => panic!("waited {DEADLINE:?} for {what}: {err}"),
     }
+}
+
+/// The names in an unordered group of hub commands.
+fn command_names(commands: &[serde_json::Value]) -> BTreeSet<&str> {
+    commands
+        .iter()
+        .filter_map(|line| line["command"].as_str())
+        .collect()
+}
+
+/// Reads an unordered command group, answering any MCP progress query en route.
+#[track_caller]
+fn commands_past_mcp_progress(
+    reader: BufReader<UnixStream>,
+    count: usize,
+    what: &str,
+) -> (BufReader<UnixStream>, Vec<serde_json::Value>) {
+    let (reader, commands) = fakes::within(what, Deadline::after(DEADLINE), move || {
+        let mut reader = reader;
+        let mut commands = Vec::with_capacity(count);
+        while commands.len() < count {
+            let mut line = String::new();
+            assert_ne!(
+                reader
+                    .read_line(&mut line)
+                    .unwrap_or_else(|err| panic!("read command: {err}")),
+                0,
+                "command stream ended"
+            );
+            let value = serde_json::from_str::<serde_json::Value>(&line)
+                .unwrap_or_else(|err| panic!("parse command {line:?}: {err}"));
+            if value["command"] == "mcp_servers" {
+                let session = value["session_id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("MCP query has no session: {value}"));
+                let accepted = crate::app::testkit::envelope_with_metadata(
+                    contract::events::EventKind::CommandAccepted,
+                    contract::SessionId(session.to_owned()),
+                    0,
+                    None,
+                    None,
+                    None,
+                    serde_json::json!({
+                        "command_id": value["id"],
+                        "result": {"servers": []},
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                );
+                let mut bytes = serde_json::to_vec(&accepted)
+                    .unwrap_or_else(|err| panic!("serialize MCP progress answer: {err}"));
+                bytes.push(b'\n');
+                reader
+                    .get_mut()
+                    .write_all(&bytes)
+                    .unwrap_or_else(|err| panic!("write MCP progress answer: {err}"));
+            } else {
+                commands.push(value);
+            }
+        }
+        (reader, commands)
+    });
+    (reader, commands)
 }
 
 /// Runs the terminal on `pair`'s pty with `connect` and `clock`: the exit
@@ -196,9 +260,9 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
             .try_clone()
             .unwrap_or_else(|err| panic!("dup: {err}")),
     );
-    let (reader, feed) = command(reader, "the first feed");
-    assert_eq!(feed["command"], "feed");
-    let (reader, _) = command(reader, "the first recent");
+    let (reader, initial) =
+        commands_past_mcp_progress(reader, 2, "the initial feed and recent commands");
+    assert_eq!(command_names(&initial), BTreeSet::from(["feed", "recent"]));
     pair.main
         .write_all(b"hi\r")
         .unwrap_or_else(|err| panic!("write: {err}"));
@@ -229,18 +293,26 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
         .try_clone()
         .unwrap_or_else(|err| panic!("dup: {err}"));
     let reader = BufReader::new(theirs_again);
-    let (reader, subscribe) = command_past_mcp_progress(reader, "the subscribe after reconnecting");
-    assert_eq!(subscribe["command"], "subscribe");
+    let (reader, reconnect) = commands_past_mcp_progress(reader, 5, "the reconnect commands");
+    assert_eq!(
+        command_names(&reconnect),
+        BTreeSet::from(["subscribe", "prompt", "feed", "recent", "sessions"])
+    );
+    // `subscribe` is the first command for this session on the hub connection
+    // (`docs/invocation.md`, "Driver commands"); the others have no promised
+    // relative order (`docs/tui.md`, "A dropped connection").
+    let command_at = |name| {
+        reconnect
+            .iter()
+            .position(|line| line["command"] == name)
+            .unwrap_or_else(|| panic!("{name} is among {reconnect:?}"))
+    };
+    assert!(command_at("subscribe") < command_at("prompt"));
+    let subscribe = &reconnect[command_at("subscribe")];
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(subscribe["args"]["level"], "summary");
-    let (reader, resent) = command_past_mcp_progress(reader, "the resent prompt");
-    assert_eq!(resent, prompt);
-    let (reader, feed) = command_past_mcp_progress(reader, "the reconnect feed");
-    assert_eq!(feed["command"], "feed");
-    let (reader, recent) = command_past_mcp_progress(reader, "the reconnect recent");
-    assert_eq!(recent["command"], "recent");
-    let (reader, sessions) = command_past_mcp_progress(reader, "the reconnect sessions");
-    assert_eq!(sessions["command"], "sessions");
+    let resent = &reconnect[command_at("prompt")];
+    assert_eq!(resent, &prompt);
     writeln!(
         replies,
         "{}",
@@ -272,9 +344,9 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
             .try_clone()
             .unwrap_or_else(|err| panic!("dup: {err}")),
     );
-    let (reader, feed) = command(reader, "the first feed");
-    assert_eq!(feed["command"], "feed");
-    let (reader, _) = command(reader, "the first recent");
+    let (reader, initial) =
+        commands_past_mcp_progress(reader, 2, "the initial feed and recent commands");
+    assert_eq!(command_names(&initial), BTreeSet::from(["feed", "recent"]));
     pair.main
         .write_all(b"hi\r")
         .unwrap_or_else(|err| panic!("write: {err}"));
@@ -325,11 +397,6 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         "the explicit-stop banner",
         &Deadline::after(DEADLINE),
     );
-    assert!(
-        !clock.await_parked(clock.origin() + HALF, fakes::Deadline::after(QUIET),),
-        "an explicit stop gives no automatic retry"
-    );
-    assert!(called.try_recv().is_err(), "no second dial before a prompt");
 
     pair.main
         .write_all(b"\r")
@@ -340,17 +407,25 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         &Deadline::after(DEADLINE),
     );
     let reader = BufReader::new(theirs_again);
-    let (reader, subscribe) = command(reader, "the attached session after the prompt");
-    assert_eq!(subscribe["command"], "subscribe");
+    let (_reader, reconnect) = commands_past_mcp_progress(reader, 5, "the reconnect commands");
+    assert_eq!(
+        command_names(&reconnect),
+        BTreeSet::from(["subscribe", "prompt", "feed", "recent", "sessions"])
+    );
+    // `subscribe` is the first command for this session on the hub connection
+    // (`docs/invocation.md`, "Driver commands"); the other commands have no
+    // promised relative order (`docs/tui.md`, "A dropped connection").
+    let command_at = |name| {
+        reconnect
+            .iter()
+            .position(|line| line["command"] == name)
+            .unwrap_or_else(|| panic!("{name} is among {reconnect:?}"))
+    };
+    assert!(command_at("subscribe") < command_at("prompt"));
+    let subscribe = &reconnect[command_at("subscribe")];
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
-    let (reader, prompt) = command(reader, "the retained prompt after reconnect");
-    assert_eq!(prompt["command"], "prompt");
-    let (reader, feed) = command(reader, "the reconnect feed");
-    assert_eq!(feed["command"], "feed");
-    let (reader, recent) = command(reader, "the reconnect recent");
-    assert_eq!(recent["command"], "recent");
-    let (_reader, sessions) = command(reader, "the reconnect sessions");
-    assert_eq!(sessions["command"], "sessions");
+    let resent = &reconnect[command_at("prompt")];
+    assert_eq!(resent, &prompt);
     // The retained draft is still present after reconnect. Ctrl+C clears it,
     // then quits without a close question because the session exited.
     pair.main
@@ -360,6 +435,40 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         Ok(code) => assert_eq!(code, 0),
         Err(err) => panic!("waited {DEADLINE:?} for run to return: {err}"),
     }
+}
+
+#[test]
+fn explicit_stop_disconnect_leaves_no_retry_permit() {
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    let retry = Retry::new(&lp.clock);
+    lp.hub.set_retry(Arc::clone(&retry));
+    drop(lp.app.on_line(crate::app::testkit::hello()));
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    drop(
+        lp.app
+            .on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+                "s_aaaaaaaaaaaaaaaa",
+                "fiber_exited",
+                serde_json::json!({
+                    "exit_code": 0,
+                    "usage": contract::shapes::Usage::default(),
+                }),
+            ))),
+    );
+
+    // `handle_inner` returns only after it has handled the disconnect and
+    // made its retry decision; without a worker, any permit stays observable.
+    assert_eq!(
+        lp.handle_inner(Input::Disconnected)
+            .expect("disconnect handling succeeds"),
+        None
+    );
+    assert_eq!(
+        lp.app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(retry.held(), None, "no retry permit or dial was scheduled");
 }
 
 /// A session event written through the hub stream.

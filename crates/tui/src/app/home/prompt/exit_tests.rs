@@ -388,6 +388,7 @@ fn close_all_holds_the_question_until_each_close_is_answered() {
         .filter(|line| line["command"] == "close")
         .map(|line| line["id"].as_str().unwrap_or_default().to_owned())
         .collect();
+    // `docs/tui.md`, "Quit": Close all sends one `close` to each working session.
     assert_eq!(closes.len(), 2);
     assert!(drawn(&app).contains("closing…"), "{}", drawn(&app));
     // While closing, a key or a click does nothing and the question stays.
