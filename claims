@@ -310,3 +310,8 @@ crates/cli/src/login/reviewer.rs:234-238	fiber-6127	plan	2026-12-15T17:19:11Z	ro
 crates/cli/src/login/reviewer_tests.rs:32-32	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 crates/cli/src/login/reviewer_tests.rs:2404-2405	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
 docs/model-routing.md:828-829	fiber-6127	plan	2026-12-15T17:19:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6127-login-unreachable-host	
+docs/permissions.md	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/prompt/reviewer.md	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/fixtures/reviewer_consent/	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/review_jig.rs	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
+crates/loop/tests/reviewer_eval.rs	fiber-6222	grant	2026-12-15T17:20:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
