@@ -122,15 +122,25 @@ fn redacted(provider: &str, owner: &str) -> String {
 }
 
 /// The transport cause when `message` is a `models()` failure that never
-/// reached the host: DNS, a refused or dropped connection. A timeout, a TLS
-/// failure and a host that answered are not.
-// debt: reads ureq's wording behind `host.http: `, because the failure code
-// does not cross the Lua error; carry the code through `Error::Lua` to
-// classify by `connection_failed` instead.
+/// reached the host: DNS, or a refused or unroutable connection. A timeout, a
+/// TLS failure (ureq wraps a rustls failure in an I/O error too) and a host
+/// that answered are not.
+// debt: reads ureq's and the OS's wording behind `host.http: `, because the
+// failure code does not cross the Lua error; when the host.http error carries
+// a code across the Lua boundary, classify by `connection_failed` instead.
 fn unreachable_cause(message: &str) -> Option<&str> {
+    const UNREACHABLE_IO: [&str; 4] = [
+        "failed to lookup address information",
+        "Connection refused",
+        "Network is unreachable",
+        "No route to host",
+    ];
     let (_, cause) = message.split_once(": host.http: ")?;
     match cause.strip_prefix("io: ") {
-        Some(cause) => Some(cause),
+        Some(cause) => UNREACHABLE_IO
+            .iter()
+            .any(|wording| cause.starts_with(wording))
+            .then_some(cause),
         None => matches!(cause, "host not found" | "connection failed").then_some(cause),
     }
 }

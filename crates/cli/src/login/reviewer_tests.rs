@@ -2415,18 +2415,29 @@ fn databricks_at(host: &str) -> Setup {
 
 /// As [`databricks_at`], with no stored key.
 fn databricks_unstored(host: &str) -> Setup {
+    databricks_unstored_over(host, "http")
+}
+
+/// As [`databricks_unstored`], reaching the host over `scheme`: `https` keeps
+/// the shipped TLS scheme, for a host that fails the handshake.
+fn databricks_unstored_over(host: &str, scheme: &str) -> Setup {
     let setup = Setup::new();
     let extension = "github.com/aakshintala/fiber/providers/databricks";
-    let data: Value =
-        serde_json::from_str(&DATABRICKS_DATA.replace("https://{workspace}", "http://{workspace}"))
-            .unwrap();
-    let lua = DATABRICKS_LUA.replace("local SCHEME = \"https://\"", "local SCHEME = \"http://\"");
+    let data: Value = serde_json::from_str(
+        &DATABRICKS_DATA.replace("https://{workspace}", &format!("{scheme}://{{workspace}}")),
+    )
+    .unwrap();
+    let lua = DATABRICKS_LUA.replace(
+        "local SCHEME = \"https://\"",
+        &format!("local SCHEME = \"{scheme}://\""),
+    );
+    let base = format!("{scheme}://{{workspace}}/ai-gateway/anthropic/v1");
     setup.install_at(
         "databricks",
         extension,
         "databricks",
         data,
-        &["http://{workspace}/ai-gateway/anthropic/v1"],
+        &[base.as_str()],
         Some(&lua),
     );
     fs::create_dir_all(setup.home().join("config")).unwrap();
@@ -2503,10 +2514,44 @@ fn login_discovery_of_a_host_that_answers_500_keeps_the_generic_notice() {
 }
 
 #[test]
+fn login_discovery_of_a_host_failing_tls_keeps_the_generic_notice() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let host = origin.addr().to_string();
+    let setup = databricks_unstored_over(&host, "https");
+    setup.store("databricks");
+    let choices = fakes::within(
+        "login discovery against the TLS-alert origin",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || login_discovery(&setup).unwrap(),
+    );
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("`databricks`"),
+        "the generic notice names the provider: {}",
+        choices.notices[0]
+    );
+    assert!(
+        !choices.notices[0].contains("Couldn't reach"),
+        "a host that answered the handshake is not unreachable: {}",
+        choices.notices[0]
+    );
+    assert!(
+        origin.await_alert(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the origin wrote its alert"
+    );
+    origin.finish(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
 fn discovery_outside_a_login_never_claims_a_saved_login() {
     let host = fakes::refused::ADDR.to_string();
     let setup = databricks_at(&host);
     let choices = setup.choices("databricks");
+    assert!(
+        choices.notices.len() == 1 && choices.notices[0].contains("`databricks`"),
+        "the generic unavailable notice is present: {:?}",
+        choices.notices
+    );
     assert!(
         choices
             .notices
@@ -2596,6 +2641,16 @@ fn only_a_failure_before_any_answer_is_unreachable() {
         cause("connection failed").as_deref(),
         Some("connection failed")
     );
+    assert_eq!(
+        cause("io: No route to host (os error 113)").as_deref(),
+        Some("No route to host (os error 113)")
+    );
+    assert_eq!(
+        cause("io: Network is unreachable (os error 101)").as_deref(),
+        Some("Network is unreachable (os error 101)")
+    );
+    assert_eq!(cause("io: received fatal alert: HandshakeFailure"), None);
+    assert_eq!(cause("io: invalid peer certificate: UnknownIssuer"), None);
     assert_eq!(cause("timeout: global"), None);
     assert_eq!(cause("rustls: invalid certificate"), None);
     assert_eq!(cause("connection failed again"), None);
