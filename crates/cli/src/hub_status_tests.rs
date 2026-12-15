@@ -243,9 +243,11 @@ fn a_running_hub_reports_its_version_and_the_other_clients() {
     );
 }
 
+#[cfg(target_os = "linux")]
 const SELECTED_STATUS_OUTPUT_CHILD_MARKER: &str =
     "selected-status-output-child: hub_status_selected invoked";
 
+#[cfg(target_os = "linux")]
 #[allow(
     clippy::print_stderr,
     reason = "child-to-parent test protocol, asserted by the parent"
@@ -254,6 +256,7 @@ fn selected_status_output_child_marker() {
     eprintln!("{SELECTED_STATUS_OUTPUT_CHILD_MARKER}");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "run only by selected_status_returns_one_when_output_fails"]
 fn selected_status_output_failure_child() {
@@ -281,12 +284,13 @@ fn selected_status_returns_zero_when_output_succeeds() {
     assert_eq!(hub_status_selected(&mut connect, false, &*clock), 0);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn selected_status_returns_one_when_output_fails() {
-    let dir = fakes::TempDir::new("cli-hub-status-output");
-    let path = dir.path().join("read-only-stdout");
-    fs::write(&path, b"").unwrap();
-    let readonly_stdout = fs::File::open(path).unwrap();
+    let full_stdout = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
     let test = module_path!().split_once("::").unwrap().1;
     let output = fakes::rerun_prepared(
         &format!("{test}::selected_status_output_failure_child"),
@@ -294,7 +298,7 @@ fn selected_status_returns_one_when_output_fails() {
         Deadline::after(DEADLINE),
         |command| {
             command.arg("--ignored");
-            command.stdout(readonly_stdout);
+            command.stdout(full_stdout);
         },
     );
 
@@ -304,6 +308,10 @@ fn selected_status_returns_one_when_output_fails() {
             .lines()
             .any(|line| line == SELECTED_STATUS_OUTPUT_CHILD_MARKER),
         "the child did not run hub_status_selected; stderr was: {stderr}"
+    );
+    assert!(
+        stderr.contains("standard output: No space left on device"),
+        "stderr did not name the ENOSPC output failure: {stderr}"
     );
     assert_eq!(
         output.status.code(),
