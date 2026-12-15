@@ -629,6 +629,7 @@ fn bedrock_server(setup: &Setup, responses: Vec<Response>) -> (ProviderServer, S
         "https://bedrock-runtime.{region}.amazonaws.com",
         "http://{region}",
     );
+    support::package::add_bedrock_ministral(&to, "http://{region}");
     let installed = support::run_to_exit(
         setup.deadline,
         "fiber extension install",
@@ -744,7 +745,7 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
         &[
             "ask",
             "--model",
-            "bedrock/mistral.mistral-large-3-675b-instruct",
+            "bedrock/mistral.ministral-3-8b-instruct",
             "call it",
         ],
         &env,
