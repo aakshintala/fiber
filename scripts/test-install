@@ -32,31 +32,13 @@ cat >"$tmp/list.json" <<'EOF'
 ]
 EOF
 
-# One line per call, its arguments joined by spaces, in $SHIM_LOG; a call
-# with `-H @-` also appends its stdin to $SHIM_LOG.stdin. The list URL
-# (api.github.com or the fixture's releases.json) is answered from $SHIM_LIST
-# and every other URL fails as a download error.
-cat >"$tmp/bin/curl" <<'EOF'
-#!/bin/sh
-echo "$*" >>"$SHIM_LOG"
-prev=
-for arg in "$@"; do
-  if [ "$prev" = -H ] && [ "$arg" = @- ]; then
-    cat >>"$SHIM_LOG.stdin"
-  fi
-  prev=$arg
-done
-for arg in "$@"; do
-  case $arg in
-    https://api.github.com/*/releases\?* | */releases.json)
-      cat "$SHIM_LIST" 2>/dev/null || exit 22
-      exit 0
-      ;;
-  esac
-done
-exit 22
-EOF
-chmod 755 "$tmp/bin/curl"
+# The shim is the checked-in scripts/test-install-curl, symlinked as `curl`
+# (`docs/testing.md`, "Waits and timeouts": a test does not execute a file it
+# wrote in the same run). One line per call, its arguments joined by spaces, in
+# $SHIM_LOG; a call with `-H @-` also appends its stdin to $SHIM_LOG.stdin. The
+# list URL (api.github.com or the fixture's releases.json) is answered from
+# $SHIM_LIST and every other URL fails as a download error.
+ln -s "$PWD/scripts/test-install-curl" "$tmp/bin/curl"
 
 # Runs install.sh with the shim and prints nothing; the calls land in
 # $tmp/calls and $tmp/calls.stdin. $1 is the token value, '-' for the variable unset; the rest are
