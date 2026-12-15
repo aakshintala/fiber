@@ -92,6 +92,65 @@ impl Setup {
 }
 
 #[test]
+fn get_of_an_empty_hub_list_reports_an_empty_map() {
+    let setup = Setup::new();
+
+    let (result, out, err) = setup.get("hubs");
+
+    result.unwrap();
+    assert_eq!(err, "");
+    let value = out.lines().next().unwrap_or_default();
+    let value = value.split_once(" from ").map_or(value, |(value, _)| value);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(value).unwrap(),
+        json!({})
+    );
+}
+
+#[test]
+fn setting_hub_port_to_null_unsets_it() {
+    let setup = Setup::new();
+    setup.set(Layer::Global, "hub.port", "4040").unwrap();
+
+    setup.set(Layer::Global, "hub.port", "null").unwrap();
+
+    assert_eq!(config::get_global(&setup.home(), "hub.port").unwrap(), None);
+}
+
+#[test]
+fn setting_a_default_hub_requires_a_declared_name() {
+    let setup = Setup::new();
+    let (_, project) = crate::project_of(&setup.home(), &setup.workspace()).unwrap();
+    assert!(
+        config::insert_entry(
+            &setup.home(),
+            &setup.workspace(),
+            &project,
+            Layer::Global,
+            "hubs",
+            "box",
+            json!({"address": "unix:/tmp/hub"}),
+        )
+        .unwrap()
+    );
+
+    let error = setup
+        .set(Layer::Global, "hub.default", "\"missing\"")
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Usage);
+    assert_eq!(
+        config::get_global(&setup.home(), "hub.default").unwrap(),
+        None
+    );
+
+    setup.set(Layer::Global, "hub.default", "\"box\"").unwrap();
+    assert_eq!(
+        config::get_global(&setup.home(), "hub.default").unwrap(),
+        Some(json!("box"))
+    );
+}
+
+#[test]
 fn set_refuses_repository_when_workspace_fiber_is_fiber_home_before_extension_lookup() {
     let setup = Setup::new();
     let home = setup.workspace().join(".fiber");

@@ -1095,7 +1095,7 @@ The hub:
   hub remove <name>                    Remove a hub from this client's list
   hub install [--port <port>]          Register the hub as a login service
   hub uninstall                        Remove the hub's login service; running sessions carry on
-  hub status [--json]                  Print the hub's state: running, version, port, clients, devices, installed
+  hub status [--hub <name>] [--json]   Report the local or selected hub's status
   hub refresh                          Rebuild the hub's environment for the sessions it starts from now on
   hub pair <device> [--address <url>]  Print a pairing code for a device of that name
   hub token list                       List paired devices: name, when paired, last connection

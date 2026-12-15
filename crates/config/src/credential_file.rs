@@ -23,6 +23,7 @@ const LOCK_MODE: u32 = 0o600;
 #[derive(Debug, Clone)]
 pub struct CredentialFile {
     path: PathBuf,
+    lock_path: PathBuf,
 }
 
 impl CredentialFile {
@@ -33,9 +34,13 @@ impl CredentialFile {
     /// symbolic link, which a tool call or a repository could plant to
     /// redirect secrets, are refused.
     pub fn new(home: &Path, provider: &str, label: &str) -> Result<Self, ConfigError> {
-        Ok(Self {
-            path: credential_path(home, provider, label)?,
-        })
+        let path = credential_path(home, provider, label)?;
+        let lock_path = if provider == "hubs" {
+            home.join("locks").join("hub-list").join(label)
+        } else {
+            path.clone()
+        };
+        Ok(Self { path, lock_path })
     }
 
     /// Reads a whole file without locking or creating directories. Symbolic
@@ -49,10 +54,13 @@ impl CredentialFile {
     }
 
     /// Takes the lock without waiting. `None` when another holder has it.
-    /// Creates `credentials/` and the provider's directory mode 0700.
+    /// Checks both the credential and lock directories for symbolic links;
+    /// the lock's parent is created mode 0700 when absent. Hub-list locks
+    /// persist under `locks/hub-list/`, separate from device tokens.
     pub fn try_lock(&self) -> Result<Option<CredentialLock>, ConfigError> {
         check_directories(&self.path)?;
-        let file = open_lock(&self.path, LOCK_MODE)?;
+        check_directories(&self.lock_path)?;
+        let file = open_lock(&self.lock_path, LOCK_MODE)?;
         match file.try_lock() {
             Ok(()) => Ok(Some(CredentialLock {
                 _lock: file,
@@ -60,7 +68,7 @@ impl CredentialFile {
             })),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(source)) => Err(ConfigError::Io {
-                file: self.path.clone(),
+                file: self.lock_path.clone(),
                 source,
             }),
         }

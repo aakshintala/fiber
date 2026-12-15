@@ -41,7 +41,7 @@ impl DeviceName {
         if name.is_empty()
             || name.len() > NAME_MAX
             || name.starts_with('.')
-            || name == "local"
+            || name.eq_ignore_ascii_case("local")
             || !name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')

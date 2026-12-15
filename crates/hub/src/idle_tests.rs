@@ -27,6 +27,7 @@ use super::*;
 use crate::connection::Hub;
 use crate::fake::FakeStarter;
 use crate::listen::Held;
+use crate::testkit::DEADLINE;
 use fakes::Deadline;
 
 /// Thirty idle minutes, the documented default.
@@ -765,6 +766,50 @@ fn a_signal_stops_the_hub_with_its_code() {
 }
 
 #[test]
+fn a_signal_stops_the_hub_while_running_sessions_continue() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let (hub, got, done) =
+        serve_with_hub_and_starter(&temp, IDLE, Arc::clone(&clock), starter.clone());
+    await_idle_park(&clock, clock.origin(), "at start");
+
+    let workspace = temp.dir.join("w");
+    fs::create_dir_all(&workspace).unwrap();
+    let mut asker = connect(&temp);
+    asker.send(&json!({
+        "id": "c_start",
+        "command": "start",
+        "args": {"workspace": workspace},
+    }));
+    let started = asker.next("the start").expect("the hub starts a session");
+    let sid =
+        contract::SessionId::parse(started["payload"]["result"]["session_id"].as_str().unwrap())
+            .expect("the hub returns a canonical session ID");
+    assert!(temp.dir.join("run").join(sid.as_str()).exists());
+
+    got.store(signal_hook::consts::SIGTERM, Ordering::SeqCst);
+    hub.waker().wake();
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("the hub stops"),
+        143
+    );
+
+    assert!(!temp.socket().exists());
+    assert!(temp.dir.join("run").join(sid.as_str()).exists());
+    assert!(
+        starter.kills().is_empty(),
+        "stopping the hub keeps sessions"
+    );
+    assert!(
+        starter.stop(&sid, DEADLINE),
+        "the fake session stops for cleanup"
+    );
+}
+
+#[test]
 fn a_signal_aborts_a_sessions_stop_with_a_partial_answer() {
     // One strict session answers `subscribe` and `close`, then holds
     // its socket open: the stop's fan-out parks with it unconfirmed.
@@ -1222,6 +1267,38 @@ fn an_installed_hub_never_exits_for_idleness_and_stops_on_sigterm() {
     );
     assert!(!temp.socket().exists());
     assert!(temp.log().contains("The hub stopped: signal."));
+}
+
+#[test]
+fn a_second_on_demand_serve_exits_successfully_when_the_lock_has_an_owner() {
+    let temp = Temp::new();
+    let first_clock = fakes::clock::FakeClock::new();
+    let first_origin = first_clock.origin();
+    let (first_done, first_id) = serve_in(&temp, IDLE, Arc::clone(&first_clock));
+    await_idle_park(&first_clock, first_origin, "the first hub owns the lock");
+
+    let second_clock = fakes::clock::FakeClock::new();
+    let (second_done, _) = serve_in(&temp, IDLE, second_clock);
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&second_done)
+            .expect("the second on-demand serve returns"),
+        0
+    );
+    assert!(temp.socket().exists(), "the first hub keeps its socket");
+
+    first_clock.advance_when_parked(
+        Some(first_origin + IDLE),
+        Some(first_id),
+        IDLE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&first_done)
+            .expect("the first hub exits when idle"),
+        0
+    );
 }
 
 #[test]

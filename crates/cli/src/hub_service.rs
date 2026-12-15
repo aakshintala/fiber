@@ -524,6 +524,7 @@ pub(crate) fn uninstall(
             }
         }
     };
+    config::replace_global(&service.home, "hub.port", None)?;
     write_line(
         out,
         if removed {
