@@ -35,8 +35,9 @@ use fakes::clock::FakeClock;
 use serde_json::{Value, json};
 
 use super::{
-    Diagnostic, STATUS_WITHIN, Status, diagnose, diagnose_with, installed, probe, probe_selected,
-    probe_with, render_json, render_selected_json, render_selected_text, render_text,
+    Diagnostic, STATUS_WITHIN, Status, diagnose, diagnose_with, hub_status_selected, installed,
+    probe, probe_selected, probe_with, render_json, render_selected_json, render_selected_text,
+    render_text,
 };
 use crate::CliError;
 use crate::hub_unit::{Manager, name};
@@ -239,6 +240,61 @@ fn a_running_hub_reports_its_version_and_the_other_clients() {
     assert_eq!(
         request,
         json!({"id": "c_status", "command": "status", "args": {}})
+    );
+}
+
+const SELECTED_STATUS_OUTPUT_CHILD: &str = "FIBER_CLI_HUB_STATUS_OUTPUT_CHILD";
+
+#[test]
+fn selected_status_returns_zero_when_output_succeeds() {
+    let mut connect = || {
+        Err(doors::Error::Local(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "socket absent",
+        )))
+    };
+
+    let clock = FakeClock::new();
+    assert_eq!(hub_status_selected(&mut connect, false, &*clock), 0);
+}
+
+#[test]
+fn selected_status_returns_one_when_output_fails() {
+    if std::env::var_os(SELECTED_STATUS_OUTPUT_CHILD).is_some() {
+        let code = std::thread::spawn(|| {
+            let mut connect = || {
+                Err(doors::Error::Local(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "socket absent",
+                )))
+            };
+            let clock = FakeClock::new();
+            hub_status_selected(&mut connect, false, &*clock)
+        })
+        .join()
+        .unwrap();
+        std::process::exit(code);
+    }
+
+    let dir = fakes::TempDir::new("cli-hub-status-output");
+    let path = dir.path().join("read-only-stdout");
+    fs::write(&path, b"").unwrap();
+    let readonly_stdout = fs::File::open(path).unwrap();
+    let test = module_path!().split_once("::").unwrap().1;
+    let output = fakes::rerun_prepared(
+        &format!("{test}::selected_status_returns_one_when_output_fails"),
+        &[(SELECTED_STATUS_OUTPUT_CHILD, "1")],
+        Deadline::after(DEADLINE),
+        |command| {
+            command.stdout(readonly_stdout);
+        },
+    );
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "the child stderr was: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
 }
 
