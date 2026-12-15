@@ -462,3 +462,6 @@ crates/loop/src/reviewer_tests.rs	fiber-6232	plan	2026-12-15T13:46:56Z	roundhous
 crates/loop/src/reviewer/request_tests.rs	fiber-6232	plan	2026-12-15T13:46:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 crates/loop/prompt/reviewer.md	fiber-6232	plan	2026-12-15T13:46:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
 crates/loop/src/prompt_tests.rs	fiber-6232	plan	2026-12-15T13:46:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/loop/tests/fixtures/reviewer_consent/	fiber-6232	grant	2026-12-15T13:51:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+crates/main/tests/extension_host/review_sweep.rs	fiber-6232	grant	2026-12-15T13:51:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
+docs/testing/fakes.md	fiber-6232	grant	2026-12-15T13:51:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/reviewer/6232-background-wait-false-block	
