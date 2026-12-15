@@ -55,6 +55,21 @@ pub fn split_recommended<T>(
 /// could not read, or must not read, has no entry.
 pub type Media = BTreeMap<String, Arc<str>>;
 
+/// What a route does with a request's declared tool and `tool_choice`
+/// (`docs/configuration.md`, "A provider's data", the `tool_choice` flag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolChoiceSupport {
+    /// The route ignores a declared tool, so a caller that needs the tool's
+    /// answer reads text instead.
+    Ignored,
+    /// The route takes `auto` and nothing else: the tool is offered.
+    AutoOnly,
+    /// The route takes `auto` and `none`.
+    AutoOrNone,
+    /// The route also takes a choice that names the tool.
+    Forced,
+}
+
 /// One model, reached through its protocol. A provider extension's model
 /// becomes one of these.
 pub trait Provider: Send + Sync {
@@ -77,6 +92,13 @@ pub trait Provider: Send + Sync {
     /// "Deferral is a property of the model").
     fn defers(&self) -> bool {
         false
+    }
+
+    /// What this route takes as `tool_choice` at `thinking`, the level the
+    /// request will carry. A provider that does not say ignores declared
+    /// tools.
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        ToolChoiceSupport::Ignored
     }
 
     /// Whether `request`, resent with its output capped at one token,
@@ -127,8 +149,9 @@ pub struct ModelRequest {
     /// "Thinking").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<ThinkingLevel>,
-    /// The tool choice, as `preamble_built` records it. It does not change
-    /// during a session (`docs/prompt-cache.md`, "Tools").
+    /// The tool choice. The session's choice, as `preamble_built` records it,
+    /// does not change during a session (`docs/prompt-cache.md`, "Tools"); a
+    /// reviewer request sets its own.
     pub tool_choice: String,
     /// The cache lifetime, sent only where the protocol offers a choice
     /// (`docs/prompt-cache.md`, "Cache lifetime").

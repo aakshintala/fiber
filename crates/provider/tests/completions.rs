@@ -25,6 +25,7 @@ use std::sync::LazyLock;
 use contract::events::{
     CacheLifetime, CallStatus, ReasoningCompleted, TextCompleted, TextDelta, ToolCallRequested,
 };
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, Input, InputSize, ModelCall, ModelRequest, Provider, Reply,
     ReplyAction, ToolDefinition,
@@ -1202,6 +1203,7 @@ fn compat_flags_are_read_from_the_models_data_and_unset_when_absent() {
             vertex_raw_predict: false,
             cache_point: false,
             reasoning_field: None,
+            tool_choice: None,
         }
     );
     assert_eq!(
@@ -2838,4 +2840,17 @@ fn non_object_arguments_are_sent_as_the_model_sent_them() {
         sent_arguments(json!({"city": "Paris"})),
         "{\"city\":\"Paris\"}"
     );
+}
+
+/// What `Completions` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    harness::reported_support(Completions::new, endpoint, declared, thinking)
+}
+
+#[test]
+fn tool_choice_support_is_the_declared_value_at_every_thinking_level() {
+    harness::assert_support_is_the_declared_value(support);
 }

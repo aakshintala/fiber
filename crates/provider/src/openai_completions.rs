@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::io::BufRead;
 
-use contract::ProviderCallId;
 use contract::diag::PrefixHashes;
 #[cfg(any(test, debug_assertions))]
 use contract::events::CacheLifetime;
@@ -17,9 +16,10 @@ use contract::events::{
 };
 use contract::provider::{
     CallUsage, Delta, Finish, HostedCall, InputSize, ModelCall, ModelRequest, Provider, Reply,
-    ReplyAction, ToolDefinition,
+    ReplyAction, ToolChoiceSupport, ToolDefinition,
 };
 use contract::shapes::Tokens;
+use contract::{ProviderCallId, ThinkingLevel};
 use serde_json::{Map, Value, json};
 
 pub use crate::call::Call;
@@ -113,6 +113,10 @@ impl Provider for Completions {
 
     fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         crate::openai_completions_tools::wire_tools(&self.endpoint, tools)
+    }
+
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.endpoint.compat.tool_choice_support()
     }
 }
 

@@ -1747,6 +1747,7 @@ fn a_confined_push_reaches_the_reviewer_and_a_block_never_spawns_it() {
     ])
     .unwrap();
     setup.provider(&server);
+    setup.reviewer_in_prose();
     support::write_json(
         &setup.home().join("config.json"),
         &json!({

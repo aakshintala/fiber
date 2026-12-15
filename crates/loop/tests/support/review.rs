@@ -427,6 +427,10 @@ impl ModelCall for Call {
     fn cancel(&self) {}
 }
 
+/// The seam keeps the default `tool_choice_support`, `Ignored`: it wraps no
+/// provider, and its scripted answers (`stage_answer`) are prose, so the
+/// reviewer must ask and read prose for them to parse. The replay captures
+/// the stage inputs, which the route's tool channel does not change.
 impl Provider for Seam {
     fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
         let selecting = *self

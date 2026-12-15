@@ -1640,6 +1640,39 @@ impl Session {
         )
     }
 
+    /// As [`Session::reviewer`], on a route that reports `by(thinking)` as
+    /// the `tool_choice` it takes at the level a stage asks at, so the
+    /// reviewer declares the `verdict` tool and reads its replies as calls
+    /// (`docs/permissions.md`, "How it runs"). The reviewer's model declares
+    /// no thinking levels, so both stages ask at `None`.
+    pub(crate) fn reviewer_tool_choice(
+        &mut self,
+        script: Vec<Scripted>,
+        by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
+    ) -> Arc<ScriptedProvider> {
+        self.reviewer_tool_choice_thinking(script, by, Vec::new())
+    }
+
+    /// As [`Session::reviewer_tool_choice`], with the reviewer's model
+    /// declaring `thinking_levels`, so the two stages ask at different levels.
+    pub(crate) fn reviewer_tool_choice_thinking(
+        &mut self,
+        script: Vec<Scripted>,
+        by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
+        thinking_levels: Vec<contract::ThinkingLevel>,
+    ) -> Arc<ScriptedProvider> {
+        let provider = Arc::new(ScriptedProvider::new(script).with_tool_choice_support(by));
+        self.install_reviewer(
+            provider.clone(),
+            BlockLimits::default(),
+            None,
+            CacheLifetime::OneHour,
+            fakes::CONTEXT_WINDOW,
+            thinking_levels,
+        );
+        provider
+    }
+
     fn reviewer_with(
         &mut self,
         script: Vec<Scripted>,
@@ -1650,9 +1683,30 @@ impl Session {
         thinking_levels: Vec<contract::ThinkingLevel>,
     ) -> Arc<ScriptedProvider> {
         let provider = Arc::new(ScriptedProvider::new(script));
+        self.install_reviewer(
+            provider.clone(),
+            limits,
+            cost,
+            cache_lifetime,
+            context_window,
+            thinking_levels,
+        );
+        provider
+    }
+
+    /// Wires `provider` as the reviewer, before the loop is first used.
+    fn install_reviewer(
+        &mut self,
+        provider: Arc<ScriptedProvider>,
+        limits: BlockLimits,
+        cost: Option<contract::provider::Cost>,
+        cache_lifetime: CacheLifetime,
+        context_window: u64,
+        thinking_levels: Vec<contract::ThinkingLevel>,
+    ) {
         let looped = self.looped.take().unwrap().reviewer(
             Ok(Reviewer {
-                provider: provider.clone(),
+                provider,
                 model: Model {
                     reference: REVIEWER_MODEL.into(),
                     cost,
@@ -1665,7 +1719,6 @@ impl Session {
             limits,
         );
         self.looped = Some(looped);
-        provider
     }
 
     /// Sends a person's answer to a pending approval.

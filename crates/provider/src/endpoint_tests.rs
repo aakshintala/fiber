@@ -1,5 +1,7 @@
 use serde_json::json;
 
+use contract::provider::ToolChoiceSupport;
+
 use super::{Compat, Endpoint, ReasoningField};
 
 fn endpoint(max_output_tokens: Option<u64>) -> Endpoint {
@@ -116,4 +118,53 @@ fn the_converse_flags_are_read_from_data_and_unset_when_absent_or_unknown() {
             "{data}"
         );
     }
+}
+
+fn declared_tool_choice(value: serde_json::Value) -> Compat {
+    let data = json!({"tool_choice": value});
+    Compat::from_data(data.as_object().unwrap())
+}
+
+#[test]
+fn tool_choice_is_read_from_data_as_one_of_four_values() {
+    for (word, support) in [
+        ("ignored", ToolChoiceSupport::Ignored),
+        ("auto", ToolChoiceSupport::AutoOnly),
+        ("none", ToolChoiceSupport::AutoOrNone),
+        ("forced", ToolChoiceSupport::Forced),
+    ] {
+        let compat = declared_tool_choice(json!(word));
+        assert_eq!(compat.tool_choice, Some(support), "{word}");
+        assert_eq!(compat.tool_choice_support(), support, "{word}");
+    }
+}
+
+#[test]
+fn tool_choice_is_no_declaration_when_absent_unknown_or_the_wrong_type() {
+    assert_eq!(Compat::from_data(&serde_json::Map::new()).tool_choice, None);
+    for value in [
+        json!("yes"),
+        json!("Forced"),
+        json!(""),
+        json!(1),
+        json!(true),
+    ] {
+        assert_eq!(
+            declared_tool_choice(value.clone()).tool_choice,
+            None,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn tool_choice_support_with_no_declaration_is_auto_only() {
+    assert_eq!(
+        Compat::default().tool_choice_support(),
+        ToolChoiceSupport::AutoOnly
+    );
+    assert_eq!(
+        declared_tool_choice(json!("yes")).tool_choice_support(),
+        ToolChoiceSupport::AutoOnly
+    );
 }

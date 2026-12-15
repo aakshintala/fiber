@@ -14,12 +14,12 @@
 
 use std::collections::BTreeMap;
 
-use contract::ActionId;
 use contract::diag::PrefixHashes;
 use contract::events::CacheLifetime;
 use contract::provider::{
-    Input, Media, ModelCall, ModelRequest, Provider, TOOL_SEARCH, ToolDefinition,
+    Input, Media, ModelCall, ModelRequest, Provider, TOOL_SEARCH, ToolChoiceSupport, ToolDefinition,
 };
+use contract::{ActionId, ThinkingLevel};
 use serde_json::{Map, Value, json};
 
 #[cfg(any(test, debug_assertions))]
@@ -177,6 +177,19 @@ impl Provider for Messages {
 
     fn defers(&self) -> bool {
         self.deferred_tools
+    }
+
+    /// A forced choice is refused while thinking is on, so a model declared
+    /// `forced` takes `none` then (`docs/model-routing.md`, "Anthropic
+    /// messages wire facts"). `Off` is no thinking.
+    fn tool_choice_support(&self, thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        let declared = self.endpoint.compat.tool_choice_support();
+        let thinking_on = thinking.is_some_and(|level| level != ThinkingLevel::Off);
+        if declared == ToolChoiceSupport::Forced && thinking_on {
+            ToolChoiceSupport::AutoOrNone
+        } else {
+            declared
+        }
     }
 
     fn warms(&self, request: &ModelRequest) -> bool {
