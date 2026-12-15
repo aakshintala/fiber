@@ -427,3 +427,5 @@ crates/tui/src/window.rs:757-758	fiber-6116	plan	2026-12-15T19:42:04Z	roundhouse
 crates/tui/src/window.rs:759-760	fiber-6116	plan	2026-12-15T19:42:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:840-841	fiber-6116	plan	2026-12-15T19:42:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
 crates/tui/src/window.rs:2566-2567	fiber-6116	plan	2026-12-15T19:42:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-quit-overlay-count	
+crates/tui/src/settings_view_tests.rs	fiber-6236	grant	2026-12-15T19:56:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
+crates/loop/tests/reviewer.rs	fiber-6236	grant	2026-12-15T19:56:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/chore/6236-trim-limit-tests	
