@@ -419,3 +419,7 @@ docs/tui.md:1414-1414	fiber-6220	plan	2026-12-15T18:33:33Z	roundhouse-1:/srv/lan
 docs/tui.md:1419-1419	fiber-6220	plan	2026-12-15T18:33:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
 docs/tui.md:1435-1435	fiber-6220	plan	2026-12-15T18:33:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
 docs/tui.md:1539-1540	fiber-6220	plan	2026-12-15T18:33:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6220-settings-arrows-tabs	
+docs/workflow.md	fiber-6242	grant	2026-12-15T18:37:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
+docs/releasing.md	fiber-6242	grant	2026-12-15T18:37:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
+docs/ci.md	fiber-6242	grant	2026-12-15T18:37:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
+docs/agents/	fiber-6242	grant	2026-12-15T18:37:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6242-no-nightly-pause	
