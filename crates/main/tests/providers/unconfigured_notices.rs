@@ -62,7 +62,9 @@ fn ask(setup: &Setup, args: &[&str]) -> std::process::Output {
 }
 
 /// The one line stdout holds when the process failed before any session, as
-/// its `fiber_exited` error: the code and the message.
+/// its `fiber_exited` error: the code and the message. The count is
+/// `docs/errors.md`, "Before a session exists": "`fiber ask` still prints one
+/// `fiber_exited` line on stdout".
 fn pre_session_error(output: &std::process::Output) -> (String, String) {
     let stdout = String::from_utf8(output.stdout.clone()).unwrap();
     let lines: Vec<&str> = stdout.lines().collect();
