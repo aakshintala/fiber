@@ -957,7 +957,7 @@ fn refusals_leave_the_session_running_and_its_log_unchanged() {
 }
 
 #[test]
-fn a_rewind_through_the_hub_resumes_an_exited_session() {
+fn a_rewind_through_the_hub_is_rejected_after_an_explicit_close() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
@@ -973,24 +973,20 @@ fn a_rewind_through_the_hub_resumes_an_exited_session() {
         "the closed session unlinked its socket"
     );
 
-    // No process holds the session: the hub resumes it, and it rewinds.
+    // A rewind does not resume a session closed explicitly through the hub.
     client.send(&rewind("c3_rw", &old, json!({})));
-    let ack = until_ack(client, "the rewind acknowledgement", "c3_rw");
-    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    until(client, "the new session's start", |line| {
-        line["session_id"] == next && line["kind"] == "session_started"
-    });
-    until(client, "the new session's fiber_started", |line| {
-        line["session_id"] == next && line["kind"] == "fiber_started"
-    });
-    let new_log = session_log(&setup, &next);
-    assert_eq!(new_log[0]["kind"], "session_started");
-    assert_eq!(new_log[0]["payload"]["forked_from"]["session_id"], old);
+    let rejected = until_rejected(client, "the closed-session rewind", "c3_rw");
+    assert_eq!(rejected["payload"]["code"], "closing", "{rejected}");
+    let old_log = session_log(&setup, &old);
+    assert_eq!(
+        old_log
+            .iter()
+            .filter(|line| line["kind"] == "fiber_started")
+            .count(),
+        1,
+        "the rejected rewind starts no additional process: {old_log:?}"
+    );
 
-    hubbed.close("c3_close_next", &next, None);
     hubbed.finish();
 }
 

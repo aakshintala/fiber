@@ -318,6 +318,7 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
             && grid.contents.contains("interrupted")
     });
     assert!(
+        // settled: `stopped` is the grid returned by the wait above.
         stopped.contents.contains("second"),
         "the active prompt remains visible"
     );
@@ -341,6 +342,7 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
             && !grid.contents.contains(STOPPED)
     });
     assert!(
+        // settled: `resumed` is the grid returned by the wait above.
         resumed.contents.contains("second"),
         "the prior turn remains in the conversation"
     );
