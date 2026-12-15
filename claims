@@ -580,3 +580,5 @@ crates/tui/src/model_picker_view_tests.rs	fiber-6136	plan	2026-12-15T07:22:12Z	r
 docs/model-routing.md	fiber-6136	plan	2026-12-15T07:22:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 docs/configuration.md	fiber-6136	plan	2026-12-15T07:22:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
 docs/user/install.md	fiber-6136	plan	2026-12-15T07:22:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/providers/6136-recommended-models	
+crates/tui/src/home_view_tests.rs	fiber-6115	grant	2026-12-15T07:24:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
+crates/tui/src/view/home.rs	fiber-6115	grant	2026-12-15T07:24:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6115-home-logo	
