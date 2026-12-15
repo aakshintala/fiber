@@ -500,3 +500,4 @@ crates/worktree/src/create_tests.rs:752-752	fiber-6121	plan	2026-12-15T00:18:07Z
 crates/worktree/src/create_tests.rs:764-765	fiber-6121	plan	2026-12-15T00:18:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
 crates/worktree/src/create_tests.rs:772-773	fiber-6121	plan	2026-12-15T00:18:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
 crates/worktree/src/create_tests.rs:779-780	fiber-6121	plan	2026-12-15T00:18:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6121-macos-canonical-paths	
+crates/tui/src/app/snapshots/tui__app__rewind__tests__rewind_opened_80x24.snap	fiber-6182	plan	2026-12-15T00:32:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6182-rewind-killed-fork-child	
