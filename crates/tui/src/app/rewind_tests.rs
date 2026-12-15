@@ -4306,6 +4306,76 @@ fn qa_view(
     (app, child)
 }
 
+/// Opens the mounted view with a later turn beginning after a process-only gap.
+fn qa_view_with_later_start(
+    clock: &Arc<fakes::clock::FakeClock>,
+) -> (crate::app::App, Vec<Envelope>) {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    assert_eq!(request[0]["session_id"], QA_CHILD);
+    let mut child = qa_child_history(true);
+    child.push(history_line(
+        QA_CHILD,
+        "fiber_started",
+        30,
+        None,
+        None,
+        json!({"version": "test", "resumed": true}),
+    ));
+    child.push(history_line(
+        QA_CHILD,
+        "turn_started",
+        31,
+        Some("t_child_later"),
+        None,
+        message_input("after process restart"),
+    ));
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child.clone());
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(next["args"], json!({"session_id": QA_PARENT, "to_seq": 23}));
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], qa_parent_history()).is_empty());
+    (app, child)
+}
+
+#[test]
+fn mounted_rewind_keeps_later_turn_start_after_process_gap() {
+    let clock = fakes::clock::FakeClock::new();
+    let (mut app, child) = qa_view_with_later_start(&clock);
+    let kinds: Vec<_> = child.iter().map(|line| line.kind.name()).collect();
+    let gap = kinds
+        .windows(4)
+        .find(|window| {
+            *window
+                == [
+                    "turn_completed",
+                    "fiber_exited",
+                    "fiber_started",
+                    "turn_started",
+                ]
+        })
+        .expect("the later turn follows the process-only gap");
+    assert_eq!(gap[3], "turn_started");
+
+    let later_turn = app.rewind.turn_bounds(3);
+    assert_eq!(
+        later_turn,
+        vec![(QA_CHILD.to_owned(), 30), (QA_CHILD.to_owned(), 31)],
+        "the new turn's selectable start is immediately before turn_started"
+    );
+    let later_row = rows(&app)
+        .iter()
+        .position(|row| row.contains("after process restart"))
+        .expect("the later turn is mounted as a row");
+    goto(&mut app, &clock, later_row);
+    assert_eq!(point(&app), Some((QA_CHILD.to_owned(), 30)));
+    let sent = send_rewind(&mut app, &clock);
+    assert_eq!(sent[0]["session_id"], QA_CHILD);
+    assert_eq!(sent[0]["args"], json!({"seq": 30, "summarise": false}));
+}
+
 #[test]
 fn continued_fork_child_offers_only_accepted_boundaries() {
     let clock = fakes::clock::FakeClock::new();
