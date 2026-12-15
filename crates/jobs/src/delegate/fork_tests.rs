@@ -489,6 +489,15 @@ fn the_schema_names_only_description_prompt_isolation_and_timeout_ms() {
             "type": "string", "enum": ["none", "worktree"]
         })
     );
+    assert_eq!(
+        properties["timeout_ms"]["description"],
+        "Stops the fork after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline or the task has a hard time limit: a fork can run for over an hour, and `jobs` checks or stops it. Optional, with no default."
+    );
+    assert!(
+        definition.description.ends_with(
+            "there is no default. Omit it unless the person asked for a deadline or the task has a hard time limit: a fork can run for over an hour, and `jobs` checks or stops it."
+        )
+    );
     assert_eq!(definition.input_schema["additionalProperties"], false);
     assert!(!properties.contains_key("model"), "a fork takes no model");
     // The optional `timeout_ms` keeps the schema out of the strict
