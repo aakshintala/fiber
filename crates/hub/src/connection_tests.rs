@@ -2191,21 +2191,18 @@ fn rate_unanswered_count_is_scoped_to_its_writer() {
     second.send(&command("c_shared", "status", json!({})));
     let (id, _) = accepted(&second.next("the second writer's status answer"));
     assert_eq!(id, "c_shared");
-    // The socket read can precede response_written recording the answer.
-    assert_eq!(
-        hub.unanswered_count(),
-        1,
-        "the second writer cannot answer the first"
-    );
+    await_true("the second writer cannot answer the first", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 1
+    });
 
     release_tx.send(()).unwrap();
     let (id, _) = accepted(&first.next("the first writer's relayed answer"));
     assert_eq!(id, "c_shared");
-    assert_eq!(
-        hub.unanswered_count(),
-        0,
-        "the first writer's answer clears its slot"
-    );
+    await_true("the first writer's answer clears its slot", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 0
+    });
 
     let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
