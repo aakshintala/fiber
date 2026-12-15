@@ -3851,17 +3851,13 @@ fn slider_bar((minimum, maximum, _step): (f64, f64, f64), shown: &Shown) -> Opti
 /// The slider value after one Enter: up one step, to the next tick from
 /// between ticks, and from the maximum, or above it, to the minimum.
 fn slider_step(value: f64, minimum: f64, maximum: f64, step: f64) -> f64 {
-    if value < minimum || value > maximum {
+    if value < minimum || value >= maximum {
         return minimum;
     }
     let position = (value - minimum) / step;
     let nearest = position.round();
     let distance = (position - nearest).abs();
-    let on_tick = within_slider_tick_tolerance(distance);
-    if on_tick && value == maximum {
-        return minimum;
-    }
-    let tick = if on_tick {
+    let tick = if within_slider_tick_tolerance(distance) {
         nearest + 1.0
     } else {
         position.ceil()

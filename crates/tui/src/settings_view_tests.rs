@@ -5881,6 +5881,13 @@ fn slider_steps_pin_exact_minimum_and_maximum_boundaries() {
     assert!((super::slider_step(minimum, minimum, maximum, step) - 0.55).abs() < 1e-12);
 }
 
+/// The maximum wraps to the minimum even when it is not a whole step from it.
+#[test]
+fn slider_step_wraps_from_a_maximum_that_is_off_tick() {
+    assert_eq!(super::slider_step(1.0, 0.0, 1.0, 0.4), 0.0);
+    assert!((super::slider_step(0.8, 0.0, 1.0, 0.4) - 1.0).abs() < 1e-12);
+}
+
 /// A width row counts columns after region limits, read from terminal width
 /// while draw width keeps room and cut (`docs/tui.md`, `/settings`, "Controls").
 #[test]
