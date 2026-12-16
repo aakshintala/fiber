@@ -292,6 +292,12 @@ fn a_pre_session_exit_without_startup_is_ignored() {
 
     assert!(app.notices.lines().is_empty());
     assert!(app.outbox.startup_mcp.is_none());
+
+    let prompt = commands_testkit::sent(commands_testkit::enter(&mut app, "Reply ok."));
+    assert!(
+        prompt.iter().any(|line| line["command"] == "start"),
+        "the app still accepts a prompt after ignoring the pre-session exit: {prompt:?}"
+    );
 }
 
 #[test]
