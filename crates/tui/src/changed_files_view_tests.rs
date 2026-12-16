@@ -112,8 +112,8 @@ fn app_with_files() -> App {
             serde_json::json!({
                 "status": "completed", "content": [],
                 "changes": [
-                    {"path": "src/a.rs", "added": 4, "removed": 2},
-                    {"path": "src/b.rs", "added": 1, "removed": 0},
+                    {"path": "/w/src/a.rs", "added": 4, "removed": 2},
+                    {"path": "/w/src/b.rs", "added": 1, "removed": 0},
                 ],
             })
             .as_object()
@@ -140,8 +140,8 @@ fn app_with_files() -> App {
         .collect();
     got.sort();
     let mut want = vec![
-        numstat_command(&["src/a.rs", "src/b.rs"]),
-        tracking_command(&["src/a.rs", "src/b.rs"]),
+        numstat_command(&["/w/src/a.rs", "/w/src/b.rs"]),
+        tracking_command(&["/w/src/a.rs", "/w/src/b.rs"]),
     ];
     want.sort();
     assert_eq!(
@@ -1304,8 +1304,48 @@ fn open_in_editor_target_right_aligns_to_the_body_width() {
 
 #[test]
 fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
-    insta::assert_snapshot!("changed_files_80x24", screen(&app_with_files()));
-    insta::assert_snapshot!("changed_files_diff_80x24", screen(&app_with_diff()));
+    let list = screen(&app_with_files());
+    let list_top: Vec<String> = list
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .take(2)
+        .map(|line| line.trim().to_owned())
+        .collect();
+    let diff = screen(&app_with_diff());
+    let diff_top: Vec<String> = diff
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .take(2)
+        .map(|line| line.trim().to_owned())
+        .collect();
+    let selected_file = diff_top
+        .get(1)
+        .and_then(|line| line.split_whitespace().next())
+        .unwrap_or("");
+    assert_eq!(
+        (
+            list_top,
+            list.contains("/w/src/"),
+            list.contains("src/"),
+            list.contains("a.rs"),
+            diff_top.first().cloned(),
+            selected_file,
+        ),
+        (
+            vec![
+                "Changed files  /diff".to_owned(),
+                "2 files · diff against HEAD".to_owned(),
+            ],
+            false,
+            true,
+            true,
+            Some("Changed files › src/a.rs · diff against HEAD".to_owned()),
+            "src/a.rs",
+        ),
+        "Changed files screens match `docs/tui.md`, Swapped views",
+    );
+    insta::assert_snapshot!("changed_files_80x24", list);
+    insta::assert_snapshot!("changed_files_diff_80x24", diff);
 }
 
 /// The diff frame over `lines` for `src/a.rs`.
