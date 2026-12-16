@@ -1133,12 +1133,12 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     let changes = changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 0)]);
     let list = list_frame(&changes, List::default());
     assert_eq!(list.title, "Changed files");
-    assert_eq!(list.command, "diff against HEAD");
+    assert_eq!(list.command, "/diff");
     assert_eq!(row(&list, 0), "src/");
     assert_eq!(row(&list, 1), "    M  a.rs  +4 −2");
     assert_eq!(row(&list, 2), "    M  b.rs  +1 −0");
     assert!(row(&list, 3).chars().all(|cell| cell == '─'));
-    assert_eq!(list.below, ["2 files  +5 −2"]);
+    assert_eq!(row(&list, 4), "  2 files    +5 −2");
     assert_eq!(
         list.footer,
         "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
@@ -1154,10 +1154,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
         None,
         0,
     );
-    assert_eq!(
-        reading.title,
-        "Changed files › src/a.rs · diff against HEAD"
-    );
+    assert_eq!(reading.title, "Changed files › src/a.rs");
     assert_eq!(row(&reading, 0), "src/a.rs  Open in editor ›");
     assert_eq!(row(&reading, 1), "Reading the diff…");
 
