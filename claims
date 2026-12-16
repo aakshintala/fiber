@@ -117,3 +117,4 @@ crates/tui/src/swapped_tests.rs:1522-1523	fiber-6258	plan	2026-12-16T08:03:05Z	r
 crates/tui/src/swapped_tests.rs:2177-2178	fiber-6258	plan	2026-12-16T08:03:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/swapped_tests.rs:2196-2197	fiber-6258	plan	2026-12-16T08:03:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/swapped_tests.rs:2212-2213	fiber-6258	plan	2026-12-16T08:03:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/view/panel_tests.rs	fiber-6270	grant	2026-12-16T08:05:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6270-delegate-status-card	
