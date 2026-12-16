@@ -49,3 +49,5 @@ crates/tui/src/app/home/prompt/exit.rs	fiber-6260	grant	2026-12-16T01:39:19Z	rou
 crates/main/tests/screens/terminal.rs	fiber-6260	grant	2026-12-16T01:39:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6260-quit-count-streaming	
 crates/config/src/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6262-import-rerun-skip	
 crates/main/tests/commands/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6262-import-rerun-skip	
+crates/main/tests/screens/journeys.rs	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
+crates/tui/src/	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
