@@ -78,23 +78,13 @@
     },
     {
       "id": "databricks-gpt-6-astra",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ],
+      "thinking_levels": null,
       "thinking_default": null
     },
     {
       "id": "databricks-gpt-oss-120b",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high"
-      ],
-      "thinking_default": "medium"
+      "thinking_levels": null,
+      "thinking_default": null
     }
   ]
 }

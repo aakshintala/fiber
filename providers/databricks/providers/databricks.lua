@@ -367,7 +367,8 @@ end
 -- `max_input`, except the pair 922000/128000 which reads as 1,050,000; a
 -- service with no row, or a row with no numeric `max_input`, has no window.
 -- A service takes the thinking row its bare name's match key names in the
--- generated thinking table; a service with no row keeps no levels.
+-- generated thinking table, except GPT without Responses support. A service
+-- with no row also keeps no levels.
 local function entry_for(service, catalog, image_keys, thinking)
   if type(service) ~= "table" or type(service.name) ~= "string" then
     return nil
@@ -377,6 +378,7 @@ local function entry_for(service, catalog, image_keys, thinking)
     return nil
   end
   local responses = has_api(service.supported_api_types, "openai/v1/responses")
+  local is_gpt = model_key(bare):sub(1, 4) == "gpt-"
   if not responses and not has_api(service.supported_api_types, "mlflow/v1/chat/completions") then
     return nil
   end
@@ -466,8 +468,11 @@ local function entry_for(service, catalog, image_keys, thinking)
       entry.cost = cost
     end
   end
+  -- Chat completions reject GPT reasoning_effort when tools are present.
   local thought = thinking[model_key(bare)]
-  if type(thought) == "table" and type(thought.levels) == "table" then
+  if type(thought) == "table" and type(thought.levels) == "table"
+    and (not is_gpt or responses)
+  then
     entry.thinking_levels = thought.levels
     if type(thought.default) == "string" then
       entry.thinking_default = thought.default
@@ -525,14 +530,16 @@ fiber.provider("databricks", {
           elseif has_api(service.supported_api_types, "mlflow/v1/chat/completions") then
             -- No legacy endpoint backs this callable Gateway service. Keep
             -- its stable id, send the service name on the request, and route
-            -- by the advertised surface: Anthropic Messages for Claude when
-            -- listed, Open Responses for Gemini 4 when listed, chat for the
-            -- rest. Claude's chat route drops Claude-only compatibility and
-            -- thinking options.
+            -- by the advertised surface: Open Responses for GPT when listed,
+            -- Anthropic Messages for Claude when listed, Open Responses for
+            -- Gemini 4 when listed, chat for the rest. Chat drops Claude-only
+            -- compatibility and thinking options.
             local was_claude = entry.protocol == "anthropic-messages"
             entry.wire_model = "system.ai." .. bare
             if was_claude and has_api(service.supported_api_types, "anthropic/v1/messages") then
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/anthropic/v1"
+            elseif entry.protocol == "openai-responses" and model_key(bare):sub(1, 4) == "gpt-" then
+              entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/mlflow/v1"
             elseif gemini4_on_responses(bare, service) then
               entry.protocol = "openai-responses"
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/mlflow/v1"
