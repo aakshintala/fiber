@@ -428,9 +428,56 @@ fn missing_card_fields(grid: &Grid) -> Vec<&'static str> {
     missing
 }
 
+/// Whether the value after a rendered label has one or more cells of
+/// space and is the exact first token, not just a matching digit prefix.
+fn padded_row_value(row_tail: &str, expected: &str) -> bool {
+    let padding = row_tail
+        .len()
+        .saturating_sub(row_tail.trim_start_matches(' ').len());
+    padding > 0 && row_tail[padding..].split_whitespace().next() == Some(expected)
+}
+
+/// Match a value in the card's rendered row, starting at the actual label
+/// cell so conversation text elsewhere on that row cannot satisfy it.
+fn card_row_has_value(grid: &Grid, label: &str, expected: &str) -> bool {
+    let Some((label_x, y)) = delegate_card_text_at(grid, label) else {
+        return false;
+    };
+    let (columns, _) = grid.size();
+    let after_label = label_x.saturating_add(u16::try_from(label.chars().count()).unwrap());
+    let tail = (after_label..columns)
+        .map(|x| grid.cell(x, y).symbol)
+        .collect::<String>();
+    padded_row_value(&tail, expected)
+}
+
 fn child_turn_count_visible(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
-    card_value_has(grid, "turns", &["1", "2"])
+    ["1", "2"]
+        .into_iter()
+        .any(|turns| card_row_has_value(grid, "turns", turns))
+}
+
+fn assert_padded_row_value_boundaries() {
+    let cases = [
+        ("", "1", false),
+        ("1", "1", false),
+        (" 1", "1", true),
+        ("  1", "1", true),
+        (" 0", "1", false),
+        (" 2", "1", false),
+        (" 1", "2", false),
+        (" 2", "2", true),
+        (" 3", "2", false),
+        (" 10", "1", false),
+    ];
+    for (tail, expected, matches) in cases {
+        assert_eq!(
+            padded_row_value(tail, expected),
+            matches,
+            "row tail {tail:?} should match {expected:?}: {matches}"
+        );
+    }
 }
 
 /// The panel card row is visible before clicking; `click_where` re-finds it
@@ -984,6 +1031,7 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 
 #[test]
 fn delegate_status_journey() {
+    assert_padded_row_value_boundaries();
     let mut evidence = JourneyEvidence::new();
     let cases = [
         (false, false, false),
