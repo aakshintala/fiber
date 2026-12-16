@@ -133,6 +133,16 @@ struct SessionFigures {
     turns: u64,
     started_at: Option<u64>,
     speed: Option<u64>,
+    /// The delegate's durable usage lines, folded by generation.
+    usage: crate::format::Spend,
+    /// The aggregate usage computed from those lines.
+    usage_total: Option<contract::shapes::Usage>,
+    /// Context size from the latest session-model usage line.
+    context_tokens: Option<u64>,
+    /// Whether usage arrived after the latest `session_status`.
+    usage_is_latest: bool,
+    /// Whether context usage arrived after the latest `session_status`.
+    context_is_latest: bool,
     down: BTreeSet<String>,
 }
 
@@ -149,6 +159,8 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
             contract::events::SessionAndTurnKind::SessionStatus => {
                 if let Some(status) = super::read!(envelope, SessionStatus) {
                     figures.status = Some(status);
+                    figures.usage_is_latest = false;
+                    figures.context_is_latest = false;
                 }
             }
             contract::events::SessionAndTurnKind::TurnStarted => {
@@ -219,20 +231,46 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
         contract::events::Section::RepositoryCode(_) => {}
         contract::events::Section::UsageAndNotices(kind) => match kind {
             contract::events::UsageAndNoticeKind::UsageRecorded => {
-                if let Some(usage) = super::read!(envelope, UsageRecorded)
-                    && usage.origin_session_id.is_none()
-                    && usage.extension.is_none()
-                {
-                    figures.speed = figures
-                        .started_at
-                        .and_then(|started| envelope.ts.checked_sub(started))
-                        .and_then(|span| {
-                            usage
-                                .tokens
-                                .output
-                                .checked_mul(1000)
-                                .and_then(|scaled| scaled.checked_div(span))
-                        });
+                if let Some(usage) = super::read!(envelope, UsageRecorded) {
+                    let corrected = figures.usage.holds(&usage.generation_id);
+                    if usage.origin_session_id.is_none() && usage.extension.is_none() {
+                        figures.speed = figures
+                            .started_at
+                            .and_then(|started| envelope.ts.checked_sub(started))
+                            .and_then(|span| {
+                                usage
+                                    .tokens
+                                    .output
+                                    .checked_mul(1000)
+                                    .and_then(|scaled| scaled.checked_div(span))
+                            });
+                    }
+                    let context_tokens = if !corrected
+                        && envelope.action_id.is_some()
+                        && usage.origin_session_id.is_none()
+                        && usage.extension.is_none()
+                    {
+                        let written = usage
+                            .tokens
+                            .cache_write
+                            .values()
+                            .fold(0u64, |sum, tokens| sum.saturating_add(*tokens));
+                        let prompt = usage
+                            .tokens
+                            .input
+                            .saturating_add(usage.tokens.cache_read)
+                            .saturating_add(written);
+                        (prompt > 0).then(|| prompt.saturating_add(usage.tokens.output))
+                    } else {
+                        None
+                    };
+                    figures.usage.record(envelope.turn_id.clone(), usage);
+                    figures.usage_total = Some(figures.usage.usage());
+                    figures.usage_is_latest = true;
+                    if let Some(context_tokens) = context_tokens {
+                        figures.context_tokens = Some(context_tokens);
+                        figures.context_is_latest = true;
+                    }
                 }
             }
             contract::events::UsageAndNoticeKind::QuotaNoticed
@@ -650,11 +688,26 @@ impl PanelState {
         (self.delegate.session.as_ref() == Some(session)).then_some(&self.delegate)
     }
 
-    /// The delegate's cached `session_status`, only when it belongs to
+    /// The delegate's latest `session_status`, only when it belongs to
     /// `session`.
     pub(crate) fn delegate_status_for(&self, session: &SessionId) -> Option<&SessionStatus> {
         self.delegate_for(session)
             .and_then(|delegate| delegate.figures.status.as_ref())
+    }
+
+    /// The delegate's folded usage and context, with whether each arrived
+    /// after its latest status snapshot.
+    pub(crate) fn delegate_usage_for(
+        &self,
+        session: &SessionId,
+    ) -> Option<(&contract::shapes::Usage, Option<u64>, bool, bool)> {
+        let figures = &self.delegate_for(session)?.figures;
+        Some((
+            figures.usage_total.as_ref()?,
+            figures.context_tokens,
+            figures.usage_is_latest,
+            figures.context_is_latest,
+        ))
     }
 
     /// The model the delegate runs on: its latest `session_status`

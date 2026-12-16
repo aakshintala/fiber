@@ -2863,6 +2863,50 @@ fn delegate_session_card_shows_the_open_delegate_and_restores_on_esc() {
     );
 }
 
+/// A delegate's usage after `session_status` supplies its latest context
+/// and spend figures.
+#[test]
+fn delegate_session_card_uses_usage_recorded_after_its_status() {
+    let mut app = attached(160, 40);
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff", 0);
+    open_delegate(&mut app, "j_1");
+    app.on_line(delegate_preamble(DELEGATE, "two/model", "medium"));
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(timed_line_for(
+        DELEGATE,
+        "usage_recorded",
+        3000,
+        serde_json::json!({
+            "generation_id": "g_1", "model": "two/model",
+            "tokens": {"input": 1000, "cache_read": 500,
+                "cache_write": {"5m": 300}, "output": 200},
+            "input_bytes": 0, "cost": 0.25,
+        }),
+    ));
+
+    let card = session_card(&app, 40);
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("▆") && row.contains("2.0k")),
+        "the usage-derived context replaces the older status context: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("tokens in / out") && row.contains("1.8k / 200")),
+        "the usage-derived tokens replace the older status tokens: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("cache hits") && row.contains("27%")),
+        "cache hits use the delegate's recorded usage: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("cost ") && row.contains("$0.25")),
+        "cost uses the delegate's recorded usage: {card:?}"
+    );
+}
+
 /// With the parent seeded but no delegate line folded, the delegate's
 /// card shows unknown forms, never the parent's figures.
 #[test]
