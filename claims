@@ -73,3 +73,4 @@ crates/tui/src/app/items/output.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhou
 crates/tui/src/window.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/tui/src/window/images.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/tui/src/offer.rs	fiber-6282	grant	2026-12-16T20:57:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/doors/src/attach.rs	fiber-6282	plan	2026-12-16T21:30:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
