@@ -143,6 +143,63 @@ fn a_shell_command_line_is_a_sent_row() {
 }
 
 #[test]
+fn a_sent_shell_row_drops_only_its_matching_exit_line() {
+    let line = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nExit code 3.\n".to_owned(),
+        artifact: None,
+        process: exited(3),
+    };
+    assert_eq!(
+        ran(&line),
+        "! echo hi\nsent with your next prompt\nhi\nexit 3"
+    );
+
+    let successful = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nExit code 0.\n".to_owned(),
+        artifact: None,
+        process: exited(0),
+    };
+    assert_eq!(
+        ran(&successful),
+        "! echo hi\nsent with your next prompt\nhi\nexit 0"
+    );
+
+    for status in ["Exit code 2.", "Exit code 4."] {
+        let line = ShellCommand {
+            command_id: None,
+            command: "echo hi".to_owned(),
+            output: format!("hi\n{status}\n"),
+            artifact: None,
+            process: exited(3),
+        };
+        assert_eq!(
+            ran(&line),
+            format!("! echo hi\nsent with your next prompt\nhi\n{status}\nexit 3")
+        );
+    }
+
+    let signalled = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nKilled by signal SIGTERM.\n".to_owned(),
+        artifact: None,
+        process: Process {
+            exit_code: None,
+            signal: Some("SIGTERM".to_owned()),
+            timed_out: false,
+        },
+    };
+    assert_eq!(
+        ran(&signalled),
+        "! echo hi\nsent with your next prompt\nhi\nKilled by signal SIGTERM.\nsignal SIGTERM"
+    );
+}
+
+#[test]
 fn a_stop_answer_is_never_a_shell_item() {
     let stopped = Some(CommandResult::Stop {
         sessions_stopped: 2,

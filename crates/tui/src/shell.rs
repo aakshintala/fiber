@@ -73,6 +73,25 @@ pub(crate) fn answered(text: &str, result: Option<CommandResult>) -> Option<Stri
 /// true writes a `shell_command` line, so the row always carries the
 /// sent note.
 pub(crate) fn ran(line: &ShellCommand) -> String {
+    // The shell tool writes its exit sentence into the output; this row
+    // renders the process end separately, so omit only the matching tail.
+    if line.process.signal.is_none()
+        && let Some(code) = line.process.exit_code
+    {
+        let ending = format!("Exit code {code}.");
+        if let Some(output) = line
+            .output
+            .strip_suffix(&format!("{ending}\n"))
+            .or_else(|| line.output.strip_suffix(&ending))
+        {
+            return row(
+                &line.command,
+                "sent with your next prompt",
+                output,
+                &line.process,
+            );
+        }
+    }
     row(
         &line.command,
         "sent with your next prompt",
