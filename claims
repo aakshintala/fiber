@@ -108,7 +108,6 @@ docs/testing/fakes.md:283-283	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:
 docs/testing/fakes.md:285-285	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:307-308	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 providers/	fiber-6083	grant	2026-12-15T20:43:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6083-catalog-gpt5	
-crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-15T21:54:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5337-interrupt-retried-answer-flake	
 crates/main/tests/tool_calls/sandbox.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/extension_harness/mod.rs	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
