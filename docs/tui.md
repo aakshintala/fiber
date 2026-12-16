@@ -617,7 +617,7 @@ With the rail hidden and sessions waiting, the Session status card ends with "! 
 waiting · hidden · show" in `attention`, the "!" bold; a click on it
 shows the rail.
 
-While a Fiber delegate's view is open the Session status card follows
+While a delegate's view is open the Session status card follows
 that delegate's figures: its title reads "◆ <description>", from the
 open job record, and every figure below it reads the delegate's own
 `session_status`, `preamble_built`, `model_changed`, `turn_completed`
@@ -771,7 +771,7 @@ extension renderer supplies the body. The views are:
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
-While a Fiber delegate's view is open, the Session status card, the
+While a delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments
 follow that delegate's figures; changed files, Delegates, Jobs and Quota
 keep the attached session's. A value the delegate has not sent yet reads
