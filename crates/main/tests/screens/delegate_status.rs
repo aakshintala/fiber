@@ -331,6 +331,7 @@ fn panel_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
     let (columns, rows) = grid.size();
     let start = columns / 2;
     let width = u16::try_from(text.chars().count()).unwrap();
+    // settled: `rows` is the screen-wait grid's fixed height.
     (0..rows).find_map(|y| {
         (start..columns.saturating_sub(width).saturating_add(1)).find_map(|x| {
             text.chars()
@@ -450,7 +451,7 @@ fn card_row_has_value(grid: &Grid, label: &str, expected: &str) -> bool {
     let (columns, _) = grid.size();
     let after_label = label_x.saturating_add(u16::try_from(label.chars().count()).unwrap());
     let tail = (after_label..columns)
-        .map(|x| grid.cell(x, y).symbol)
+        .map(|x| grid.cell(x, y).symbol) // settled: caller uses the screen-wait frame.
         .collect::<String>();
     padded_row_value(&tail, expected)
 }
@@ -509,7 +510,7 @@ fn delegate_card_point(grid: &Grid) -> Option<(u16, u16)> {
 fn delegate_view_open(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
     grid.contents.contains("harness fiber")
-        && grid.contents.contains("Delegate")
+        && grid.contents.contains("Delegate") // settled: this predicate checks a screen-wait frame.
         && grid.text_at(DESCRIPTION).is_some()
 }
 
@@ -921,7 +922,7 @@ fn run_card_case(
         let missing = missing_card_fields(&status);
         failures.push(format!(
             "running Session card missing {missing:?}:\n{}",
-            status.contents
+            status.contents, // settled: `status` is the frame returned by the populated-card wait.
         ));
     }
     if !after_first_turn {
@@ -987,7 +988,7 @@ fn run_card_case(
                 let missing = missing_card_fields(&finished);
                 failures.push(format!(
                     "finished Session card missing {missing:?}:\n{}",
-                    finished.contents
+                    finished.contents, // settled: `finished` is the frame returned by the finished-card wait.
                 ));
             }
             for text in [
