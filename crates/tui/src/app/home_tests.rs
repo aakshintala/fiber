@@ -8342,6 +8342,21 @@ fn forgot_archived_drops_the_exited_row_and_reasks_its_project() {
 }
 
 #[test]
+fn forgot_archived_drops_an_exited_row_with_empty_project() {
+    let mut app = home_with(80, 24, launch());
+    load_exited(&mut app, "s_aaaaaaaaaaaaaaaa", "fix the parser");
+    assert_eq!(rows(&app), ["○  fix the parser"]);
+    let sent = commands(app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "")));
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(rows(&app).is_empty(), "{:?}", rows(&app));
+    let drawn = rendered(&app);
+    assert!(
+        drawn.iter().all(|row| !row.contains("fix the parser")),
+        "{drawn:?}"
+    );
+}
+
+#[test]
 fn forgot_for_an_unknown_session_still_reasks_its_project() {
     let mut app = home_with(80, 24, launch());
     let lines = commands(app.on_line(hello()));
@@ -8366,10 +8381,8 @@ fn forgot_without_a_project_changes_nothing_and_sends_nothing() {
     let mut app = home_with(80, 24, launch());
     load_exited(&mut app, "s_aaaaaaaaaaaaaaaa", "fix the parser");
     assert_eq!(rows(&app), ["○  fix the parser"]);
-    for text in [
-        r#"{"kind":"session_deleted","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa"}}"#,
-        r#"{"kind":"session_archived","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa","project":""}}"#,
-    ] {
+    {
+        let text = r#"{"kind":"session_deleted","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa"}}"#;
         let line = crate::link::parse_line(text).unwrap_or_else(|| panic!("parses"));
         assert!(app.on_line(line).is_empty());
     }
