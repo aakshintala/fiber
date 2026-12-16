@@ -309,6 +309,41 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
 }
 
 #[test]
+fn import_rerun_unchanged_sources_reports_no_imports() {
+    let setup = Setup::new();
+    claude_home(setup.root.path());
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first.stdout.contains("imported instruction CLAUDE.md"),
+        "stdout: {}",
+        first.stdout
+    );
+
+    // Keep the source unchanged: this invocation should report new work only.
+    let second = import(&setup, &["import", "claude-code"]);
+    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_eq!(second.stderr, "");
+    assert_eq!(second.stdout, "");
+
+    let home = setup.home();
+    assert!(home.join("import-claude-code.json").is_file());
+    assert!(home.join("CLAUDE.md").is_file());
+    assert!(home.join("config.json").is_file());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .is_file()
+    );
+    assert_eq!(
+        receipt(&home, "import-claude-code.json")["imported"]["instructions"],
+        json!(["CLAUDE.md"])
+    );
+}
+
+#[test]
 fn failed_run_writes_no_receipt_and_retry_completes() {
     let setup = Setup::without_provider();
     claude_home(setup.root.path());
