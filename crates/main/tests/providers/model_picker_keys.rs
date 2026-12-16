@@ -497,11 +497,10 @@ fn choosing_a_thinking_level_survives_a_terminal_restart() {
     let home = restarted.wait_screen(ready_mark, "home after restart", |screen| {
         shows(screen, "[fake/alpha]") && shows(screen, "[thinking: low]")
     });
-    // settled: the home wait found the complete chip row.
     assert!(
         shows(&home, "[thinking: low]"),
         "the saved model thinking level appears after restart: {:?}",
-        home.rows
+        home.rows // settled: home wait checked both chips; no input since
     );
     let quit_mark = restarted.write(b"\x03\x03");
     restarted.wait_screen(quit_mark, "the restored terminal", |screen| {
