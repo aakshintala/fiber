@@ -503,12 +503,12 @@ fn choosing_a_thinking_level_survives_a_terminal_restart() {
         "the saved model thinking level appears after restart: {:?}",
         home.rows
     );
-    let (x, y) = chip_cell(&home, "[fake/alpha]"); // settled: the restart wait found the configured chips
-    let picker_mark = click(&mut restarted, x, y);
-    restarted.wait_screen(picker_mark, "picker after restart", |screen| {
-        shows(screen, "Type to search")
+    let quit_mark = restarted.write(b"\x03\x03");
+    restarted.wait_screen(quit_mark, "the restored terminal", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
     });
-    close_and_quit(restarted);
+    let finished = restarted.wait();
+    assert_eq!(finished.status.code(), Some(0));
 }
 
 #[test]
