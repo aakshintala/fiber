@@ -7,7 +7,8 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{SendError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
-use contract::{Envelope, HubLine, PreSessionExit};
+use contract::PreSessionExit;
+use contract::{Envelope, HubLine};
 
 use crate::Input;
 
@@ -27,11 +28,13 @@ pub(crate) enum Line {
 /// not. A line that is neither is `None`, and the reader drops it.
 pub(crate) fn parse_line(text: &str) -> Option<Line> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    // A pre-session exit has no session id or HubLine timestamp.
     if value.get("kind").and_then(serde_json::Value::as_str) == Some("fiber_exited")
         && value.get("session_id").is_none()
     {
-        serde_json::from_value(value).ok().map(Line::PreSessionExit)
-    } else if value.get("session_id").is_some() {
+        return serde_json::from_value(value).ok().map(Line::PreSessionExit);
+    }
+    if value.get("session_id").is_some() {
         serde_json::from_value(value).ok().map(Line::Session)
     } else {
         serde_json::from_value(value).ok().map(Line::Hub)
