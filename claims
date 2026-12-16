@@ -47,3 +47,4 @@ crates/main/tests/screens/main.rs:36-37	fiber-6257	plan	2026-12-16T02:28:35Z	rou
 crates/main/tests/screens/shell_exit_line.rs	fiber-6257	plan	2026-12-16T02:28:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/tui/src/shell.rs:75-76	fiber-6257	plan	2026-12-16T02:28:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/tui/src/shell_tests.rs:144-145	fiber-6257	plan	2026-12-16T02:28:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/main/tests/screens/main.rs	fiber-6261	grant	2026-12-16T02:38:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
