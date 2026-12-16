@@ -22,8 +22,8 @@
 //!   delegate's full subscribe replays its finished run. The card's separate
 //!   `summary` subscription is started by the parent-session status path in
 //!   `app/delegates.rs`. The delegate card follows its own status and retains
-//!   a dimmed last status after completion (the while-a-delegate-view-is-open
-//!   contract in `docs/tui.md`, "The panel").
+//!   a dimmed last status after completion (`docs/tui.md`, "The panel",
+//!   "While a delegate's view is open").
 
 #![allow(
     clippy::unwrap_used,
@@ -345,7 +345,8 @@ fn panel_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
 }
 
 /// Find text within the delegate's Session card, whose visible title is the
-/// delegate description rather than "Session status" (`docs/tui.md`).
+/// delegate description rather than "Session status" (`docs/tui.md`, "The panel",
+/// "While a delegate's view is open").
 fn delegate_card_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
     // settled: callers pass a grid from a screen wait or its returned frame.
     let (_, title_y) = panel_text_at(grid, DESCRIPTION_TITLE_SUFFIX)?;
@@ -492,8 +493,7 @@ fn delegate_summary_visible(grid: &Grid) -> bool {
         return false;
     };
     let summary_y = description_y.saturating_add(1);
-    let has_started_summary = panel_text_at(grid, "fiber").is_some_and(|(_, y)| y == summary_y)
-        && panel_text_at(grid, CHILD_MODEL).is_some_and(|(_, y)| y == summary_y);
+    let has_started_summary = panel_text_at(grid, CHILD_MODEL).is_some_and(|(_, y)| y == summary_y);
     let has_status_summary = panel_text_at(grid, "call").is_some_and(|(_, y)| y == summary_y)
         && panel_text_at(grid, "·").is_some_and(|(_, y)| y == summary_y);
     has_started_summary || has_status_summary
