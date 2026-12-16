@@ -2,18 +2,17 @@
 -- discovery"): one entry per callable Unity Catalog model service. With a
 -- matching legacy endpoint, Claude uses Anthropic Messages. Other services
 -- use Open Responses at `/ai-gateway/codex/v1` when `openai/v1/responses` is
--- advertised; otherwise, `mlflow/v1/responses` selects Open Responses at
--- `/ai-gateway/mlflow/v1`, with chat completions as the fallback.
--- Without a matching legacy endpoint, Claude uses Anthropic Messages when
--- listed; otherwise, any service advertising `mlflow/v1/responses` uses Open
--- Responses at `/ai-gateway/mlflow/v1` with its `system.ai.` name, and chat
--- is the fallback. Chat drops `reasoning_effort`, so GPT thinking levels are
--- kept only when their final route is Responses. A
--- catalog row's `provider_type` neither `OPENAI` nor `GEMINI_ENTERPRISE` takes
--- `compat.max_tokens`, since those open-weight routes reject
--- `max_completion_tokens`. A service ending `-image`, or matching an
--- `image_generation` row, is left out, as is one with no window: a model
--- without one is left out with `model_invalid`
+-- advertised; Gemini 4 and GPT services use Open Responses at
+-- `/ai-gateway/mlflow/v1` when `mlflow/v1/responses` is advertised; others
+-- use chat completions. Without a matching legacy endpoint, Claude uses
+-- Anthropic Messages when listed, and Gemini 4 and GPT services use the
+-- MLflow Responses route when advertised; other callable services use chat.
+-- Chat drops `reasoning_effort`, so GPT thinking levels are kept only when
+-- their final route is Responses. A catalog row's `provider_type` neither
+-- `OPENAI` nor `GEMINI_ENTERPRISE` takes `compat.max_tokens`, since those
+-- open-weight routes reject `max_completion_tokens`. A service ending
+-- `-image`, or matching an `image_generation` row, is left out, as is one
+-- with no window: a model without one is left out with `model_invalid`
 -- (`docs/model-routing.md`, "What a provider extension declares"). A service
 -- with no callable surface is retained with `omit_reason` and named once in
 -- the diagnostic log (`docs/model-routing.md`, "Model discovery").
@@ -210,6 +209,13 @@ local function metadata_for(bare, catalog)
   return best
 end
 
+-- A GPT service starts with `gpt-` or has `OPENAI` as its catalog
+-- `provider_type`, which also settles services whose names are not GPT IDs.
+local function is_gpt_service(bare, row)
+  return bare:sub(1, 4) == "gpt-"
+    or (type(row) == "table" and row.provider_type == "OPENAI")
+end
+
 -- The JSON number, or nil when absent or not a number.
 local function number(value)
   if type(value) == "number" then
@@ -347,9 +353,9 @@ local BUDGET_THINKING_CLAUDE = {
 }
 
 -- The entry for one model service, or nil to leave it out: kept only when
--- its API list holds `openai/v1/responses`, `mlflow/v1/responses` or
--- `mlflow/v1/chat/completions`, and left out when its bare name ends `-image`
--- or matches an `image_generation` row. A Claude
+-- its API list holds `openai/v1/responses`, `mlflow/v1/chat/completions`, or
+-- `mlflow/v1/responses` for GPT and Gemini 4 services, and left out when its
+-- bare name ends `-image` or matches an `image_generation` row. A Claude
 -- service, by its row's `provider_type` or its `claude-` name, is
 -- `anthropic-messages` with `compat.bearer` and defers tools when its model
 -- key is in the set above; it uses token-budget thinking when its key is
@@ -358,8 +364,8 @@ local BUDGET_THINKING_CLAUDE = {
 -- `max_input`, except the pair 922000/128000 which reads as 1,050,000; a
 -- service with no row, or a row with no numeric `max_input`, has no window.
 -- A service takes the thinking row its bare name's match key names in the
--- generated thinking table, except GPT without a Responses surface. A service
--- with no row also keeps no levels.
+-- generated thinking table; a GPT service without a Responses surface keeps
+-- no levels. A service with no row also keeps no levels.
 local function entry_for(service, catalog, image_keys, thinking)
   if type(service) ~= "table" or type(service.name) ~= "string" then
     return nil
@@ -370,13 +376,15 @@ local function entry_for(service, catalog, image_keys, thinking)
   end
   local openai_responses = has_api(service.supported_api_types, "openai/v1/responses")
   local mlflow_responses = has_api(service.supported_api_types, "mlflow/v1/responses")
-  local is_gpt = model_key(bare):sub(1, 4) == "gpt-"
-  if not openai_responses and not mlflow_responses
-    and not has_api(service.supported_api_types, "mlflow/v1/chat/completions")
+  local mlflow_chat = has_api(service.supported_api_types, "mlflow/v1/chat/completions")
+  local row = metadata_for(bare, catalog)
+  local is_gpt = is_gpt_service(bare, row)
+  local gemini4 = bare:sub(1, 8) == "gemini-4"
+  if not openai_responses and not mlflow_chat
+    and not (mlflow_responses and (is_gpt or gemini4))
   then
     return nil
   end
-  local row = metadata_for(bare, catalog)
   local claude = bare:sub(1, 7) == "claude-"
   if type(row) == "table" and row.provider_type == "ANTHROPIC" then
     claude = true
@@ -395,7 +403,7 @@ local function entry_for(service, catalog, image_keys, thinking)
   elseif openai_responses then
     protocol = "openai-responses"
     base_path = "/ai-gateway/codex/v1"
-  elseif mlflow_responses then
+  elseif mlflow_responses and (is_gpt or gemini4) then
     protocol = "openai-responses"
     base_path = "/ai-gateway/mlflow/v1"
   else
@@ -472,7 +480,7 @@ local function entry_for(service, catalog, image_keys, thinking)
       entry.thinking_default = thought.default
     end
   end
-  return entry
+  return entry, row
 end
 
 fiber.provider("databricks", {
@@ -516,23 +524,25 @@ fiber.provider("databricks", {
       local list = {}
       local omitted = {}
       for _, service in ipairs(services) do
-        local entry = entry_for(service, catalog, image_keys, thinking)
+        local entry, row = entry_for(service, catalog, image_keys, thinking)
         if entry ~= nil then
           local bare = service.name:gsub("^model%-services/system%.ai%.", "")
+          local is_gpt = is_gpt_service(bare, row)
+          local gemini4 = bare:sub(1, 8) == "gemini-4"
+          local mlflow_responses = has_api(service.supported_api_types, "mlflow/v1/responses")
+          local mlflow_chat = has_api(service.supported_api_types, "mlflow/v1/chat/completions")
           if endpoint_keys[model_key(bare)] then
             list[#list + 1] = entry
-          elseif has_api(service.supported_api_types, "mlflow/v1/chat/completions")
-            or has_api(service.supported_api_types, "mlflow/v1/responses")
-          then
+          elseif mlflow_chat or (mlflow_responses and (is_gpt or gemini4)) then
             -- No legacy endpoint backs this callable Gateway service. Keep
-            -- its stable id and wire model, then use its advertised Responses
-            -- surface when present; otherwise use chat. Claude stays on
-            -- Anthropic Messages when that surface is advertised.
+            -- its stable id and wire model. GPT and Gemini 4 use the MLflow
+            -- Responses surface when advertised; other services use chat.
+            -- Claude stays on Anthropic Messages when that surface is listed.
             local was_claude = entry.protocol == "anthropic-messages"
             entry.wire_model = "system.ai." .. bare
             if was_claude and has_api(service.supported_api_types, "anthropic/v1/messages") then
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/anthropic/v1"
-            elseif has_api(service.supported_api_types, "mlflow/v1/responses") then
+            elseif mlflow_responses and (is_gpt or gemini4) then
               entry.protocol = "openai-responses"
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/mlflow/v1"
             else
@@ -546,10 +556,8 @@ fiber.provider("databricks", {
                 end
               end
               entry.deferred_tools = nil
-              if was_claude or model_key(bare):sub(1, 4) == "gpt-" then
-                entry.thinking_levels = nil
-                entry.thinking_default = nil
-              end
+              entry.thinking_levels = nil
+              entry.thinking_default = nil
             end
             list[#list + 1] = entry
           else

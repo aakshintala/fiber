@@ -22,7 +22,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.gpt-6-2-sol\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\",\"cursor/v1/chat/completions\",\"mlflow/v1/responses\",\"codex/v1/responses\",\"anthropic/v1/messages\"]},{\"name\":\"model-services/system.ai.gpt-6-3-astra\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\",\"cursor/v1/chat/completions\",\"mlflow/v1/responses\",\"codex/v1/responses\",\"anthropic/v1/messages\"]},{\"name\":\"model-services/system.ai.gpt-5-1\",\"supported_api_types\":[\"mlflow/v1/chat/completions\"]}]}"
+          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.gpt-6-2-sol\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\",\"cursor/v1/chat/completions\",\"mlflow/v1/responses\",\"codex/v1/responses\",\"anthropic/v1/messages\"]},{\"name\":\"model-services/system.ai.gpt-6-3-astra\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\",\"cursor/v1/chat/completions\",\"mlflow/v1/responses\",\"codex/v1/responses\",\"anthropic/v1/messages\"]},{\"name\":\"model-services/system.ai.gpt-5-1\",\"supported_api_types\":[\"mlflow/v1/chat/completions\"]},{\"name\":\"model-services/system.ai.llama-4-maverick\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\",\"cursor/v1/chat/completions\",\"mlflow/v1/responses\",\"codex/v1/responses\",\"anthropic/v1/messages\"]}]}"
         }
       },
       {
@@ -36,7 +36,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"models\":[{\"model_name\":\"gpt-6-2-sol\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"},{\"model_name\":\"gpt-6-3-astra\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"},{\"model_name\":\"gpt-5-1\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"}]}"
+          "body": "{\"models\":[{\"model_name\":\"gpt-6-2-sol\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"},{\"model_name\":\"gpt-6-3-astra\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"},{\"model_name\":\"gpt-5-1\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\"},{\"model_name\":\"llama-4-maverick\",\"mode\":\"chat\",\"provider_type\":\"META_LLAMA\",\"context_window\":{\"max_input\":131072,\"max_output\":16384}}]}"
         }
       },
       {
@@ -79,6 +79,12 @@
       "base_url": "https://{workspace}/ai-gateway/mlflow/v1",
       "thinking_levels": ["low", "medium", "high", "xhigh", "max"],
       "thinking_default": null
+    },
+    {
+      "id": "databricks-llama-4-maverick",
+      "wire_model": "system.ai.llama-4-maverick",
+      "protocol": "openai-completions",
+      "base_url": "https://{workspace}/ai-gateway/mlflow/v1"
     }
   ]
 }
