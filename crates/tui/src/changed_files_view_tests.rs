@@ -526,6 +526,7 @@ fn file_rows_pad_names_to_share_the_figures_column() {
             .unwrap_or_else(|| panic!("figures in row {at}"))
     };
     assert_eq!(figures_at(1), figures_at(2));
+    assert_eq!(figures_at(2), figures_at(frame.rows.len() - 1));
 }
 
 #[test]
@@ -1360,7 +1361,7 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
             Some("Changed files › src/a.rs  diff against HEAD".to_owned()),
             "src/a.rs",
         ),
-        "Changed files screens match `docs/tui.md`, Swapped views",
+        "Changed files screens match `docs/tui.md`, \"Swapped views\"",
     );
     let frame = list_frame(
         &changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 0)]),
@@ -1384,19 +1385,25 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
 }
 
 #[test]
-fn changed_files_places_metadata_below_title_without_shifting_other_views() {
+fn changed_files_metadata_placement_is_explicit_and_other_views_keep_spacing() {
     let changed_files = list_frame(&changes(&[("src/a.rs", 1, 0)]), List::default());
-    let mut other_view = changed_files.clone();
-    other_view.title = "Context".to_owned();
-    other_view.command = "/context".to_owned();
+    let mut renamed_command = changed_files.clone();
+    renamed_command.command = "/diff --cached".to_owned();
 
     let area = Rect::new(0, 0, 80, 24);
     let mut changed_buffer = Buffer::empty(area);
-    crate::swapped::render(&changed_files, area, &mut changed_buffer, &mut Vec::new());
+    crate::swapped::render(&renamed_command, area, &mut changed_buffer, &mut Vec::new());
     assert_eq!(changed_buffer[(0, 1)].symbol(), "1");
-    assert_eq!(changed_buffer[(0, 2)].symbol(), " ");
     assert_eq!(changed_buffer[(2, 3)].symbol(), "s");
 
+    let mut other_view = changed_files;
+    other_view.title = "Context".to_owned();
+    other_view.command = "/context".to_owned();
+    other_view
+        .chrome
+        .as_mut()
+        .expect("the view has a fixed metadata row")
+        .top_placement = crate::swapped::ChromeTopPlacement::AfterTitleGap;
     let mut other_buffer = Buffer::empty(area);
     crate::swapped::render(&other_view, area, &mut other_buffer, &mut Vec::new());
     assert_eq!(other_buffer[(0, 1)].symbol(), " ");

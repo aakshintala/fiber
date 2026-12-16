@@ -2464,6 +2464,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft: None,
                 footer: spans,
             }),
@@ -3221,6 +3222,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: layout.top,
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft,
                 footer: spans,
             }),
@@ -3507,6 +3509,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft,
                 footer: spans,
             }),
@@ -3573,6 +3576,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft: None,
                 footer: spans,
             }),

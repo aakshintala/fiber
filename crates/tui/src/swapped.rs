@@ -617,13 +617,23 @@ fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
 /// A styled run of text.
 pub(crate) type Span = (String, Style);
 
+/// Where a frame's fixed top rows sit relative to the shared title gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChromeTopPlacement {
+    /// The top rows begin directly under the title; the body retains a blank row after them.
+    UnderTitle,
+    /// The top rows begin after the shared blank row under the title.
+    AfterTitleGap,
+}
+
 /// What a view with fixed top rows, an in-row field and a styled footer
 /// adds to its [`Frame`] (`/settings`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Chrome {
-    /// Rows right under the title row, outside the scrolling body, each a
-    /// run of styled text.
+    /// Fixed rows above the body, either under the title or after its gap.
     pub(crate) top: Vec<Vec<Span>>,
+    /// The placement of fixed top rows.
+    pub(crate) top_placement: ChromeTopPlacement,
     /// A field drawn in place of part of a body row.
     pub(crate) draft: Option<Inline>,
     /// The footer when not empty, replacing [`Frame::footer`].
@@ -1187,10 +1197,16 @@ pub(crate) fn render_with_view(
     let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
     let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
     let footer = area.bottom().saturating_sub(footer_height);
-    let changed_files_list = frame.command == "/diff";
-    let mut y = area
-        .y
-        .saturating_add(if changed_files_list { 1 } else { 2 });
+    let top_placement = frame
+        .chrome
+        .as_ref()
+        .map_or(ChromeTopPlacement::AfterTitleGap, |chrome| {
+            chrome.top_placement
+        });
+    let mut y = area.y.saturating_add(match top_placement {
+        ChromeTopPlacement::UnderTitle => 1,
+        ChromeTopPlacement::AfterTitleGap => 2,
+    });
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
             if y >= footer {
@@ -1210,8 +1226,8 @@ pub(crate) fn render_with_view(
             y = y.saturating_add(1);
         }
     }
-    if changed_files_list {
-        // Move the list metadata under the title without moving its body.
+    if top_placement == ChromeTopPlacement::UnderTitle {
+        // Keep the body's blank row below the fixed metadata row.
         y = y.saturating_add(1);
     }
     let body_top = y;

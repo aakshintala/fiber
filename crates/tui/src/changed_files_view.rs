@@ -7,11 +7,16 @@ use contract::events::CommandResult;
 
 use crate::diff::{DiffLine, diff_lines, gutter_prefix, gutter_width, ink_spans, safe_line};
 use crate::format;
-use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
+use crate::swapped::{Chrome, ChromeTopPlacement, Frame, Ink, List, Span, Spot};
 use crate::theme::Role;
 use ratatui::style::{Modifier, Style};
 
 pub(crate) const NEEDS_GIT: &str = "Git and a repository are needed to show Changed files.";
+
+const FILE_INDENT: &str = "    ";
+const FILE_LETTER_PADDING: &str = "  ";
+const FILE_FIGURES_GAP: &str = "  ";
+const TOTAL_FIGURES_GAP: &str = "    ";
 
 /// Every changed path, most lines changed first, ties by path ascending.
 pub(crate) fn ranked(changes: &BTreeMap<String, (u64, u64)>) -> Vec<(&str, u64, u64)> {
@@ -541,13 +546,22 @@ fn letter(
     root: Option<&std::path::Path>,
 ) -> (String, Ink) {
     if untracked.contains(path) || added.contains(path) {
-        ("A  ".to_owned(), Ink::Role(crate::theme::Role::Added))
+        (
+            format!("A{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Added),
+        )
     } else if deleted.contains(path) || root.is_some_and(|root| !root.join(path).exists()) {
         // A query-reported deletion and a frame-time absence draw the
         // same D; each side has its own test.
-        ("D  ".to_owned(), Ink::Role(crate::theme::Role::Removed))
+        (
+            format!("D{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Removed),
+        )
     } else {
-        ("M  ".to_owned(), Ink::Role(crate::theme::Role::Attention))
+        (
+            format!("M{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Attention),
+        )
     }
 }
 
@@ -636,13 +650,13 @@ pub(crate) fn frame(
     }
     let (files, added, removed) = totals(&figures.figures);
     let file_count = format::count(files, "file", "files");
-    let figures_column = 9usize.saturating_add(name_w);
-    let count_end = figures_column.saturating_sub(4);
+    let figures_column = figures_column(name_w);
+    let count_end = figures_column.saturating_sub(crate::text::width(TOTAL_FIGURES_GAP));
     let count_padding = " ".repeat(count_end.saturating_sub(crate::text::width(&file_count)));
     let total_row = vec![
         (count_padding, None, Ink::Plain),
         (file_count.clone(), None, Ink::Muted),
-        ("    ".to_owned(), None, Ink::Plain),
+        (TOTAL_FIGURES_GAP.to_owned(), None, Ink::Plain),
         (
             format!("{:>added_w$}", format!("+{added}")),
             None,
@@ -725,6 +739,7 @@ pub(crate) fn frame(
                 format!("{file_count} · diff against HEAD"),
                 Ink::Muted.style(),
             )]],
+            top_placement: ChromeTopPlacement::UnderTitle,
             draft: None,
             footer: footer_spans(),
         }),
@@ -772,10 +787,10 @@ fn file_row(
     };
     if no_diff.contains(path) {
         return vec![
-            ("    ".to_owned(), None, Ink::Muted),
-            ("·  ".to_owned(), None, Ink::Muted),
+            (FILE_INDENT.to_owned(), None, Ink::Muted),
+            (format!("·{FILE_LETTER_PADDING}"), None, Ink::Muted),
             (padded_name, None, Ink::Muted),
-            ("  ".to_owned(), None, Ink::Muted),
+            (FILE_FIGURES_GAP.to_owned(), None, Ink::Muted),
             ("no changes".to_owned(), None, Ink::Muted),
         ];
     }
@@ -793,10 +808,10 @@ fn file_row(
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
-        ("    ".to_owned(), None, Ink::Plain),
+        (FILE_INDENT.to_owned(), None, Ink::Plain),
         (letter, None, letter_ink),
         (padded_name, None, name_ink),
-        ("  ".to_owned(), None, Ink::Plain),
+        (FILE_FIGURES_GAP.to_owned(), None, Ink::Plain),
         (
             format!("{:>added_w$}", format!("+{added}")),
             None,
@@ -809,6 +824,14 @@ fn file_row(
             Ink::Role(crate::theme::Role::Removed),
         ),
     ]
+}
+
+fn figures_column(name_w: usize) -> usize {
+    crate::text::width(FILE_INDENT)
+        .saturating_add(crate::text::width("M"))
+        .saturating_add(crate::text::width(FILE_LETTER_PADDING))
+        .saturating_add(name_w)
+        .saturating_add(crate::text::width(FILE_FIGURES_GAP))
 }
 
 /// A row's drawn width: its cells' display widths joined.
