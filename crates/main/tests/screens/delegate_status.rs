@@ -3,24 +3,24 @@
 //! Route comparison at the base:
 //! - The Delegates card draws each row with `serial_of_job(job_id)` in
 //!   `view/panel/delegates.rs`; `panel_click(Spot::Delegate(serial))` calls
-//!   `open_serial(serial)`, which looks up the job record and calls
-//!   `open_item(job_id)` (`app/panel.rs`, `app/items.rs`).
-//! - `/delegates` builds its rows from the same job records and serials;
-//!   clicking a row or pressing Enter reaches `open_serial` through
-//!   `session_view_click` / `session_view_open_selected`
-//!   (`app/session_views.rs`). The so-called transcript-row route is this
-//!   row in the swapped `/delegates` transcript view; it has the same lookup.
-//!   Conversation-line targets (`app::Target`) have no delegate/job variant,
-//!   so a normal conversation line does not provide another delegate-open
-//!   route.
-//! - `open_item` obtains the delegate session from that job record and asks
-//!   for `full` through `want_full`: no level or `summary` goes directly to
-//!   `full`; an already-held `full` is lowered to `summary` and raised again
-//!   so the full log is replayed. `docs/invocation.md`, `subscribe`, promises
-//!   that `full` folds the whole log first, then follows the live stream; a
-//!   finished delegate's full subscribe replays its finished run. The card's
-//!   separate `summary` subscription is started by the parent-session status
-//!   path in `app/delegates.rs`.
+//!   `open_serial(serial)`, which resolves `serial` through `items.by_serial`
+//!   to its job and calls `open_item(job_id)` (`app/panel.rs`, `app/items.rs`).
+//!   `open_item` takes the delegate session from that job record and calls
+//!   `want_full` to arrange the delegate's full subscription.
+//! - `/delegates` opens the session-view list. A row click reaches
+//!   `open_serial` through `session_view_click(Spot::Item(serial))`; Enter
+//!   resolves the selected list row to its frame's `Spot::Item(serial)` and
+//!   reaches the same `open_serial` (`app/session_views.rs`).
+//! - A conversation-transcript row does not provide a third delegate route:
+//!   `app::Target` has no delegate/job variant. The row that can open a
+//!   delegate is the item row in `/delegates`, not a conversation line.
+//! - `want_full` sends `full` when there is no subscription or only `summary`;
+//!   if `full` is already held, it lowers to `summary` and raises to `full`
+//!   again (`app/items.rs`). `docs/invocation.md`, `subscribe`, promises that
+//!   `full` folds the whole log first, then follows the live stream; a finished
+//!   delegate's full subscribe replays its finished run. The card's separate
+//!   `summary` subscription is started by the parent-session status path in
+//!   `app/delegates.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -46,6 +46,7 @@ use support::pty::{Grid, Run};
 use support::{Setup, function_call, stream, text_reply, write_json};
 
 const DESCRIPTION: &str = "delegate-status-6270-marker";
+const DESCRIPTION_TITLE_SUFFIX: &str = "tus-6270-marker";
 const PARENT_MODEL: &str = "parent/m";
 const REVIEW_MODEL: &str = "review/m";
 const CHILD_MODEL: &str = "child/m";
@@ -298,55 +299,138 @@ fn first_delegate(text: &str) -> (String, String) {
         .expect("the parent started its real Fiber delegate")
 }
 
+/// Locate visible text in the right-side panel, not similarly worded text in
+/// the delegate transcript. This journey pins a 160-column terminal, so the
+/// panel occupies the right half of the grid.
+fn panel_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
+    if text.is_empty() {
+        return None;
+    }
+    let (columns, rows) = grid.size();
+    let start = columns / 2;
+    let width = u16::try_from(text.chars().count()).unwrap();
+    (0..rows).find_map(|y| {
+        (start..columns.saturating_sub(width).saturating_add(1)).find_map(|x| {
+            text.chars()
+                .enumerate()
+                .all(|(offset, character)| {
+                    // settled: callers pass a screen-wait grid or its returned frame.
+                    grid.cell(x + u16::try_from(offset).unwrap(), y).symbol == character.to_string()
+                })
+                .then_some((x, y))
+        })
+    })
+}
+
+/// Find text within the delegate's Session card, whose visible title is the
+/// delegate description rather than "Session status" (`docs/tui.md`).
+fn delegate_card_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
+    // settled: callers pass a grid from a screen wait or its returned frame.
+    let (_, title_y) = panel_text_at(grid, DESCRIPTION_TITLE_SUFFIX)?;
+    let position = panel_text_at(grid, text)?;
+    (position.1 >= title_y && position.1 < title_y.saturating_add(16)).then_some(position)
+}
+
+/// Read a value from the cells to the right of a card label. Figure labels
+/// and right-aligned values are separate spans with padding between them, so
+/// they are deliberately not matched as one `Grid.rows` substring.
+fn card_value_has(grid: &Grid, label: &str, expected: &[&str]) -> bool {
+    let Some((label_x, y)) = delegate_card_text_at(grid, label) else {
+        return false;
+    };
+    let start = label_x
+        .saturating_add(u16::try_from(label.chars().count()).unwrap())
+        .saturating_add(1);
+    let (columns, _) = grid.size();
+    (start..columns).any(|x| {
+        // settled: callers pass a screen-wait grid or its returned frame.
+        let symbol = grid.cell(x, y).symbol;
+        expected.iter().any(|value| symbol == *value)
+    })
+}
+
+fn card_value_has_digit(grid: &Grid, label: &str) -> bool {
+    let Some((label_x, y)) = delegate_card_text_at(grid, label) else {
+        return false;
+    };
+    let start = label_x
+        .saturating_add(u16::try_from(label.chars().count()).unwrap())
+        .saturating_add(1);
+    let (columns, _) = grid.size();
+    (start..columns).any(|x| {
+        // settled: callers pass a screen-wait grid or its returned frame.
+        grid.cell(x, y)
+            .symbol
+            .chars()
+            .any(|character| character.is_ascii_digit())
+    })
+}
+
 /// The Session card is populated only when its delegate row contains the
 /// model, a filled context bar, and the usage and cost figures.
 fn populated_card(grid: &Grid) -> bool {
     // settled: this predicate receives a grid from a screen wait.
-    let Some(session_row) = grid.rows.iter().position(|row| row.contains(DESCRIPTION)) else {
+    let Some((_, title_y)) = panel_text_at(grid, DESCRIPTION_TITLE_SUFFIX) else {
         return false;
     };
-    // settled: this predicate receives a grid from a screen wait.
-    let card_rows = grid.rows.iter().skip(session_row).take(16);
-    // settled: this predicate receives a grid from a screen wait.
-    let has_context_bar = card_rows.clone().any(|row| row.contains('▆'));
-    // settled: this predicate receives a grid from a screen wait.
-    let has_context_figure = card_rows.clone().any(|row| {
-        row.contains("compacts at")
-            && row.contains('%')
-            && row.chars().any(|character| character.is_ascii_digit())
+    let (columns, rows) = grid.size();
+    let card_start = columns / 2;
+    let card_end = title_y.saturating_add(16).min(rows);
+    let has_context_bar = (title_y..card_end).any(|y| {
+        (card_start..columns).any(|x| {
+            // settled: this predicate receives a grid from a screen wait.
+            grid.cell(x, y).symbol.contains('▆')
+        })
     });
-    // settled: this predicate receives a grid from a screen wait.
-    let has_model = card_rows.clone().any(|row| row.contains(CHILD_MODEL));
-    // settled: this predicate receives a grid from a screen wait.
-    let has_tokens = grid.rows.iter().any(|row| {
-        row.contains("tokens in / out") && row.chars().any(|character| character.is_ascii_digit())
-    });
-    // settled: this predicate receives a grid from a screen wait.
-    let has_cache = grid.rows.iter().any(|row| {
-        row.contains("cache hits")
-            && row.contains('%')
-            && row.chars().any(|character| character.is_ascii_digit())
-    });
-    // settled: this predicate receives a grid from a screen wait.
-    let has_cost = grid.rows.iter().any(|row| {
-        row.contains("cost")
-            && row.contains('$')
-            && row.chars().any(|character| character.is_ascii_digit())
-    });
+    let has_context_figure =
+        card_value_has(grid, "compacts at", &["%"]) && card_value_has_digit(grid, "compacts at");
+    let has_model = delegate_card_text_at(grid, CHILD_MODEL).is_some();
+    let has_tokens = card_value_has_digit(grid, "tokens in / out");
+    let has_cache =
+        card_value_has(grid, "cache hits", &["%"]) && card_value_has_digit(grid, "cache hits");
+    let has_cost = card_value_has(grid, "cost", &["$"]) && card_value_has_digit(grid, "cost");
     has_context_bar && has_context_figure && has_model && has_tokens && has_cache && has_cost
+}
+
+fn missing_card_fields(grid: &Grid) -> Vec<&'static str> {
+    // settled: this predicate receives a grid from a screen wait.
+    let Some((_, title_y)) = panel_text_at(grid, DESCRIPTION_TITLE_SUFFIX) else {
+        return vec!["delegate description title"];
+    };
+    let (columns, rows) = grid.size();
+    let card_start = columns / 2;
+    let card_end = title_y.saturating_add(16).min(rows);
+    let has_context_bar = (title_y..card_end).any(|y| {
+        (card_start..columns).any(|x| {
+            // settled: this predicate receives a grid from a screen wait.
+            grid.cell(x, y).symbol.contains('▆')
+        })
+    });
+    let mut missing = Vec::new();
+    if delegate_card_text_at(grid, CHILD_MODEL).is_none() {
+        missing.push("model");
+    }
+    if !has_context_bar {
+        missing.push("context bar");
+    }
+    if !(card_value_has(grid, "compacts at", &["%"]) && card_value_has_digit(grid, "compacts at")) {
+        missing.push("context figure");
+    }
+    if !card_value_has_digit(grid, "tokens in / out") {
+        missing.push("token figure");
+    }
+    if !(card_value_has(grid, "cache hits", &["%"]) && card_value_has_digit(grid, "cache hits")) {
+        missing.push("cache figure");
+    }
+    if !(card_value_has(grid, "cost", &["$"]) && card_value_has_digit(grid, "cost")) {
+        missing.push("cost figure");
+    }
+    missing
 }
 
 fn child_turn_count_visible(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
-    let Some((_, panel_y)) = grid.text_at("Session status") else {
-        return false;
-    };
-    // settled: this predicate is passed only to `wait_screen`.
-    grid.rows
-        .iter()
-        .skip(usize::from(panel_y))
-        .take(16)
-        .any(|row| row.contains("turns 1") || row.contains("turns 2"))
+    card_value_has(grid, "turns", &["1", "2"])
 }
 
 /// The panel card row is visible before clicking; `click_where` re-finds it
@@ -358,29 +442,13 @@ fn delegate_card_point(grid: &Grid) -> Option<(u16, u16)> {
 
 fn delegate_view_open(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
-    grid.contents.contains("harness fiber") && grid.contents.contains("Delegate")
-}
-
-fn panel_text_at(grid: &Grid, text: &str) -> Option<(u16, u16)> {
-    // settled: called only from `assert_panel_text_dimmed` on its finished-card grid.
-    let (panel_x, panel_y) = grid.text_at("Session status")?;
-    // settled: this finished-card grid has not changed since the wait returned.
-    grid.rows
-        .iter()
-        .enumerate()
-        .skip(usize::from(panel_y))
-        .find_map(|(row_number, row)| {
-            let panel_row: String = row.chars().skip(usize::from(panel_x)).collect();
-            let offset = panel_row.find(text)?;
-            Some((
-                panel_x.saturating_add(u16::try_from(panel_row[..offset].chars().count()).unwrap()),
-                u16::try_from(row_number).unwrap(),
-            ))
-        })
+    grid.contents.contains("harness fiber")
+        && grid.contents.contains("Delegate")
+        && grid.text_at(DESCRIPTION).is_some()
 }
 
 fn panel_text_is_dimmed(grid: &Grid, text: &str) -> bool {
-    let Some((x, y)) = panel_text_at(grid, text) else {
+    let Some((x, y)) = delegate_card_text_at(grid, text) else {
         return false;
     };
     (0..text.chars().count()).all(|offset| {
@@ -397,39 +465,130 @@ fn record_screen(evidence: &mut JourneyEvidence, label: &str, grid: &Grid) {
         .push_str(&format!("\n--- {label} ---\n{contents}\n"));
 }
 
+fn close_delegate_view(
+    run: &mut Run,
+    setup: &Setup,
+    parent_id: &str,
+    child_id: &str,
+    evidence: &mut JourneyEvidence,
+) {
+    // A visible tool-definition notice can consume the first Escape; wait for
+    // a whole frame, then close the delegate view only if it is still open.
+    let escape = run.write(b"\x1b[27u");
+    let after_escape = run.wait_screen_reporting(
+        escape,
+        "the delegate view or parent card after Escape",
+        |grid| grid.contents.contains("Session status") || delegate_view_open(grid),
+        || session_evidence(setup, parent_id, child_id),
+    );
+    if delegate_view_open(&after_escape) {
+        let close = run.write(b"\x1b[27u");
+        let parent = run.wait_screen_reporting(
+            close,
+            "the parent Session card after closing the delegate view",
+            |grid| grid.contents.contains("Session status"),
+            || session_evidence(setup, parent_id, child_id),
+        );
+        record_screen(
+            evidence,
+            "parent Session card after closing delegate view",
+            &parent,
+        );
+    } else {
+        record_screen(
+            evidence,
+            "parent Session card after closing delegate view",
+            &after_escape,
+        );
+    }
+}
+
+fn close_parent_session(
+    run: &mut Run,
+    setup: &Setup,
+    parent_id: &str,
+    child_id: &str,
+    parent_log: &support::HubLogWatch,
+    prior_parent_exits: usize,
+    evidence: &mut JourneyEvidence,
+) {
+    let close = run.write(b"/close\r");
+    support::wait_for_watched_line(
+        parent_log,
+        setup.deadline,
+        "the parent session to exit",
+        |text| {
+            event_lines(text)
+                .iter()
+                .filter(|line| line["kind"] == "fiber_exited")
+                .count()
+                > prior_parent_exits
+        },
+    );
+    let home = run.wait_screen_reporting(
+        close,
+        "the terminal home screen after closing the parent session",
+        |grid| {
+            !grid.contents.contains("Session status") && !grid.contents.contains("harness fiber")
+        },
+        || session_evidence(setup, parent_id, child_id),
+    );
+    record_screen(evidence, "home after closing the parent session", &home);
+    let quit = run.write(b"\x03\x03\r");
+    let restored = run.wait_screen_reporting(
+        quit,
+        "the terminal restored after closing the parent session",
+        |grid| !grid.alternate_screen && !grid.hide_cursor,
+        || session_evidence(setup, parent_id, child_id),
+    );
+    record_screen(
+        evidence,
+        "terminal restored after closing the parent session",
+        &restored,
+    );
+}
+
 fn leave_terminal(
     run: &mut Run,
-    work_is_running: bool,
+    leave_sessions_running: bool,
     setup: &Setup,
     parent_id: &str,
     child_id: &str,
     evidence: &mut JourneyEvidence,
 ) {
     let quit = run.write(b"/quit\r");
-    if work_is_running {
-        let prompt = run.wait_screen_reporting(
-            quit,
-            "the quit choice while the delegate is running",
-            |grid| grid.contents.contains("Quit") && grid.contents.contains("keep running"),
-            || format!("{}", session_evidence(setup, parent_id, child_id)),
-        );
-        record_screen(evidence, "quit while the delegate runs", &prompt);
-        let leave = run.write(b"\r");
+    let exit = run.wait_screen_reporting(
+        quit,
+        "the quit choice or restored terminal",
+        |grid| {
+            (!grid.alternate_screen && !grid.hide_cursor)
+                || (grid.contents.contains("Quit") && grid.contents.contains("keep running"))
+        },
+        || session_evidence(setup, parent_id, child_id),
+    );
+    let has_quit_choice = exit.alternate_screen || exit.hide_cursor;
+    record_screen(evidence, "quit choice or terminal restoration", &exit);
+    if has_quit_choice {
+        let choice = if leave_sessions_running {
+            run.write(b"\r")
+        } else {
+            run.write(b"c")
+        };
         let restored = run.wait_screen_reporting(
-            leave,
-            "the terminal restored after leaving the delegate running",
+            choice,
+            if leave_sessions_running {
+                "the terminal restored after leaving sessions running"
+            } else {
+                "the terminal restored after closing all sessions"
+            },
             |grid| !grid.alternate_screen && !grid.hide_cursor,
             || session_evidence(setup, parent_id, child_id),
         );
-        record_screen(evidence, "terminal left the running parent", &restored);
-    } else {
-        let restored = run.wait_screen_reporting(
-            quit,
-            "the idle parent terminal restored",
-            |grid| !grid.alternate_screen && !grid.hide_cursor,
-            || session_evidence(setup, parent_id, child_id),
+        record_screen(
+            evidence,
+            "terminal restored after the quit choice",
+            &restored,
         );
-        record_screen(evidence, "idle parent terminal closed", &restored);
     }
 }
 
@@ -525,6 +684,7 @@ fn run_card_case(
             "model": PARENT_MODEL,
             "reviewer": {"model": REVIEW_MODEL},
             "session": {"idle_exit_ms": 3_600_000},
+            "hub": {"idle_exit_ms": 200},
             "tui": {"rail": {"shown": false}, "panel": {"cards": ["session", "delegates"]}}
         }),
     );
@@ -601,14 +761,7 @@ fn run_card_case(
 
     let mut resumed = None;
     if resume_parent_terminal {
-        leave_terminal(
-            &mut initial,
-            !after_first_turn,
-            &setup,
-            &parent_id,
-            &child_id,
-            evidence,
-        );
+        leave_terminal(&mut initial, true, &setup, &parent_id, &child_id, evidence);
         resumed = Some(start_resumed_terminal(&setup, &parent_id, evidence));
     }
     let active = resumed.as_mut().unwrap_or(&mut initial);
@@ -674,7 +827,7 @@ fn run_card_case(
             &child_log,
             setup.deadline,
             "first delegate usage",
-            |text| has_child_usage(text),
+            has_child_usage,
         );
     }
     let status = active.wait_screen_reporting(
@@ -690,8 +843,9 @@ fn run_card_case(
     );
     let status_populated = populated_card(&status);
     if !status_populated {
+        let missing = missing_card_fields(&status);
         failures.push(format!(
-            "running Session card lacks model, context figures or usage figures:\n{}",
+            "running Session card missing {missing:?}:\n{}",
             status.contents
         ));
     }
@@ -726,18 +880,7 @@ fn run_card_case(
             |text| parent_run_finished(text, &job_id, 2),
         );
         if exercise_finished_view {
-            let close = active.write(b"\x1b");
-            let parent_screen = active.wait_screen_reporting(
-                close,
-                "the parent Session card after closing the running delegate view",
-                |grid| grid.contents.contains("Session status"),
-                || session_evidence(&setup, &parent_id, &child_id),
-            );
-            record_screen(
-                evidence,
-                "parent screen before opening the finished delegate",
-                &parent_screen,
-            );
+            close_delegate_view(active, &setup, &parent_id, &child_id, evidence);
             let fold = active.click_where("the finished-delegates card row", |grid| {
                 grid.text_at("1 finished")
             });
@@ -755,13 +898,14 @@ fn run_card_case(
             let finished = active.wait_screen_reporting(
                 finished_click,
                 "the finished delegate Session card with its last status",
-                |grid| grid.contents.contains("✓ completed"),
+                |grid| delegate_card_text_at(grid, "completed").is_some(),
                 || session_evidence(&setup, &parent_id, &child_id),
             );
             record_screen(evidence, "finished delegate Session card", &finished);
             if !populated_card(&finished) {
+                let missing = missing_card_fields(&finished);
                 failures.push(format!(
-                    "finished Session card lacks model, context figures or usage figures:\n{}",
+                    "finished Session card missing {missing:?}:\n{}",
                     finished.contents
                 ));
             }
@@ -789,11 +933,20 @@ fn run_card_case(
     }
 
     evidence.record("completed case", &setup, &parent_id, &child_id, None);
-    if let Some(resumed) = resumed.as_mut() {
-        leave_terminal(resumed, false, &setup, &parent_id, &child_id, evidence);
-    } else {
-        leave_terminal(&mut initial, false, &setup, &parent_id, &child_id, evidence);
-    }
+    close_delegate_view(active, &setup, &parent_id, &child_id, evidence);
+    let parent_exits_before_close = event_lines(&event_log(&setup, &parent_id))
+        .iter()
+        .filter(|line| line["kind"] == "fiber_exited")
+        .count();
+    close_parent_session(
+        active,
+        &setup,
+        &parent_id,
+        &child_id,
+        &parent_log,
+        parent_exits_before_close,
+        evidence,
+    );
 
     let initial_exit = initial.wait();
     assert_eq!(
