@@ -268,7 +268,7 @@ impl Carry {
                     .iter()
                     .filter_map(|entry| match &entry.shown {
                         Shown::Person(key) => Some(key),
-                        Shown::Call(_) | Shown::Reply(_) => None,
+                        Shown::Call(_) | Shown::DelegateFinished(_) | Shown::Reply(_) => None,
                     })
                     .take(self.turn_from)
                     .filter(|key| kept.kept.contains(*key))
@@ -285,7 +285,7 @@ impl Carry {
             &mut self.pending_asks,
         );
         self.reviewed
-            .retain(|entry| !matches!(entry.shown, Shown::Call(_)));
+            .retain(|entry| !matches!(entry.shown, Shown::Call(_) | Shown::DelegateFinished(_)));
         if let Some(prior_kept) = prior_kept {
             self.turn_from = prior_kept;
         }

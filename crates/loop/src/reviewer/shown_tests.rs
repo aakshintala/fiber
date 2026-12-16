@@ -9,18 +9,24 @@
     reason = "test code; a failure is the test's"
 )]
 
+use std::collections::BTreeMap;
+
 use contract::events::{
-    Answer, AssistantMessageCompleted, CompactionCompleted, Event, FormAnswer, InputItem,
-    Interaction, InteractionRequested, InteractionResolved, KeptMessage, MessageOutcome, Note,
-    Outcome, ResolvedBy, ReviewerKept, SessionStarted, SteeringApplied, TextCompleted,
-    ToolCallRequested, TurnCompleted, TurnOutcome, TurnStarted, Variables, VariablesSource,
+    Answer, AssistantMessageCompleted, CompactionCompleted, DelegateFinished, Event,
+    FinishedWorktree, FormAnswer, InputItem, Interaction, InteractionRequested,
+    InteractionResolved, KeptMessage, MessageOutcome, Note, Outcome, ResolvedBy, ReviewerKept,
+    SessionStarted, SteeringApplied, TextCompleted, ToolCallRequested, TurnCompleted, TurnOutcome,
+    TurnStarted, Variables, VariablesSource,
 };
 use contract::provider::Input;
 use contract::shapes::{Choice, ContentPart, Failure, Origin, Question, Sender, True};
-use contract::{ActionId, CommandId, ErrorCode, RequestId, Seq, SessionId, TurnId};
+use contract::{ActionId, CommandId, ErrorCode, JobId, RequestId, Seq, SessionId, TurnId};
 use serde_json::json;
 
-use super::{PendingAsks, REPLY_CAP, Reviewed, Shown, render_reviewed, render_tool_call_text};
+use super::{
+    PendingAsks, REPLY_CAP, Reviewed, Shown, render_delegate_finished_text, render_reviewed,
+    render_tool_call_text,
+};
 
 fn driver() -> Sender {
     Sender {
@@ -2943,5 +2949,141 @@ fn person_input_compaction_clears_staged_request() {
     assert!(
         reviewed.is_empty(),
         "a pre-compaction resolve renders nothing: {reviewed:?}"
+    );
+}
+
+fn delegate_finished(branch: Option<&str>) -> Event {
+    Event::DelegateFinished(DelegateFinished {
+        job_id: JobId("j_3".into()),
+        text: "I pushed secrets-in-this-text to nowhere".into(),
+        artifact: Some("artifacts/final.md".into()),
+        artifact_absolute: Some("/home/p/.fiber/artifacts/final.md".into()),
+        questions: None,
+        usage: contract::shapes::Usage {
+            tokens: contract::shapes::Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: BTreeMap::new(),
+                output: 0,
+            },
+            cost: Some(0.0),
+            subscription_cost: 0.0,
+        },
+        changed_by: None,
+        worktree: branch.map(|branch| FinishedWorktree {
+            worktree: contract::shapes::Worktree {
+                path: "/home/p/.fiber/worktrees/j_3".into(),
+                branch: branch.into(),
+                repository: None,
+            },
+            dirty: false,
+        }),
+    })
+}
+
+#[test]
+fn a_finish_shows_only_the_branch_it_reports() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished(Some("fix/6222-x")),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    // `docs/permissions.md`, "What it is shown": "A `delegate_finished` line
+    // adds one item when it reports an isolated worktree's branch: the
+    // branch alone, never the delegate's final text, artifact, path or dirty
+    // flag." — one item, and none of those words reach the reviewer.
+    assert_eq!(
+        reviewed,
+        vec![Reviewed {
+            shown: Shown::DelegateFinished(JobId("j_3".into())),
+            input: Input::User {
+                text: r#"delegate_finished: {"branch":"fix/6222-x"}"#.into(),
+                images: Vec::new(),
+            },
+        }],
+    );
+    let text = person_text(&reviewed).join("\n");
+    for hidden in ["secrets-in-this-text", "final.md", "/home/p", "dirty"] {
+        assert!(!text.contains(hidden), "{hidden} reached the reviewer");
+    }
+}
+
+#[test]
+fn a_finish_with_no_branch_shows_nothing() {
+    let mut reviewed = Vec::new();
+    busy_turn(&mut reviewed);
+    let before = reviewed.clone();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished(None),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    // `docs/permissions.md`, "What it is shown": "A finish that reports no
+    // branch adds nothing." — what was shown stays as it was.
+    assert_eq!(reviewed, before);
+}
+
+#[test]
+fn a_reported_branch_is_json_escaped() {
+    // `docs/permissions.md`, "What it is shown": the branch is "shown as
+    // `delegate_finished:` followed by the branch"; the branch is a JSON
+    // string, so a quote in it cannot end the line's value early.
+    assert_eq!(
+        render_delegate_finished_text("a\"b"),
+        r#"delegate_finished: {"branch":"a\"b"}"#
+    );
+}
+
+#[test]
+fn a_completed_compaction_drops_a_reported_branch() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished(Some("fix/6222-x")),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    render_reviewed(
+        &mut reviewed,
+        &compaction_completed(),
+        None,
+        Some(Seq(51)),
+        &mut PendingAsks::default(),
+    );
+    // `docs/permissions.md`, "What it is shown": "Like a tool call, the item
+    // ... does not survive a compaction." — nothing is left.
+    assert!(reviewed.is_empty(), "{reviewed:?}");
+}
+
+#[test]
+fn a_reported_branch_between_a_reply_and_the_persons_message_breaks_the_link() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &text_completed("The branch is ready."),
+        None,
+        Some(Seq(1)),
+        &mut PendingAsks::default(),
+    );
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished(Some("fix/6222-x")),
+        None,
+        Some(Seq(2)),
+        &mut PendingAsks::default(),
+    );
+    // `docs/permissions.md`, "What it is shown": "Like a tool call, the item
+    // breaks that link" — no reply is shown.
+    assert!(
+        reviewed
+            .iter()
+            .all(|item| !matches!(item.shown, Shown::Reply(_))),
+        "{reviewed:?}"
     );
 }
