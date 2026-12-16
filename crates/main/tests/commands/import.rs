@@ -297,7 +297,7 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
     fs::remove_dir_all(setup.root.path().join(".claude")).unwrap();
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.stdout, first.stdout);
+    assert_eq!(second.stdout, "");
     assert!(
         setup
             .root
@@ -314,6 +314,8 @@ fn import_rerun_unchanged_sources_reports_no_imports() {
     claude_home(setup.root.path());
     let first = import(&setup, &["import", "claude-code"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    // `docs/configuration.md`, "Importing": `CLAUDE.md` maps into Fiber home;
+    // #6262's ruling says a completed receipt returns an empty current-run report.
     assert!(
         first.stdout.contains("imported instruction CLAUDE.md"),
         "stdout: {}",
