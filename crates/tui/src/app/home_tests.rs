@@ -8383,7 +8383,6 @@ fn forgot_without_a_project_changes_nothing_and_sends_nothing() {
     assert_eq!(rows(&app), ["○  fix the parser"]);
     for text in [
         r#"{"kind":"session_deleted","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa"}}"#,
-        r#"{"kind":"session_archived","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa","project":""}}"#,
     ] {
         let line = crate::link::parse_line(text).unwrap_or_else(|| panic!("parses"));
         assert!(app.on_line(line).is_empty());

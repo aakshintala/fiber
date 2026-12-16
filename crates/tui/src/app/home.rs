@@ -879,19 +879,17 @@ impl App {
                 } else if kind == contract::HubEventKind::SessionDeleted
                     || kind == contract::HubEventKind::SessionArchived
                 {
-                    // A deleted or archived session left the feed on every
-                    // terminal: drop its row and re-ask that project's
-                    // counts, as the exit path does, but with the project
-                    // the hub line carries — the row may already be gone.
-                    // A line missing its session or project, or naming an
-                    // empty project, is ignored. No unscoped refill and
-                    // no rail or exit bookkeeping: it is not an exit.
+                    // A line missing its session or project is ignored. An
+                    // empty project still identifies a valid forgotten
+                    // session, but has no scoped counts to re-ask. No
+                    // unscoped refill and no rail or exit bookkeeping: it is
+                    // not an exit.
                     let id = hub.payload.get("session_id").and_then(Value::as_str)?;
                     let project = hub.payload.get("project").and_then(Value::as_str)?;
+                    self.home.sessions.remove(&SessionId(id.to_owned()));
                     if project.is_empty() {
                         return Some(Vec::new());
                     }
-                    self.home.sessions.remove(&SessionId(id.to_owned()));
                     // Both counts, as the exit path does: a delete or an
                     // archive can move either total. Each id rides paired,
                     // so a failed write settles by the carried id.
