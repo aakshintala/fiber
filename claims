@@ -34,8 +34,6 @@ crates/main/tests/extension_harness/mod.rs:420-420	fiber-4484	plan	2026-12-16T00
 crates/main/tests/extension_harness/mod.rs:436-436	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/tool_calls/sandbox.rs:2028-2029	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 xtask/src/visibility_baseline.txt:6-6	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
-crates/main/src/launch.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
-crates/main/tests/providers/model_picker_keys.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
 crates/tui/src/app/home.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
 crates/tui/src/app/home_tests.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
 crates/tui/src/changed_files_view.rs	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
@@ -58,3 +56,6 @@ crates/loop/tests/compaction.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse
 xtask/src/models_dev_table.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
 providers/databricks/providers/databricks.lua	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/tests/	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
+crates/main/src/launch.rs:69-69	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/tests/providers/model_picker_keys.rs:420-420	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/tests/providers/model_picker_keys.rs:484-485	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
