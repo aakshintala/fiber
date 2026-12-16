@@ -195,6 +195,9 @@ pub enum WriteScope {
     /// Only Fiber home's `config.json` may set it: any other layer's value
     /// is ignored with a notice.
     GlobalOnly,
+    /// Fiber home's `config.json` or a `-c` run override may set it; all other
+    /// layers' values are ignored with a notice.
+    GlobalOrRun,
     /// Only a repository's own file may set it: any other layer's value is
     /// ignored with a notice.
     RepoOnly,
@@ -210,7 +213,7 @@ impl WriteScope {
         match self {
             Self::Any { repo } => repo,
             Self::RepoOnly => true,
-            Self::GlobalOnly | Self::PersonFiles => false,
+            Self::GlobalOnly | Self::GlobalOrRun | Self::PersonFiles => false,
         }
     }
 }
@@ -239,8 +242,6 @@ pub struct Key {
     pub(crate) scope: WriteScope,
     pub(crate) merge: Merge,
     pub(crate) default: Option<&'static str>,
-    /// Whether a global-only key also accepts a `-c` run override.
-    pub(crate) allow_run: bool,
 }
 
 const fn key(
@@ -257,7 +258,6 @@ const fn key(
         scope: WriteScope::Any { repo },
         merge: Merge::Replace,
         default,
-        allow_run: false,
     }
 }
 
@@ -270,7 +270,6 @@ const fn repo_only(path: &'static str, kind: Kind, metadata: SettingsMetadata) -
         scope: WriteScope::RepoOnly,
         merge: Merge::Replace,
         default: None,
-        allow_run: false,
     }
 }
 
@@ -288,7 +287,6 @@ const fn global_only(
         scope: WriteScope::GlobalOnly,
         merge: Merge::Replace,
         default,
-        allow_run: false,
     }
 }
 
@@ -303,10 +301,9 @@ const fn global_or_run(
         path,
         metadata,
         kind,
-        scope: WriteScope::GlobalOnly,
+        scope: WriteScope::GlobalOrRun,
         merge: Merge::Replace,
         default,
-        allow_run: true,
     }
 }
 
@@ -325,7 +322,6 @@ const fn person_files(
         scope: WriteScope::PersonFiles,
         merge: Merge::Replace,
         default,
-        allow_run: false,
     }
 }
 
@@ -344,7 +340,6 @@ const fn unioned(
         scope: WriteScope::Any { repo: false },
         merge: Merge::Union,
         default,
-        allow_run: false,
     }
 }
 
@@ -358,7 +353,6 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
         scope: WriteScope::Any { repo: false },
         merge: Merge::EntryReplace,
         default: None,
-        allow_run: false,
     }
 }
 
@@ -1365,9 +1359,11 @@ fn walk(
                     WriteScope::RepoOnly if !matches!(source, Source::Repository(_)) => {
                         notices.push(ignored(path, "only a repository's own file may set"));
                     }
-                    WriteScope::GlobalOnly
-                        if !matches!(source, Source::Global(_))
-                            && !(key.allow_run && matches!(source, Source::Run)) =>
+                    WriteScope::GlobalOnly if !matches!(source, Source::Global(_)) => {
+                        notices.push(ignored(path, "only Fiber home's `config.json` may set"));
+                    }
+                    WriteScope::GlobalOrRun
+                        if !matches!(source, Source::Global(_) | Source::Run) =>
                     {
                         notices.push(ignored(
                             path,
@@ -1386,6 +1382,7 @@ fn walk(
                     WriteScope::Any { .. }
                     | WriteScope::RepoOnly
                     | WriteScope::GlobalOnly
+                    | WriteScope::GlobalOrRun
                     | WriteScope::PersonFiles => {
                         if key.kind.accepts(&value) {
                             // A repository's role cannot name a credential:

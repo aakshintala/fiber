@@ -15,7 +15,39 @@ mod support;
 
 use fakes::ProviderServer;
 use serde_json::json;
-use support::{Setup, function_call, run_to_exit, stream, text_reply};
+use support::{
+    COUNT_DOC, Relation, Setup, assert_kinds_multiset, function_call, run_to_exit, stream,
+    text_reply,
+};
+
+const START_AND_TOOL_CALL: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "reviewer_disabled",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "tool_call_delta",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const FINAL_REPLY: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const REVIEWER_DISABLED_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
 
 #[test]
 fn reviewer_disabled_is_visible_in_the_binary_event_stream() {
@@ -49,28 +81,24 @@ fn reviewer_disabled_is_visible_in_the_binary_event_stream() {
         "reviewer-off\nExit code 0.\n"
     );
 
-    let started = run
-        .kinds()
-        .iter()
-        .position(|kind| *kind == "session_started")
-        .unwrap();
-    let disabled = run
-        .kinds()
-        .iter()
-        .position(|kind| *kind == "reviewer_disabled")
-        .unwrap();
-    let preamble = run
-        .kinds()
-        .iter()
-        .position(|kind| *kind == "preamble_built")
-        .unwrap();
-    assert!(
-        started < disabled,
-        "session_started precedes reviewer_disabled"
+    assert_kinds_multiset(
+        &run.lines,
+        &[START_AND_TOOL_CALL, FINAL_REPLY].concat(),
+        &[],
+        None,
+        COUNT_DOC,
     );
-    assert!(
-        disabled < preamble,
-        "reviewer_disabled precedes the first prompt"
+    fakes::event_kinds::assert_order(
+        &run.lines,
+        ("session_started", "reviewer_disabled"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &run.lines,
+        ("reviewer_disabled", "preamble_built"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
     );
     assert_eq!(run.first("reviewer_disabled")["payload"], json!({}));
 }

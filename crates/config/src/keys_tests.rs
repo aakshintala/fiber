@@ -94,6 +94,11 @@ fn reviewer_enabled_defaults_to_true_and_is_a_person_boolean_key() {
         .find(|key| key.path == "reviewer.enabled")
         .expect("reviewer.enabled is registered");
     assert!(matches!(key.kind, Kind::Bool));
+    assert_eq!(
+        key.scope,
+        WriteScope::GlobalOrRun,
+        "reviewer.enabled is person-only and accepts a run override"
+    );
     assert!(
         !key.scope.repo(),
         "a repository cannot set reviewer.enabled"

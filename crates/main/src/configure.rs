@@ -208,6 +208,8 @@ fn row(config: &Config, info: config::SettingInfo, repository_available: bool) -
             repo: repo && repository_available,
         },
         config::WriteScope::GlobalOnly => WriteScope::GlobalOnly,
+        // `-c` is a run layer, not a file the settings view can write.
+        config::WriteScope::GlobalOrRun => WriteScope::GlobalOnly,
         config::WriteScope::RepoOnly => WriteScope::RepoOnly,
         config::WriteScope::PersonFiles => WriteScope::PersonFiles,
     };
