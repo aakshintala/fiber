@@ -1715,7 +1715,7 @@ fn the_working_line_shows_mcp_startup_progress() {
 #[test]
 fn required_mcp_start_failure() {
     const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
-    const ROW_PREFIX: &str = "The required MCP server `required-stdio` did not answer";
+    const ROW_PREFIX: &str = "The required MCP server";
 
     let setup = Setup::new_with_mcp_fixture();
     let model = ProviderServer::start(Vec::<Response>::new()).unwrap();
@@ -1787,7 +1787,23 @@ fn required_mcp_start_failure() {
         },
     );
 
-    let quit = run.write(b"\x03\x03\r");
+    let closed = run.write(b"\x1b[27u");
+    run.wait_screen(
+        closed,
+        "the primary screen after closing the required MCP notice",
+        |screen| {
+            shows(screen, "›")
+                && shows(screen, "mcp_required_server_failed")
+                && !shows(screen, "startup_timeout_ms")
+        },
+    );
+
+    let clear = run.write(b"\x03");
+    run.wait_screen(clear, "the cleared startup-failure draft", |screen| {
+        shows(screen, "›") && !shows(screen, "Reply ok.")
+    });
+
+    let quit = run.write(b"\x03\x03");
     run.wait_screen(quit, "the primary screen after startup failure", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });

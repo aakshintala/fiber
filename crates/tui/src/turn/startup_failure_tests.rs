@@ -383,28 +383,32 @@ fn startup_rejection_without_an_exit_keeps_the_hub_notices_and_the_draft() {
 }
 
 #[test]
-fn matching_prompt_rejections_end_startup_progress_and_keep_the_draft() {
+fn matching_prompt_rejections_keep_startup_progress_and_the_draft() {
     for (name, expected) in [
         ("closing", ErrorCode::Closing),
         ("session_not_found", ErrorCode::SessionNotFound),
     ] {
         let mut app = app();
         let startup = start_with_progress(&mut app);
-        reject_hub(&mut app, &startup.prompt, name, None);
+        reject_hub(&mut app, &startup.prompt, name, Some(SESSION));
 
         let notice_lines = app.notices.lines();
         assert!(
-            app.outbox.startup_mcp.is_none(),
-            "{name} on the pending first prompt ends startup progress"
+            app.outbox.startup_mcp.is_some(),
+            "{name} on the pending first prompt preserves startup progress"
+        );
+        assert_eq!(
+            app.working_line().and_then(|line| line.connecting),
+            Some(1),
+            "{name} leaves the required server connecting"
         );
         assert_eq!(app.input().expand(), "Reply ok.");
         assert!(
-            notice_lines.iter().any(|line| matches!(
+            !notice_lines.iter().any(|line| matches!(
                 line,
-                NoticeLine::Notice { code, text, .. }
-                    if *code == expected && text == &format!("hub reply for {name}")
+                NoticeLine::Notice { code, .. } if *code == expected
             )),
-            "the hub's {name} reply remains visible: {notice_lines:?}"
+            "the generic {name} refusal is suppressed: {notice_lines:?}"
         );
     }
 }

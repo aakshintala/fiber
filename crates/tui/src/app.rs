@@ -2256,7 +2256,20 @@ impl App {
             }
             self.outbox.settled(id);
         }
-        let startup_session = if matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound) {
+        // A session-less process exit carries the specific startup error.
+        let retain_startup = matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound)
+            && matches!(self.outbox.pending.get(id), Some((Kind::Prompt, _)))
+            && session.as_ref().is_some_and(|refused| {
+                self.session() == Some(refused)
+                    && self
+                        .outbox
+                        .startup_mcp
+                        .as_ref()
+                        .is_some_and(|progress| progress.session == *refused)
+            });
+        let startup_session = if !retain_startup
+            && matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound)
+        {
             match waiting.as_ref() {
                 Some(Waiting::Subscribe {
                     session: subscribed,
@@ -2280,7 +2293,8 @@ impl App {
         if let Some(session) = startup_session {
             self.end_mcp_progress(&session);
         }
-        if let Some(session) = session.as_ref()
+        if !retain_startup
+            && let Some(session) = session.as_ref()
             && self
                 .outbox
                 .pending
@@ -2320,7 +2334,9 @@ impl App {
                 } else {
                     None
                 };
-                self.notices.push(code, message);
+                if !retain_startup {
+                    self.notices.push(code, message);
+                }
                 self.fail(id);
                 if let Some(row) = row {
                     let session = session.or_else(|| self.session().cloned());
