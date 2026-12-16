@@ -43,6 +43,6 @@ crates/tui/src/shell.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/
 crates/tui/src/shell_tests.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 providers/databricks/providers/databricks.lua	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/tests/	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
-crates/main/src/launch.rs:69-69	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
-crates/main/tests/providers/model_picker_keys.rs:420-420	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
-crates/main/tests/providers/model_picker_keys.rs:484-485	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/src/launch.rs:69-69	fiber-6256	plan	2026-12-16T02:24:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/tests/providers/model_picker_keys.rs:420-420	fiber-6256	plan	2026-12-16T02:24:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/tests/providers/model_picker_keys.rs:484-485	fiber-6256	plan	2026-12-16T02:24:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
