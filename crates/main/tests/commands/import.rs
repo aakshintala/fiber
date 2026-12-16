@@ -322,7 +322,9 @@ fn import_rerun_unchanged_sources_reports_no_imports() {
         first.stdout
     );
 
-    // Keep the source unchanged: this invocation should report new work only.
+    // `docs/configuration.md`, "Importing": Claude Code `CLAUDE.md` maps into
+    // Fiber home, and receipts hold the source and its counts. #6262's ruling
+    // says a completed receipt returns an empty current-run report.
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_eq!(second.stderr, "");

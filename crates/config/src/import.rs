@@ -2163,7 +2163,8 @@ mod tests {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
         let first = fixture.run(ImportSource::ClaudeCode).unwrap();
-        // `docs/configuration.md`, "Importing": Claude Code skills map to personal skills.
+        // `docs/configuration.md`, "Importing": Claude Code skills map to personal
+        // skills, one directory per skill.
         assert_eq!(first.imported.skills, ["review"]);
         fs::remove_dir_all(fixture.source()).unwrap();
         let second = fixture.run(ImportSource::ClaudeCode).unwrap();
