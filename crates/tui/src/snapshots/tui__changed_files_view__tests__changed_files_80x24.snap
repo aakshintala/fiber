@@ -3,8 +3,8 @@ source: crates/tui/src/changed_files_view_tests.rs
 expression: list
 ---
   Changed files  /diff
-
  2 files · diff against HEAD
+
      src/
    ›     M  a.rs  +4 −2
          M  b.rs  +1 −0

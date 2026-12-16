@@ -696,8 +696,17 @@ pub(crate) fn frame(
             }
         }
     }
-    // The totals row follows the rule, with figures aligned to each file row.
-    rows.push(total_row);
+    let below = if changes.is_empty() {
+        vec![format!(
+            "{file_count}  {:>added_w$} {:>removed_w$}",
+            format!("+{added}"),
+            format!("−{removed}"),
+        )]
+    } else {
+        // The totals row follows the rule, with figures aligned to each file row.
+        rows.push(total_row);
+        Vec::new()
+    };
     // The Changed-files frame opts into the accent mark only for its
     // accent list; a plain gutter list keeps the uncoloured mark
     // (`docs/tui.md`, "Swapped views").
@@ -724,7 +733,7 @@ pub(crate) fn frame(
         rows,
         list,
         gutter_mark,
-        below: Vec::new(),
+        below,
         field: None,
         footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
             .to_owned(),

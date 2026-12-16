@@ -1187,7 +1187,10 @@ pub(crate) fn render_with_view(
     let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
     let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
     let footer = area.bottom().saturating_sub(footer_height);
-    let mut y = area.y.saturating_add(2);
+    let changed_files_list = frame.command == "/diff";
+    let mut y = area
+        .y
+        .saturating_add(if changed_files_list { 1 } else { 2 });
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
             if y >= footer {
@@ -1206,6 +1209,10 @@ pub(crate) fn render_with_view(
             }
             y = y.saturating_add(1);
         }
+    }
+    if changed_files_list {
+        // Move the list metadata under the title without moving its body.
+        y = y.saturating_add(1);
     }
     let body_top = y;
     let mut control_gap_drawn = false;

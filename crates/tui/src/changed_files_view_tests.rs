@@ -300,8 +300,8 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
     use crate::swapped::Ink;
     use crate::theme::Role;
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
-    // The folder row, the file row, then the rule above the totals.
-    assert_eq!(frame.rows.len(), 3);
+    // Folder, file, rule and totals rows.
+    assert_eq!(frame.rows.len(), 4);
     assert_eq!(frame.rows[0], [("src/".to_owned(), None, Ink::Muted)]);
     assert_eq!(
         frame.rows[1],
@@ -327,7 +327,7 @@ fn figure_widths_pad_short_counts_to_the_widest() {
     assert_eq!(row(&frame, 1), "    M  a.rs    +9  −0");
     assert_eq!(row(&frame, 2), "    M  b.rs   +10  −1");
     assert_eq!(row(&frame, 3), "    M  c.rs  +100 −10");
-    assert_eq!(frame.below, ["3 files  +119 −11"]);
+    assert_eq!(row(&frame, 5), "  3 files    +119 −11");
 }
 
 #[test]
@@ -496,8 +496,8 @@ fn totals_count_files_not_folders_and_the_rule_spans_the_content() {
     use crate::theme::Role;
     let card = changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 3)]);
     let frame = list_frame(&card, List::default());
-    assert_eq!(frame.rows.len(), 4);
-    assert_eq!(frame.below, ["2 files  +5 −5"]);
+    assert_eq!(frame.rows.len(), 5);
+    assert!(frame.below.is_empty());
     let widest = [0, 1, 2]
         .iter()
         .map(|at| crate::text::width(&row(&frame, *at)))
@@ -505,6 +505,7 @@ fn totals_count_files_not_folders_and_the_rule_spans_the_content() {
         .unwrap_or(0);
     assert_eq!(frame.rows[3][0].0, "─".repeat(widest));
     assert_eq!(frame.rows[3][0].2, Ink::Role(Role::Rule));
+    assert_eq!(row(&frame, 4), "  2 files    +5 −5");
 }
 
 #[test]
@@ -537,7 +538,13 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
         "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
     );
     let chrome = frame.chrome.expect("the list carries styled keys");
-    assert!(chrome.top.is_empty());
+    assert_eq!(
+        chrome.top,
+        vec![vec![(
+            "1 file · diff against HEAD".to_owned(),
+            Ink::Muted.style(),
+        )]]
+    );
     assert!(chrome.draft.is_none());
     let text: String = chrome
         .footer
@@ -596,7 +603,7 @@ fn a_no_diff_row_stays_dim_with_no_changes_where_the_figures_go() {
             .iter()
             .all(|(_, _, ink)| matches!(ink, Ink::Muted))
     );
-    assert_eq!(dimmed.below, ["1 file  +4 −2"]);
+    assert_eq!(row(&dimmed, 3), "   1 file    +4 −2");
     // Focus marks the gutter but leaves the dim row alone.
     let mut list = List::gutter_accent();
     list.select(1, 3, 24);
@@ -610,7 +617,8 @@ fn a_no_diff_row_stays_dim_with_no_changes_where_the_figures_go() {
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&focused, area, &mut buf, &mut Vec::new());
     let mark_x = area.x + 2;
-    let mark_y = area.y + 2 + 1;
+    let list_top = area.y + 3; // title, metadata and spacer precede the folder row
+    let mark_y = list_top + 1;
     assert_eq!(buf[(mark_x, mark_y)].symbol(), "›");
     assert_eq!(buf[(mark_x, mark_y)].fg, Role::Accent.color());
 }
@@ -1312,6 +1320,11 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
         .map(|line| line.trim().to_owned())
         .collect();
     let list_lines: Vec<&str> = list.lines().collect();
+    assert_eq!(
+        list_lines.get(1).map(|line| line.trim()),
+        Some("2 files · diff against HEAD"),
+        "the metadata row sits immediately below the title"
+    );
     let totals_follow_rule = list_lines
         .iter()
         .position(|line| line.trim_start().starts_with('─'))
@@ -1371,6 +1384,27 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
     assert_eq!(total_count_ink, Some(crate::swapped::Ink::Muted));
     insta::assert_snapshot!("changed_files_80x24", list);
     insta::assert_snapshot!("changed_files_diff_80x24", diff);
+}
+
+#[test]
+fn changed_files_places_metadata_below_title_without_shifting_other_views() {
+    let changed_files = list_frame(&changes(&[("src/a.rs", 1, 0)]), List::default());
+    let mut other_view = changed_files.clone();
+    other_view.title = "Context".to_owned();
+    other_view.command = "/context".to_owned();
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut changed_buffer = Buffer::empty(area);
+    crate::swapped::render(&changed_files, area, &mut changed_buffer, &mut Vec::new());
+    assert_eq!(changed_buffer[(0, 1)].symbol(), "1");
+    assert_eq!(changed_buffer[(0, 2)].symbol(), " ");
+    assert_eq!(changed_buffer[(2, 3)].symbol(), "s");
+
+    let mut other_buffer = Buffer::empty(area);
+    crate::swapped::render(&other_view, area, &mut other_buffer, &mut Vec::new());
+    assert_eq!(other_buffer[(0, 1)].symbol(), " ");
+    assert_eq!(other_buffer[(0, 2)].symbol(), "1");
+    assert_eq!(other_buffer[(2, 3)].symbol(), "s");
 }
 
 /// The diff frame over `lines` for `src/a.rs`.
@@ -1537,7 +1571,7 @@ fn answered_rows_show_git_figures_and_the_untracked_row_form() {
     assert_eq!(row(&frame, 2), "src/");
     // "a.rs" pads to "new.txt" (7), so its figures share the column.
     assert_eq!(row(&frame, 3), "    M  a.rs     +7 −1");
-    assert_eq!(frame.below, ["2 files  +10 −1"]);
+    assert_eq!(row(&frame, 5), "     2 files    +10 −1");
 }
 
 fn tracking(body: &str) -> Tracking {
