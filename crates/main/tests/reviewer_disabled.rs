@@ -34,12 +34,7 @@ fn reviewer_disabled_is_visible_in_the_binary_event_stream() {
     let output = run_to_exit(
         setup.deadline,
         "fiber ask",
-        setup.fiber(&[
-            "ask",
-            "-c",
-            "reviewer.enabled=false",
-            "run the command",
-        ]),
+        setup.fiber(&["ask", "-c", "reviewer.enabled=false", "run the command"]),
     );
     let run = support::run_from(output);
     assert_eq!(run.code, Some(0), "{}", run.stderr);

@@ -1549,7 +1549,10 @@ impl Session {
 
     /// Whether the reviewer may decide calls that reach step 7.
     pub(crate) fn reviewer_enabled(mut self, enabled: bool) -> Self {
-        self.looped = self.looped.take().map(|looped| looped.reviewer_enabled(enabled));
+        self.looped = self
+            .looped
+            .take()
+            .map(|looped| looped.reviewer_enabled(enabled));
         self
     }
 

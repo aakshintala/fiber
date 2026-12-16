@@ -451,7 +451,10 @@ fn reviewer_disabled_allows_only_calls_that_reach_the_reviewer_fallback() {
             Scripted::text("Done."),
         ],
         None,
-        vec![ordinary.clone() as Arc<dyn Tool>, always.clone() as Arc<dyn Tool>],
+        vec![
+            ordinary.clone() as Arc<dyn Tool>,
+            always.clone() as Arc<dyn Tool>,
+        ],
     );
     let reviewer = session.reviewer(vec![Scripted::text("allow"), Scripted::text("allow")]);
     session = session.reviewer_enabled(false);
