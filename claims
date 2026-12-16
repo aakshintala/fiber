@@ -117,3 +117,5 @@ crates/main/tests/extension_harness/mod.rs:420-420	fiber-4484	plan	2026-12-16T00
 crates/main/tests/extension_harness/mod.rs:436-436	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/tool_calls/sandbox.rs:2028-2029	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 xtask/src/visibility_baseline.txt:6-6	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/src/launch.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
+crates/main/tests/providers/model_picker_keys.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
