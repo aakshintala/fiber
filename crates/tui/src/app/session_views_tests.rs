@@ -3901,7 +3901,16 @@ fn an_empty_numstat_answer_with_exit_zero_counts_untracked_lines() {
     ));
     let shown = screen(&app, 120, 35).0;
     assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
-    assert!(shown.contains("1 file  +4 −0"), "{shown}");
+    let rows: Vec<_> = shown.lines().collect();
+    let rule_at = rows
+        .iter()
+        .position(|row| row.trim_start().starts_with('─'))
+        .expect("the totals rule is drawn");
+    let totals_at = rows
+        .iter()
+        .position(|row| row.contains("1 file") && row.contains("+4 −0"))
+        .expect("the totals row keeps the count and figures");
+    assert_eq!(totals_at, rule_at + 1, "{shown}");
 }
 
 #[test]
