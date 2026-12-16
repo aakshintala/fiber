@@ -1772,10 +1772,10 @@ fn journey_interrupt_then_retried_answer() {
         "the cancelled response closed"
     );
     let __pty_mark_52 = run.write(b"again\r");
-    run.wait_screen(__pty_mark_52, "the recovered answer", |screen| {
-        shows(screen, "Recovered.")
-    });
-    let __pty_mark_53 = run.turn_finished(__pty_mark_52);
+    // No `turn_finished` here: the interrupted turn's finished title can
+    // land after `again` is written, and the first frame at or after it
+    // then still shows the second turn running. The answer with the
+    // completed row and the idle status line is the signal for this turn.
     // The context figure folds in after the completed attention, so the
     // snapshot waits for the drawn size: until it lands the status row
     // shows the unset segment where the snapshot pins the figure.
