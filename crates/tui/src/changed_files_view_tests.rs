@@ -428,7 +428,7 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
     let body_x = area.x + 2;
-    let body_top = area.y + 2;
+    let body_top = area.y + 3;
     let selected_y = body_top + 2;
     assert_eq!(buf[(body_x, selected_y)].symbol(), "›");
     assert_eq!(buf[(body_x, selected_y)].fg, Role::Accent.color());
