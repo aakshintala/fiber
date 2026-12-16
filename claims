@@ -56,3 +56,5 @@ crates/tui/src/shell_tests.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1
 crates/loop/src/compaction.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
 crates/loop/tests/compaction.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
 xtask/src/models_dev_table.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
+providers/databricks/providers/databricks.lua	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
+providers/databricks/tests/	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
