@@ -38,3 +38,7 @@ crates/main/src/launch.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/sr
 crates/main/tests/providers/model_picker_keys.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
 crates/tui/src/app/home.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
 crates/tui/src/app/home_tests.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
+crates/tui/src/changed_files_view.rs	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/changed_files_view_tests.rs	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_80x24.snap	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x24.snap	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
