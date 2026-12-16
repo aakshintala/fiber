@@ -1743,9 +1743,9 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     let frame = app.session_view_screen(0).expect("changed-files frame");
     // `docs/tui.md`, "Swapped views" Changed files Folders promises this
     // order: one folder row with its files under it in name order, then
-    // the rule above the totals. The count follows: one folder, seven
-    // files, one rule.
-    assert_eq!(frame.rows.len(), 9);
+    // the rule and totals row. The count is one folder, seven files, one
+    // rule and one totals row.
+    assert_eq!(frame.rows.len(), 10);
     let rows: Vec<String> = frame
         .rows
         .iter()
@@ -1758,6 +1758,7 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     assert_eq!(rows[0], "src/");
     assert_eq!(&rows[1..8], expected.as_slice());
     assert!(rows[8].chars().all(|cell| cell == '─'));
+    assert_eq!(rows.last().map(|row| row.trim()), Some("7 files    +28 −0"),);
     // The view opens with a file row focused, never the folder.
     assert_eq!(frame.list.selected(), 1);
 }
