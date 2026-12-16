@@ -29,10 +29,10 @@ pub(crate) enum Line {
 pub(crate) fn parse_line(text: &str) -> Option<Line> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     // A pre-session exit has no session id or HubLine timestamp.
-    if value.get("session_id").is_none() {
-        if let Ok(exit) = serde_json::from_value::<PreSessionExit>(value.clone()) {
-            return Some(Line::PreSessionExit(exit));
-        }
+    if value.get("session_id").is_none()
+        && let Ok(exit) = serde_json::from_value::<PreSessionExit>(value.clone())
+    {
+        return Some(Line::PreSessionExit(exit));
     }
     if value.get("session_id").is_some() {
         serde_json::from_value(value).ok().map(Line::Session)
