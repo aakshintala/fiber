@@ -24,10 +24,6 @@ crates/main/tests/commands/release_notes.rs:265-266	fiber-6060	plan	2026-12-12T2
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/tui/src/	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
-crates/main/tests/screens/main.rs	fiber-6261	grant	2026-12-16T02:38:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
-crates/tui/**	fiber-6261	grant	2026-12-16T10:02:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
-crates/main/tests/screens/journeys.rs:1712-1713	fiber-6261	plan	2026-12-16T18:54:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
 crates/config/src/keys.rs	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/src/keys_tests.rs	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/tests/keys.rs	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
