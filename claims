@@ -50,3 +50,7 @@ docs/events.md	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fibe
 docs/user/permissions.md	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/ci.md	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/adr/0003-the-reviewer-is-reasoning-blind.md	fiber-6282	plan	2026-12-16T19:29:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/src/parts.rs	fiber-6282	grant	2026-12-16T19:39:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/src/main.rs	fiber-6282	grant	2026-12-16T19:39:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/src/session_command.rs	fiber-6282	grant	2026-12-16T19:39:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/tests/reviewer_disabled.rs	fiber-6282	grant	2026-12-16T19:39:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
