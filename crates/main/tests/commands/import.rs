@@ -297,7 +297,7 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
     fs::remove_dir_all(setup.root.path().join(".claude")).unwrap();
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.stdout, first.stdout);
+    assert_eq!(second.stdout, "");
     assert!(
         setup
             .root
@@ -306,6 +306,45 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
             .exists()
     );
     assert!(!setup.home().join("skills").exists());
+}
+
+#[test]
+fn import_rerun_unchanged_sources_reports_no_imports() {
+    let setup = Setup::new();
+    claude_home(setup.root.path());
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    // `docs/configuration.md`, "Importing": `CLAUDE.md` maps into Fiber home;
+    // #6262's ruling says a completed receipt returns an empty current-run report.
+    assert!(
+        first.stdout.contains("imported instruction CLAUDE.md"),
+        "stdout: {}",
+        first.stdout
+    );
+
+    // `docs/configuration.md`, "Importing": Claude Code `CLAUDE.md` maps into
+    // Fiber home, and receipts hold the source and its counts. #6262's ruling
+    // says a completed receipt returns an empty current-run report.
+    let second = import(&setup, &["import", "claude-code"]);
+    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_eq!(second.stderr, "");
+    assert_eq!(second.stdout, "");
+
+    let home = setup.home();
+    assert!(home.join("import-claude-code.json").is_file());
+    assert!(home.join("CLAUDE.md").is_file());
+    assert!(home.join("config.json").is_file());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .is_file()
+    );
+    assert_eq!(
+        receipt(&home, "import-claude-code.json")["imported"]["instructions"],
+        json!(["CLAUDE.md"])
+    );
 }
 
 #[test]
