@@ -149,8 +149,8 @@ pub fn import_pending(home: &Path) -> bool {
 }
 
 /// Copies another harness's configuration into Fiber home, once. With a
-/// completed receipt for `source`, succeeds with the receipt's report
-/// without reading `source_home` at all. Otherwise classifies every source
+/// completed receipt for `source`, succeeds with an empty report without
+/// reading `source_home` at all. Otherwise classifies every source
 /// item first — secrets and malformed entries are refused before any write
 /// — then writes one file at a time and the receipt last, only on full
 /// success. A write failure aborts with an error and no receipt for the
@@ -165,8 +165,8 @@ pub fn import_source(
     clock: &dyn Clock,
 ) -> Result<ImportReport, ConfigError> {
     let receipt_file = home.join(receipt_name(source));
-    if let Some(report) = read_receipt(&receipt_file, source)? {
-        return Ok(report);
+    if read_receipt(&receipt_file, source)?.is_some() {
+        return Ok(ImportReport::default());
     }
     let mut planned = classify(home, source_home, source, check)?;
     write_all(skills_dir, home, &mut planned)?;
@@ -2163,9 +2163,10 @@ mod tests {
         let fixture = Fixture::new();
         claude_source(&fixture.source());
         let first = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert_eq!(first.imported.skills, ["review"]);
         fs::remove_dir_all(fixture.source()).unwrap();
         let second = fixture.run(ImportSource::ClaudeCode).unwrap();
-        assert_eq!(first, second);
+        assert_eq!(second, ImportReport::default());
     }
 
     #[test]
