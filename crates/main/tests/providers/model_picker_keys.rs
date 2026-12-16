@@ -417,7 +417,7 @@ fn clicking_the_model_chip_opens_the_model_picker() {
 }
 
 #[test]
-fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
+fn choosing_a_thinking_level_survives_a_terminal_restart() {
     let setup = Setup::new();
     let (server, transcript) = scripted_provider_server([support::hello()]).unwrap();
     install_picker_provider(&setup, &server, false);
@@ -481,6 +481,32 @@ fn clicking_the_thinking_chip_opens_the_picker_on_its_level_chips() {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
+
+    let mut restarted = Run::spawn(
+        &setup,
+        120,
+        32,
+        &[],
+        &[
+            ("TERM", "xterm-256color"),
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+        ],
+    );
+    let ready_mark = restarted.ready();
+    let home = restarted.wait_screen(ready_mark, "home after restart", |screen| {
+        shows(screen, "[fake/alpha]") && shows(screen, "[thinking: low]")
+    });
+    assert!(
+        shows(&home, "[thinking: low]"),
+        "the saved model thinking level appears after restart: {:?}",
+        home.rows // settled: home wait checked both chips; no input since
+    );
+    let quit_mark = restarted.write(b"\x03\x03");
+    restarted.wait_screen(quit_mark, "the restored terminal", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    let finished = restarted.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
 
