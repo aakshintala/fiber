@@ -1217,7 +1217,7 @@ batch of a monitor's lines, and a delegate's full, unbounded final message (`doc
 `delivery` says what arrived: `completion`, `monitor` or `delegate`. A job
 an extension started with `host.delegate` passes `""` as the tool name. When a
 job ends, it runs once more on the job's whole output file, with `delivery`
-`output_file`, and the artifact text it returns replaces the file. A Fiber
+`output_file`, and the artifact text it returns replaces the file. A
 delegate's `events.jsonl` is another session's log, so the `output_file` pass
 skips it. `delivery`
 is absent for an ordinary call. A `completion` delivery hands the hook, as

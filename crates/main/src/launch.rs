@@ -66,7 +66,7 @@ pub(crate) fn launch(
         })
         .next()
         .or_else(|| config.text("model", None));
-    let thinking = config.text("thinking", None);
+    let thinking = config.text("thinking", model.as_deref());
     // `scoped_models`, empty for every installed model
     // (`docs/configuration.md`, "Keys").
     let scoped_models = config.list("scoped_models", None);

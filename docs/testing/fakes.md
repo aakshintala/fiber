@@ -48,7 +48,7 @@ shipped provider fails the pull request that caused it.
 ## Fakes
 
 
-Anything outside Fiber that a test needs is a shared fake. A Fiber delegate
+Anything outside Fiber that a test needs is a shared fake. A delegate
 is a real child session process, because it is Fiber. The fakes are:
 
 - `fakes::process_read::ProcessReadScript`, which reports an unrelated process with complete target-and-caller ancestry, or reads a scripted per-pid process table; scripted parent reads are counted per pid, parent sequences return their first value once and then repeat the later value, and the first parent read can be held once at a test-owned gate (pinned by the `ProcessReadScript` unit tests)
