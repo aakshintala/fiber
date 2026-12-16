@@ -745,28 +745,42 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             edge: false,
         }),
     }
+    let status = match followed.as_ref() {
+        Some(session) => panel.delegate_status_for(session),
+        None => panel.status(),
+    };
+    let usage = followed
+        .as_ref()
+        .and_then(|session| panel.delegate_usage_for(session));
+    let spend = match (status, usage) {
+        (Some(_), Some(usage)) if usage.usage_is_latest => Some(usage.usage),
+        (Some(status), _) => Some(&status.spend),
+        (None, Some(usage)) => Some(usage.usage),
+        (None, None) => None,
+    };
+    let status_context = status
+        .and_then(|status| status.context.as_ref())
+        .map(|context| context.tokens);
+    let context_tokens = match usage {
+        Some(usage) if usage.context_is_latest => usage.context_tokens,
+        Some(usage) => status_context.or(usage.context_tokens),
+        None => status_context,
+    };
     let context = match followed.as_ref() {
         Some(session) => panel
             .delegate_window_for(session)
             .filter(|window| *window > 0)
-            .and_then(|window| {
-                panel
-                    .delegate_status_for(session)?
-                    .context
-                    .as_ref()
-                    .map(|context| (window, context))
-            }),
+            .zip(context_tokens),
         None => app.session().and_then(|session| {
             let window = panel.window_for(session).filter(|window| *window > 0)?;
-            let context = panel.status_for(session)?.context.as_ref()?;
-            Some((window, context))
+            Some((window, context_tokens?))
         }),
     };
     // The context bar and the two lines under it draw from the first
     // frame. Figures not known yet show dim dashes, so no row moves
-    // when preamble and status folds land (`docs/tui.md`, "The panel").
+    // when preamble, status or usage folds land (`docs/tui.md`, "The panel").
     // The compaction line follows the preamble alone; the bar fill, the
-    // size and the share follow the status, with dim dashes until then.
+    // size and the share follow the latest status or session-model usage.
     let trigger = match followed.as_ref() {
         Some(session) => panel.delegate_trigger_for(session),
         None => panel.trigger_at(),
@@ -776,11 +790,11 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
         None => "compacts at —".to_owned(),
     };
     let (fill, size, share) = match context {
-        Some((window, context)) => {
-            let pct = context.tokens.saturating_mul(100) / window;
+        Some((window, tokens)) => {
+            let pct = tokens.saturating_mul(100) / window;
             (
-                bar_spans(context.tokens, window, trigger, 17),
-                Span::raw(short_tokens(context.tokens)),
+                bar_spans(tokens, window, trigger, 17),
+                Span::raw(short_tokens(tokens)),
                 format!("{pct}% of window"),
             )
         }
@@ -812,17 +826,13 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
     // Every figure row draws from the first frame: a figure not known
     // yet shows a dim dash, so no row moves when its data arrives
     // (`docs/tui.md`, "The panel").
-    let status = match followed.as_ref() {
-        Some(session) => panel.delegate_status_for(session),
-        None => panel.status(),
-    };
     let budget = match followed.as_ref() {
         Some(session) => panel.delegate_budget_for(session),
         None => panel.budget(),
     };
-    match status {
-        Some(status) => {
-            let tokens = &status.spend.tokens;
+    match spend {
+        Some(spend) => {
+            let tokens = &spend.tokens;
             let written = tokens
                 .cache_write
                 .values()
@@ -859,7 +869,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             // whole minutes, seconds under the last minute, "expired"
             // in attention once the lifetime has passed
             // (`docs/tui.md`, "The panel").
-            match status.cache_expires {
+            match status.and_then(|status| status.cache_expires) {
                 None => out.push(reserved_row("cache resets in", Some(Spot::Usage), text)),
                 Some(expiry) => {
                     let value = countdown_span(
@@ -885,19 +895,18 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             // cost still null counts as zero until it settles
             // (`docs/loop.md`, "Spending budget"). A known billed cost
             // draws whenever known, `$0.00` included.
-            let cost =
-                format::spend_against_budget(status.spend.cost, budget).unwrap_or_else(|| {
-                    match status.spend.cost {
-                        Some(cost) => format::money(cost),
-                        None => "unknown".to_owned(),
-                    }
-                });
+            let cost = format::spend_against_budget(spend.cost, budget).unwrap_or_else(|| {
+                match spend.cost {
+                    Some(cost) => format::money(cost),
+                    None => "unknown".to_owned(),
+                }
+            });
             out.push(figure_row("cost", cost, Some(Spot::Usage), text));
-            // The subscription sum draws on every frame once a status
-            // holds it, `$0.00` included.
+            // The subscription sum draws on every frame once usage is known,
+            // `$0.00` included.
             out.push(figure_row(
                 "cost on subscription",
-                format::money(status.spend.subscription_cost),
+                format::money(spend.subscription_cost),
                 Some(Spot::Usage),
                 text,
             ));

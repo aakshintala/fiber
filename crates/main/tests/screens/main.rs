@@ -18,6 +18,7 @@ mod ask_user_form;
 mod at_path_search;
 mod attach_first_frame;
 mod call_view;
+mod delegate_status;
 mod exit_window;
 mod home_drop;
 mod home_rail;
