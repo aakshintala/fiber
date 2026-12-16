@@ -1745,6 +1745,21 @@ fn required_mcp_start_failure() {
     run.ready();
     let prompt = run.write(b"Reply ok.\r");
     required.wait_held(setup.deadline, "required-stdio");
+    // The hub records the pre-session exit when it receives the final startup
+    // failure; the screen wait below confirms that the TUI drew its effect.
+    let hub_log = setup.home().join("logs/hub.log");
+    support::HubLogWatch::register(&hub_log)
+        .unwrap()
+        .wait_until(
+            setup.deadline,
+            "the required MCP startup failure signal",
+            |text| {
+                text.lines()
+                    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                    .any(|line| line["code"] == "mcp_required_server_failed")
+            },
+        )
+        .unwrap();
     let required_dir = required.directory.clone();
     let settled = run.wait_screen_reporting(
         prompt,
@@ -1761,14 +1776,16 @@ fn required_mcp_start_failure() {
             )
         },
     );
+    // settled: the required MCP startup result wait.
     let visible = settled.rows.join(" ");
     assert!(
         visible.contains("mcp_required_server_failed") && visible.contains(ROW_PREFIX),
         "the settled TUI row must show the required-server error code and message prefix; got:\n{visible}"
     );
 
-    // ready: the settled startup result has drawn the final required-server notice.
+    // ready: hub.log recorded the required startup failure before this wait.
     let notice = run.click_where("the required MCP startup notice", |screen| {
+        // settled: the required MCP startup result wait.
         let row = screen.rows.iter().position(|row| {
             row.contains("mcp_required_server_failed") && row.contains(ROW_PREFIX)
         })?;
