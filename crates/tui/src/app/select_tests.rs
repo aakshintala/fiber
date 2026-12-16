@@ -953,7 +953,8 @@ fn load_needed(app: &mut App, lines: &[Line]) {
             .iter()
             .filter_map(|line| match line {
                 Line::Session(envelope) => Some(envelope.clone()),
-                Line::Hub(_) | Line::PreSessionExit(_) => None,
+                Line::Hub(_) => None,
+                Line::PreSessionExit(_) => None,
             })
             .filter(|line| line.seq.is_some_and(|seq| range.contains(&seq)))
             .collect();
