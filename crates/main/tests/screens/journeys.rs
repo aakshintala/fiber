@@ -1714,8 +1714,7 @@ fn the_working_line_shows_mcp_startup_progress() {
 /// should show the streamed startup error instead of only the session ending.
 #[test]
 fn required_mcp_start_failure() {
-    const FAILURE: &str =
-        "The required MCP server `required-stdio` failed to start before its startup deadline.";
+    const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
 
     let setup = Setup::new_with_mcp_fixture();
     let model = ProviderServer::start(Vec::<Response>::new()).unwrap();
