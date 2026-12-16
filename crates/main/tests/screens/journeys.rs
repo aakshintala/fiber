@@ -14,7 +14,7 @@
 
 use crate::support;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
     install_vendor_picker_provider, only_session, provider_full, provider_heading, reply, shows,
-    shows_row, stalled, tui_off, working_elapsed,
+    shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
     Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
@@ -1828,6 +1828,140 @@ fn journey_interrupt_then_retried_answer() {
     );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// A reply the terminal drew before Esc is still there when the person
+/// scrolls back to it after the next prompt, next to the `▣ interrupted`
+/// row. The screen is short and the second answer long, so the page that
+/// holds the interrupted turn leaves the window and loads again from the
+/// log, which keeps no deltas.
+#[test]
+fn journey_interrupted_turn_keeps_streamed_text_after_next_prompt() {
+    let setup = Setup::new();
+    // Closed turns of seven durable lines each, so the page holds 56 lines
+    // when the interrupted turn starts and passes 64 by its end: the next
+    // prompt then cuts the page, and the interrupted turn ends it.
+    let filler = 8;
+    let mut responses: Vec<Response> = (0..filler)
+        .map(|i| reply(&format!("Filler {i}.")))
+        .collect();
+    // Three paragraphs in one delta, then a stall until cancelled.
+    responses.push(stalled_with(
+        "Its source\\n\\nrises in the hills\\n\\nand runs to the sea\\n\\n",
+    ));
+    let second: String = (1..=12)
+        .map(|n| format!("Second answer {n}.\n\n"))
+        .collect();
+    responses.push(reply(&second));
+    let server = ProviderServer::start(responses).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let mut run = Run::spawn(&setup, 120, 14, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_a = run.ready();
+    let __pty_mark_b = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    for i in 0..filler {
+        let sent = run.write(format!("filler {i}\r").as_bytes());
+        run.wait_screen(sent, "the filler answer", |screen| {
+            shows(screen, &format!("Filler {i}."))
+        });
+        run.turn_finished(sent);
+    }
+    let __pty_mark_c = run.write(b"write about rivers\r");
+    run.wait_screen(__pty_mark_c, "the running turn", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    assert!(
+        server.await_partial(1, setup.deadline),
+        "the stalled response reached the server"
+    );
+    // The three paragraphs arrive in one delta, so the last row on screen
+    // means the fold holds them all; Esc would race its draw.
+    run.wait_screen(__pty_mark_c, "the streamed paragraphs", |screen| {
+        shows(screen, "and runs to the sea")
+    });
+    let __pty_mark_d = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_d, "the interrupted turn", |screen| {
+        shows(screen, "▣ interrupted") && !shows(screen, "Esc to interrupt")
+    });
+    assert!(
+        server.await_closed(1, setup.deadline),
+        "the cancelled response closed"
+    );
+    let __pty_mark_e = run.write(b"again\r");
+    run.wait_screen(__pty_mark_e, "the second answer", |screen| {
+        shows(screen, "Second answer 12.")
+    });
+    let __pty_mark_f = run.turn_finished(__pty_mark_e);
+    // The figure folds after the turn closes, so the wait for it settles the
+    // tail before the first PageUp.
+    let mut screen = run.wait_screen(__pty_mark_f, "the second turn closed", |screen| {
+        shows(screen, "Second answer 12.")
+            && shows(screen, "▣ completed")
+            && !shows(screen, "Esc to interrupt")
+            && ctx_size_drawn(screen)
+    });
+    // PageUp from the tail up to the prompt that started the interrupted
+    // turn, keeping every transcript row on the way: the streamed rows sit
+    // between that prompt and the interrupted row. Scrolling up only ever
+    // shows older rows, so a page took effect when it shows a transcript row
+    // no earlier screen did; a redraw of the status row shows none.
+    let mut seen: HashSet<String> = transcript_rows(&screen).into_iter().collect();
+    for _ in 0..40 {
+        if seen.iter().any(|row| row.contains("write about rivers")) {
+            break;
+        }
+        let paged = run.write(b"\x1b[5~");
+        screen = run.wait_screen(paged, "an older transcript row", |next| {
+            transcript_rows(next).iter().any(|row| !seen.contains(row))
+        });
+        seen.extend(transcript_rows(&screen));
+    }
+    let shown = |needle: &str| seen.iter().any(|row| row.contains(needle));
+    assert!(
+        shown("write about rivers"),
+        "the prompt of the interrupted turn is reachable in {} rows seen",
+        seen.len()
+    );
+    assert!(
+        shown("▣ interrupted"),
+        "the interrupted row stays in {} rows seen",
+        seen.len()
+    );
+    for row in ["Its source", "rises in the hills", "and runs to the sea"] {
+        assert!(
+            shown(row),
+            "the streamed row {row:?} stays after the next prompt, in {} rows seen",
+            seen.len()
+        );
+    }
+    let __pty_mark_g = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_g,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The rows of a grid a wait returned that hold transcript text from the
+/// interrupted-turn journey: the status row and the prompt box are left out.
+fn transcript_rows(screen: &Grid) -> Vec<String> {
+    const TEXT: [&str; 8] = [
+        "filler",
+        "Filler",
+        "write about rivers",
+        "Its source",
+        "rises in the hills",
+        "and runs to the sea",
+        "▣ interrupted",
+        "Second answer",
+    ];
+    // settled: callers pass the grid a wait returned.
+    let rows = &screen.rows;
+    rows.iter()
+        .filter(|row| TEXT.iter().any(|text| row.contains(text)))
+        .cloned()
+        .collect()
 }
 
 /// The first cell holding `needle`, 0-based, matching cell by cell so
