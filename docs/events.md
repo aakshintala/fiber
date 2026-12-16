@@ -370,7 +370,8 @@ provisional `fork of ` prefix when there is one.
 #### `reviewer_disabled`
 
 Durable. Written when a session starts with `reviewer.enabled=false`. The
-payload is `{}`. A resumed process writes this event when its own effective
+payload is `{}`. A new session writes it after `session_started` and before
+its first `preamble_built`; a resumed process writes it when its own effective
 session configuration also disables the reviewer.
 
 #### `workspace_identified`
