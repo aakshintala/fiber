@@ -99,6 +99,8 @@ pub(crate) enum ReviewedKind {
     Person,
     /// An earlier tool call.
     Call,
+    /// The branch an earlier delegate finish reported; `action` holds its job.
+    DelegateFinished,
     /// The agent's reply a person message answers.
     Reply,
 }
@@ -109,6 +111,7 @@ impl ReviewedKind {
         match self {
             ReviewedKind::Person => "person",
             ReviewedKind::Call => "call",
+            ReviewedKind::DelegateFinished => "delegate_finished",
             ReviewedKind::Reply => "reply",
         }
     }
@@ -118,6 +121,7 @@ impl ReviewedKind {
         match raw {
             "person" => Some(ReviewedKind::Person),
             "call" => Some(ReviewedKind::Call),
+            "delegate_finished" => Some(ReviewedKind::DelegateFinished),
             "reply" => Some(ReviewedKind::Reply),
             _ => None,
         }
@@ -668,6 +672,12 @@ pub(crate) fn reviewed_items(reviewed: &[r#loop::Reviewed]) -> Vec<ReviewedItem>
                 r#loop::Shown::Call(action) => {
                     (ReviewedKind::Call, None, None, Some(action.0.clone()))
                 }
+                r#loop::Shown::DelegateFinished(job) => (
+                    ReviewedKind::DelegateFinished,
+                    None,
+                    None,
+                    Some(job.0.clone()),
+                ),
                 r#loop::Shown::Person(kept) => (
                     ReviewedKind::Person,
                     Some(kept.seq.0),
