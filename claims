@@ -50,7 +50,6 @@ providers/databricks/providers/databricks.lua:525-525	fiber-6267	plan	2026-12-16
 providers/databricks/providers/databricks.lua:527-531	fiber-6267	plan	2026-12-16T03:54:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/providers/databricks.lua:536-536	fiber-6267	plan	2026-12-16T03:54:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/providers/databricks.lua:550-553	fiber-6267	plan	2026-12-16T03:54:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
-crates/main/tests/main_journeys.rs	fiber-6266	grant	2026-12-16T04:53:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6266-bedrock-journey-ministral	
 crates/tui/src/app/rewind/view.rs:437-438	fiber-6258	plan	2026-12-16T05:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/app/session_views.rs:1040-1041	fiber-6258	plan	2026-12-16T05:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/app/session_views_tests.rs:1746-1748	fiber-6258	plan	2026-12-16T05:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
@@ -110,3 +109,4 @@ crates/tui/src/swapped_tests.rs:2177-2178	fiber-6258	plan	2026-12-16T05:20:14Z	r
 crates/tui/src/swapped_tests.rs:2196-2197	fiber-6258	plan	2026-12-16T05:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/swapped_tests.rs:2212-2213	fiber-6258	plan	2026-12-16T05:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/main/tests/providers/databricks.rs	fiber-6267	plan	2026-12-16T05:25:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
+crates/main/tests/main_journeys.rs:3073-3074	fiber-6266	plan	2026-12-16T05:51:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6266-bedrock-journey-ministral	
