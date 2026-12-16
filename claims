@@ -47,3 +47,5 @@ crates/main/tests/screens/main.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhou
 crates/tui/src/turn/group.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/tui/src/app/home/prompt/exit.rs	fiber-6260	grant	2026-12-16T01:39:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6260-quit-count-streaming	
 crates/main/tests/screens/terminal.rs	fiber-6260	grant	2026-12-16T01:39:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6260-quit-count-streaming	
+crates/config/src/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6262-import-rerun-skip	
+crates/main/tests/commands/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6262-import-rerun-skip	
