@@ -16,11 +16,14 @@
 //!   delegate is the item row in `/delegates`, not a conversation line.
 //! - `want_full` sends `full` when there is no subscription or only `summary`;
 //!   if `full` is already held, it lowers to `summary` and raises to `full`
-//!   again (`app/items.rs`). `docs/invocation.md`, `subscribe`, promises that
+//!   again (`app/items.rs`). `docs/invocation.md`, "What each command does",
+//!   `subscribe`, promises that
 //!   `full` folds the whole log first, then follows the live stream; a finished
 //!   delegate's full subscribe replays its finished run. The card's separate
 //!   `summary` subscription is started by the parent-session status path in
-//!   `app/delegates.rs`.
+//!   `app/delegates.rs`. The delegate card follows its own status and retains
+//!   a dimmed last status after completion (the while-a-delegate-view-is-open
+//!   contract in `docs/tui.md`, "The panel").
 
 #![allow(
     clippy::unwrap_used,
@@ -61,23 +64,26 @@ fn usage() -> Value {
     })
 }
 
-/// A persistent copy of the journey's grids and both session logs. The test
-/// runner sets `TMPDIR` to a fresh directory, so this file survives the
-/// temporary Fiber home being cleaned up on both success and failure.
+/// A per-test copy of the journey's grids and both session logs. The unique
+/// `fakes::TempDir` lives below the configured temporary directory and removes
+/// the evidence when the test ends; failures include the captured text.
 struct JourneyEvidence {
+    _directory: fakes::TempDir,
     path: PathBuf,
     text: String,
 }
 
 impl JourneyEvidence {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "fiber-delegate-status-6270-{}.log",
-            std::process::id()
-        ));
+        let directory = fakes::TempDir::new("fiber-delegate-status-6270-evidence");
+        let path = directory.path().join("journey.log");
         let text = String::from("Fiber delegate status journey evidence\n");
         fs::write(&path, &text).unwrap();
-        Self { path, text }
+        Self {
+            _directory: directory,
+            path,
+            text,
+        }
     }
 
     fn record(
@@ -223,6 +229,8 @@ fn event_log(setup: &Setup, session_id: &str) -> String {
         .unwrap_or_else(|error| format!("<cannot read session {session_id} event log: {error}>\n"))
 }
 
+/// `preamble_built` follows each process start or resume before its next
+/// request (`docs/events.md`, "Preamble", "`preamble_built`").
 fn has_preamble(text: &str, expected: usize) -> bool {
     event_lines(text)
         .iter()
@@ -239,6 +247,9 @@ fn has_child_usage(text: &str) -> bool {
         .any(|line| line["kind"] == "usage_recorded" && line["payload"]["model"] == CHILD_MODEL)
 }
 
+/// Each completed turn writes `turn_completed` (`docs/loop.md`, "Ending a
+/// turn"), and each process ends with `fiber_exited` (`docs/events.md`,
+/// "`fiber_exited`").
 fn child_runs_finished(text: &str, expected: usize) -> bool {
     let lines = event_lines(text);
     ["turn_completed", "fiber_exited"]
@@ -246,6 +257,8 @@ fn child_runs_finished(text: &str, expected: usize) -> bool {
         .all(|kind| lines.iter().filter(|line| line["kind"] == kind).count() >= expected)
 }
 
+/// A parent turn writes `turn_completed` when it ends
+/// (`docs/loop.md`, "Ending a turn").
 fn parent_turns_finished(text: &str, expected: usize) -> bool {
     event_lines(text)
         .iter()
@@ -254,6 +267,9 @@ fn parent_turns_finished(text: &str, expected: usize) -> bool {
         >= expected
 }
 
+/// Each delegate run writes one `job_completed` under its job id
+/// (`docs/delegates.md`, "Identity and resume"); each ended parent turn
+/// writes `turn_completed` (`docs/loop.md`, "Ending a turn").
 fn parent_run_finished(text: &str, job_id: &str, expected: usize) -> bool {
     let lines = event_lines(text);
     let completed_jobs = lines
@@ -268,6 +284,8 @@ fn parent_run_finished(text: &str, job_id: &str, expected: usize) -> bool {
             >= expected
 }
 
+/// A delegate run writes `delegate_started` after `job_started`
+/// (`docs/delegates.md`, "Events").
 fn delegate_starts(text: &str, job_id: &str) -> usize {
     event_lines(text)
         .iter()
@@ -275,12 +293,16 @@ fn delegate_starts(text: &str, job_id: &str) -> usize {
         .count()
 }
 
+/// The initial delegate is identified by `delegate_started`
+/// (`docs/delegates.md`, "Events").
 fn has_delegate_started(text: &str) -> bool {
     event_lines(text)
         .iter()
         .any(|line| line["kind"] == "delegate_started")
 }
 
+/// Locate the first `delegate_started`, which names the delegate session
+/// and job (`docs/delegates.md`, "Events").
 fn first_delegate(text: &str) -> (String, String) {
     event_lines(text)
         .into_iter()
@@ -370,26 +392,7 @@ fn card_value_has_digit(grid: &Grid, label: &str) -> bool {
 /// model, a filled context bar, and the usage and cost figures.
 fn populated_card(grid: &Grid) -> bool {
     // settled: this predicate receives a grid from a screen wait.
-    let Some((_, title_y)) = panel_text_at(grid, DESCRIPTION_TITLE_SUFFIX) else {
-        return false;
-    };
-    let (columns, rows) = grid.size();
-    let card_start = columns / 2;
-    let card_end = title_y.saturating_add(16).min(rows);
-    let has_context_bar = (title_y..card_end).any(|y| {
-        (card_start..columns).any(|x| {
-            // settled: this predicate receives a grid from a screen wait.
-            grid.cell(x, y).symbol.contains('▆')
-        })
-    });
-    let has_context_figure =
-        card_value_has(grid, "compacts at", &["%"]) && card_value_has_digit(grid, "compacts at");
-    let has_model = delegate_card_text_at(grid, CHILD_MODEL).is_some();
-    let has_tokens = card_value_has_digit(grid, "tokens in / out");
-    let has_cache =
-        card_value_has(grid, "cache hits", &["%"]) && card_value_has_digit(grid, "cache hits");
-    let has_cost = card_value_has(grid, "cost", &["$"]) && card_value_has_digit(grid, "cost");
-    has_context_bar && has_context_figure && has_model && has_tokens && has_cache && has_cost
+    missing_card_fields(grid).is_empty()
 }
 
 fn missing_card_fields(grid: &Grid) -> Vec<&'static str> {
@@ -480,6 +483,22 @@ fn assert_padded_row_value_boundaries() {
     }
 }
 
+/// The row below the description reflects `delegate_started`'s harness/model,
+/// or the later `session_status` progress (`docs/delegates.md`, "Events";
+/// `docs/tui.md`, "The panel"). Requiring that event effect, not just the
+/// description row, makes the pointer target ready (`docs/testing/screens.md`, "Screens").
+fn delegate_summary_visible(grid: &Grid) -> bool {
+    let Some((_, description_y)) = panel_text_at(grid, DESCRIPTION) else {
+        return false;
+    };
+    let summary_y = description_y.saturating_add(1);
+    let has_started_summary = panel_text_at(grid, "fiber").is_some_and(|(_, y)| y == summary_y)
+        && panel_text_at(grid, CHILD_MODEL).is_some_and(|(_, y)| y == summary_y);
+    let has_status_summary = panel_text_at(grid, "call").is_some_and(|(_, y)| y == summary_y)
+        && panel_text_at(grid, "·").is_some_and(|(_, y)| y == summary_y);
+    has_started_summary || has_status_summary
+}
+
 /// The panel card row is visible before clicking; `click_where` re-finds it
 /// in the frame it will act on and writes only if that frame is still current.
 fn delegate_card_point(grid: &Grid) -> Option<(u16, u16)> {
@@ -560,6 +579,8 @@ fn close_parent_session(
     evidence: &mut JourneyEvidence,
 ) {
     let close = run.write(b"/close\r");
+    // The parent's final process marker is `fiber_exited`
+    // (`docs/events.md`, "`fiber_exited`").
     support::wait_for_watched_line(
         parent_log,
         setup.deadline,
@@ -655,9 +676,13 @@ fn open_card_view(
     evidence: &mut JourneyEvidence,
     label: &str,
 ) -> (Grid, support::pty::Mark) {
-    let row = run.wait_screen_any("the delegate row in the Delegates card", |grid| {
-        delegate_card_point(grid).is_some()
-    });
+    // The calls-and-duration row below the description is the grid effect of
+    // the delegate's `session_status`; a drawn row alone is not readiness
+    // (`docs/testing/screens.md`, "Screens"; `docs/tui.md`, "The panel").
+    let row = run.wait_screen_any(
+        "the delegate row with its status summary in the Delegates card",
+        |grid| delegate_card_point(grid).is_some() && delegate_summary_visible(grid),
+    );
     record_screen(evidence, &format!("{label}: card row before click"), &row);
     let click = run.click_where(
         "the delegate row in the Delegates card",
@@ -952,6 +977,12 @@ fn run_card_case(
                 || session_evidence(&setup, &parent_id, &child_id),
             );
             record_screen(evidence, "finished delegate Session card", &finished);
+            // The completed outcome must remain visible, and the retained last
+            // status fields read dimmed (the while-a-delegate-view-is-open
+            // contract in `docs/tui.md`, "The panel").
+            if delegate_card_text_at(&finished, "completed").is_none() {
+                failures.push("finished delegate outcome is not completed".to_owned());
+            }
             if !populated_card(&finished) {
                 let missing = missing_card_fields(&finished);
                 failures.push(format!(
@@ -984,6 +1015,8 @@ fn run_card_case(
 
     evidence.record("completed case", &setup, &parent_id, &child_id, None);
     close_delegate_view(active, &setup, &parent_id, &child_id, evidence);
+    // `fiber_exited` is the final durable line for each process
+    // (`docs/events.md`, "`fiber_exited`").
     let parent_exits_before_close = event_lines(&event_log(&setup, &parent_id))
         .iter()
         .filter(|line| line["kind"] == "fiber_exited")
@@ -1014,8 +1047,8 @@ fn run_card_case(
     }
     assert!(
         failures.is_empty(),
-        "delegate status card assertions failed: {failures:#?}; journey evidence: {}",
-        evidence.path.display()
+        "delegate status card assertions failed: {failures:#?}; journey evidence:\n{}",
+        evidence.text
     );
     let _ = prompt;
 }
@@ -1036,19 +1069,14 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 fn delegate_status_journey() {
     assert_padded_row_value_boundaries();
     let mut evidence = JourneyEvidence::new();
-    let cases = [
-        (false, false, false),
-        (false, true, true),
-        (true, false, false),
-        (true, true, false),
-    ];
+    let cases = [(false, false), (false, true), (true, false), (true, true)];
     let mut failures = Vec::new();
-    for (resume_parent_terminal, after_first_turn, exercise_finished_view) in cases {
+    for (resume_parent_terminal, after_first_turn) in cases {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_card_case(
                 resume_parent_terminal,
                 after_first_turn,
-                exercise_finished_view,
+                false,
                 &mut evidence,
             )
         }));
@@ -1061,10 +1089,27 @@ fn delegate_status_journey() {
             failures.push(failure);
         }
     }
-    eprintln!("delegate status evidence: {}", evidence.path.display());
     assert!(
         failures.is_empty(),
-        "delegate status variants failed: {failures:#?}; full journey evidence: {}",
-        evidence.path.display()
+        "delegate status variants failed: {failures:#?}; full journey evidence:\n{}",
+        evidence.text
+    );
+}
+
+#[test]
+fn delegate_status_finished_view_shows_completed_outcome_and_dimmed_last_status() {
+    let mut evidence = JourneyEvidence::new();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_card_case(false, true, true, &mut evidence);
+    }));
+    let failures = result
+        .err()
+        .map(|payload| panic_text(payload.as_ref()))
+        .into_iter()
+        .collect::<Vec<_>>();
+    assert!(
+        failures.is_empty(),
+        "finished delegate screen assertions failed: {failures:#?}; full journey evidence:\n{}",
+        evidence.text
     );
 }

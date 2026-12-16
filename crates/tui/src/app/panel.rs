@@ -343,6 +343,16 @@ pub(crate) struct FinishedFigures {
     pub(crate) spend: Option<(Option<f64>, f64)>,
 }
 
+/// The delegate's usage and context figures, named to keep their provenance
+/// and recency distinct at the rendering boundary.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DelegateUsage<'a> {
+    pub(crate) usage: &'a contract::shapes::Usage,
+    pub(crate) context_tokens: Option<u64>,
+    pub(crate) usage_is_latest: bool,
+    pub(crate) context_is_latest: bool,
+}
+
 /// The attached session's folded panel data.
 #[derive(Debug, Default)]
 pub(crate) struct PanelState {
@@ -697,17 +707,14 @@ impl PanelState {
 
     /// The delegate's folded usage and context, with whether each arrived
     /// after its latest status snapshot.
-    pub(crate) fn delegate_usage_for(
-        &self,
-        session: &SessionId,
-    ) -> Option<(&contract::shapes::Usage, Option<u64>, bool, bool)> {
+    pub(crate) fn delegate_usage_for(&self, session: &SessionId) -> Option<DelegateUsage<'_>> {
         let figures = &self.delegate_for(session)?.figures;
-        Some((
-            figures.usage_total.as_ref()?,
-            figures.context_tokens,
-            figures.usage_is_latest,
-            figures.context_is_latest,
-        ))
+        Some(DelegateUsage {
+            usage: figures.usage_total.as_ref()?,
+            context_tokens: figures.context_tokens,
+            usage_is_latest: figures.usage_is_latest,
+            context_is_latest: figures.context_is_latest,
+        })
     }
 
     /// The model the delegate runs on: its latest `session_status`

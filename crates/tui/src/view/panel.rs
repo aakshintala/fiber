@@ -753,17 +753,17 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
         .as_ref()
         .and_then(|session| panel.delegate_usage_for(session));
     let spend = match (status, usage) {
-        (Some(_), Some((usage, _, true, _))) => Some(usage),
+        (Some(_), Some(usage)) if usage.usage_is_latest => Some(usage.usage),
         (Some(status), _) => Some(&status.spend),
-        (None, Some((usage, _, _, _))) => Some(usage),
+        (None, Some(usage)) => Some(usage.usage),
         (None, None) => None,
     };
     let status_context = status
         .and_then(|status| status.context.as_ref())
         .map(|context| context.tokens);
     let context_tokens = match usage {
-        Some((_, Some(tokens), _, true)) => Some(tokens),
-        Some((_, usage_context, _, _)) => status_context.or(usage_context),
+        Some(usage) if usage.context_is_latest => usage.context_tokens,
+        Some(usage) => status_context.or(usage.context_tokens),
         None => status_context,
     };
     let context = match followed.as_ref() {
