@@ -73,25 +73,6 @@ pub(crate) fn answered(text: &str, result: Option<CommandResult>) -> Option<Stri
 /// true writes a `shell_command` line, so the row always carries the
 /// sent note.
 pub(crate) fn ran(line: &ShellCommand) -> String {
-    // The shell tool writes its exit sentence into the output; this row
-    // renders the process end separately, so omit only the matching tail.
-    if line.process.signal.is_none()
-        && let Some(code) = line.process.exit_code
-    {
-        let ending = format!("Exit code {code}.");
-        if let Some(output) = line
-            .output
-            .strip_suffix(&format!("{ending}\n"))
-            .or_else(|| line.output.strip_suffix(&ending))
-        {
-            return row(
-                &line.command,
-                "sent with your next prompt",
-                output,
-                &line.process,
-            );
-        }
-    }
     row(
         &line.command,
         "sent with your next prompt",
@@ -101,9 +82,16 @@ pub(crate) fn ran(line: &ShellCommand) -> String {
 }
 
 /// The single transcript row for a shell run: `! <command>`, the kind
-/// note, the output verbatim, then how it ended. Unlike `item()`, the
-/// row always names a successful exit.
+/// note, the output without its matching shell exit sentence, then how it
+/// ended. Unlike `item()`, the row always names a successful exit.
 pub(crate) fn row(command: &str, note: &str, output: &str, process: &Process) -> String {
+    // The shell tool includes its exit sentence in output; item renders the
+    // same process end separately. Keep signal output intact.
+    let output = if process.signal.is_none() {
+        crate::changed_files_view::numstat_body(output, process.exit_code)
+    } else {
+        output
+    };
     let body = item(command, output, process);
     let head = format!("! {command}");
     let rest = body.strip_prefix(head.as_str()).unwrap_or_default();

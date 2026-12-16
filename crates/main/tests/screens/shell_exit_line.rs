@@ -32,6 +32,7 @@ fn setup() -> Setup {
 
 /// Whether the screen has a row with exactly `text` after trimming its padding.
 fn has_row(grid: &Grid, text: &str) -> bool {
+    // settled: this helper is only called by the shell-row wait predicate.
     grid.rows.iter().any(|row| row.trim() == text)
 }
 
@@ -47,29 +48,17 @@ fn bang_exit_code_is_shown_once() {
     run.turn_finished(prompt);
 
     let command = run.write(b"!echo hi; exit 3\r");
-    let screen = run.wait_screen(command, "the completed `!` shell row", |grid| {
-        has_row(grid, "! echo hi; exit 3") && has_row(grid, "hi") && has_row(grid, "exit 3")
+    let _screen = run.wait_screen(command, "the completed `!` shell row", |grid| {
+        let exit_rows = grid
+            .rows
+            .iter()
+            .filter(|row| row.trim() == "exit 3")
+            .count();
+        has_row(grid, "! echo hi; exit 3")
+            && has_row(grid, "hi")
+            && exit_rows == 1
+            && !grid.contents.contains("Exit code 3.")
     });
-    assert!(
-        has_row(&screen, "hi"),
-        "the shell output is shown: {}",
-        screen.contents
-    );
-    let exit_rows = screen
-        .rows
-        .iter()
-        .filter(|row| row.trim() == "exit 3")
-        .count();
-    assert_eq!(
-        exit_rows, 1,
-        "the shell exit appears once: {}",
-        screen.contents
-    );
-    assert!(
-        !screen.contents.contains("Exit code 3."),
-        "the duplicate error is absent: {}",
-        screen.contents
-    );
 
     let quit = run.write(b"\x03\x03\r");
     run.wait_screen(quit, "the restored terminal", |grid| {

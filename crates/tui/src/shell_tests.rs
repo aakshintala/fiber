@@ -70,6 +70,19 @@ fn only_a_show_only_answer_with_its_output_is_an_item() {
 }
 
 #[test]
+fn an_answered_shell_row_drops_its_matching_exit_line() {
+    let result = serde_json::from_value(serde_json::json!({
+        "output": "hi\nExit code 3.\n",
+        "process": {"exit_code": 3, "timed_out": false}
+    }))
+    .ok();
+    assert_eq!(
+        answered("!!echo hi; exit 3", result),
+        Some("! echo hi; exit 3\nonly you see this\nhi\nexit 3".to_owned())
+    );
+}
+
+#[test]
 fn a_row_names_the_command_the_note_the_output_and_the_exit() {
     assert_eq!(
         row("echo hi", "sent with your next prompt", "hi\n", &exited(0)),
