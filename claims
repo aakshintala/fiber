@@ -83,3 +83,6 @@ crates/loop/src/status.rs	fiber-6282	plan	2026-12-16T22:28:59Z	roundhouse-1:/srv
 crates/loop/tests/support/mod.rs	fiber-6282	plan	2026-12-16T22:28:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/loop/tests/support/review.rs	fiber-6282	plan	2026-12-16T22:28:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/main/src/live_tests.rs	fiber-6282	plan	2026-12-16T22:28:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/src/session_command.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+crates/main/tests/tool_calls/mcp.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+docs/mcp.md	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
