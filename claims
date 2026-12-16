@@ -56,3 +56,4 @@ providers/databricks/providers/databricks.lua:527-531	fiber-6267	plan	2026-12-16
 providers/databricks/providers/databricks.lua:536-536	fiber-6267	plan	2026-12-16T03:54:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/providers/databricks.lua:550-553	fiber-6267	plan	2026-12-16T03:54:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 crates/tui/src/app/session_views_tests.rs	fiber-6258	plan	2026-12-16T04:32:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/main/tests/main_journeys.rs	fiber-6266	grant	2026-12-16T04:53:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6266-bedrock-journey-ministral	
