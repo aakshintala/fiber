@@ -107,8 +107,13 @@ docs/testing/fakes.md:264-264	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:
 docs/testing/fakes.md:283-283	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:285-285	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
 docs/testing/fakes.md:307-308	fiber-6222	plan	2026-12-15T19:10:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6222-delegate-branch-push	
-crates/main/tests/tool_calls/sandbox.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-4484	grant	2026-12-15T22:43:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
-crates/main/tests/extension_harness/mod.rs	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
-xtask/src/visibility_baseline.txt	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
 crates/main/tests/support/mod.rs:read_line_through	fiber-4484	plan	2026-12-15T23:22:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:389-390	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:391-391	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:401-403	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:418-419	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:420-420	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/extension_harness/mod.rs:436-436	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+crates/main/tests/tool_calls/sandbox.rs:2028-2029	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
+xtask/src/visibility_baseline.txt:6-6	fiber-4484	plan	2026-12-16T00:50:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/4484-sandbox-delegates-flake	
