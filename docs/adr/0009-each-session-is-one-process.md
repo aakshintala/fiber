@@ -39,10 +39,10 @@ assumes the heavy end.
 
 - Every session is one process, running the internal session command, a
   delegate included. The hub starts one for a client, `fiber ask` is one, and a
-  parent starts one for each Fiber delegate.
+  parent starts one for each delegate.
 - No session has a pipe driver. Every driver is a client over the session's
   socket. `fiber ask`'s stdout is a watcher.
-- A Fiber delegate is a child process of its parent session's keeper, the
+- A delegate is a child process of its parent session's keeper, the
   small process that also runs the session's shell commands
   ([#3878](https://github.com/aakshintala/fiber/issues/3878)). The parent is an
   ordinary client over the delegate's socket. The keeper holds a pipe to the

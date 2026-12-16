@@ -70,6 +70,19 @@ fn only_a_show_only_answer_with_its_output_is_an_item() {
 }
 
 #[test]
+fn an_answered_shell_row_drops_its_matching_exit_line() {
+    let result = serde_json::from_value(serde_json::json!({
+        "output": "hi\nExit code 3.\n",
+        "process": {"exit_code": 3, "timed_out": false}
+    }))
+    .ok();
+    assert_eq!(
+        answered("!!echo hi; exit 3", result),
+        Some("! echo hi; exit 3\nonly you see this\nhi\nexit 3".to_owned())
+    );
+}
+
+#[test]
 fn a_row_names_the_command_the_note_the_output_and_the_exit() {
     assert_eq!(
         row("echo hi", "sent with your next prompt", "hi\n", &exited(0)),
@@ -139,6 +152,63 @@ fn a_shell_command_line_is_a_sent_row() {
     assert_eq!(
         ran(&line),
         "! echo hi\nsent with your next prompt\nhi\nexit 0"
+    );
+}
+
+#[test]
+fn a_sent_shell_row_drops_only_its_matching_exit_line() {
+    let line = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nExit code 3.\n".to_owned(),
+        artifact: None,
+        process: exited(3),
+    };
+    assert_eq!(
+        ran(&line),
+        "! echo hi\nsent with your next prompt\nhi\nexit 3"
+    );
+
+    let successful = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nExit code 0.\n".to_owned(),
+        artifact: None,
+        process: exited(0),
+    };
+    assert_eq!(
+        ran(&successful),
+        "! echo hi\nsent with your next prompt\nhi\nexit 0"
+    );
+
+    for status in ["Exit code 2.", "Exit code 4."] {
+        let line = ShellCommand {
+            command_id: None,
+            command: "echo hi".to_owned(),
+            output: format!("hi\n{status}\n"),
+            artifact: None,
+            process: exited(3),
+        };
+        assert_eq!(
+            ran(&line),
+            format!("! echo hi\nsent with your next prompt\nhi\n{status}\nexit 3")
+        );
+    }
+
+    let signalled = ShellCommand {
+        command_id: None,
+        command: "echo hi".to_owned(),
+        output: "hi\nKilled by signal SIGTERM.\n".to_owned(),
+        artifact: None,
+        process: Process {
+            exit_code: None,
+            signal: Some("SIGTERM".to_owned()),
+            timed_out: false,
+        },
+    };
+    assert_eq!(
+        ran(&signalled),
+        "! echo hi\nsent with your next prompt\nhi\nKilled by signal SIGTERM.\nsignal SIGTERM"
     );
 }
 

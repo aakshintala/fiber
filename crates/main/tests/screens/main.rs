@@ -35,6 +35,7 @@ mod rail_shown;
 mod rail_state_tints;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
+mod shell_exit_line;
 mod steer_drawn;
 mod stopped_terminal;
 mod terminal;
