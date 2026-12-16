@@ -1294,7 +1294,13 @@ fn the_search_results_rows_match_the_doc() {
 }
 
 fn changed_file_row_ready(grid: &Grid) -> bool {
-    if !grid.rows[0].contains(" Changed files  diff against HEAD") {
+    // `docs/tui.md`, "Swapped views" > "Changed files": "Changed files  /diff".
+    if !grid.rows[0].contains(" Changed files  /diff") {
+        return false;
+    }
+    // The row under the top row says "N files · diff against HEAD"
+    // (`docs/tui.md`, "Swapped views" > "Changed files").
+    if !grid.rows[1].contains("1 file · diff against HEAD") {
         return false;
     }
     // The grouped row carries the letter before the name; the panel
