@@ -238,8 +238,9 @@ pub struct Key {
     pub(crate) kind: Kind,
     pub(crate) scope: WriteScope,
     pub(crate) merge: Merge,
-    /// The built-in default, as JSON text.
     pub(crate) default: Option<&'static str>,
+    /// Whether a global-only key also accepts a `-c` run override.
+    pub(crate) allow_run: bool,
 }
 
 const fn key(
@@ -256,6 +257,7 @@ const fn key(
         scope: WriteScope::Any { repo },
         merge: Merge::Replace,
         default,
+        allow_run: false,
     }
 }
 
@@ -268,6 +270,7 @@ const fn repo_only(path: &'static str, kind: Kind, metadata: SettingsMetadata) -
         scope: WriteScope::RepoOnly,
         merge: Merge::Replace,
         default: None,
+        allow_run: false,
     }
 }
 
@@ -285,19 +288,44 @@ const fn global_only(
         scope: WriteScope::GlobalOnly,
         merge: Merge::Replace,
         default,
+        allow_run: false,
+    }
+}
+
+/// A key only Fiber home's `config.json` may set, with a per-run override.
+const fn global_or_run(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
+    Key {
+        path,
+        metadata,
+        kind,
+        scope: WriteScope::GlobalOnly,
+        merge: Merge::Replace,
+        default,
+        allow_run: true,
     }
 }
 
 /// A key only the person's own files in Fiber home may set: the global
 /// `config.json` or the project's `config.json` in Fiber home.
-const fn person_files(path: &'static str, kind: Kind, metadata: SettingsMetadata) -> Key {
+const fn person_files(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
     Key {
         path,
         metadata,
         kind,
         scope: WriteScope::PersonFiles,
         merge: Merge::Replace,
-        default: None,
+        default,
+        allow_run: false,
     }
 }
 
@@ -316,6 +344,7 @@ const fn unioned(
         scope: WriteScope::Any { repo: false },
         merge: Merge::Union,
         default,
+        allow_run: false,
     }
 }
 
@@ -329,6 +358,7 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
         scope: WriteScope::Any { repo: false },
         merge: Merge::EntryReplace,
         default: None,
+        allow_run: false,
     }
 }
 
@@ -494,6 +524,16 @@ pub const KEYS: &[Key] = &[
             SettingsTab::Advanced,
             "Keep exited sessions",
             "How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all.",
+        ),
+    ),
+    global_or_run(
+        "reviewer.enabled",
+        Bool,
+        Some("true"),
+        tabbed(
+            SettingsTab::Permissions,
+            "Reviewer enabled",
+            "Whether calls that reach the reviewer are reviewed before they run.",
         ),
     ),
     key(
@@ -1227,6 +1267,7 @@ pub const KEYS: &[Key] = &[
     person_files(
         "reviewer.context",
         Str,
+        None,
         untabbed(
             "Reviewer context",
             "Notes about your environment, in prose, that the reviewer reads after its fixed instructions.",
@@ -1324,8 +1365,14 @@ fn walk(
                     WriteScope::RepoOnly if !matches!(source, Source::Repository(_)) => {
                         notices.push(ignored(path, "only a repository's own file may set"));
                     }
-                    WriteScope::GlobalOnly if !matches!(source, Source::Global(_)) => {
-                        notices.push(ignored(path, "only Fiber home's `config.json` may set"));
+                    WriteScope::GlobalOnly
+                        if !matches!(source, Source::Global(_))
+                            && !(key.allow_run && matches!(source, Source::Run)) =>
+                    {
+                        notices.push(ignored(
+                            path,
+                            "only Fiber home's `config.json` or `-c` may set",
+                        ));
                     }
                     WriteScope::PersonFiles
                         if !matches!(source, Source::Global(_) | Source::Project(_)) =>
