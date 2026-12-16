@@ -686,7 +686,7 @@ impl Loop {
         // it looks at them, so an unreadable rules file never stops that
         // deny.
         let rules = self.rules.read();
-        super::permission::judge(
+        let verdict = super::permission::judge(
             tool,
             effects,
             &rules,
@@ -697,7 +697,12 @@ impl Loop {
             &self.prompt.home,
             &self.credentials,
             &self.credential_files,
-        )
+        );
+        if self.reviewer_enabled {
+            verdict
+        } else {
+            super::permission::without_reviewer(verdict)
+        }
     }
 
     /// Applies one call's judged non-`Review` verdict: the Deny, Ask and

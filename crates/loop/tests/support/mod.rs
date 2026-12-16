@@ -1547,6 +1547,12 @@ impl Session {
         self
     }
 
+    /// Whether the reviewer may decide calls that reach step 7.
+    pub(crate) fn reviewer_enabled(mut self, enabled: bool) -> Self {
+        self.looped = self.looped.take().map(|looped| looped.reviewer_enabled(enabled));
+        self
+    }
+
     /// Wires the loop's inbox wake, as a door does: it puts
     /// `Delivery::Cancelled` in the inbox through a sender it holds only
     /// weakly.
