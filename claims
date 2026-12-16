@@ -45,3 +45,5 @@ crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x2
 crates/main/tests/screens/shell_exit_line.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/main/tests/screens/main.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/tui/src/turn/group.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/tui/src/app/home/prompt/exit.rs	fiber-6260	grant	2026-12-16T01:39:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6260-quit-count-streaming	
+crates/main/tests/screens/terminal.rs	fiber-6260	grant	2026-12-16T01:39:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6260-quit-count-streaming	
