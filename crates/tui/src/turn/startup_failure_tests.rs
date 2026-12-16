@@ -176,6 +176,19 @@ fn app_after_streamed_failure(failure: &StartFailure) -> App {
     app
 }
 
+fn pre_session_failure_line(code: &str, message: &str) -> Line {
+    let text = json!({
+        "kind": "fiber_exited",
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {
+            "exit_code": 1,
+            "error": {"code": code, "message": message},
+        },
+    })
+    .to_string();
+    crate::link::parse_line(&text).unwrap_or_else(|| panic!("parse streamed pre-session exit"))
+}
+
 fn assert_enter_retries_the_prompt(app: &mut App) {
     let retry = commands_testkit::sent(app.on_key(Key::Enter, commands_testkit::now()));
     let retry = command(&retry, "prompt");
@@ -221,6 +234,62 @@ fn required_stdio_not_approved_ends_connecting_and_keeps_the_prompt() {
     };
     let mut app = app_after_streamed_failure(&failure);
     assert_enter_retries_the_prompt(&mut app);
+}
+
+#[test]
+fn a_pre_session_exit_ends_startup_and_wins_over_a_later_closing_refusal() {
+    const MESSAGE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
+    let mut app = app();
+    let startup = start_with_progress(&mut app);
+
+    app.on_line(pre_session_failure_line(
+        ErrorCode::McpRequiredServerFailed.name(),
+        MESSAGE,
+    ));
+
+    assert!(app.outbox.startup_mcp.is_none(), "startup polling ended");
+    assert!(app.working_line().is_none(), "startup progress ended");
+    assert_eq!(app.input().expand(), "Reply ok.");
+    assert!(app.notices.lines().iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, text, .. }
+            if *code == ErrorCode::McpRequiredServerFailed && text == MESSAGE
+    )));
+
+    app.on_line(commands_testkit::hub_line(
+        "command_rejected",
+        json!({
+            "command_id": startup.prompt,
+            "session_id": SESSION,
+            "code": "closing",
+            "message": "The session ended before answering",
+        }),
+    ));
+
+    let notices = app.notices.lines();
+    assert!(notices.iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, text, .. }
+            if *code == ErrorCode::McpRequiredServerFailed && text == MESSAGE
+    )));
+    assert!(!notices.iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, .. } if *code == ErrorCode::Closing
+    )));
+    assert_eq!(app.input().expand(), "Reply ok.");
+    assert_enter_retries_the_prompt(&mut app);
+}
+
+#[test]
+fn a_pre_session_exit_without_startup_is_ignored() {
+    let mut app = app();
+    app.on_line(pre_session_failure_line(
+        ErrorCode::McpRequiredServerFailed.name(),
+        "server failed before an active start",
+    ));
+
+    assert!(app.notices.lines().is_empty());
+    assert!(app.outbox.startup_mcp.is_none());
 }
 
 #[test]

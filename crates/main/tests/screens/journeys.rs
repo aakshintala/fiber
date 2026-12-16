@@ -1750,8 +1750,7 @@ fn required_mcp_start_failure() {
         "the required MCP startup result",
         |screen| {
             let visible = screen.rows.join(" ");
-            visible.contains("The session ended before answering")
-                || (visible.contains("mcp_required_server_failed") && visible.contains(FAILURE))
+            visible.contains("mcp_required_server_failed") && visible.contains(FAILURE)
         },
         || {
             format!(

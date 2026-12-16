@@ -1491,7 +1491,7 @@ fn envelopes_of(lines: &[Line]) -> Vec<contract::Envelope> {
         .iter()
         .filter_map(|line| match line {
             Line::Session(envelope) => Some(envelope.clone()),
-            Line::Hub(_) => None,
+            Line::Hub(_) | Line::PreSessionExit(_) => None,
         })
         .collect()
 }

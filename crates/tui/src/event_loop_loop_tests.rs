@@ -1174,6 +1174,7 @@ fn inputs_during_the_wait_are_handled_after_the_frame_in_order() {
             Input::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
             Input::Hub(Line::Session(line)) => line.kind().name().to_owned(),
             Input::Hub(Line::Hub(_))
+            | Input::Hub(Line::PreSessionExit(_))
             | Input::Connected(..)
             | Input::ConnectFailed(_)
             | Input::Disconnected

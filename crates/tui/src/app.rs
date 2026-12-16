@@ -850,6 +850,17 @@ impl App {
             Some(consumed) => consumed,
             None => match &line {
                 Line::Hub(hub) => self.on_hub(hub, answer.as_ref()),
+                Line::PreSessionExit(exit) => {
+                    if let Some(session) = self
+                        .outbox
+                        .startup_mcp
+                        .as_ref()
+                        .map(|progress| progress.session.clone())
+                    {
+                        self.startup_failure(&session, exit.payload.error.clone());
+                    }
+                    Vec::new()
+                }
                 Line::Session(envelope) => self.on_session(envelope, answer.as_ref()),
             },
         };
@@ -867,6 +878,42 @@ impl App {
             self.land_pass();
         }
         lines
+    }
+
+    /// Settles the startup error before a generic subscribe or prompt
+    /// refusal can consume the first prompt's draft.
+    fn startup_failure(&mut self, session: &SessionId, error: contract::shapes::Failure) {
+        let subscribe_ids: Vec<String> = self
+            .outbox
+            .tags()
+            .filter_map(|(id, waiting)| {
+                if let Waiting::Subscribe {
+                    session: subscribed,
+                    ..
+                } = waiting
+                    && subscribed == session
+                {
+                    Some(id.to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for id in subscribe_ids {
+            self.outbox.settled(&id);
+            self.outbox.answered(&id);
+        }
+        let prompt_id = self
+            .outbox
+            .pending
+            .iter()
+            .find_map(|(id, (kind, _))| (*kind == Kind::Prompt).then(|| id.clone()));
+        if let Some(id) = prompt_id {
+            self.rejected_session(&id, error.code, error.message, Some(session.clone()), None);
+        } else {
+            self.notices.push(error.code, error.message);
+        }
+        self.end_mcp_progress(session);
     }
 
     /// Settles the app and returns search commands only while the hub is up.
@@ -2539,43 +2586,7 @@ impl App {
             && let Some(exited) = read!(envelope, FiberExited)
             && let Some(error) = exited.error
         {
-            // The hub sends the durable exit before settling its pending
-            // subscribe or prompt. Treat that line as the authoritative
-            // first-turn failure, so the following generic rejection cannot
-            // replace its notice or consume the prompt.
-            let subscribe_ids: Vec<String> = self
-                .outbox
-                .tags()
-                .filter_map(|(id, waiting)| {
-                    if let Waiting::Subscribe { session, .. } = waiting
-                        && session == &envelope.session_id
-                    {
-                        Some(id.to_owned())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for id in subscribe_ids {
-                self.outbox.settled(&id);
-                self.outbox.answered(&id);
-            }
-            let prompt_id = self
-                .outbox
-                .pending
-                .iter()
-                .find_map(|(id, (kind, _))| (*kind == Kind::Prompt).then(|| id.clone()));
-            if let Some(id) = prompt_id {
-                self.rejected_session(
-                    &id,
-                    error.code,
-                    error.message,
-                    Some(envelope.session_id.clone()),
-                    None,
-                );
-            } else {
-                self.notices.push(error.code, error.message);
-            }
+            self.startup_failure(&envelope.session_id, error);
         }
         if matches!(
             envelope.kind(),
