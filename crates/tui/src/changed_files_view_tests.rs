@@ -1311,6 +1311,12 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
         .take(2)
         .map(|line| line.trim().to_owned())
         .collect();
+    let list_lines: Vec<&str> = list.lines().collect();
+    let totals_follow_rule = list_lines
+        .iter()
+        .position(|line| line.trim_start().starts_with('─'))
+        .zip(list_lines.iter().position(|line| line.contains("+5")))
+        .is_some_and(|(rule, totals)| totals == rule + 1);
     let diff = screen(&app_with_diff());
     let diff_top: Vec<String> = diff
         .lines()
@@ -1328,6 +1334,7 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
             list.contains("/w/src/"),
             list.contains("src/"),
             list.contains("a.rs"),
+            totals_follow_rule,
             diff_top.first().cloned(),
             selected_file,
         ),
@@ -1339,11 +1346,29 @@ fn list_and_diff_screens_render_as_whole_80_by_24_frames() {
             false,
             true,
             true,
-            Some("Changed files › src/a.rs · diff against HEAD".to_owned()),
+            true,
+            Some("Changed files › src/a.rs  diff against HEAD".to_owned()),
             "src/a.rs",
         ),
         "Changed files screens match `docs/tui.md`, Swapped views",
     );
+    let frame = list_frame(
+        &changes(&[("src/a.rs", 4, 2), ("src/b.rs", 1, 0)]),
+        List::default(),
+    );
+    let summary_style = frame
+        .chrome
+        .as_ref()
+        .and_then(|chrome| chrome.top.first())
+        .and_then(|row| row.first())
+        .map(|(_, style)| *style);
+    assert_eq!(summary_style, Some(crate::swapped::Ink::Muted.style()));
+    let total_count_ink = frame
+        .rows
+        .last()
+        .and_then(|row| row.get(1))
+        .map(|(_, _, ink)| *ink);
+    assert_eq!(total_count_ink, Some(crate::swapped::Ink::Muted));
     insta::assert_snapshot!("changed_files_80x24", list);
     insta::assert_snapshot!("changed_files_diff_80x24", diff);
 }

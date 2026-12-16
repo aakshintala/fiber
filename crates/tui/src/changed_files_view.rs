@@ -587,7 +587,7 @@ pub(crate) fn frame(
     width: u16,
 ) -> Frame {
     if let Some((path, diff)) = chosen {
-        return diff_frame(path, diff, list, width);
+        return diff_frame(display_path(path, root, viewed), diff, list, width);
     }
     // Until the figures answer arrives the rows show the card's figures
     // with M: the presence read stays off, so nothing draws D early.
@@ -634,6 +634,27 @@ pub(crate) fn frame(
         added_w = added_w.max(crate::text::width(&format!("+{added}")));
         removed_w = removed_w.max(crate::text::width(&format!("−{removed}")));
     }
+    let (files, added, removed) = totals(&figures.figures);
+    let file_count = format::count(files, "file", "files");
+    let figures_column = 9usize.saturating_add(name_w);
+    let count_end = figures_column.saturating_sub(4);
+    let count_padding = " ".repeat(count_end.saturating_sub(crate::text::width(&file_count)));
+    let total_row = vec![
+        (count_padding, None, Ink::Plain),
+        (file_count.clone(), None, Ink::Muted),
+        ("    ".to_owned(), None, Ink::Plain),
+        (
+            format!("{:>added_w$}", format!("+{added}")),
+            None,
+            Ink::Role(Role::Added),
+        ),
+        (" ".to_owned(), None, Ink::Plain),
+        (
+            format!("{:>removed_w$}", format!("−{removed}")),
+            None,
+            Ink::Role(Role::Removed),
+        ),
+    ];
     // The content's width so far: the rule spans it, since the frame
     // knows no terminal width to span instead.
     let mut content_w = 0;
@@ -646,6 +667,7 @@ pub(crate) fn frame(
                 rows.push(vec![(folder, None, Ink::Muted)]);
             }
             ListRow::Rule => {
+                content_w = content_w.max(row_width(&total_row));
                 rows.push(vec![(
                     "─".repeat(content_w),
                     None,
@@ -674,13 +696,8 @@ pub(crate) fn frame(
             }
         }
     }
-    let (files, added, removed) = totals(&figures.figures);
-    let below = format!(
-        "{}  {:>added_w$} {:>removed_w$}",
-        format::count(files, "file", "files"),
-        format!("+{added}"),
-        format!("−{removed}"),
-    );
+    // The totals row follows the rule, with figures aligned to each file row.
+    rows.push(total_row);
     // The Changed-files frame opts into the accent mark only for its
     // accent list; a plain gutter list keeps the uncoloured mark
     // (`docs/tui.md`, "Swapped views").
@@ -695,16 +712,19 @@ pub(crate) fn frame(
         split_body: None,
         title_accessory: None,
         chrome: Some(Chrome {
-            top: Vec::new(),
+            top: vec![vec![(
+                format!("{file_count} · diff against HEAD"),
+                Ink::Muted.style(),
+            )]],
             draft: None,
             footer: footer_spans(),
         }),
         title: "Changed files".to_owned(),
-        command: "diff against HEAD".to_owned(),
+        command: "/diff".to_owned(),
         rows,
         list,
         gutter_mark,
-        below: vec![below],
+        below: Vec::new(),
         field: None,
         footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
             .to_owned(),
@@ -870,7 +890,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         split_body: None,
         title_accessory: None,
         chrome: None,
-        title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
+        title: format!("Changed files › {}", safe_line(path)),
         command: "diff against HEAD".to_owned(),
         rows: framed,
         list,
