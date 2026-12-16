@@ -48,3 +48,4 @@ crates/tui/src/view/panel.rs:888-894	fiber-6270	plan	2026-12-16T09:11:55Z	roundh
 crates/tui/src/view/panel.rs:896-897	fiber-6270	plan	2026-12-16T09:11:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6270-delegate-status-card	
 crates/tui/src/view/panel.rs:900-900	fiber-6270	plan	2026-12-16T09:11:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6270-delegate-status-card	
 crates/tui/src/view/panel_tests.rs:2865-2866	fiber-6270	plan	2026-12-16T09:11:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6270-delegate-status-card	
+crates/tui/**	fiber-6261	grant	2026-12-16T10:02:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
