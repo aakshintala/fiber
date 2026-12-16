@@ -123,3 +123,7 @@ crates/tui/src/app/home.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/s
 crates/tui/src/app/home_tests.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
 crates/loop/src/jobs_tests.rs	fiber-6257	grant	2026-12-16T01:13:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/loop/src/jobs.rs	fiber-6257	grant	2026-12-16T01:13:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/tui/src/changed_files_view.rs	fiber-6258	grant	2026-12-16T01:14:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/changed_files_view_tests.rs	fiber-6258	grant	2026-12-16T01:14:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_80x24.snap	fiber-6258	grant	2026-12-16T01:14:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x24.snap	fiber-6258	grant	2026-12-16T01:14:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
