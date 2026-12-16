@@ -51,9 +51,6 @@ crates/main/tests/screens/journeys.rs	fiber-6261	grant	2026-12-16T01:40:51Z	roun
 crates/tui/src/	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
 crates/tui/src/shell.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
 crates/tui/src/shell_tests.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
-crates/loop/src/compaction.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
-crates/loop/tests/compaction.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
-xtask/src/models_dev_table.rs	fiber-6263	grant	2026-12-16T01:55:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-chat-latest-overflow	
 providers/databricks/providers/databricks.lua	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 providers/databricks/tests/	fiber-6267	grant	2026-12-16T02:04:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6267-databricks-gpt-responses	
 crates/main/src/launch.rs:69-69	fiber-6256	plan	2026-12-16T02:08:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
