@@ -121,3 +121,5 @@ crates/main/src/launch.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/sr
 crates/main/tests/providers/model_picker_keys.rs	fiber-6256	grant	2026-12-16T01:13:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6256-thinking-chip-level	
 crates/tui/src/app/home.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
 crates/tui/src/app/home_tests.rs	fiber-6116	grant	2026-12-16T01:13:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6116-archive-ghost-row	
+crates/loop/src/jobs_tests.rs	fiber-6257	grant	2026-12-16T01:13:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/loop/src/jobs.rs	fiber-6257	grant	2026-12-16T01:13:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
