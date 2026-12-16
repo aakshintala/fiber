@@ -1771,3 +1771,27 @@ fn responses_only_service_keeps_its_omission_reason() {
         "no model request was sent: {requests:?}"
     );
 }
+
+#[test]
+fn first_party_databricks_package_cases_succeed() {
+    let setup = Setup::without_provider();
+    let package =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/databricks");
+    let command = setup.fiber(&[
+        "extension",
+        "test",
+        package.to_str().expect("Databricks package path is UTF-8"),
+    ]);
+    let output = run_to_exit(
+        setup.deadline,
+        "fiber extension test for the first-party Databricks package",
+        command,
+    );
+    assert!(
+        output.status.success(),
+        "fiber extension test exited {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
