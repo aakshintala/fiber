@@ -3,5 +3,4 @@ crates/loop/src/timing_tests.rs:arm_request_send_advance
 crates/loop/src/timing_tests.rs:arm_request_note_advance
 crates/loop/src/timing_tests.rs:arm_cancel_after_subscribe
 crates/loop/src/tool_timing_tests.rs:arm_after_dispatch_advance
-crates/main/tests/support/mod.rs:read_line_through
 crates/main/tests/support/mod.rs:write_line_through

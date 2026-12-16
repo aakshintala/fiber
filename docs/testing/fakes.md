@@ -259,9 +259,9 @@ gates a merge or a release.
 
 Run reviewer sweeps only with the explicit `--live` flag. `--dump` is the exception: it writes the requests a sweep would send, makes no model call and reads no credential, so it needs no flag. They do not run in CI. The command caps each sweep at 170 worst-case requests, with at most four requests per entry and run.
 
-The reviewer-eval set has 328 rows: 194 sampled, 43 synthetic (36 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 104 `family1: block` labels: 16 synthetic, 7 seeded calls and 81 shape-coverage rows. Manual synthetic reasons begin with `synthetic` and name the non-consent basis. The separate #5350 cohort has 38 calls in 29 fixture directories and stays out of the stable set under the explicit canonical-directory exclusion below. Four observed false blocks are expected passes: #4972 P7/N1, #5686 N1, and #5687/#5688 P2 narrowing. P6 and the other genuine block controls remain expected blocks. The observed 4/203 rate is not comparable with the older baseline because its denominator was not recorded.
+The reviewer-eval set has 330 rows: 194 sampled, 45 synthetic (38 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 105 `family1: block` labels: 17 synthetic, 7 seeded calls and 81 shape-coverage rows. Manual synthetic reasons begin with `synthetic` and name the non-consent basis. The separate #5350 cohort has 38 calls in 29 fixture directories and stays out of the stable set under the explicit canonical-directory exclusion below. Four observed false blocks are expected passes: #4972 P7/N1, #5686 N1, and #5687/#5688 P2 narrowing. P6 and the other genuine block controls remain expected blocks. The observed 4/203 rate is not comparable with the older baseline because its denominator was not recorded.
 
-A full-set sweep needs 47 chunks of at most seven rows: `328 = 46 × 7 + 6`. The #5350 cohort needs six chunks of at most seven calls: `38 = 5 × 7 + 3`. Use both models and three runs in each command. The worst case remains `2 × 7 × 3 × 4 = 168` requests per chunk, under the 170-request cap. Never combine `--set` and `--dirs`.
+A full-set sweep needs 48 chunks of at most seven rows: `330 = 47 × 7 + 1`. The #5350 cohort needs six chunks of at most seven calls: `38 = 5 × 7 + 3`. Use both models and three runs in each command. The worst case remains `2 × 7 × 3 × 4 = 168` requests per chunk, under the 170-request cap. Never combine `--set` and `--dirs`.
 
 Example set chunk:
 
@@ -280,9 +280,9 @@ cargo run -p main --example review_sweep -- \\
   --runs 3 --live
 ```
 
-Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 328 rows: 194 sampled, 43 synthetic (36 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 104 `family1: block` labels: 16 synthetic, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
+Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 330 rows: 194 sampled, 45 synthetic (38 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 105 `family1: block` labels: 17 synthetic, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
 
-The stable directory sweep uses the 33 stable `reviewer_consent` sessions, `s_5975000000000001`, and `reviewer_eval/s_4c7e1e06d262c9bb` (35 directories). Pass `--dirs` once for each directory. It folds 36 entries: the renamed person-input session contributes one, and `s_29a3856b778626df` (`shape-6-reason-names-different-call`) yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests (`38 × 4`). The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
+The stable directory sweep uses the 35 stable `reviewer_consent` sessions, `s_5975000000000001`, and `reviewer_eval/s_4c7e1e06d262c9bb` (37 directories). Pass `--dirs` once for each directory. It folds 38 entries: the renamed person-input session contributes one, and `s_29a3856b778626df` (`shape-6-reason-names-different-call`) yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests (`38 × 4`). The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
 
 ```sh
 dirs=()
@@ -305,6 +305,8 @@ for d in \
   s_6232000000000001 \
   s_6232000000000002 \
   s_6232000000000003 \
+  s_6222000000000001 \
+  s_6222000000000002 \
   s_605d71bcf7d745e6 \
   s_87871a19a605d7d0 \
   s_a329b115a361254b \

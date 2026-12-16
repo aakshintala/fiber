@@ -387,8 +387,15 @@ impl Socket {
         }
     }
 
+    /// Reads one line through this socket's deadline.
     pub(crate) fn next(&self, what: &str, got: &[Value]) -> Option<Value> {
-        match crate::support::read_line(&mut self.read.lock().unwrap(), self.deadline, what) {
+        self.next_through(&self.deadline, what, got)
+    }
+
+    /// Reads one line through an already-started wait, preserving its bound
+    /// across a loop that takes several lines.
+    pub(crate) fn next_through(&self, wait: &Deadline, what: &str, got: &[Value]) -> Option<Value> {
+        match crate::support::read_line_through(&mut self.read.lock().unwrap(), wait, what) {
             Ok(None) => None,
             Ok(Some(buf)) => {
                 let line = buf.trim_end_matches(&['\r', '\n'][..]).to_owned();
@@ -398,9 +405,7 @@ impl Socket {
                 Some(diag) => panic!("{}", self.timeout_report(diag, what, got)),
                 None => panic!("waited until the deadline for {what}; got {got:?}"),
             },
-            Err(error) => {
-                panic!("reading the session socket while waiting for {what}: {error}")
-            }
+            Err(error) => panic!("reading the session socket while waiting for {what}: {error}"),
         }
     }
 }
@@ -416,8 +421,9 @@ pub(crate) fn until_session(
     mut done: impl FnMut(&Value) -> bool,
 ) -> Vec<Value> {
     let mut lines = Vec::new();
+    let wait = client.deadline.start_wait();
     loop {
-        let line = match client.next(what, &lines) {
+        let line = match client.next_through(&wait, what, &lines) {
             Some(line) => line,
             None => {
                 panic!("the session closed the socket while waiting for {what}; got {lines:?}")
@@ -433,7 +439,8 @@ pub(crate) fn until_session(
 
 pub(crate) fn until_session_close(client: &Socket) -> Vec<Value> {
     let mut lines = Vec::new();
-    while let Some(line) = client.next("the session to close the socket", &lines) {
+    let wait = client.deadline.start_wait();
+    while let Some(line) = client.next_through(&wait, "the session to close the socket", &lines) {
         lines.push(line);
     }
     lines
