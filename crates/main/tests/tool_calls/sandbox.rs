@@ -2026,6 +2026,23 @@ fn delegates_inherit_a_run_override_and_refreshed_denials() {
         assert!(!log.contains("PRIVATE-SECOND-BYTES"));
         all.extend(lines);
     }
+    let final_usage_count = DELEGATE_ALL_USAGE.len() + DELEGATE_ALL_USAGE_REST.len();
+    let mut usage_count = all
+        .iter()
+        .filter(|line| line["kind"] == "usage_recorded")
+        .count();
+    let final_usage_wait = setup.deadline.start_wait();
+    while usage_count < final_usage_count {
+        let line = client
+            .next_through(&final_usage_wait, "the final usage_recorded event", &all)
+            .unwrap_or_else(|| {
+                panic!("the session closed before its final usage_recorded event; got {all:?}")
+            });
+        if line["kind"] == "usage_recorded" {
+            usage_count += 1;
+        }
+        all.push(line);
+    }
     sandbox_call_counts(
         &all,
         &[
