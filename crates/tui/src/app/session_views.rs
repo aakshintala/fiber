@@ -1038,6 +1038,7 @@ impl App {
                 if self.session_views.git_unavailable {
                     let chrome = frame.chrome.get_or_insert_with(|| crate::swapped::Chrome {
                         top: Vec::new(),
+                        top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                         draft: None,
                         footer: Vec::new(),
                     });

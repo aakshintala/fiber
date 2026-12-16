@@ -11,7 +11,8 @@ fn diff_opens_the_changed_files_view_and_clears_the_draft() {
     assert_eq!(app.draft(), "");
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(frame.title, "Changed files");
-    assert_eq!(frame.command, "diff against HEAD");
+    // `docs/tui.md`, "Swapped views" > "Changed files": "Changed files  /diff".
+    assert_eq!(frame.command, "/diff");
 }
 
 #[test]

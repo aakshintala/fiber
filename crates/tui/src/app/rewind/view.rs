@@ -435,6 +435,7 @@ pub(super) fn render(
         title_accessory: None,
         chrome: Some(Chrome {
             top: vec![Vec::new()],
+            top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
             draft: None,
             footer: vec![
                 ("↑↓/PgUp/PgDn".to_owned(), Ink::Bold(Role::Text).style()),

@@ -1743,9 +1743,9 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     let frame = app.session_view_screen(0).expect("changed-files frame");
     // `docs/tui.md`, "Swapped views" Changed files Folders promises this
     // order: one folder row with its files under it in name order, then
-    // the rule above the totals. The count follows: one folder, seven
-    // files, one rule.
-    assert_eq!(frame.rows.len(), 9);
+    // the rule and totals row. The count is one folder, seven files, one
+    // rule and one totals row.
+    assert_eq!(frame.rows.len(), 10);
     let rows: Vec<String> = frame
         .rows
         .iter()
@@ -1758,6 +1758,7 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     assert_eq!(rows[0], "src/");
     assert_eq!(&rows[1..8], expected.as_slice());
     assert!(rows[8].chars().all(|cell| cell == '─'));
+    assert_eq!(rows.last().map(|row| row.trim()), Some("7 files    +28 −0"),);
     // The view opens with a file row focused, never the folder.
     assert_eq!(frame.list.selected(), 1);
 }
@@ -3901,7 +3902,16 @@ fn an_empty_numstat_answer_with_exit_zero_counts_untracked_lines() {
     ));
     let shown = screen(&app, 120, 35).0;
     assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
-    assert!(shown.contains("1 file  +4 −0"), "{shown}");
+    let rows: Vec<_> = shown.lines().collect();
+    let rule_at = rows
+        .iter()
+        .position(|row| row.trim_start().starts_with('─'))
+        .expect("the totals rule is drawn");
+    let totals_at = rows
+        .iter()
+        .position(|row| row.contains("1 file") && row.contains("+4 −0"))
+        .expect("the totals row keeps the count and figures");
+    assert_eq!(totals_at, rule_at + 1, "{shown}");
 }
 
 #[test]
