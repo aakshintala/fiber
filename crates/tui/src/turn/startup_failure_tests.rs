@@ -176,6 +176,19 @@ fn app_after_streamed_failure(failure: &StartFailure) -> App {
     app
 }
 
+fn pre_session_failure_line(code: &str, message: &str) -> Line {
+    let text = json!({
+        "kind": "fiber_exited",
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {
+            "exit_code": 1,
+            "error": {"code": code, "message": message},
+        },
+    })
+    .to_string();
+    crate::link::parse_line(&text).unwrap_or_else(|| panic!("parse streamed pre-session exit"))
+}
+
 fn assert_enter_retries_the_prompt(app: &mut App) {
     let retry = commands_testkit::sent(app.on_key(Key::Enter, commands_testkit::now()));
     let retry = command(&retry, "prompt");
@@ -221,6 +234,70 @@ fn required_stdio_not_approved_ends_connecting_and_keeps_the_prompt() {
     };
     let mut app = app_after_streamed_failure(&failure);
     assert_enter_retries_the_prompt(&mut app);
+}
+
+#[test]
+fn a_pre_session_exit_after_closing_reports_the_startup_error() {
+    const MESSAGE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
+    let mut app = app();
+    let startup = start_with_progress(&mut app);
+
+    app.on_line(session_line_for(
+        SESSION,
+        "command_rejected",
+        json!({
+            "command_id": startup.prompt,
+            "code": "closing",
+            "message": "The session ended before answering",
+        }),
+    ));
+
+    assert!(
+        app.outbox.startup_mcp.is_some(),
+        "the closing refusal must leave startup tracking alive"
+    );
+    assert_eq!(
+        app.working_line().and_then(|line| line.connecting),
+        Some(1),
+        "the required MCP server is still connecting"
+    );
+    assert!(!app.notices.lines().iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, .. } if *code == ErrorCode::Closing
+    )));
+    assert_eq!(app.input().expand(), "Reply ok.");
+
+    app.on_line(pre_session_failure_line(
+        ErrorCode::McpRequiredServerFailed.name(),
+        MESSAGE,
+    ));
+
+    assert!(app.outbox.startup_mcp.is_none(), "startup polling ended");
+    assert!(app.working_line().is_none(), "startup progress ended");
+    assert!(app.notices.lines().iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, text, .. }
+            if *code == ErrorCode::McpRequiredServerFailed && text == MESSAGE
+    )));
+    assert_eq!(app.input().expand(), "Reply ok.");
+}
+
+#[test]
+fn a_pre_session_exit_without_startup_is_ignored() {
+    let mut app = app();
+    app.on_line(pre_session_failure_line(
+        ErrorCode::McpRequiredServerFailed.name(),
+        "server failed before an active start",
+    ));
+
+    assert!(app.notices.lines().is_empty());
+    assert!(app.outbox.startup_mcp.is_none());
+
+    let prompt = commands_testkit::sent(commands_testkit::enter(&mut app, "Reply ok."));
+    assert!(
+        prompt.iter().any(|line| line["command"] == "start"),
+        "the app still accepts a prompt after ignoring the pre-session exit: {prompt:?}"
+    );
 }
 
 #[test]
@@ -312,28 +389,32 @@ fn startup_rejection_without_an_exit_keeps_the_hub_notices_and_the_draft() {
 }
 
 #[test]
-fn matching_prompt_rejections_end_startup_progress_and_keep_the_draft() {
+fn matching_prompt_rejections_keep_startup_progress_and_the_draft() {
     for (name, expected) in [
         ("closing", ErrorCode::Closing),
         ("session_not_found", ErrorCode::SessionNotFound),
     ] {
         let mut app = app();
         let startup = start_with_progress(&mut app);
-        reject_hub(&mut app, &startup.prompt, name, None);
+        reject_hub(&mut app, &startup.prompt, name, Some(SESSION));
 
         let notice_lines = app.notices.lines();
         assert!(
-            app.outbox.startup_mcp.is_none(),
-            "{name} on the pending first prompt ends startup progress"
+            app.outbox.startup_mcp.is_some(),
+            "{name} on the pending first prompt preserves startup progress"
+        );
+        assert_eq!(
+            app.working_line().and_then(|line| line.connecting),
+            Some(1),
+            "{name} leaves the required server connecting"
         );
         assert_eq!(app.input().expand(), "Reply ok.");
         assert!(
-            notice_lines.iter().any(|line| matches!(
+            !notice_lines.iter().any(|line| matches!(
                 line,
-                NoticeLine::Notice { code, text, .. }
-                    if *code == expected && text == &format!("hub reply for {name}")
+                NoticeLine::Notice { code, .. } if *code == expected
             )),
-            "the hub's {name} reply remains visible: {notice_lines:?}"
+            "the generic {name} refusal is suppressed: {notice_lines:?}"
         );
     }
 }

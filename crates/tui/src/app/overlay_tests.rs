@@ -3697,6 +3697,7 @@ fn rehome(lines: Vec<Line>, session: &str) -> Vec<Line> {
                 Line::Session(envelope)
             }
             Line::Hub(hub) => Line::Hub(hub),
+            Line::PreSessionExit(exit) => Line::PreSessionExit(exit),
         })
         .collect()
 }
@@ -3802,6 +3803,7 @@ fn land_carries_closed_ancestor_pages_across_the_swap() {
                     Some(envelope.clone())
                 }
                 Line::Session(_) | Line::Hub(_) => None,
+                Line::PreSessionExit(_) => None,
             })
             .collect();
         assert!(!lines.is_empty(), "no lines for {session:?} {range:?}");

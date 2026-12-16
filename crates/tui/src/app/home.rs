@@ -1094,6 +1094,7 @@ impl App {
                     None
                 }
             }
+            Line::PreSessionExit(_) => None,
             Line::Session(envelope) => {
                 if envelope.kind() == contract::events::EventKind::SessionStatus {
                     // A delegate's own summary is for its parent's panel,
