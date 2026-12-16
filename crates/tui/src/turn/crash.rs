@@ -503,6 +503,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         | EventKind::KeeperBound
         | EventKind::CommandAccepted
         | EventKind::CommandRejected
+        | EventKind::ReviewerDisabled
         | EventKind::Unknown(_) => false,
     }
 }

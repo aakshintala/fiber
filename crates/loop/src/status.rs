@@ -636,6 +636,7 @@ impl Fold {
                 self.retrying = false;
             }
             Event::WorkspaceIdentified(_) => {}
+            Event::ReviewerDisabled(_) => {}
             Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -1218,6 +1219,7 @@ impl Observer {
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted
+            | EventKind::ReviewerDisabled
             | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved
