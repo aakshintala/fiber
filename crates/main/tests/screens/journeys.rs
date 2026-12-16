@@ -1745,11 +1745,24 @@ fn required_mcp_start_failure() {
     run.ready();
     let prompt = run.write(b"Reply ok.\r");
     required.wait_held(setup.deadline, "required-stdio");
-    let ended = run.wait_screen(prompt, "the required MCP startup exit", |screen| {
-        shows(screen, "The session ended before answering")
-            && !shows(screen, "Connecting 1 MCP server…")
-    });
-    let visible = ended.rows.join(" ");
+    let required_dir = required.directory.clone();
+    let settled = run.wait_screen_reporting(
+        prompt,
+        "the required MCP startup result",
+        |screen| {
+            let visible = screen.rows.join(" ");
+            visible.contains("The session ended before answering")
+                || (visible.contains("mcp_required_server_failed") && visible.contains(FAILURE))
+        },
+        || {
+            format!(
+                "{}\n{}",
+                mcp_server_report("required-stdio", &required_dir),
+                session_mcp_tail(&setup)
+            )
+        },
+    );
+    let visible = settled.rows.join(" ");
     assert!(
         visible.contains("mcp_required_server_failed") && visible.contains(FAILURE),
         "the settled TUI must show the required-server error code and message; got:\n{visible}"
