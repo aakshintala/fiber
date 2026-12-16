@@ -932,6 +932,7 @@ fn finish(
     looped
         .map(|looped| {
             looped
+                .reviewer_enabled(reviewer_enabled)
                 .budget(budget)
                 .idle_exit(idle)
                 // Only one-turn `fiber ask` is not answerable, and it exits
