@@ -877,10 +877,13 @@ fn run_card_case(
             has_child_usage,
         );
     }
+    // The turn row can already be drawn from `turn_started` before its usage
+    // event is folded. Wait for the rendered figures themselves, so this
+    // returned frame proves the card has caught up with durable usage.
     let status = active.wait_screen_reporting(
         click,
         "the delegate Session status after its first usage",
-        child_turn_count_visible,
+        |grid| child_turn_count_visible(grid) && populated_card(grid),
         || session_evidence(&setup, &parent_id, &child_id),
     );
     record_screen(
