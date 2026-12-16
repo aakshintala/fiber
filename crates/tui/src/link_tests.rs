@@ -229,6 +229,39 @@ fn parse_line_splits_and_refuses_malformed() {
 }
 
 #[test]
+fn parse_line_accepts_pre_session_exit_without_hub_timestamp() {
+    let pre_session = serde_json::json!({
+        "kind": "fiber_exited",
+        "schema_version": 1,
+        "payload": {
+            "exit_code": 1,
+            "error": {
+                "code": "mcp_required_server_failed",
+                "message": "required server did not answer",
+            },
+        },
+    })
+    .to_string();
+    let Some(Line::PreSessionExit(exit)) = parse_line(&pre_session) else {
+        panic!("the session-less streamed exit is a pre-session failure");
+    };
+    assert_eq!(
+        exit.payload.error.code,
+        contract::ErrorCode::McpRequiredServerFailed
+    );
+    assert_eq!(exit.payload.error.message, "required server did not answer");
+    assert_eq!(exit.payload.exit_code, 1);
+
+    let session_exit =
+        r#"{"kind":"fiber_exited","session_id":"s_x","ts":0,"schema_version":1,"payload":{}}"#;
+    assert!(matches!(parse_line(session_exit), Some(Line::Session(_))));
+    assert!(parse_line(
+        r#"{"kind":"fiber_exited","session_id":null,"schema_version":1,"payload":{"exit_code":1,"error":{"code":"mcp_required_server_failed","message":"no session id"}}}"#
+    )
+    .is_none());
+}
+
+#[test]
 fn an_unknown_kind_is_not_a_command_answer() {
     for (kind, expected) in [
         ("future_kind", false),
@@ -327,6 +360,7 @@ fn identity(input: &Input) -> String {
     match input {
         Input::Hub(Line::Session(line)) => line.kind().name().to_owned(),
         Input::Hub(Line::Hub(line)) => line.kind().name().to_owned(),
+        Input::Hub(Line::PreSessionExit(_)) => "fiber_exited".to_owned(),
         Input::Converted { .. } => panic!("a hub line, not another input"),
         Input::Bytes(_)
         | Input::Connected(..)

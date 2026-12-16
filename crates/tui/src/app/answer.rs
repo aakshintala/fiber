@@ -36,6 +36,7 @@ impl<'a> Answer<'a> {
                 };
                 (accepted, &hub.payload, Source::Hub)
             }
+            Line::PreSessionExit(_) => return None,
             Line::Session(envelope) => {
                 let kind = envelope.kind();
                 let accepted = if kind == EventKind::CommandAccepted {
