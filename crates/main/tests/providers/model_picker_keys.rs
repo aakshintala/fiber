@@ -495,7 +495,7 @@ fn choosing_a_thinking_level_survives_a_terminal_restart() {
     );
     let ready_mark = restarted.ready();
     let home = restarted.wait_screen(ready_mark, "home after restart", |screen| {
-        shows(screen, "[fake/alpha]")
+        shows(screen, "[fake/alpha]") && shows(screen, "[thinking: low]")
     });
     // settled: the home wait found the complete chip row.
     assert!(
@@ -503,12 +503,12 @@ fn choosing_a_thinking_level_survives_a_terminal_restart() {
         "the saved model thinking level appears after restart: {:?}",
         home.rows
     );
-    let quit_mark = restarted.write(b"\x03\x03");
-    restarted.wait_screen(quit_mark, "the restored terminal", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor
+    let (x, y) = chip_cell(&home, "[fake/alpha]"); // settled: the restart wait found the configured chips
+    let picker_mark = click(&mut restarted, x, y);
+    restarted.wait_screen(picker_mark, "picker after restart", |screen| {
+        shows(screen, "Type to search")
     });
-    let finished = restarted.wait();
-    assert_eq!(finished.status.code(), Some(0));
+    close_and_quit(restarted);
 }
 
 #[test]
