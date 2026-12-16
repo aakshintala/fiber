@@ -548,16 +548,23 @@ fiber.provider("databricks", {
             else
               entry.protocol = "openai-completions"
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/mlflow/v1"
-              if type(entry.compat) == "table" then
-                entry.compat.bearer = nil
-                entry.compat.no_strict = nil
-                if next(entry.compat) == nil then
-                  entry.compat = nil
+              if was_claude then
+                if type(entry.compat) == "table" then
+                  entry.compat.bearer = nil
+                  entry.compat.no_strict = nil
+                  if next(entry.compat) == nil then
+                    entry.compat = nil
+                  end
                 end
+                entry.deferred_tools = nil
+                entry.thinking_levels = nil
+                entry.thinking_default = nil
+              elseif is_gpt then
+                -- GPT chat rejects reasoning_effort with tools, so do not
+                -- advertise thinking levels on this route.
+                entry.thinking_levels = nil
+                entry.thinking_default = nil
               end
-              entry.deferred_tools = nil
-              entry.thinking_levels = nil
-              entry.thinking_default = nil
             end
             list[#list + 1] = entry
           else

@@ -22,7 +22,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.glm-5-2\",\"supported_api_types\":[\"mlflow/v1/chat/completions\"]}]}"
+          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.gpt-5-1\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\"]},{\"name\":\"model-services/system.ai.glm-5-2\",\"supported_api_types\":[\"mlflow/v1/chat/completions\",\"openai/v1/responses\"]}]}"
         }
       },
       {
@@ -36,7 +36,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"models\":[{\"model_name\":\"glm-5-2\",\"mode\":\"chat\",\"provider_type\":\"ZHIPU\",\"context_window\":{\"max_input\":200000,\"max_output\":128000}}]}"
+          "body": "{\"models\":[{\"model_name\":\"gpt-5-1\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":400000,\"max_output\":160000}},{\"model_name\":\"glm-5-2\",\"mode\":\"chat\",\"provider_type\":\"ZHIPU\",\"context_window\":{\"max_input\":200000,\"max_output\":128000}}]}"
         }
       },
       {
@@ -59,6 +59,14 @@
     {
       "id": "databricks-glm-5-2",
       "wire_model": "system.ai.glm-5-2",
+      "protocol": "openai-completions",
+      "base_url": "https://{workspace}/ai-gateway/mlflow/v1",
+      "thinking_levels": ["off", "high", "max"],
+      "thinking_default": "max"
+    },
+    {
+      "id": "databricks-gpt-5-1",
+      "wire_model": "system.ai.gpt-5-1",
       "protocol": "openai-completions",
       "base_url": "https://{workspace}/ai-gateway/mlflow/v1",
       "thinking_levels": null,

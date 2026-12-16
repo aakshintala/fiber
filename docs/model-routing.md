@@ -939,17 +939,20 @@ chosen. A service whose catalog row's `provider_type` is neither `OPENAI` nor
 A Gateway-only service has no matching serving endpoint. The extension admits
 services that advertise `mlflow/v1/chat/completions`, plus GPT and Gemini 4
 services that advertise `mlflow/v1/responses`. It lists each with the stable
-id `databricks-<service>` and sends `system.ai.<service>` as `wire_model`. It
-A Claude service with chat support uses Anthropic Messages when it advertises
+id `databricks-<service>` and sends `system.ai.<service>` as `wire_model`. A
+Claude service with chat support uses Anthropic Messages when it advertises
 `anthropic/v1/messages`. A GPT or Gemini 4 service uses Open Responses at the
 MLflow route when it advertises `mlflow/v1/responses`. Every other callable
-service uses chat completions. A Claude service
-routed to chat drops Claude-only compatibility flags, deferred tools and
-thinking levels because chat does not support them. The returned list holds
-one entry per service, sorted by id. A service with no callable surface, such
-as one that advertises only `openai/v1/responses` and has no serving endpoint,
-remains in the returned list with `omit_reason` and is named in the diagnostic
-log. Two Claude rows
+service uses chat completions. A Claude service routed to chat drops
+Claude-only compatibility flags, deferred tools and thinking levels because
+chat does not support them. A GPT service routed to chat drops its thinking
+levels because Databricks chat completions rejects `reasoning_effort` with
+tools for GPT services (#6267). Non-GPT services other than Claude routed to
+chat keep their thinking levels. The returned list holds one entry per service,
+sorted by id.
+A service with no callable surface, such as one that advertises only
+`openai/v1/responses` and has no serving endpoint, remains in the returned
+list with `omit_reason` and is named in the diagnostic log. Two Claude rows
 differ per model, as probed through the gateway: the `claude-sonnet-4-5` rows
 carry no `deferred_tools`, because the gateway rejects their deferred load; and
 `claude-opus-4-1` carries `compat.no_strict`, because the gateway rejects the
