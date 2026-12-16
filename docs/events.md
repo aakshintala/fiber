@@ -369,9 +369,9 @@ provisional `fork of ` prefix when there is one.
 
 #### `reviewer_disabled`
 
-Durable. The session started with reviewer permission disabled. The payload is
-`{}`. A resumed process writes this event when its session configuration also
-disables the reviewer.
+Durable. Written when a session starts with `reviewer.enabled=false`. The
+payload is `{}`. A resumed process writes this event when its own effective
+session configuration also disables the reviewer.
 
 #### `workspace_identified`
 
@@ -1252,7 +1252,8 @@ Durable. The person's messages the reviewer keeps across a compaction, each with
 | `kept` | array | yes | the kept messages, oldest first, after the window cap: `{seq, item}` naming the `turn_started` or `steering_applied` line holding each message |
 | `failed` | boolean | no | `true` when the selection request failed, so every earlier person message was kept |
 
-Written after a completed compaction when the session has a reviewer (`docs/permissions.md`, "At a compaction").
+Written after a completed compaction when the session has a reviewer and
+`reviewer.enabled` is true (`docs/permissions.md`, "At a compaction").
 
 A compaction that fails or is cancelled leaves the model's context as it was. A
 cancelled compaction means the turn was cancelled, by a person or a shutdown, and

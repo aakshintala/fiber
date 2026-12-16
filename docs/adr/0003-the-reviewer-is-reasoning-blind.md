@@ -95,5 +95,7 @@ nothing it could not do directly.
 
 Per-call rather than per-tool classification was necessary, not incidental. A
 tool classified once at registration makes every shell call as dangerous as
-the worst shell call, and the only escape from that noise is the mode with no
-protection at all.
+its worst call. The person may set `reviewer.enabled` to `false` to allow calls
+that reach the reviewer fallback without model review. Credential denies,
+standing denies and standing asks still apply, and the default remains enabled.
+This is a deliberate trade-off, not a mode with no protection.
