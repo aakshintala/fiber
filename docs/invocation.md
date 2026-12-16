@@ -1028,7 +1028,7 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   reads in their own process group; shutdown does not signal them, so they may
   finish or fail after Fiber exits. The separate group also means terminal
   Ctrl-C does not reach a running Git command.
-- A Fiber delegate is a session process, and SIGTERM starts its own shutdown.
+- A delegate is a session process, and SIGTERM starts its own shutdown.
   Its parent waits for it to exit, up to the bound, rather than sending
   SIGKILL at 800 ms, so the delegate stops its own commands and writes its
   own `fiber_exited`. Depth is capped at 2 (`docs/delegates.md`) and every
@@ -1096,7 +1096,7 @@ bound fires may outlive Fiber.
 **What a crash leaves.** A crash, a SIGKILL, or a supervisor that gives up
 before the bound leaves the session's keeper running (`docs/tools.md`, "The
 keeper"). The keeper stops each command that was still a tool call, keeps
-every job and Fiber delegate running, and writes each one's end into the
+every job and delegate running, and writes each one's end into the
 session's log. A resumed session takes the log back from the keeper and gets
 every job's real result. Fiber never signals a process by a recorded process
 group or start time, because neither can prove the process is still the one

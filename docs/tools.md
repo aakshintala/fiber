@@ -1051,7 +1051,7 @@ The kinds are `docs/events.md`.
   launch interval before that row is written remains outside resume recovery.
 - The call that starts a job completes in its own turn with a receipt naming
   the `job_id` and the path of the job's output file in the session's
-  `artifacts/`. A Fiber delegate's output file is its own `events.jsonl`
+  `artifacts/`. A delegate's output file is its own `events.jsonl`
   (`docs/delegates.md`, "The tools"). There is no pending status. Every provider needs a tool result
   before the model's next step, so a call held open across turns would stall
   the turn.
@@ -1128,7 +1128,7 @@ The kinds are `docs/events.md`.
 - A job whose output file passes 5 GB is stopped as `failed` with code
   `output_cap`.
 - Stopping one job uses the same mechanism as cancelling a tool call
-  ("Shell", "Stopping a command"), except a Fiber delegate, which shuts down
+  ("Shell", "Stopping a command"), except a delegate, which shuts down
   as `docs/delegates.md`, "Lifetime", says. If a descendant that escaped the process
   group still holds the output pipe open past the bound, the job ends
   `failed` with code `indeterminate`, never `completed`. A detached process
@@ -1201,7 +1201,7 @@ hub.
   present and runnable once at session start, and fails the start if it is not.
   A signal to the session's
   process group does not reach it. It is the parent of every command's
-  process group and every Fiber delegate, and it reaps them. Each Fiber
+  process group and every delegate, and it reaps them. Each
   delegate gets a keeper-created Unix socketpair as stdin. The keeper holds
   its peer as a lifeline. It answers only the fixed peer query, using the
   kernel credential of its live session-control connection. It sends no
@@ -1228,7 +1228,7 @@ hub.
 - **While the session lives, the session decides.** The session asks its
   keeper to start, stop or write to a job, and the keeper reports each exit.
   The session writes every event, as it does without a keeper. The session
-  holds the keeper's stdin open as its lifeline, as a parent does a Fiber
+  holds the keeper's stdin open as its lifeline, as a parent does a
   delegate's (`docs/delegates.md`, "Lifetime"). End of file on it means the
   session is gone.
 - **A crash hands the log to the keeper.** When its session dies without a
