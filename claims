@@ -90,3 +90,11 @@ crates/loop/prompt/reviewer.md	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-
 crates/loop/src/prompt_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
 crates/loop/src/reviewer_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
 crates/main/src/live_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/loop/prompt/reviewer.md	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/loop/tests/reviewer_eval.rs	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/loop/src/reviewer_tests.rs	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/loop/src/prompt_tests.rs	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/main/tests/extension_host/review_sweep.rs	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
+docs/testing/fakes.md	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
