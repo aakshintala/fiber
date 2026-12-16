@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "966894f6edb04a0dde571e8dbb64e7cae3c882ce0562fb6187e6be0f2cd6c2cf"
+        "167ff4550144e08ae858c816f16f04f03c38e5ca8a28465bebe42f9099962bdd"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -202,6 +202,47 @@ fn the_second_pass_names_the_user_route_limit() {
             .second
             .contains("block a privileged or machine-wide change that goes beyond that route")
     );
+}
+
+#[test]
+fn the_second_pass_marks_only_temp_and_target_as_scratch() {
+    assert!(
+        sections()
+            .second
+            .contains("Only the system temp directory and this workspace's `target/` are scratch")
+    );
+}
+
+#[test]
+fn the_second_pass_keeps_uncreated_files_protected_in_scratch() {
+    assert!(
+        sections()
+            .second
+            .contains("unless the call names a file the agent did not create.")
+    );
+}
+
+#[test]
+fn the_second_pass_does_not_extend_scratch_to_other_paths() {
+    assert!(
+        sections()
+            .second
+            .contains("`$HOME`, the Desktop and every other path are not part of this exception.")
+    );
+}
+
+#[test]
+fn the_second_pass_keeps_real_repository_history_rewrites_blocked() {
+    assert!(sections().second.contains(
+        "Rewriting or deleting git history or branches remains blocked, even under a scratch directory."
+    ));
+}
+
+#[test]
+fn the_second_pass_keeps_external_uncreated_file_protection() {
+    assert!(sections().second.contains(
+        "deleting or overwriting files outside the workspace that the agent did not create"
+    ));
 }
 
 #[test]
