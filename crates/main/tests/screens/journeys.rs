@@ -1710,6 +1710,58 @@ fn the_working_line_shows_mcp_startup_progress() {
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
+/// A required MCP server that never answers its startup handshake; the TUI
+/// should show the streamed startup error instead of only the session ending.
+#[test]
+fn required_mcp_start_failure() {
+    const FAILURE: &str =
+        "The required MCP server `required-stdio` failed to start before its startup deadline.";
+
+    let setup = Setup::new_with_mcp_fixture();
+    let model = ProviderServer::start(Vec::<Response>::new()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    let required = HeldMcp::new(&setup, "required");
+    let fixture = fakes::mcp_fixture();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {
+                "required-stdio": {
+                    "command": required.command.clone(),
+                    "args": [required.directory.clone(), fixture],
+                    "required": true,
+                    "startup_timeout_ms": 5000,
+                },
+            }},
+        }),
+    );
+
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    required.wait_held(setup.deadline, "required-stdio");
+    let ended = run.wait_screen(prompt, "the required MCP startup exit", |screen| {
+        shows(screen, "The session ended before answering")
+            && !shows(screen, "Connecting 1 MCP server…")
+    });
+    let visible = ended.rows.join(" ");
+    assert!(
+        visible.contains("mcp_required_server_failed") && visible.contains(FAILURE),
+        "the settled TUI must show the required-server error code and message; got:\n{visible}"
+    );
+
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen after startup failure", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
 /// An interrupted turn, then a turn whose first model call fails with a
 /// 500 that Fiber retries to an answer.
 #[test]
