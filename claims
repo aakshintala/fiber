@@ -42,3 +42,6 @@ crates/tui/src/changed_files_view.rs	fiber-6258	grant	2026-12-16T01:20:37Z	round
 crates/tui/src/changed_files_view_tests.rs	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_80x24.snap	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
 crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x24.snap	fiber-6258	grant	2026-12-16T01:20:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6258-diff-header-paths	
+crates/main/tests/screens/shell_exit_line.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/main/tests/screens/main.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/tui/src/turn/group.rs	fiber-6257	grant	2026-12-16T01:27:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
