@@ -51,3 +51,5 @@ crates/config/src/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/
 crates/main/tests/commands/import.rs	fiber-6262	grant	2026-12-16T01:39:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6262-import-rerun-skip	
 crates/main/tests/screens/journeys.rs	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
 crates/tui/src/	fiber-6261	grant	2026-12-16T01:40:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6261-tui-start-error	
+crates/tui/src/shell.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
+crates/tui/src/shell_tests.rs	fiber-6257	grant	2026-12-16T01:51:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6257-bang-exit-line	
