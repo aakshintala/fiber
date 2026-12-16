@@ -237,10 +237,35 @@ fn required_stdio_not_approved_ends_connecting_and_keeps_the_prompt() {
 }
 
 #[test]
-fn a_pre_session_exit_ends_startup_and_wins_over_a_later_closing_refusal() {
+fn a_pre_session_exit_after_closing_reports_the_startup_error() {
     const MESSAGE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
     let mut app = app();
     let startup = start_with_progress(&mut app);
+
+    app.on_line(session_line_for(
+        SESSION,
+        "command_rejected",
+        json!({
+            "command_id": startup.prompt,
+            "code": "closing",
+            "message": "The session ended before answering",
+        }),
+    ));
+
+    assert!(
+        app.outbox.startup_mcp.is_some(),
+        "the closing refusal must leave startup tracking alive"
+    );
+    assert_eq!(
+        app.working_line().and_then(|line| line.connecting),
+        Some(1),
+        "the required MCP server is still connecting"
+    );
+    assert!(!app.notices.lines().iter().any(|line| matches!(
+        line,
+        NoticeLine::Notice { code, .. } if *code == ErrorCode::Closing
+    )));
+    assert_eq!(app.input().expand(), "Reply ok.");
 
     app.on_line(pre_session_failure_line(
         ErrorCode::McpRequiredServerFailed.name(),
@@ -249,35 +274,12 @@ fn a_pre_session_exit_ends_startup_and_wins_over_a_later_closing_refusal() {
 
     assert!(app.outbox.startup_mcp.is_none(), "startup polling ended");
     assert!(app.working_line().is_none(), "startup progress ended");
-    assert_eq!(app.input().expand(), "Reply ok.");
     assert!(app.notices.lines().iter().any(|line| matches!(
         line,
         NoticeLine::Notice { code, text, .. }
             if *code == ErrorCode::McpRequiredServerFailed && text == MESSAGE
     )));
-
-    app.on_line(commands_testkit::hub_line(
-        "command_rejected",
-        json!({
-            "command_id": startup.prompt,
-            "session_id": SESSION,
-            "code": "closing",
-            "message": "The session ended before answering",
-        }),
-    ));
-
-    let notices = app.notices.lines();
-    assert!(notices.iter().any(|line| matches!(
-        line,
-        NoticeLine::Notice { code, text, .. }
-            if *code == ErrorCode::McpRequiredServerFailed && text == MESSAGE
-    )));
-    assert!(!notices.iter().any(|line| matches!(
-        line,
-        NoticeLine::Notice { code, .. } if *code == ErrorCode::Closing
-    )));
     assert_eq!(app.input().expand(), "Reply ok.");
-    assert_enter_retries_the_prompt(&mut app);
 }
 
 #[test]

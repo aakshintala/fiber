@@ -1715,6 +1715,7 @@ fn the_working_line_shows_mcp_startup_progress() {
 #[test]
 fn required_mcp_start_failure() {
     const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
+    const ROW_PREFIX: &str = "The required MCP server `required-stdio` did not answer";
 
     let setup = Setup::new_with_mcp_fixture();
     let model = ProviderServer::start(Vec::<Response>::new()).unwrap();
@@ -1750,7 +1751,7 @@ fn required_mcp_start_failure() {
         "the required MCP startup result",
         |screen| {
             let visible = screen.rows.join(" ");
-            visible.contains("mcp_required_server_failed") && visible.contains(FAILURE)
+            visible.contains("mcp_required_server_failed") && visible.contains(ROW_PREFIX)
         },
         || {
             format!(
@@ -1762,8 +1763,28 @@ fn required_mcp_start_failure() {
     );
     let visible = settled.rows.join(" ");
     assert!(
-        visible.contains("mcp_required_server_failed") && visible.contains(FAILURE),
-        "the settled TUI must show the required-server error code and message; got:\n{visible}"
+        visible.contains("mcp_required_server_failed") && visible.contains(ROW_PREFIX),
+        "the settled TUI row must show the required-server error code and message prefix; got:\n{visible}"
+    );
+
+    // ready: the settled startup result has drawn the final required-server notice.
+    let notice = run.click_where("the required MCP startup notice", |screen| {
+        let row = screen.rows.iter().position(|row| {
+            row.contains("mcp_required_server_failed") && row.contains(ROW_PREFIX)
+        })?;
+        Some((
+            2,
+            u16::try_from(row).expect("the startup notice row fits in u16"),
+        ))
+    });
+    run.wait_screen(
+        notice,
+        "the complete required MCP startup notice",
+        |screen| {
+            let visible = screen.contents.replace('│', " ");
+            let visible = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+            visible.contains(FAILURE)
+        },
     );
 
     let quit = run.write(b"\x03\x03\r");
