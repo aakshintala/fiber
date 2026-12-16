@@ -8342,6 +8342,21 @@ fn forgot_archived_drops_the_exited_row_and_reasks_its_project() {
 }
 
 #[test]
+fn forgot_archived_drops_an_exited_row_with_empty_project() {
+    let mut app = home_with(80, 24, launch());
+    load_exited(&mut app, "s_aaaaaaaaaaaaaaaa", "fix the parser");
+    assert_eq!(rows(&app), ["○  fix the parser"]);
+    let sent = commands(app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "")));
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(rows(&app).is_empty(), "{:?}", rows(&app));
+    let drawn = rendered(&app);
+    assert!(
+        drawn.iter().all(|row| !row.contains("fix the parser")),
+        "{drawn:?}"
+    );
+}
+
+#[test]
 fn forgot_for_an_unknown_session_still_reasks_its_project() {
     let mut app = home_with(80, 24, launch());
     let lines = commands(app.on_line(hello()));
