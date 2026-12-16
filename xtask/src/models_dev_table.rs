@@ -86,7 +86,6 @@ const LOW_MEDIUM_HIGH_MAX: &[&str] = &["low", "medium", "high", "max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX: &[&str] =
     &["off", "minimal", "low", "medium", "high", "max"];
 const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
-const HIGH_ONLY: &[&str] = &["high"];
 const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
@@ -245,10 +244,6 @@ const OPENAI: Package = Package {
         ("gpt-4o-2024-08-06", OPENAI_SEARCH),
         ("gpt-4o-2024-11-20", OPENAI_SEARCH),
         ("gpt-4o-mini", OPENAI_SEARCH),
-        ("gpt-5", OPENAI_SEARCH),
-        ("gpt-5-mini", OPENAI_SEARCH),
-        ("gpt-5-nano", OPENAI_SEARCH),
-        ("gpt-5-pro", OPENAI_SEARCH),
         ("gpt-5.1", OPENAI_SEARCH),
         ("gpt-5.2", OPENAI_SEARCH),
         ("gpt-5.2-pro", OPENAI_SEARCH),
@@ -266,13 +261,8 @@ const OPENAI: Package = Package {
         ("gpt-6-luna", OPENAI_SEARCH_DEFERRED),
         ("gpt-6-sol", OPENAI_SEARCH_DEFERRED),
         ("gpt-6.1-sol", OPENAI_SEARCH),
-        ("o3", OPENAI_SEARCH),
     ],
     thinking: &[
-        ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-mini", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-nano", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-pro", HIGH_ONLY, None),
         ("gpt-5.1", OFF_LOW_MEDIUM_HIGH, None),
         ("gpt-5.2", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.2-pro", MEDIUM_HIGH_XHIGH, None),
@@ -321,8 +311,6 @@ const OPENAI: Package = Package {
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        ("o3", LOW_MEDIUM_HIGH, None),
-        ("o3-pro", LOW_MEDIUM_HIGH, None),
     ],
 };
 
@@ -741,9 +729,14 @@ const OPENCODE_ZEN: Package = Package {
         // takes low, high and max; models.dev names the same three for
         // this id.
         ("glm-5.3-flash-free", LOW_HIGH_MAX, None),
+        // Minimal through high; OpenAI keeps no row for this id, so Zen's
+        // own row carries it.
+        ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-gpt-5-codex.json: the route
         // enumerates low, medium and high as the supported efforts.
         ("gpt-5-codex", LOW_MEDIUM_HIGH, None),
+        // Minimal through high, as for `gpt-5`.
+        ("gpt-5-nano", MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-gpt-5.1-codex.json: the route
         // enumerates low, medium and high as the supported efforts.
         ("gpt-5.1-codex", LOW_MEDIUM_HIGH, None),

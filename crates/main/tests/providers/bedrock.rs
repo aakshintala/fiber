@@ -221,6 +221,7 @@ fn bedrock_answering(setup: &Setup, response: Response) -> (ProviderServer, Stri
     let server = ProviderServer::start([response]).unwrap();
     let to = setup.root.path().join("pkg-bedrock");
     support::package::copy_package("bedrock", &to, ENDPOINT, "http://{region}");
+    support::package::add_bedrock_ministral(&to, "http://{region}");
     let installed = run(setup, &["extension", "install", to.to_str().unwrap()], &[]);
     assert_eq!(installed.code, Some(0), "stderr: {}", installed.stderr);
     // The region setting is the per-account host, read from `AWS_REGION`.

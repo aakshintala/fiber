@@ -1880,57 +1880,6 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 128000,
-      "cost": {
-        "input": 0.2,
-        "output": 0.2
-      },
-      "id": "mistral.ministral-3-14b-instruct",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 4096,
-      "name": "Ministral 14B 3.0",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 256000,
-      "cost": {
-        "input": 0.1,
-        "output": 0.1
-      },
-      "id": "mistral.ministral-3-3b-instruct",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 8192,
-      "name": "Ministral 3 3B",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 128000,
-      "cost": {
-        "input": 0.15,
-        "output": 0.15
-      },
-      "id": "mistral.ministral-3-8b-instruct",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 4096,
-      "name": "Ministral 3 8B",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 262144,
       "cost": {
         "input": 0.5,
@@ -1943,23 +1892,6 @@
       ],
       "max_output_tokens": 8192,
       "name": "Mistral Large 3",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 262144,
-      "cost": {
-        "input": 0.6,
-        "output": 3
-      },
-      "id": "moonshotai.kimi-k2.5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 16384,
-      "name": "Kimi K2.5",
       "protocol": "bedrock-converse",
       "thinking_levels": []
     },
@@ -2858,22 +2790,6 @@
       ],
       "max_output_tokens": 524288,
       "name": "Grok 4.7 (US)",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 202752,
-      "cost": {
-        "input": 1,
-        "output": 3.2
-      },
-      "id": "zai.glm-5",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 131072,
-      "name": "GLM-5",
       "protocol": "bedrock-converse",
       "thinking_levels": []
     }

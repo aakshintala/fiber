@@ -804,6 +804,47 @@ const VENDOR_THINKING_EXCEPTIONS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Zen's `gpt-5` models carry their own thinking rows, and OpenAI keeps no
+/// row for an id models.dev no longer lists there.
+#[test]
+fn zen_gpt_5_thinking_survives_without_openai_rows() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let models_of = |path: &str| {
+        let output = outputs.iter().find(|output| output.path == path).unwrap();
+        generated(output)
+    };
+
+    let zen = models_of("providers/opencode/providers/opencode-zen.json");
+    for id in ["gpt-5", "gpt-5-nano"] {
+        let model = zen.iter().find(|model| model["id"] == id).unwrap();
+        let mut levels: Vec<&str> = model["thinking_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|level| level.as_str().unwrap())
+            .collect();
+        levels.sort_unstable();
+        assert_eq!(levels, ["high", "low", "medium", "minimal"], "{id}");
+    }
+
+    let openai = PACKAGES
+        .iter()
+        .find(|package| package.path == "providers/openai/providers/openai.json")
+        .unwrap();
+    for id in [
+        "gpt-5",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "gpt-5-pro",
+        "o3",
+        "o3-pro",
+    ] {
+        assert!(openai.thinking.iter().all(|row| row.0 != id), "{id}");
+        assert!(openai.by_model.iter().all(|row| row.0 != id), "{id}");
+    }
+}
+
 #[test]
 fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
     let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
