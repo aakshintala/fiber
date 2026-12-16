@@ -1293,30 +1293,6 @@ fn the_search_results_rows_match_the_doc() {
     assert_eq!(col_at(&grid, y, "turn 1") + 5, last);
 }
 
-fn changed_file_row_ready(grid: &Grid) -> bool {
-    // `docs/tui.md`, "Swapped views" > "Changed files": "Changed files  /diff".
-    if !grid.rows[0].contains(" Changed files  /diff") {
-        return false;
-    }
-    // The row under the top row says "N files · diff against HEAD"
-    // (`docs/tui.md`, "Swapped views" > "Changed files").
-    if !grid.rows[1].contains("1 file · diff against HEAD") {
-        return false;
-    }
-    // The grouped row carries the letter before the name; the panel
-    // repeats the bare path, so the letter keeps the match on the list.
-    let Some(y) = row_with_or(&grid.rows, "M  changed.txt  +2 −0") else {
-        return false;
-    };
-    let Some(x) = col_at_or(grid, y, "M  changed.txt  +2 −0") else {
-        return false;
-    };
-    grid.cell(x, y).fg == Colour::Rgb(255, 159, 67)
-        && (3..14).all(|dx| grid.cell(x + dx, y).bold)
-        && (16..18).all(|dx| grid.cell(x + dx, y).fg == Colour::Rgb(115, 201, 145))
-        && (19..21).all(|dx| grid.cell(x + dx, y).fg == Colour::Rgb(255, 93, 115))
-}
-
 #[test]
 fn the_changed_files_rows_match_the_doc() {
     let setup = Setup::new();
@@ -1352,12 +1328,29 @@ fn the_changed_files_rows_match_the_doc() {
         let count = y.checked_add(1)?;
         Some((col_at_or(grid, count, "+2")?, count))
     });
-    let grid = run.wait_screen(
-        count_mark,
-        "the changed-file row and inks",
-        changed_file_row_ready,
-    );
-    assert!(changed_file_row_ready(&grid));
+    run.wait_screen(count_mark, "the changed-file row and inks", |grid| {
+        // `docs/tui.md`, "Swapped views" > "Changed files": "Changed files  /diff".
+        if !grid.rows[0].contains(" Changed files  /diff") {
+            return false;
+        }
+        // The row under the top row says "N files · diff against HEAD"
+        // (`docs/tui.md`, "Swapped views" > "Changed files").
+        if !grid.rows[1].contains("1 file · diff against HEAD") {
+            return false;
+        }
+        // The grouped row carries the letter before the name; the panel
+        // repeats the bare path, so the letter keeps the match on the list.
+        let Some(y) = row_with_or(&grid.rows, "M  changed.txt  +2 −0") else {
+            return false;
+        };
+        let Some(x) = col_at_or(grid, y, "M  changed.txt  +2 −0") else {
+            return false;
+        };
+        grid.cell(x, y).fg == Colour::Rgb(255, 159, 67)
+            && (3..14).all(|dx| grid.cell(x + dx, y).bold)
+            && (16..18).all(|dx| grid.cell(x + dx, y).fg == Colour::Rgb(115, 201, 145))
+            && (19..21).all(|dx| grid.cell(x + dx, y).fg == Colour::Rgb(255, 93, 115))
+    });
 }
 
 /// Whether the session log containing `REPLY` has completed that turn.
