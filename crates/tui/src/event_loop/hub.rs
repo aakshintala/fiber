@@ -542,6 +542,12 @@ impl Connection {
         }
     }
 
+    /// Starts one immediate attempt after a prompt requested a stopped
+    /// session, without counting it as a connection failure.
+    pub(super) fn retry_prompt(&mut self) {
+        self.retry.give(Duration::ZERO);
+    }
+
     /// The connection ended during a fetch: nothing more is asked. The
     /// reader's end of the stream gives the permit.
     pub(super) fn lost(&mut self, app: &mut App) {

@@ -44,6 +44,24 @@ impl App {
         Some((working.len(), self.elsewhere(&working)))
     }
 
+    /// Whether a `close` the quit question's Close all sent still waits
+    /// for its answer: an accepted or rejected answer, or a write that
+    /// failed, settles it.
+    pub(crate) fn quit_closes_waiting(&self) -> bool {
+        self.home.questions.closing.iter().any(|(_, id)| {
+            matches!(
+                self.outbox.waiting(id),
+                Some(super::super::super::Waiting::Close)
+            )
+        })
+    }
+
+    /// Whether the quit question shows `closing…`: Close all went out and
+    /// a close still waits (`docs/tui.md`, "Quit").
+    pub(crate) fn quit_closing(&self) -> bool {
+        self.quit_question().is_some() && self.quit_closes_waiting()
+    }
+
     /// The close-all question, while open: the sessions, working,
     /// elsewhere and keeper counts fixed when it opened. The overlay
     /// never live-updates; Enter closes the counted sessions still live
@@ -159,6 +177,20 @@ impl App {
         Effect::None
     }
 
+    /// The attached session `id` exited: a stop or delete question about
+    /// it closes, so it cannot cover the stopped view (`docs/tui.md`, "A
+    /// dropped connection"). A question about another session stays until
+    /// Enter, which then sends nothing and closes it; the close-all
+    /// question never live-updates.
+    pub(in crate::app) fn retire_gone_prompt(&mut self, id: &SessionId) {
+        if matches!(
+            self.home.questions.prompt(),
+            Some(Prompt::Stop { id: asked, .. } | Prompt::Delete { id: asked, .. }) if asked == id
+        ) {
+            self.close_prompt();
+        }
+    }
+
     /// Enter in the stop question: `close` with `now` for its session,
     /// with a `summary` subscribe first where this connection holds
     /// nothing, then the question closes and the rail's focus drops. With
@@ -238,6 +270,11 @@ impl App {
         if !self.quit_open() {
             return None;
         }
+        // While Close all waits for its answers the overlay holds:
+        // every key does nothing.
+        if self.quit_closing() {
+            return Some(Effect::None);
+        }
         let prompt = self.home.questions.prompt();
         let closing = matches!(prompt, Some(Prompt::CloseAll { .. }));
         let stopping = matches!(prompt, Some(Prompt::Stop { .. }));
@@ -286,7 +323,7 @@ impl App {
     /// and leaving does nothing. The stop question's confirm row stops
     /// its session, and the others cancel.
     pub(in crate::app::home) fn quit_click(&mut self, choice: QuitChoice) -> Effect {
-        if !self.quit_open() {
+        if !self.quit_open() || self.quit_closing() {
             return Effect::None;
         }
         let prompt = self.home.questions.prompt();

@@ -1686,6 +1686,10 @@ lost, because its conversation is its log. Sending a prompt resumes it
 through the hub, with no banner. On reconnect the terminal reopens the
 attached session; it resumes idle and takes nothing until a prompt.
 
+After an explicit `fiber stop`, the attached terminal keeps the conversation
+and draft and shows `Fiber was stopped · send a prompt to start it again`;
+only a prompt starts the hub and resumes the attached session.
+
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
 draft stay. After reconnecting, the terminal sends `sessions` once and drops
@@ -3120,6 +3124,9 @@ footer entries remain keyboard hints.
     (`docs/invocation.md`, "Lifecycle").
   - "Close all" sends each working session `close` with `now`. The prompt says how many of them are also
     open elsewhere: a session's `clients` on its `session_status`, less the terminal's own `full` connection to it when it holds one.
+    After choosing Close all, the terminal keeps the quit overlay open with
+    `closing…` until every close request is answered or the 2-second
+    unanswered-request deadline expires, then exits.
 - **Stopping one session** is `/close`, the ✕ on its live home row, or Delete on
   its focused home row or rail card. It sends `close` with `now`, which ends
   its turn, stops its jobs and delegates, and exits it

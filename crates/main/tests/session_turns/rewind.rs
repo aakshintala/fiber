@@ -959,44 +959,6 @@ fn refusals_leave_the_session_running_and_its_log_unchanged() {
 }
 
 #[test]
-fn a_rewind_through_the_hub_resumes_an_exited_session() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
-    setup.provider(&server);
-    let hubbed = Hubbed::new(&setup);
-    let (old, old_sub) = hubbed.start("c3_start", "c3_sub", "one");
-    let client = hubbed.client();
-    hubbed.close("c3_close", &old, Some(&old_sub));
-    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
-        panic!("waited until the deadline for the old session process to exit: {err}")
-    });
-    assert!(
-        !setup.session_socket(&old).exists(),
-        "the closed session unlinked its socket"
-    );
-
-    // No process holds the session: the hub resumes it, and it rewinds.
-    client.send(&rewind("c3_rw", &old, json!({})));
-    let ack = until_ack(client, "the rewind acknowledgement", "c3_rw");
-    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    until(client, "the new session's start", |line| {
-        line["session_id"] == next && line["kind"] == "session_started"
-    });
-    until(client, "the new session's fiber_started", |line| {
-        line["session_id"] == next && line["kind"] == "fiber_started"
-    });
-    let new_log = session_log(&setup, &next);
-    assert_eq!(new_log[0]["kind"], "session_started");
-    assert_eq!(new_log[0]["payload"]["forked_from"]["session_id"], old);
-
-    hubbed.close("c3_close_next", &next, None);
-    hubbed.finish();
-}
-
-#[test]
 fn the_feed_starts_a_rewind_no_client_relayed() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();

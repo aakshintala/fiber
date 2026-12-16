@@ -824,6 +824,23 @@ impl App {
     pub(crate) fn on_line_inner(&mut self, line: Line) -> Vec<String> {
         let answer = answer::Answer::of(&line, &self.outbox);
         if let Line::Session(envelope) = &line {
+            // The attached session's last live process boundary decides
+            // whether a drop that follows is an explicit stop (`docs/tui.md`,
+            // "A dropped connection"). A live exit also retires the requests
+            // its process raised and the questions about it; an exit the
+            // opening fold replays from the log changes neither.
+            let replayed = envelope.seq.is_some() && self.until_waited(&envelope.session_id);
+            let kind = envelope.kind();
+            let attached = self.session() == Some(&envelope.session_id);
+            if matches!(kind, EventKind::FiberExited) && !replayed {
+                self.queue.retire_session(&envelope.session_id);
+                if attached {
+                    self.retire_gone_prompt(&envelope.session_id);
+                    self.note_stopped();
+                }
+            } else if matches!(kind, EventKind::FiberStarted) && attached {
+                self.note_started();
+            }
             self.observe_session_status(envelope);
         }
         if self.pass_line(&line, answer.as_ref()) {
@@ -2049,6 +2066,7 @@ impl App {
                     // as a closed stream does; without one the row lands
                     // on the attached session.
                     let session = hub_string(&hub.payload, "session_id").map(SessionId);
+                    let closing = code == ErrorCode::Closing;
                     self.rejected_session(id, code, message, session, answer.waiting.clone());
                     // The panel's refusal clears its query next, so the
                     // generic refusal still seeing it proves it settled
@@ -2057,7 +2075,7 @@ impl App {
                         || answer.waiting == Some(Waiting::Quota)
                     {
                         self.outbox.settled(id);
-                        self.panel_refused(id)
+                        self.panel_refused(id, closing)
                     } else {
                         Vec::new()
                     }

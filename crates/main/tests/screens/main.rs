@@ -35,6 +35,7 @@ mod rail_state_tints;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
 mod steer_drawn;
+mod stopped_terminal;
 mod terminal;
 mod terminal_overrides;
 mod tui_click_extension;

@@ -840,6 +840,14 @@ impl App {
                     }
                     if how == Left::Exited {
                         self.rail_state.note_exited(&exited);
+                        // The gone session's requests and questions close
+                        // with it; the attached one's exit is an explicit
+                        // stop when the link drops next.
+                        self.queue.retire_session(&exited);
+                        if after_attach {
+                            self.retire_gone_prompt(&exited);
+                            self.note_stopped();
+                        }
                     }
                     // The command's confirmed stops retire here: only an
                     // exit permits its one delete.

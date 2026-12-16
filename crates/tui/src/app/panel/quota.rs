@@ -57,6 +57,18 @@ impl Query {
         }
     }
 
+    /// A `closing` answer is no answer: the flight ends and the next
+    /// trigger asks again, with nothing sent now.
+    pub(super) fn unanswered(&mut self, id: &str) {
+        if matches!(
+            &self.ask,
+            Ask::Asked(asked) | Ask::Fetching(asked) | Ask::FetchingQueued(asked)
+                if asked.0 == id
+        ) {
+            self.ask = Ask::Idle;
+        }
+    }
+
     /// Whether a query is in flight: the quota view shows `fetching`
     /// over the cached answer until its answer lands.
     pub(crate) fn fetching(&self) -> bool {
@@ -132,6 +144,10 @@ impl App {
                     if let Some(rejected) = super::super::read!(envelope, CommandRejected)
                         && let Some(id) = rejected.command_id
                     {
+                        if rejected.code == contract::ErrorCode::Closing {
+                            self.panel_state.quota.unanswered(&id.0);
+                            return None;
+                        }
                         let refetch = matches!(
                             &self.panel_state.quota.ask,
                             Ask::FetchingQueued(asked) if asked.0 == id.0

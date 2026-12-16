@@ -552,7 +552,7 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
     let sub = support::Subscribed::from_ack(Some(&id), acked.last().unwrap().clone());
     client.send(&close(&id));
     until_exited(&client, &setup, Some(&sub));
-    client.send(&command("c_tools", &id, "tools", json!({})));
+    client.send(&subscribe_line("c_resume_sub", &id));
     let reopened = until_hub(&client, "the reopened stream", |line| {
         line["kind"] == "stream_reopened"
     });
@@ -586,9 +586,13 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
         acks.is_empty(),
         "no subscribe acknowledgement during reopening: {acks:?}"
     );
-    let answered = until_hub(&client, "the tools acknowledgement", |line| {
-        acknowledges(line, "c_tools")
-    });
+    client.send(&command("c_tools", &id, "tools", json!({})));
+    let answered = until_hub(
+        &client,
+        "the tools acknowledgement after subscribe",
+        |line| acknowledges(line, "c_tools"),
+    );
+    assert_eq!(answered.last().unwrap()["kind"], "command_accepted");
     assert_eq!(
         answered
             .iter()

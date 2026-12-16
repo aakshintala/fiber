@@ -3705,6 +3705,30 @@ impl Ended {
     /// `last` is the kind of the log's last line. `entry` says whether the
     /// relay's entry is in the map. `sent` and `unsent` are command ids.
     fn start(last: &str, entry: bool, sent: &[&str], unsent: &[&str]) -> Self {
+        Self::start_with_handshake(last, entry, sent, unsent, None)
+    }
+
+    fn start_prompt_ready(last: &str, entry: bool, sent: &[&str], unsent: &[&str]) -> Self {
+        Self::start_with_handshake(
+            last,
+            entry,
+            sent,
+            unsent,
+            Some(crate::fake::Handshake {
+                accept: true,
+                code: String::new(),
+                message: String::new(),
+            }),
+        )
+    }
+
+    fn start_with_handshake(
+        last: &str,
+        entry: bool,
+        sent: &[&str],
+        unsent: &[&str],
+        handshake: Option<crate::fake::Handshake>,
+    ) -> Self {
         use std::sync::{Arc, Mutex};
         let held = fakes::TempDir::new("re");
         let dir = held.path().join("h");
@@ -3727,7 +3751,10 @@ impl Ended {
         .unwrap();
         let clock = fakes::clock::FakeClock::new();
         let timed: Arc<dyn contract::clock::Clock> = clock;
-        let starter = crate::fake::FakeStarter::bind_and_hold(&dir);
+        let starter = handshake.map_or_else(
+            || crate::fake::FakeStarter::bind_and_hold(&dir),
+            |handshake| crate::fake::FakeStarter::with_handshake(&dir, handshake),
+        );
         let hub = Arc::new(crate::testkit::hub(&dir, Arc::new(starter.clone()), timed));
         let relays: Arc<Mutex<Relays>> = Arc::new(Mutex::new(Relays::default()));
         let order = crate::connection::lock(&relays).order.clone();
@@ -7254,4 +7281,433 @@ mod shell_parent_refusal_tests {
             panic!("unexpected from_session refusal: {}", refusal.message);
         }
     }
+}
+
+/// A relay whose kept `close` (with `now` when `now`) the session
+/// accepts, after which the session logs `fiber_exited` and ends its
+/// connection: the hub saw the close accepted, then the exit.
+fn closed_then_exited(now: bool) -> Ended {
+    let mut ended = Ended::start("turn_completed", true, &["c_close"], &[]);
+    lock(&ended.kept)[0].1 = json!({"id": "c_close", "command": "close", "args": {"now": now}})
+        .as_object()
+        .unwrap()
+        .clone();
+    ended.say(json!({"kind": "command_accepted", "payload": {"command_id": "c_close"}}));
+    let ack = ended.line();
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    assert_eq!(ack["payload"]["command_id"], "c_close", "{ack}");
+    assert!(
+        ended.hub.closed(&SessionId(END_SID.to_owned())),
+        "the accepted close marks the session"
+    );
+    ended.log_exit();
+    ended.close_session();
+    ended
+}
+
+struct RewindResumeStarter {
+    home: std::path::PathBuf,
+    child: crate::fake::FakeStarter,
+    next: SessionId,
+    resumed: std::sync::Mutex<Vec<SessionId>>,
+    server: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl RewindResumeStarter {
+    fn resumed(&self) -> Vec<SessionId> {
+        lock(&self.resumed).clone()
+    }
+
+    fn join_server(&self) {
+        if let Some(server) = lock(&self.server).take() {
+            join_within_deadline(server);
+        }
+    }
+}
+
+struct RunningTestSession;
+
+impl crate::Started for RunningTestSession {
+    fn exited(&self) -> Option<contract::shapes::Failure> {
+        None
+    }
+}
+
+impl crate::Starter for RewindResumeStarter {
+    fn start(
+        &self,
+        id: &SessionId,
+        workspace: &std::path::Path,
+        model: Option<&str>,
+        overrides: &[&str],
+        env: &[&str],
+        worktree: bool,
+        continues: Option<&SessionId>,
+        supervised: bool,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        crate::Starter::start(
+            &self.child,
+            id,
+            workspace,
+            model,
+            overrides,
+            env,
+            worktree,
+            continues,
+            supervised,
+        )
+    }
+
+    fn resume(
+        &self,
+        id: &SessionId,
+        _workspace: &std::path::Path,
+        _credential: Option<&str>,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::net::UnixListener;
+
+        lock(&self.resumed).push(id.clone());
+        let run = self.home.join("run");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&run)?;
+        let listener = UnixListener::bind(run.join(id.as_str()))?;
+        let next = self.next.clone();
+        let server = std::thread::Builder::new()
+            .name("closed-rewind-resume".to_owned())
+            .spawn(move || {
+                let (stream, _) = listener.accept().expect("hub connects to resumed session");
+                stream
+                    .set_read_timeout(Some(MUST_SUCCEED_WITHIN))
+                    .expect("bound resumed-session read");
+                let mut reader = BufReader::new(stream.try_clone().expect("clone session socket"));
+                let mut writer = stream;
+                loop {
+                    let mut text = String::new();
+                    if reader.read_line(&mut text).expect("read hub command") == 0 {
+                        return;
+                    }
+                    let command: Value = serde_json::from_str(&text).expect("hub command JSON");
+                    let name = command["command"].as_str().expect("hub command name");
+                    let mut payload = json!({"command_id": command["id"]});
+                    if name == "subscribe" {
+                        payload["result"] = json!({"last_seq": 1});
+                    } else if matches!(name, "rewind" | "change_workspace") {
+                        payload["result"] = json!({"new_session_id": next.as_str()});
+                    }
+                    let ack = json!({"kind": "command_accepted", "payload": payload});
+                    writeln!(writer, "{ack}").expect("answer hub command");
+                    if matches!(name, "rewind" | "change_workspace") {
+                        return;
+                    }
+                }
+            })?;
+        *lock(&self.server) = Some(server);
+        Ok(Box::new(RunningTestSession))
+    }
+
+    fn rewind(
+        &self,
+        id: &SessionId,
+        workspace: &std::path::Path,
+        from: &SessionId,
+    ) -> std::io::Result<Box<dyn crate::Started>> {
+        crate::Starter::rewind(&self.child, id, workspace, from)
+    }
+}
+
+/// An exited relay whose session never accepted a `close`.
+fn exited_unmarked() -> Ended {
+    let mut ended = Ended::start("turn_completed", true, &[], &[]);
+    ended.log_exit();
+    ended.close_session();
+    ended
+}
+
+/// Marks the session closed and ends its first resumed process after
+/// `route` connects but before the attach writes its subscription.
+fn close_during_first_attach(ended: &Ended) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let hub = std::sync::Arc::clone(&ended.hub);
+    let relays = std::sync::Arc::clone(&ended.relays);
+    let starter = ended.starter.clone();
+    let session = SessionId(END_SID.to_owned());
+    let log = ended
+        .dir
+        .join("projects")
+        .join("-p")
+        .join("sessions")
+        .join(END_SID)
+        .join("events.jsonl");
+    let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook_ran = std::sync::Arc::clone(&connected);
+    *crate::connection::lock(&ended.hub.after_connect) = Some(Box::new(move || {
+        use std::io::Write;
+        hub.mark_closed(session.clone());
+        let mut log = std::fs::OpenOptions::new().append(true).open(log).unwrap();
+        writeln!(
+            log,
+            "{{\"kind\":\"fiber_exited\",\"seq\":2,\"session_id\":\"{END_SID}\",\"payload\":{{}}}}"
+        )
+        .unwrap();
+        assert!(starter.stop(&session, MUST_SUCCEED_WITHIN));
+        crate::connection::lock(&relays).before_command_write = Some(Box::new(|cap, _| {
+            *cap = Some(0);
+        }));
+        hook_ran.store(true, std::sync::atomic::Ordering::SeqCst);
+    }));
+    connected
+}
+
+impl Ended {
+    /// The session's log gains its final `fiber_exited`.
+    fn log_exit(&self) {
+        use std::io::Write;
+        let path = self
+            .dir
+            .join("projects")
+            .join("-p")
+            .join("sessions")
+            .join(END_SID)
+            .join("events.jsonl");
+        let mut log = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(
+            log,
+            "{{\"kind\":\"fiber_exited\",\"seq\":2,\"session_id\":\"{END_SID}\",\"payload\":{{}}}}"
+        )
+        .unwrap();
+    }
+
+    /// Routes a new client command `command` with `args` as `id`, as the
+    /// connection does for a line it read.
+    fn route_new(&self, id: &str, command: &str, args: Value) {
+        let line = json!({"id": id, "command": command, "args": args})
+            .as_object()
+            .unwrap()
+            .clone();
+        route(
+            &CommandId(id.to_owned()),
+            END_SID,
+            line,
+            &self.hub,
+            &self.client_writer,
+            &self.relays,
+            None,
+            false,
+            None,
+        );
+    }
+}
+
+#[test]
+fn a_closed_mark_stale_attach_refuses_a_passive_quota_command() {
+    let mut ended = Ended::start("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert_eq!(
+        ended.starter.resumed().len(),
+        1,
+        "quota does not retry after the new attach goes stale"
+    );
+    assert!(ended.hub.closed(&SessionId(END_SID.to_owned())));
+}
+
+#[test]
+fn a_closed_mark_stale_attach_allows_prompt_to_resume() {
+    let mut ended = Ended::start_prompt_ready("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new(
+        "c_p",
+        "prompt",
+        json!({"content": [{"type": "text", "text": "hi"}]}),
+    );
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_p", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 2);
+    assert!(
+        ended
+            .received_ids()
+            .iter()
+            .any(|received| received == "c_p")
+    );
+    assert!(!ended.hub.closed(&SessionId(END_SID.to_owned())));
+    assert!(
+        ended
+            .starter
+            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN)
+    );
+}
+
+#[test]
+fn a_closed_mark_stale_attach_allows_full_subscribe_to_resume() {
+    let mut ended = Ended::start("turn_completed", false, &[], &[]);
+    ended.close_session();
+    let connected = close_during_first_attach(&ended);
+
+    ended.route_new("c_full", "subscribe", json!({"level": "full"}));
+    assert!(connected.load(std::sync::atomic::Ordering::SeqCst));
+    let line = ended.line();
+
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_full", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 2);
+    assert!(
+        ended
+            .received_ids()
+            .iter()
+            .any(|received| received == "c_full"),
+        "the full subscription reaches the resumed session"
+    );
+    assert!(!ended.hub.closed(&SessionId(END_SID.to_owned())));
+    assert!(
+        ended
+            .starter
+            .stop(&SessionId(END_SID.to_owned()), MUST_SUCCEED_WITHIN)
+    );
+}
+
+#[test]
+fn an_accepted_close_then_exit_resumes_for_rewind_and_workspace_change() {
+    for (command, args, next) in [
+        ("rewind", json!({}), "s_bbbbbbbbbbbbbbbb"),
+        (
+            "change_workspace",
+            json!({"path": "../other"}),
+            "s_cccccccccccccccc",
+        ),
+    ] {
+        let mut ended = closed_then_exited(true);
+        let next = SessionId::parse(next).expect("canonical new session ID");
+        let child = crate::fake::FakeStarter::bind_and_hold(&ended.dir);
+        let starter = std::sync::Arc::new(RewindResumeStarter {
+            home: ended.dir.clone(),
+            child: child.clone(),
+            next: next.clone(),
+            resumed: std::sync::Mutex::new(Vec::new()),
+            server: std::sync::Mutex::new(None),
+        });
+        std::sync::Arc::get_mut(&mut ended.hub)
+            .expect("the ended relay released its hub")
+            .starter = starter.clone();
+
+        ended.route_new("c_resume", command, args);
+        let line = ended.line();
+
+        assert_eq!(line["kind"], "command_accepted", "{command}: {line}");
+        assert_eq!(
+            line["payload"]["command_id"], "c_resume",
+            "{command}: {line}"
+        );
+        assert_eq!(
+            line["payload"]["result"]["new_session_id"],
+            next.as_str(),
+            "{command}: the accepted transition names its child"
+        );
+        assert_eq!(starter.resumed(), [SessionId(END_SID.to_owned())]);
+        assert_eq!(
+            child.rewound(),
+            [(
+                next.clone(),
+                ended.dir.join("w"),
+                SessionId(END_SID.to_owned())
+            )],
+            "{command}: the transition starts its named session"
+        );
+        assert!(
+            !ended.hub.closed(&SessionId(END_SID.to_owned())),
+            "{command}: a successful resume clears the closed mark"
+        );
+        starter.join_server();
+        assert!(
+            child.stop(&next, MUST_SUCCEED_WITHIN),
+            "{command}: the new session stops cleanly"
+        );
+    }
+}
+
+#[test]
+fn accepted_close_with_now_refuses_a_post_exit_quota_and_a_prompt_resumes() {
+    let mut ended = closed_then_exited(true);
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert!(
+        ended.starter.resumed().is_empty(),
+        "a passive query resumes nothing"
+    );
+
+    ended.route_new(
+        "c_p",
+        "prompt",
+        json!({"content": [{"type": "text", "text": "hi"}]}),
+    );
+    assert!(
+        ended.starter.await_received(1, MUST_SUCCEED_WITHIN),
+        "the prompt reaches the resumed session"
+    );
+    assert_eq!(ended.received_ids(), ["c_p"]);
+    assert_eq!(ended.starter.resumed().len(), 1, "the prompt resumes it");
+
+    assert!(
+        !ended.hub.closed(&SessionId(END_SID.to_owned())),
+        "the resume cleared the mark"
+    );
+}
+
+#[test]
+fn accepted_close_without_now_marks_the_session_closed() {
+    let mut ended = closed_then_exited(false);
+    ended.route_new(
+        "c_s",
+        "shell",
+        json!({"command": "git status", "send": false}),
+    );
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_rejected", "{line}");
+    assert_eq!(line["payload"]["code"], "closing", "{line}");
+    assert!(ended.starter.resumed().is_empty());
+}
+
+#[test]
+fn closed_session_resumes_for_a_full_subscribe() {
+    let mut ended = closed_then_exited(true);
+    ended.route_new("c_sub", "subscribe", json!({"level": "summary"}));
+    let line = ended.line();
+    assert_eq!(
+        line["payload"]["code"], "closing",
+        "a summary subscribe: {line}"
+    );
+    assert!(ended.starter.resumed().is_empty());
+
+    ended.route_new("c_full", "subscribe", json!({"level": "full"}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_full", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 1, "a full subscribe resumes");
+}
+
+#[test]
+fn unmarked_exit_resumes_for_any_command() {
+    let mut ended = exited_unmarked();
+    ended.route_new("c_q", "quota", json!({"fetch": false}));
+    let line = ended.line();
+    assert_eq!(line["kind"], "command_accepted", "{line}");
+    assert_eq!(line["payload"]["command_id"], "c_q", "{line}");
+    assert_eq!(ended.starter.resumed().len(), 1);
 }
