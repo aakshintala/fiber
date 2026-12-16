@@ -3071,6 +3071,7 @@ fn install_replay_bedrock_package(setup: &Setup) -> (ProviderServer, String) {
         "https://bedrock-runtime.{region}.amazonaws.com",
         "http://{region}",
     );
+    support::package::add_bedrock_ministral(&to, "http://{region}");
     let request = extensions::Request::Path(to);
     support::install_with_retry(
         &setup.home(),
