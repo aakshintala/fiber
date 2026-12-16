@@ -956,13 +956,17 @@ fn the_changed_files_list_groups_folders_with_letters_figures_totals_and_focus()
     // "Screens": the frame-locked helper finds the target in the frame it
     // acts on).
     let list_mark = run.click_where("the card totals row", |grid| panel_item_at(grid, "+15"));
+    // `docs/tui.md`, "Swapped views" > "Changed files" > "Totals":
+    // after the last file, a `rule` line, then "N files" dim and the summed
+    // "+N" and "−N" in the figures' column; wait for the actual totals, not
+    // the matching count in the metadata row.
     let grid = run.wait_screen(list_mark, "the grouped list", |grid| {
         grid.rows[0].contains("Changed files")
             && list_row(grid, "./").is_some()
             && list_row(grid, "src/").is_some()
             && list_row(grid, "top.txt").is_some_and(|y| grid.rows[usize::from(y)].contains(" +3"))
             && list_row(grid, "one.rs").is_some_and(|y| grid.rows[usize::from(y)].contains("+12"))
-            && list_row(grid, "2 files").is_some()
+            && list_row(grid, "2 files    +15 −0").is_some()
     });
     // `docs/tui.md`, "Swapped views" Changed files Folders promises this
     // order: folders in path order with their files under them in name
@@ -992,10 +996,13 @@ fn the_changed_files_list_groups_folders_with_letters_figures_totals_and_focus()
     // settled: the wait above matched the focused file row's figures.
     assert!(is_focused_row(&grid, top, "top.txt"), "{}", contents(&grid));
     // The totals line the file count with the summed figures.
-    let totals = list_row_with(&grid, "2 files");
+    // `docs/tui.md`, "Swapped views" > "Changed files" > "Totals":
+    // after the last file, a `rule` line, then "N files" dim and the summed
+    // "+N" and "−N" in the figures' column.
+    let totals = list_row_with(&grid, "2 files    +15 −0");
     // settled: the wait above matched the totals row.
     assert!(
-        list_text(&grid, totals).starts_with("2 files  +15 −0"),
+        list_text(&grid, totals).starts_with("2 files    +15 −0"),
         "{}",
         contents(&grid)
     );
