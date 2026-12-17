@@ -1136,6 +1136,7 @@ pub(crate) fn assemble_session(
         Arc::clone(&sandbox),
         sources.overrides.clone(),
     )
+    .with_reviewer_enabled(reviewer_enabled)
     .with_quota(model_quota)
     .with_protection(Arc::clone(&protection));
     // Before the log exists: a failure here, such as not finding the running
