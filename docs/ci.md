@@ -897,8 +897,9 @@ from `/dev/null`:
   reviewer.model` is the fixture.
 - `shell`: one `fiber ask` turn runs the fixture's shell call and its output
   reaches the event stream, which proves `fiber-keeper` is in place. The
-  session runs in `auto`, where the reviewer would judge a shell call
-  (`docs/permissions.md`, "Headless"), and the reviewer here is the same
+  session runs in `auto`, with `reviewer.enabled` at its default `true`, where
+  the reviewer would judge a shell call (`docs/permissions.md`, "Headless"),
+  and the reviewer here is the same
   script; the check writes a standing rule that allows exactly the fixture's
   command first (`docs/configuration.md`, "Standing rules"), so the call never
   reaches it.

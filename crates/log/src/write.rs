@@ -950,6 +950,7 @@ fn fsyncs(event: &Event, in_action: bool) -> bool {
         | Event::FiberExited(_)
         | Event::Archived(_)
         | Event::SessionStarted(_)
+        | Event::ReviewerDisabled(_)
         | Event::WorkspaceIdentified(_)
         | Event::Rewound(_)
         | Event::TurnStarted(_)

@@ -2644,6 +2644,7 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         }
         EventKind::StepStarted if was_open => Folded::Stepped,
         EventKind::ToolCallRequested if changed => Folded::Called,
+        EventKind::ReviewerDisabled => Folded::Nothing,
         EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted

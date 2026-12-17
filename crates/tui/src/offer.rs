@@ -249,6 +249,7 @@ impl Offer {
             | EventKind::KeeperBound
             | EventKind::CommandAccepted
             | EventKind::CommandRejected
+            | EventKind::ReviewerDisabled
             | EventKind::Unknown(_) => {}
         }
     }

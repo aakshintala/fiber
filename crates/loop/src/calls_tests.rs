@@ -505,6 +505,16 @@ fn a_session_remember_adds_a_grant_the_next_call_judged_matches() {
 }
 
 #[test]
+fn reviewer_disabled_allows_the_reviewer_fallback() {
+    let (looped, _home, _workspace, _credentials) = start(Arc::new(FakeRules::default()));
+    let looped = looped.reviewer_enabled(false);
+    assert!(matches!(
+        looped.judge_call("shell", &judged("npm test")),
+        Verdict::Allow(Some(DecidedBy::ReviewerDisabled))
+    ));
+}
+
+#[test]
 fn a_project_remember_appends_a_rule_and_names_it_on_the_line() {
     let rules = Arc::new(FakeRules::default());
     let (mut looped, _home, _workspace, _credentials) = start(Arc::clone(&rules));

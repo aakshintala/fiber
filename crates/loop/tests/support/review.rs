@@ -812,6 +812,7 @@ impl Driver {
                 Event::FiberStarted(_)
                 | Event::FiberExited(_)
                 | Event::SessionStarted(_)
+                | Event::ReviewerDisabled(_)
                 | Event::WorkspaceIdentified(_)
                 | Event::Rewound(_)
                 | Event::Moved(_)

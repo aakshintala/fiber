@@ -1,3 +1,5 @@
-# Permissions in one paragraph
+# Permissions
 
-Every session runs in `auto`, and there is no other mode: each tool call is judged by what that specific call does — reads, writes, executes or network, with reversibility and paths — never by looking at the command string ([The rule everything else follows from](../permissions.md), [One mode](../permissions.md)); a fast path, a session grant or a standing rule allows the call when one matches, and otherwise the reviewer decides, escalating to you on repetition or failure, with a standing deny or the credential deny refusing first ([The order a call is judged in](../permissions.md)). The whole policy, including what to do when a call waits on you, is [Permissions and approvals](../permissions.md).
+Fiber judges each tool call by what it does, not only by its command text. It allows calls that match a safe condition, session grant or standing rule. Otherwise, the reviewer decides and may ask you after repeated blocks or a failure. A credential deny or matching standing deny or ask takes precedence. Read [Permissions and approvals](../permissions.md) for the full policy.
+
+For one run, add `-c reviewer.enabled=false`, such as `fiber ask -c reviewer.enabled=false "run the task"`. This setting skips reviewer calls and allows calls that reach the reviewer fallback, including calls marked `always_reviewed`. It does not bypass credential denies, standing denies or standing asks. The default is `true`, and repositories cannot set this person-only key.

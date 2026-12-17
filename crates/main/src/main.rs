@@ -98,7 +98,7 @@ use std::time::Duration;
 
 use config::{Config, Layer, Sources};
 use contract::diag::DebugLog as _;
-use contract::events::{Event, EventKind};
+use contract::events::{Empty, Event, EventKind};
 use contract::inbox::Delivery;
 use contract::shapes::Failure;
 use contract::{ErrorCode, SessionId};
@@ -910,6 +910,8 @@ fn ask_permissions(
 )]
 fn finish(
     looped: Result<Loop, r#loop::Error>,
+    log: &Log,
+    reviewer_enabled: bool,
     budget: Option<f64>,
     idle: Option<Duration>,
     warm: Option<u32>,
@@ -921,10 +923,16 @@ fn finish(
     cancel: Arc<r#loop::TurnCancel>,
     slot: &mut Option<r#loop::Summary>,
 ) -> Result<(), Failure> {
+    if !reviewer_enabled {
+        let event = Event::ReviewerDisabled(Empty {});
+        log.append(&event, None, None)
+            .map_err(|error| failed(ErrorCode::IoFailed, error))?;
+    }
     let answerable = crate::session_command::effective_answerable(answerable, supervised);
     looped
         .map(|looped| {
             looped
+                .reviewer_enabled(reviewer_enabled)
                 .budget(budget)
                 .idle_exit(idle)
                 // Only one-turn `fiber ask` is not answerable, and it exits

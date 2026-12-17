@@ -918,6 +918,7 @@ pub(crate) fn assemble_session(
         model,
         prompt: mut prompt_inputs,
         reviewer,
+        reviewer_enabled,
         limits,
         reviewer_notes,
         budget,
@@ -1642,6 +1643,8 @@ pub(crate) fn assemble_session(
                                 session.state_setter(),
                             ))
                     }),
+                    &log,
+                    reviewer_enabled,
                     budget,
                     idle,
                     warm,
@@ -2093,6 +2096,8 @@ pub(crate) fn assemble_session(
                             session.state_setter(),
                         ))
                 }),
+                &log,
+                reviewer_enabled,
                 budget,
                 idle,
                 warm,

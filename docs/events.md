@@ -367,6 +367,13 @@ A fork, rewind or moved child starts with the source name when one exists. The
 child's first lines after `session_started` include the source name with a
 provisional `fork of ` prefix when there is one.
 
+#### `reviewer_disabled`
+
+Durable. Written when a session starts with `reviewer.enabled=false`. The
+payload is `{}`. A new session writes it after `session_started` and before
+its first `preamble_built`; a resumed process writes it when its own effective
+session configuration also disables the reviewer.
+
 #### `workspace_identified`
 
 Durable. A new session writes this event after `session_started` from a
@@ -848,7 +855,7 @@ Durable. The envelope's `action_id` is the tool call.
 |---|---|---|---|
 | `request_id` | string | no | the request it answers; absent when the decision raised none |
 | `decision` | string | yes | `allow` or `deny`; a closed set |
-| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
+| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `reviewer_disabled`, a call that reached reviewer fallback but was allowed without a model review because `reviewer.enabled` is false, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
 | `reason` | string | no | why, in words, such as the reviewer's reason |
 | `feedback` | string | no | what the person typed with a denial, which the model receives |
 | `grant` | object | no | on a person's `allow` that added a session grant: `tool` and `prefix` (strings), the later calls it allows (`docs/permissions.md`, "What a rule matches") |
@@ -1246,7 +1253,8 @@ Durable. The person's messages the reviewer keeps across a compaction, each with
 | `kept` | array | yes | the kept messages, oldest first, after the window cap: `{seq, item}` naming the `turn_started` or `steering_applied` line holding each message |
 | `failed` | boolean | no | `true` when the selection request failed, so every earlier person message was kept |
 
-Written after a completed compaction when the session has a reviewer (`docs/permissions.md`, "At a compaction").
+Written after a completed compaction when the session has a reviewer and
+`reviewer.enabled` is true (`docs/permissions.md`, "At a compaction").
 
 A compaction that fails or is cancelled leaves the model's context as it was. A
 cancelled compaction means the turn was cancelled, by a person or a shutdown, and

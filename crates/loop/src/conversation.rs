@@ -326,6 +326,7 @@ impl Rendered {
             | Event::KeeperStarted(_)
             | Event::KeeperBound(_)
             | Event::WorkspaceIdentified(_)
+            | Event::ReviewerDisabled(_)
             | Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -865,6 +866,7 @@ pub(crate) fn render(
         | Event::KeeperStarted(_)
         | Event::KeeperBound(_)
         | Event::WorkspaceIdentified(_)
+        | Event::ReviewerDisabled(_)
         | Event::CommandAccepted(_)
         | Event::CommandRejected(_) => {}
     }

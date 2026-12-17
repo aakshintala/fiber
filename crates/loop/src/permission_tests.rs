@@ -1739,3 +1739,28 @@ fn denies_asks_and_always_reviewed_stay_first_for_confined_calls() {
         Verdict::Review
     ));
 }
+
+#[test]
+fn reviewer_disabled_allows_the_final_fallback_for_regular_and_always_reviewed_calls() {
+    let (_root, workspace, home, credentials) = dirs();
+    for effects in [
+        call(vec![Effect::Executes], None, Some("npm test")),
+        reviewed(call(vec![Effect::Executes], None, Some("npm test"))),
+    ] {
+        assert_eq!(
+            super::without_reviewer(super::judge(
+                "shell",
+                &effects,
+                &empty_rules(),
+                &[],
+                &crate::known_hosts::KnownHosts::default(),
+                &workspace,
+                &[],
+                &home,
+                &credentials,
+                &[],
+            )),
+            Verdict::Allow(Some(DecidedBy::ReviewerDisabled))
+        );
+    }
+}

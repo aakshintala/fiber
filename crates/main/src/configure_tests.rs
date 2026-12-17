@@ -86,6 +86,22 @@ fn settings_reads_the_session_workspaces_project_layer() {
 }
 
 #[test]
+fn reviewer_enabled_run_override_is_not_a_settings_file_write_scope() {
+    let dirs = Dirs::new();
+    let workspace = dirs.workspace("one");
+    let seam = Seam::new(dirs.home());
+    let reviewer = row_with(
+        &seam,
+        &workspace,
+        &["reviewer.enabled=false"],
+        "reviewer.enabled",
+    );
+    assert_eq!(reviewer.value, Shown::Value("false".to_owned()));
+    assert_eq!(reviewer.layer, "-c");
+    assert_eq!(reviewer.scope, WriteScope::GlobalOnly);
+}
+
+#[test]
 fn settings_omit_repository_scope_when_workspace_fiber_is_home() {
     let dirs = Dirs::new();
     let workspace = dirs.workspace("one");

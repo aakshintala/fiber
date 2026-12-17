@@ -702,6 +702,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "worktree": {"path": "/w", "branch": "fiber/s", "repository": "/r/.git"},
             "supervised": true}),
         ),
+        ("reviewer_disabled", json!({})),
         (
             "workspace_identified",
             json!({"root_commits": [
@@ -1659,6 +1660,52 @@ fn an_empty_options_list_reads_as_a_free_text_question_and_writes_without_the_ke
         Value::Object(event.payload().unwrap()),
         json!({"outcome": "completed", "questions": [{"header": "h", "question": "q"}]})
     );
+}
+
+#[test]
+fn decided_by_serializes_every_closed_value_and_rejects_unknowns() {
+    let cases = [
+        (DecidedBy::CredentialDeny, "credential_deny"),
+        (DecidedBy::Person, "person"),
+        (DecidedBy::StandingRule, "standing_rule"),
+        (DecidedBy::SessionGrant, "session_grant"),
+        (DecidedBy::Reviewer, "reviewer"),
+        (DecidedBy::Budget, "budget"),
+        (DecidedBy::NoReviewer, "no_reviewer"),
+        (DecidedBy::Hook, "hook"),
+        (DecidedBy::Cancel, "cancel"),
+        (DecidedBy::ReviewerDisabled, "reviewer_disabled"),
+    ];
+    for (value, name) in cases {
+        assert_eq!(serde_json::to_value(value).unwrap(), json!(name));
+        assert_eq!(
+            serde_json::from_value::<DecidedBy>(json!(name)).unwrap(),
+            value
+        );
+    }
+    assert!(serde_json::from_value::<DecidedBy>(json!("reviewer_off")).is_err());
+
+    let payload = json!({"decision": "allow", "decided_by": "reviewer_disabled"});
+    let Some(Event::PermissionResolved(resolved)) =
+        read("permission_resolved", payload.clone()).unwrap()
+    else {
+        panic!("permission_resolved is known");
+    };
+    assert_eq!(resolved.decided_by, DecidedBy::ReviewerDisabled);
+    assert_eq!(
+        Value::Object(Event::PermissionResolved(resolved).payload().unwrap()),
+        payload
+    );
+}
+
+#[test]
+fn reviewer_disabled_is_a_durable_event_with_an_empty_payload() {
+    let event = read("reviewer_disabled", json!({}))
+        .unwrap()
+        .expect("reviewer_disabled is a known event");
+    assert_eq!(event.kind(), "reviewer_disabled");
+    assert_eq!(event.class(), Class::Durable);
+    assert_eq!(Value::Object(event.payload().unwrap()), json!({}));
 }
 
 #[test]

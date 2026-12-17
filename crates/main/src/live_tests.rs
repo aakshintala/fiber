@@ -405,6 +405,7 @@ fn live_reviewer() {
             | EventKind::SkillsResent
             | EventKind::ContextNudged
             | EventKind::ReviewerKept
+            | EventKind::ReviewerDisabled
             | EventKind::McpServerFailed
             | EventKind::McpServerReady
             | EventKind::Reloaded
