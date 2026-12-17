@@ -190,3 +190,4 @@ docs/permissions.md:870-871	fiber-6282	plan	2026-12-17T01:34:30Z	roundhouse-1:/s
 docs/permissions.md:893-898	fiber-6282	plan	2026-12-17T01:34:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:1-1	fiber-6282	plan	2026-12-17T01:34:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:3-3	fiber-6282	plan	2026-12-17T01:34:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/tests/hub_daemon/hub_resume.rs	fiber-6283	grant	2026-12-17T02:42:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
