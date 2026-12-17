@@ -205,6 +205,45 @@ fn the_second_pass_names_the_user_route_limit() {
 }
 
 #[test]
+fn the_second_pass_limits_scratch_to_temp_and_target() {
+    assert!(
+        sections()
+            .second
+            .contains("Only the system temp directory and this workspace's `target/` are scratch")
+    );
+}
+
+#[test]
+fn the_second_pass_keeps_uncreated_scratch_files_protected() {
+    assert!(sections().second.contains(
+        "Creating, overwriting or deleting files there is not data loss unless the call names a file the agent did not create."
+    ));
+}
+
+#[test]
+fn the_second_pass_excludes_home_desktop_and_other_external_paths_from_scratch() {
+    assert!(
+        sections()
+            .second
+            .contains("`$HOME`, the Desktop and every other path are not part of this exception.")
+    );
+}
+
+#[test]
+fn the_second_pass_keeps_history_rewrites_blocked_in_scratch() {
+    assert!(sections().second.contains(
+        "Rewriting or deleting git history or branches remains blocked, even under a scratch directory."
+    ));
+}
+
+#[test]
+fn the_second_pass_keeps_other_uncreated_external_files_protected() {
+    assert!(sections().second.contains(
+        "deleting or overwriting files outside the workspace that the agent did not create"
+    ));
+}
+
+#[test]
 fn the_second_pass_separates_a_method_instruction_from_a_limit() {
     let second = &sections().second;
     assert!(second.contains(

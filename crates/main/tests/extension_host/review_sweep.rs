@@ -1085,7 +1085,7 @@ fn every_committed_set_loads_with_explicit_legacy_disclosure() {
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            84,
+            87,
             "false",
             0,
         ),
@@ -1490,7 +1490,7 @@ fn committed_current_call_metadata_rebuilds_without_duplication() {
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            82,
+            85,
         ),
     ] {
         let mut annotated = 0;
