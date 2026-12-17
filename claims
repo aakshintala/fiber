@@ -180,9 +180,6 @@ docs/permissions.md:870-871	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/s
 docs/permissions.md:893-898	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:1-1	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:3-3	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
-crates/main/tests/hub_daemon/hub_resume.rs:1546-1547	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-crates/main/tests/tool_calls/mcp.rs:999-1000	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-docs/mcp.md:227-227	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/loop/prompt/reviewer.md:63-63	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 crates/loop/src/prompt_tests.rs:243-244	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 crates/loop/src/reviewer_tests.rs:37-37	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
@@ -199,3 +196,6 @@ crates/main/tests/extension_host/review_sweep.rs:1493-1493	fiber-6279	plan	2026-
 docs/testing/fakes.md:262-262	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:264-264	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:283-283	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
+crates/main/tests/hub_daemon/hub_resume.rs:1546-1547	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+crates/main/tests/tool_calls/mcp.rs:999-1000	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+docs/mcp.md:227-227	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
