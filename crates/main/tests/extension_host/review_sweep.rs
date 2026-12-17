@@ -1085,7 +1085,7 @@ fn every_committed_set_loads_with_explicit_legacy_disclosure() {
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            84,
+            90,
             "false",
             0,
         ),
