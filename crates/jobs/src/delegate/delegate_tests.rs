@@ -663,7 +663,6 @@ fn a_good_call_returns_its_receipt_with_started_records() {
     };
     assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
     assert_eq!(started.description, "scan");
-    assert_eq!(delegate.harness, "fiber");
     assert_eq!(delegate.model, "fiber:fake/m");
     assert!(delegate.delegate_session_id.as_str().starts_with("s_"));
     let text = output.content.iter().map(text_of).collect::<String>();

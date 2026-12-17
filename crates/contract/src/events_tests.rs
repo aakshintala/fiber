@@ -267,6 +267,33 @@ fn line(kind: &str, payload: Value) -> Envelope {
     }
 }
 
+#[test]
+fn delegate_started() {
+    let event = Event::DelegateStarted(DelegateStarted {
+        job_id: crate::JobId("j".into()),
+        delegate_session_id: SessionId("s2".into()),
+        model: "p/m".into(),
+        workspace: "/w".into(),
+        worktree: None,
+        forked_from: None,
+    });
+    let payload = event.payload().unwrap();
+    assert_eq!(payload.get("harness"), None);
+    assert_eq!(payload.get("model"), Some(&json!("p/m")));
+
+    let old = Event::from_envelope(&line(
+        "delegate_started",
+        json!({"job_id":"j", "delegate_session_id":"s2", "harness":"fiber",
+            "model":"p/m", "workspace":"/w"}),
+    ))
+    .unwrap()
+    .unwrap();
+    let Event::DelegateStarted(old) = old else {
+        panic!("the historical delegate_started line remains readable");
+    };
+    assert_eq!(old.model, "p/m");
+}
+
 /// The lines under `docs/events.md`, "The envelope".
 fn doc_examples() -> Vec<&'static str> {
     let section = DOC.split("## The envelope").nth(1).unwrap();
@@ -1237,7 +1264,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "delegate_started",
             json!({"job_id": "j", "delegate_session_id": "s2",
-            "harness": "fiber", "model": "p/m", "workspace": "/w",
+            "model": "p/m", "workspace": "/w",
             "worktree": {"path": "/t", "branch": "b"},
             "forked_from": {"session_id": "s", "seq": 3}}),
         ),

@@ -1477,7 +1477,6 @@ Durable. Written after `job_started`, for each run.
 |---|---|---|---|
 | `job_id` | string | yes | the delegate's job |
 | `delegate_session_id` | string | yes | the delegate's `session_id` |
-| `harness` | string | yes | the harness, such as `fiber` |
 | `model` | string | yes | the model reference, with any role resolved |
 | `workspace` | string | yes | the delegate's workspace |
 | `worktree` | object | no | when isolated: `path` and `branch` (strings) |
