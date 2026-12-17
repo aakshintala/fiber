@@ -757,7 +757,6 @@ fn extension_start(id: &str) -> Delivery {
             job_id: JobId(id.into()),
             delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                 .expect("canonical session ID"),
-            harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
             worktree: None,
@@ -4352,7 +4351,6 @@ fn resumed_ahead(id: &str, action: &ActionId) -> Vec<Taken> {
                 job_id: JobId(id.into()),
                 delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fiber:fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -4696,7 +4694,6 @@ fn loop_write_folds_started_jobs_and_fiber_delegates_into_the_cache() {
                 job_id: JobId("j_2".into()),
                 delegate_session_id: SessionId::parse("s_db289384e3bfb6f4")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -5986,7 +5983,6 @@ fn write_delegate_started(world: &mut World, job: &str) {
                 job_id: JobId(job.into()),
                 delegate_session_id: SessionId::parse("s_154dc0434c592a19")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,

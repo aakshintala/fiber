@@ -42,8 +42,6 @@ pub(crate) enum Spot {
 pub(super) struct DelegateRun {
     /// The delegate's session.
     session: SessionId,
-    /// The harness, such as `fiber`.
-    harness: String,
     /// The model reference.
     model: String,
     /// The `delegate_started` envelope's `ts`.
@@ -294,7 +292,7 @@ impl App {
             match &record.delegate {
                 Some(delegate) => (
                     "◆",
-                    delegate.harness.clone(),
+                    "fiber".to_owned(),
                     delegate.model.clone(),
                     Some(delegate.calls),
                     delegate.started_ts,
@@ -791,7 +789,6 @@ impl App {
                         let record = self.items.record(&started.job_id);
                         record.delegate = Some(DelegateRun {
                             session: started.delegate_session_id,
-                            harness: started.harness,
                             model: started.model,
                             started_ts: envelope.ts,
                             calls: record.delegate.as_ref().map_or(0, |run| run.calls),

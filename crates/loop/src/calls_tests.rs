@@ -770,7 +770,6 @@ fn delegate_started_line(id: &str) -> contract::jobs::JobRecord {
         job_id: JobId(id.into()),
         delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
             .expect("canonical session ID"),
-        harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
         worktree: None,
@@ -1162,7 +1161,6 @@ fn a_calls_delegate_records_are_written_in_order_under_its_action() {
         assert_eq!(line.action_id.as_ref(), Some(&action));
     }
     assert_eq!(five[1].payload["delegate_session_id"], "s_d000000000000001");
-    assert_eq!(five[1].payload["harness"], "fiber");
     assert_eq!(five[1].payload["model"], "fiber:fake/m");
     assert_eq!(five[2].payload["job_id"], id);
     assert_eq!(five[2].payload["text"], "Done.");

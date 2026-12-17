@@ -705,7 +705,6 @@ impl DelegateWiring {
                 let delegate = DelegateStarted {
                     job_id: job_id.clone(),
                     delegate_session_id: session_id.clone(),
-                    harness: "fiber".to_owned(),
                     // The resolved reference, with any role resolved: a full
                     // reference argument records the same text as before
                     // (`docs/events.md`, "`delegate_started`"). A fork

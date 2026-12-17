@@ -633,7 +633,7 @@ fn delegate_input<'a>(
     crate::ext::Delegate {
         job_id: started.job_id.0.as_str(),
         description,
-        harness: &started.harness,
+        harness: "fiber",
         model: &started.model,
         calls,
         step: status.and_then(|status| status.step.as_deref()),

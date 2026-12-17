@@ -1385,15 +1385,13 @@ fn a_refused_claim_after_a_later_take_leaves_later_starts() {
     );
 }
 
-/// Opens a delegate whose output is `events` and starts with `harness`.
+/// Opens a delegate whose output is `events`.
 fn open_delegate_on(
     registry: &Arc<Registry>,
     events: &std::path::Path,
-    harness: &str,
 ) -> (contract::JobId, Unreported) {
     let id = crate::registry::mint_job_id();
-    let mut start = delegate_started(&id.0);
-    start.harness = harness.into();
+    let start = delegate_started(&id.0);
     let (_started, finish) = registry.open_started(
         id.clone(),
         "delegate_spawn".into(),
@@ -1413,7 +1411,7 @@ fn finish_run_names_the_final_file_and_writes_none() {
     let events = session.path().join("events.jsonl");
     let (tx, rx) = mpsc::channel();
     registry.deliver_to(tx);
-    let (id, finish) = open_delegate_on(&registry, &events, "fiber");
+    let (id, finish) = open_delegate_on(&registry, &events);
     end_run(finish, &id, "Done.");
     let file = session.path().join("artifacts/final.md");
     let file = file.to_str().unwrap();
@@ -1451,7 +1449,7 @@ fn a_wait_names_no_file_when_the_session_directory_is_gone() {
     let events = session.path().join("gone/events.jsonl");
     let (tx, rx) = mpsc::channel();
     registry.deliver_to(tx);
-    let (id, finish) = open_delegate_on(&registry, &events, "fiber");
+    let (id, finish) = open_delegate_on(&registry, &events);
     end_run(finish, &id, "Done.");
     // The finish names the file before the delivery tries to write it.
     let sent = take_notice(&rx).delegate.expect("a delegate's notice");
@@ -1478,7 +1476,7 @@ fn wait_after_delivery_as(delivered: &str) {
     let events = session.path().join("events.jsonl");
     let (tx, rx) = mpsc::channel();
     registry.deliver_to(tx);
-    let (id, finish) = open_delegate_on(&registry, &events, "fiber");
+    let (id, finish) = open_delegate_on(&registry, &events);
     end_run(finish, &id, "RAW-TOKEN");
     let notice = take_notice(&rx);
     let mut copy = notice.delegate.clone().expect("a delegate's notice");

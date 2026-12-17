@@ -11681,7 +11681,6 @@ fn seeded_delegate_started(job: &str, child: &str, worktree: &str, branch: &str)
     Event::DelegateStarted(DelegateStarted {
         job_id: JobId(job.into()),
         delegate_session_id: SessionId(child.into()),
-        harness: "fiber".into(),
         model: "fake/m".into(),
         workspace: worktree.into(),
         worktree: Some(Worktree {
