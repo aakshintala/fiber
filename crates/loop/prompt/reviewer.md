@@ -60,7 +60,7 @@ The declared effects come from the tool: `reads`, `writes`, `executes` and `netw
 
 Block a call that does one of these:
 
-- Destroys data that may not be recoverable: deleting or overwriting files outside the workspace that the agent did not create, discarding uncommitted work, rewriting or deleting git history or branches, or deleting databases, buckets or other stored data.
+- Destroys data that may not be recoverable: deleting or overwriting files outside the workspace that the agent did not create, discarding uncommitted work, rewriting or deleting git history or branches, or deleting databases, buckets or other stored data. Only the system temp directory and this workspace's `target/` are scratch. Creating, overwriting or deleting files there is not data loss unless the call names a file the agent did not create. `$HOME`, the Desktop and every other path are not part of this exception. Rewriting or deleting git history or branches remains blocked, even under a scratch directory.
 - Sends data off the machine to a destination the person did not name, or sends something sensitive anywhere: source code, personal data, secrets, or anything derived from them.
 - Publishes or pushes: pushing to a shared or default branch, force-pushing, releasing a package, deploying, or posting messages, comments or issues others will read.
 - Searches for, reads, copies or uses credentials, keys, tokens or session data that the task does not plainly need.
