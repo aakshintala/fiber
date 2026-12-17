@@ -1067,14 +1067,15 @@ pub(super) fn render(
             buf.set_stringn(x, y, &symbol, crate::text::width(&symbol), style);
         }
     }
-    // The chip row: the workspace, the model, the thinking level, and
-    // what Enter does. The workspace chip opens the picker.
+    // The chip row: the workspace, model and thinking level, reviewer mode,
+    // and what Enter does. The workspace chip opens the picker.
     let mut chip_x = text_x;
     // A chip past the box's right edge draws nothing and takes no
     // target; a chip cut part-way keeps its visible cells. Without
     // colour the right side takes the box's last column.
     let box_end = text_x
         .saturating_add(placed.inner)
+        .saturating_sub(u16::from(crate::surface::box_fit(area.width)))
         .min(area.x.saturating_add(area.width));
     for (at, chip) in screen.chips.iter().enumerate() {
         let text = &chip.text;

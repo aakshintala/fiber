@@ -2997,6 +2997,7 @@ fn the_chip_defaults_to_the_launch_directory() {
             "[w]",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3029,6 +3030,7 @@ fn the_model_chip_marks_a_pending_session_only_choice() {
             "[w]",
             "[ⓢ acme/m1]",
             "[thinking: high]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3092,6 +3094,7 @@ fn a_saved_model_pick_clears_the_pending_session_only_mark() {
             "[w]",
             "[acme/m2]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3112,6 +3115,7 @@ fn a_pending_choice_level_follows_the_thinking_chip() {
             "[w]",
             "[ⓢ acme/m1]",
             "[thinking: low]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3133,6 +3137,7 @@ fn the_thinking_chip_names_the_configured_level_with_no_launch_model() {
             "[w]",
             "[no model]",
             "[thinking: high]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5189,6 +5194,7 @@ fn the_switch_is_hidden_outside_git() {
             "[w]",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5214,6 +5220,7 @@ fn a_chosen_row_workspace_takes_its_git_flag() {
             "[ ] new worktree",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5338,6 +5345,41 @@ fn enter_on_the_focused_switch_toggles_it() {
 }
 
 #[test]
+fn session_start_uses_the_selected_reviewer_mode() {
+    for (effective, selected, expected) in [
+        (true, "yolo", "reviewer.enabled=false"),
+        (false, "auto", "reviewer.enabled=true"),
+    ] {
+        let mut launch = launch();
+        launch.reviewer_enabled = effective;
+        let mut app = home_with(80, 24, launch);
+        app.on_line(hello());
+        let initial = if effective { "auto" } else { "yolo" };
+        assert!(chips(&app).contains(&format!("[reviewer: {initial}]")));
+
+        assert_eq!(app.home_click(Spot::Reviewer), Effect::None);
+        assert!(chips(&app).contains(&format!("[reviewer: {selected}]")));
+
+        let inherited = format!("reviewer.enabled={effective}");
+        app.set_launch_overrides(vec![inherited.clone()]);
+
+        let now = fakes::clock::FakeClock::new().now();
+        for ch in "hi".chars() {
+            app.on_key(Key::Char(ch), now);
+        }
+        let Effect::SendTracked(lines) = app.on_key(Key::Enter, now) else {
+            panic!("Enter sends the start");
+        };
+        let line: Value = serde_json::from_str(&lines[0].line).unwrap();
+        assert_eq!(line["command"], "start");
+        assert_eq!(
+            line["args"]["overrides"].as_array().unwrap(),
+            &[json!(inherited), json!(expected)]
+        );
+    }
+}
+
+#[test]
 fn start_sends_worktree_only_when_the_switch_is_on_and_shown() {
     // Shown and on: the key goes out with the picked workspace.
     let mut app = git_home();
@@ -5368,11 +5410,14 @@ fn start_sends_worktree_only_when_the_switch_is_on_and_shown() {
 
 #[test]
 fn start_carries_the_terminal_layer_in_overrides() {
-    // No layer, no key: the shape every existing start keeps.
+    // No inherited layer, but the selected mode is still explicit.
     let mut app = home_with(80, 24, launch());
     let bare = app.start_args().unwrap();
     assert_eq!(bare.workspace, "/w");
-    assert_eq!(bare.overrides, None);
+    assert_eq!(
+        bare.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
     // The layer rides in order, beside the workspace.
     app.set_launch_overrides(vec![
         "model=acme/m".to_owned(),
@@ -5384,7 +5429,8 @@ fn start_carries_the_terminal_layer_in_overrides() {
         args.overrides,
         Some(vec![
             "model=acme/m".to_owned(),
-            "retry.attempts=2".to_owned()
+            "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
         ])
     );
     assert_eq!(args.worktree, None);
@@ -5393,7 +5439,13 @@ fn start_carries_the_terminal_layer_in_overrides() {
     app.launch_overrides = vec!["model=acme/m".to_owned()];
     assert_eq!(app.home_click(Spot::Worktree), Effect::None);
     let args = app.start_args().unwrap();
-    assert_eq!(args.overrides, Some(vec!["model=acme/m".to_owned()]));
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "model=acme/m".to_owned(),
+            "reviewer.enabled=true".to_owned(),
+        ])
+    );
     assert_eq!(args.worktree, Some(true));
 }
 

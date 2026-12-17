@@ -115,7 +115,13 @@ fn clicking_the_thinking_chip_opens_it_on_the_level_chips() {
 
 #[test]
 fn is_chip_names_the_chip_row() {
-    for chip in [Spot::Workspace, Spot::Worktree, Spot::Model, Spot::Thinking] {
+    for chip in [
+        Spot::Workspace,
+        Spot::Worktree,
+        Spot::Model,
+        Spot::Thinking,
+        Spot::Reviewer,
+    ] {
         assert!(chip.is_chip(), "{chip:?} is a chip");
     }
     for stop in [
@@ -147,25 +153,25 @@ fn chips(app: &App) -> Vec<String> {
 
 #[test]
 fn left_and_right_stop_at_the_ends_of_the_chip_row() {
-    // Inside git the row holds four chips.
+    // Inside git the row holds five chips.
     let mut app = home_with(Some("acme/m1"));
     drawn(&mut app);
     assert_eq!(app.on_key(Key::Down, testkit::now()), Effect::None);
-    for chip in [Spot::Worktree, Spot::Model, Spot::Thinking] {
+    for chip in [Spot::Worktree, Spot::Model, Spot::Thinking, Spot::Reviewer] {
         assert_eq!(app.on_edit(Edit::Right), Effect::None);
         assert_eq!(app.focused(), Some(TargetId::Home(chip)));
     }
     // Past the last chip → stays.
     assert_eq!(app.on_edit(Edit::Right), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
-    for chip in [Spot::Model, Spot::Worktree, Spot::Workspace] {
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
+    for chip in [Spot::Thinking, Spot::Model, Spot::Worktree, Spot::Workspace] {
         assert_eq!(app.on_edit(Edit::Left), Effect::None);
         assert_eq!(app.focused(), Some(TargetId::Home(chip)));
     }
     // Before the first chip ← stays.
     assert_eq!(app.on_edit(Edit::Left), Effect::None);
     assert_eq!(app.focused(), Some(TargetId::Home(Spot::Workspace)));
-    // Outside git the switch is hidden: three chips.
+    // Outside git the switch is hidden: four chips.
     let mut app = home_git(false, Some("acme/m1"));
     drawn(&mut app);
     assert_eq!(app.on_key(Key::Down, testkit::now()), Effect::None);
@@ -174,7 +180,9 @@ fn left_and_right_stop_at_the_ends_of_the_chip_row() {
     assert_eq!(app.on_edit(Edit::Right), Effect::None);
     assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
     assert_eq!(app.on_edit(Edit::Right), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
+    assert_eq!(app.on_edit(Edit::Right), Effect::None);
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
 }
 
 #[test]
@@ -807,7 +815,7 @@ fn shift_tab_reaches_the_last_chip() {
     two_rows(&mut app);
     drawn(&mut app);
     assert_eq!(app.on_key(Key::BackTab, testkit::now()), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
 }
 
 #[test]
@@ -1137,11 +1145,11 @@ fn up_from_a_chip_reached_by_shift_tab_remembers_that_chip() {
     // Shift+Tab lands on the last chip without going through the chip
     // row's arrows, so only ↑ remembers it.
     assert_eq!(app.on_key(Key::BackTab, testkit::now()), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
     assert_eq!(app.on_key(Key::Up, testkit::now()), Effect::None);
     assert_eq!(app.focused(), None);
     assert_eq!(app.on_key(Key::Down, testkit::now()), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
 }
 
 #[test]
@@ -1156,7 +1164,7 @@ fn an_open_file_panel_keeps_up_from_a_focused_chip() {
     );
     drawn(&mut app);
     assert_eq!(app.on_key(Key::BackTab, testkit::now()), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
     app.on_files(
         app.generation(),
         Ok(vec!["a.rs".to_owned(), "b.rs".to_owned()]),
@@ -1166,7 +1174,7 @@ fn an_open_file_panel_keeps_up_from_a_focused_chip() {
     // The panel is open, so ↑ belongs to the input box and the chip keeps
     // its focus.
     assert_eq!(press(&mut app, "up"), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
 }
 
 #[test]
@@ -1185,7 +1193,7 @@ fn a_session_attached_before_a_frame_keeps_the_arrows_for_the_conversation() {
         panic!("Enter sends the start");
     };
     assert_eq!(app.on_key(Key::BackTab, testkit::now()), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
     let start: serde_json::Value = serde_json::from_str(&sents[0].line).unwrap();
     let result = serde_json::json!({"session_id": "s_aaaaaaaaaaaaaaaa"});
     app.on_line(accepted(start["id"].as_str().unwrap(), result));
@@ -1194,5 +1202,5 @@ fn a_session_attached_before_a_frame_keeps_the_arrows_for_the_conversation() {
     // does not take it.
     assert!(!app.on_home());
     assert_eq!(press(&mut app, "up"), Effect::None);
-    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Thinking)));
+    assert_eq!(app.focused(), Some(TargetId::Home(Spot::Reviewer)));
 }

@@ -498,6 +498,7 @@ impl App {
                 project: String::new(),
                 git: false,
             },
+            reviewer_enabled: true,
             ..Default::default()
         };
         let mut app = Self {
