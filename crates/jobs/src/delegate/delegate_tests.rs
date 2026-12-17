@@ -191,6 +191,27 @@ fn explicit_none_isolation_starts_without_a_worktree() {
 }
 
 #[test]
+fn spawn_inherits_a_disabled_reviewer_setting() {
+    let rig = rig();
+    let mut spawned = tool(&rig);
+    spawned.wiring.reviewer_enabled = false;
+    let output = spawned.run(
+        &arguments("fiber:fake/m"),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+    );
+    // Guard first: the child is already running, so arm its watchdog
+    // before any assertion that could fail and strand it.
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE)
+        .recv(&rig.launched)
+        .expect("the launcher ran");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
 fn extension_isolation_and_workspace_use_the_shared_creation_path() {
     let rig = rig();
     let mut spawned = tool(&rig);

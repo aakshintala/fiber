@@ -30,7 +30,7 @@ See [reviewer configuration](../configuration.md#keys) and [how the reviewer wor
 fiber config set reviewer.enabled false
 ```
 
-This disables only the reviewer step. Earlier permission checks still apply. The reviewer stays enabled by default. For one run, use `fiber --yolo` or `fiber ask --yolo`. Either flag is shorthand for `-c reviewer.enabled=false`. See [the order a call is judged in](../permissions.md#the-order-a-call-is-judged-in).
+For one run, use `fiber --yolo` or `fiber ask --yolo`. Either flag is shorthand for `-c reviewer.enabled=false`. See [Permissions](permissions.md).
 
 ## Set a value for one project
 

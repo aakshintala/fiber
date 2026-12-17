@@ -250,6 +250,41 @@ fn reviewer_disabled_after_process_start_draws_yolo_in_both_chips() {
 }
 
 #[test]
+fn open_delegate_reviewer_disabled_draws_yolo_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(at(
+        "job_started",
+        None,
+        0,
+        json!({"job_id": "j_yolo", "description": "review the change", "output_path": "/o"}),
+    ));
+    app.on_line(at(
+        "delegate_started",
+        Some("a_1"),
+        0,
+        json!({"job_id": "j_yolo", "delegate_session_id": S_B,
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+    ));
+    let _effect = app.open_item(&contract::JobId("j_yolo".to_owned()));
+    assert_eq!(
+        app.delegate_session(),
+        Some(contract::SessionId(S_B.to_owned()))
+    );
+
+    app.on_line(process_started(S_B, false));
+    app.on_line(session_line(S_B, "reviewer_disabled", json!({}), None));
+    let shown = sized(&mut app, 120, 32);
+    assert_eq!(shown.matches("yolo").count(), 2, "{shown}");
+    assert_attention_label(&buffer(&app, 120, 32), "yolo");
+    insta::assert_snapshot!(
+        "open_delegate_reviewer_disabled_draws_yolo_in_both_chips",
+        shown
+    );
+}
+
+#[test]
 fn resumed_process_without_a_later_reviewer_event_draws_auto() {
     let mut app = permission_screen_app();
     app.on_line(process_started(S_A, false));

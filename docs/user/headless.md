@@ -20,7 +20,7 @@ Choose how Fiber should handle calls that would otherwise reach the reviewer:
 
 - Set a reviewer model: `fiber setup --reviewer-model <provider/model>`. Which source wins is [How it runs](../permissions.md#how-it-runs); the setting is in [Configuration](../configuration.md).
 - Write a standing allow rule for the calls the job needs ([Remembering a decision](../permissions.md#remembering-a-decision), file format in [Standing rules](../configuration.md#standing-rules)). A session grant is gone when its session ends, so a new headless session starts with none to lean on. A resumed session keeps the grants already in its log.
-- Turn off the reviewer for one run with `fiber ask --yolo`. This is shorthand for `-c reviewer.enabled=false` and skips only the reviewer step. Credential denials, standing denials and standing asks still apply ([The order a call is judged in](../permissions.md#the-order-a-call-is-judged-in)).
+- Turn off the reviewer for one run with `fiber ask --yolo`. This is shorthand for `-c reviewer.enabled=false` and skips only the reviewer step. Credential denials, standing denials and standing asks still apply, and the sandbox remains in force ([The order a call is judged in](../permissions.md#the-order-a-call-is-judged-in), [Sandbox](../sandbox.md)).
 
 ## Choose a model
 

@@ -113,6 +113,17 @@ enum ThinkingState {
     Closed,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ReviewerState {
+    /// No process start has established this session's reviewer setting.
+    #[default]
+    BeforeStart,
+    /// The current process uses the reviewer.
+    Enabled,
+    /// The current process has disabled the reviewer.
+    Disabled,
+}
+
 /// The session figures one fold keeps: the attached session's or one
 /// open delegate's. The attached fold and the delegate fold share one
 /// fold over these, fed the selected session, so the two never drift
@@ -123,12 +134,8 @@ struct SessionFigures {
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
-    /// Whether a process start has established a boundary for the
-    /// reviewer setting, so a stray earlier event cannot turn it off.
-    has_fiber_started: bool,
-    /// Whether `reviewer_disabled` arrived after the latest
-    /// `fiber_started`.
-    reviewer_disabled: bool,
+    /// Reviewer state since the latest `fiber_started`.
+    reviewer: ReviewerState,
     /// The credential label the latest `preamble_built` or
     /// `model_changed` names: `None` before either, `Some(None)` when
     /// the provider takes no credential.
@@ -152,18 +159,18 @@ struct SessionFigures {
     down: BTreeSet<String>,
 }
 
-/// Folds one session-figure envelope into `figures`: `session_status`,
-/// `preamble_built`, `model_changed`, `turn_started`,
-/// `turn_completed`, `assistant_message_started`, the thinking latches,
-/// `usage_recorded`, and the MCP down/ready lines. Any other envelope
-/// leaves `figures` alone, so each caller routes only its own
-/// session's lines here (`docs/tui.md`, "Swapped views").
+/// Folds one session-figure envelope into `figures`: `fiber_started`,
+/// `reviewer_disabled`, `session_status`, `preamble_built`,
+/// `model_changed`, `turn_started`, `turn_completed`,
+/// `assistant_message_started`, the thinking latches, `usage_recorded`,
+/// and the MCP down/ready lines. Any other envelope leaves `figures`
+/// alone, so each caller routes only its own session's lines here
+/// (`docs/tui.md`, "Swapped views").
 fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
         contract::events::Section::ProcessBoundary(kind) => match kind {
             contract::events::ProcessBoundaryKind::FiberStarted => {
-                figures.has_fiber_started = true;
-                figures.reviewer_disabled = false;
+                figures.reviewer = ReviewerState::Enabled;
             }
             contract::events::ProcessBoundaryKind::FiberExited => {}
         },
@@ -190,11 +197,12 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
                 // thinking-only turn never draws a stale `∴`.
                 figures.thinking_state = ThinkingState::Closed;
             }
-            contract::events::SessionAndTurnKind::ReviewerDisabled => {
-                if figures.has_fiber_started {
-                    figures.reviewer_disabled = true;
+            contract::events::SessionAndTurnKind::ReviewerDisabled => match figures.reviewer {
+                ReviewerState::BeforeStart => {}
+                ReviewerState::Enabled | ReviewerState::Disabled => {
+                    figures.reviewer = ReviewerState::Disabled;
                 }
-            }
+            },
             contract::events::SessionAndTurnKind::SessionStarted
             | contract::events::SessionAndTurnKind::WorkspaceIdentified
             | contract::events::SessionAndTurnKind::Rewound
@@ -844,13 +852,13 @@ impl PanelState {
     /// The attached session's latest reviewer state: disabled only when
     /// `reviewer_disabled` followed its latest `fiber_started`.
     pub(crate) fn reviewer_disabled(&self) -> bool {
-        self.figures.reviewer_disabled
+        self.figures.reviewer == ReviewerState::Disabled
     }
 
     /// The open delegate's latest reviewer state, if its view has folded it.
     pub(crate) fn delegate_reviewer_disabled_for(&self, session: &SessionId) -> bool {
         self.delegate_for(session)
-            .is_some_and(|delegate| delegate.figures.reviewer_disabled)
+            .is_some_and(|delegate| delegate.figures.reviewer == ReviewerState::Disabled)
     }
 
     /// The latest `session_status` of the attached session, if any.
