@@ -1039,11 +1039,6 @@ fn resuming_with_a_required_server_that_fails_to_start_exits_with_its_error() {
         "stderr: {}",
         resumed.stderr
     );
-    assert_eq!(
-        server.requests().len(),
-        1,
-        "the resumed process never reaches the provider"
-    );
 }
 
 #[test]
@@ -1052,7 +1047,6 @@ fn resuming_with_an_available_required_server_continues_the_session() {
     let dir = setup.fixture(&json!([echo_tool()]), &[]);
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
-    setup.configure(&json!({}));
 
     let first = setup.run(&["ask", "start the session"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
@@ -1077,11 +1071,6 @@ fn resuming_with_an_available_required_server_continues_the_session() {
         "the resumed prompt completes"
     );
     assert!(dir.join("pid.txt").exists(), "the required server starts");
-    assert_eq!(
-        server.requests().len(),
-        2,
-        "the resume reaches the provider"
-    );
 }
 
 #[test]

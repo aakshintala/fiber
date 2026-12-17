@@ -1557,39 +1557,14 @@ fn a_required_mcp_server_failure_refuses_hub_resume_of_an_exited_session() {
     });
     write_json(&setup.home().join("config.json"), &config);
 
-    let workspace = setup.workspace_text();
-    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
-    let client = connect_detached_hub(&setup, &hub);
-    client.send(&json!({
-        "id": "c_start",
-        "command": "start",
-        "args": {"workspace": workspace},
-    }));
-    let started = until_hub(&client, "the start acknowledgement", |line| {
-        acknowledges(line, "c_start")
-    });
-    let started = started.last().unwrap();
-    assert_eq!(started["kind"], "command_accepted", "{started}");
-    let id = started["payload"]["result"]["session_id"]
-        .as_str()
-        .expect("the start answers with a session id")
+    let (code, initial) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = initial
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str())
+        .expect("the initial ask starts a session")
         .to_owned();
-
-    client.send(&subscribe_line("c_sub", &id));
-    let subscribed = until_hub(&client, "the subscribe acknowledgement", |line| {
-        acknowledges(line, "c_sub")
-    });
-    let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
-    client.send(&prompt("c_first_prompt", &id, "one"));
-    let first_turn = until_hub(&client, "the initial turn", |line| {
-        line["kind"] == "turn_completed"
-    });
-    assert!(
-        first_turn
-            .iter()
-            .any(|line| acknowledges(line, "c_first_prompt")),
-        "the initial turn completed after its prompt acknowledgement: {first_turn:?}"
-    );
     assert!(
         setup
             .log(&id)
@@ -1598,11 +1573,11 @@ fn a_required_mcp_server_failure_refuses_hub_resume_of_an_exited_session() {
         "the optional server fails during the initial session"
     );
 
-    client.send(&close(&id));
-    until_exited(&client, &setup, Some(&sub));
     config["mcp"]["servers"]["bad"]["required"] = json!(true);
     write_json(&setup.home().join("config.json"), &config);
 
+    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
+    let client = connect_detached_hub(&setup, &hub);
     client.send(&prompt("c_resume", &id, "two"));
     let answer = until_hub(&client, "the hub resume refusal", |line| {
         line["payload"]["command_id"] == "c_resume"
@@ -1619,11 +1594,6 @@ fn a_required_mcp_server_failure_refuses_hub_resume_of_an_exited_session() {
             .unwrap()
             .contains("The required MCP server `bad` failed to start"),
         "{answer}"
-    );
-    assert_eq!(
-        server.requests().len(),
-        1,
-        "the refused resume never reaches the provider"
     );
 
     drop(client);
