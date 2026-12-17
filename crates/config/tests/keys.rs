@@ -665,7 +665,7 @@ fn with_no_files_the_configuration_is_the_built_in_defaults() {
             "model_lists": {"refresh_after": "24h", "models_dev": true},
             "quota": {"notice_at": 80},
             "retry": {"attempts": 3, "initial_delay_ms": 2000, "max_delay_ms": 60000},
-            "reviewer": {"block_limits": {"consecutive": 3, "session": 20}},
+            "reviewer": {"enabled": true, "block_limits": {"consecutive": 3, "session": 20}},
             "hub": {"allowed_origins": [], "idle_exit_ms": 1800000},
             "sandbox": {"enabled": false, "allow_write": [], "deny_read": []},
             "session": {"idle_exit_ms": 1800000, "keep_exited": 10},
