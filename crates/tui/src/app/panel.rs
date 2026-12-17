@@ -179,6 +179,7 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
                 figures.thinking_state = ThinkingState::Closed;
             }
             contract::events::SessionAndTurnKind::SessionStarted
+            | contract::events::SessionAndTurnKind::ReviewerDisabled
             | contract::events::SessionAndTurnKind::WorkspaceIdentified
             | contract::events::SessionAndTurnKind::Rewound
             | contract::events::SessionAndTurnKind::Moved
@@ -428,6 +429,7 @@ impl PanelState {
                     }
                 }
                 contract::events::SessionAndTurnKind::WorkspaceIdentified => {}
+                contract::events::SessionAndTurnKind::ReviewerDisabled => {}
                 contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
                 | contract::events::SessionAndTurnKind::StepStarted
@@ -613,6 +615,7 @@ impl PanelState {
                     fold_session_figures(&mut self.delegate.figures, envelope);
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
@@ -1359,6 +1362,7 @@ impl App {
                     }
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved

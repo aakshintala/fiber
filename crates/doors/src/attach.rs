@@ -344,6 +344,7 @@ pub(crate) fn classify_output(kind: &EventKind) -> OutputKind {
         EventKind::TurnStarted => OutputKind::TurnStarted,
         EventKind::TurnCompleted => OutputKind::TurnCompleted,
         EventKind::FiberExited => OutputKind::FiberExited,
+        EventKind::ReviewerDisabled => OutputKind::Other,
         EventKind::Unknown(_) => OutputKind::Other,
         EventKind::FiberStarted
         | EventKind::SessionStarted

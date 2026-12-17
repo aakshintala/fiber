@@ -118,6 +118,7 @@ fn classify_job_kind(kind: EventKind) -> Option<JobEventKind> {
         | Kind::KeeperBound
         | Kind::CommandAccepted
         | Kind::CommandRejected
+        | Kind::ReviewerDisabled
         | Kind::Unknown(_) => None,
     }
 }

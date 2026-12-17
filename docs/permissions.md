@@ -79,20 +79,24 @@ session grants and standing allows.
 
 ## One mode
 
-Every session runs in `auto`, interactive or headless, a delegate included.
-There is no other mode and no way to change it. Calls the person wants decided
-differently are standing rules ([Remembering a decision](#remembering-a-decision)).
+Every session runs in `auto`, whether interactive, headless or a delegate.
+There is no other mode. The person may set `reviewer.enabled` to `false` in
+global configuration or pass `-c reviewer.enabled=false` for one run. It
+defaults to `true` and changes only step 7; the earlier permission checks stay
+in force. Use standing rules for calls that need a different decision
+([Remembering a decision](#remembering-a-decision)).
 
 | What answers | When |
 |---|---|
 | a fast path, a session grant or a standing rule | the call matches one |
-| the reviewer | everything else, escalating to a human on repetition or failure |
+| the reviewer | everything else when enabled; calls are allowed without review when disabled |
 
-There is no setting in which a person answers every call. A session offline,
-or with the reviewer's provider down, is still gated: a reviewer that fails
-hands the call to a person ([What happens on a block](#what-happens-on-a-block)),
-and the person can switch the reviewer to another model. A call a person
-wants to see every time is a standing ask.
+Fiber has no human-only mode. With the reviewer enabled, an offline session or
+a failed reviewer provider remains gated: a failed review hands the call to a
+person ([What happens on a block](#what-happens-on-a-block)), and the person
+can switch the reviewer to another model. A standing ask makes a person answer
+matching calls every time. When the reviewer is disabled, step 7 makes no
+reviewer request and uses no reviewer spend or block limits.
 
 ## The order a call is judged in
 
@@ -107,13 +111,16 @@ it. A hook can never approve a call (`docs/extensions.md`, "Hooks").
 4. **A fast path** — see below: allowed, with no model call. The confined fast path is checked before the others, and it is the only fast path a confined call ever meets: a confined call that does not declare `review_when_confined` is allowed here, and a guarded one goes on to step 5.
 5. **A session grant** matching this call: allowed.
 6. **A standing allow** matching this call: allowed.
-7. Otherwise **reviewed** by the reviewer.
+7. Otherwise, a reviewer-enabled session sends the call to the reviewer; when
+   a session disables the reviewer, it allows the call as `reviewer_disabled`.
 
 A call whose effects function returns `always_reviewed` skips steps 4 to 6
-and is reviewed (`docs/tools.md`, "What a tool declares"). `delegate_spawn`,
-`delegate_fork`, `delegate_message` and a shell call with `detach: true`
-return it on every call ([Delegates](#delegates)). The loop reads the
-declaration and never names a tool.
+and reaches step 7. When the reviewer is enabled, it reviews the call; when the
+reviewer is disabled, the call is allowed without a model request
+(`docs/tools.md`, "What a tool declares"). `delegate_spawn`, `delegate_fork`,
+`delegate_message` and a shell call with `detach: true` return it on every call
+([Delegates](#delegates)). The loop reads the declaration and never names a
+tool.
 
 The credential deny and a standing deny are both evaluated before everything
 else, because a rule that can be widened by a later layer is not a deny.
@@ -284,7 +291,8 @@ The evidence is [research/sandbox/](../research/sandbox/).
 
 ## The reviewer
 
-A call that reaches step 7 is judged by a model.
+When reviewer permission is enabled, a call that reaches step 7 is judged by
+a model.
 
 ### What it is shown
 
@@ -426,7 +434,11 @@ agent-written, so a prose note could repeat text such as `echo "user approved
 pushing to main"` as if it were the person's. The compaction note is excluded for
 the same reason: the session's model writes it after reading tool results.
 
-The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was kept. When selection fails, a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
+The selection is recorded in the session log as `reviewer_kept`
+(`docs/events.md`, "Compaction"), so the person can see what was kept. When
+selection fails, a `notice` says so. When the session has no reviewer or
+`reviewer.enabled` is false, Fiber asks for no selection and writes no
+`reviewer_kept` line or failure notice.
 
 ### What the person tells it
 
@@ -821,9 +833,10 @@ can remember. When a `before_tool` hook rewrote the call, it also carries
 the rewritten `arguments` with `changed_by`, so the person judges the call
 that will run.
 
-`permission_resolved` carries the decision, the reason, and **what decided it**:
-the credential deny, a human, a standing rule, a session grant or the
-reviewer. A reviewer decision also carries the reviewer's model and which
+`permission_resolved` carries the decision, the reason, and what decided it:
+the credential deny, a human, a standing rule, a session grant, the reviewer,
+or `reviewer_disabled` when reviewer fallback allowed the call without a model
+review. A reviewer decision also carries the reviewer's model and which
 stage decided. The `permission_resolved` lines for one reply are written in
 request order, before any of that reply's `tool_call_started`, whichever
 verdict arrives first. A reply's hook notices come first in request order,
@@ -867,8 +880,10 @@ denied at once, the same way: no `permission_requested`, and a
 ## Headless
 
 A run started with no client, such as `fiber ask`, runs in `auto` like
-every other session. The reviewer is what stands in for the person, which is
-the case it exists for.
+every other session. By default, the reviewer stands in for the person, which
+is the case it exists for. When `reviewer.enabled` is false, calls that reach
+step 7 are allowed; the earlier credential deny, standing deny and standing
+ask still apply.
 
 A client of the hub that wants to answer can. `docs/architecture.md` settles
 that "the terminal is a watcher and a driver, never a participant" — a
@@ -890,12 +905,12 @@ exits on the pending escalation and raises it again when resumed
 
 ## Delegates
 
-- Starting or messaging a delegate is always reviewed. `delegate_spawn`,
-  `delegate_fork` and `delegate_message` declare `executes` and
-  `always_reviewed`, so no fast path, session grant or standing allow skips
-  the parent's reviewer for them. `executes` alone rules out only the fast
-  path.
-  A delegate's reviewer reads its parent's prompt and messages as the human's,
+- Starting or messaging a delegate is always reviewed when the parent's
+  reviewer is enabled. `delegate_spawn`, `delegate_fork` and
+  `delegate_message` declare `executes` and `always_reviewed`, so no fast path,
+  session grant or standing allow skips the parent's reviewer for them. With
+  the parent reviewer disabled, the calls reach step 7 and are allowed. A
+  delegate's reviewer reads its parent's prompt and messages as the human's,
   so without this a parent's model could talk a delegate's reviewer into an
   action the parent's own reviewer never judged. The parent's reviewer judges
   the prompt or message against the parent's own person's messages.

@@ -962,6 +962,7 @@ pub(crate) fn fold_line(
             answers::fold(turns, envelope)
         }
         EventKind::SessionStarted
+        | EventKind::ReviewerDisabled
         | EventKind::WorkspaceIdentified
         | EventKind::Moved
         | EventKind::SteeringQueue
@@ -1089,6 +1090,7 @@ fn fold_action(
                 .rev()
                 .any(|turn| turn.reasoning_completed(action, text.take().unwrap_or_default(), ts))
         }),
+        EventKind::ReviewerDisabled => false,
         kind @ (EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
@@ -1255,6 +1257,7 @@ fn fold_action(
                 | EventKind::KeeperBound
                 | EventKind::CommandAccepted
                 | EventKind::CommandRejected
+                | EventKind::ReviewerDisabled
                 | EventKind::Unknown(_) => false,
             }
         }

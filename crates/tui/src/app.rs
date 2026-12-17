@@ -2783,6 +2783,7 @@ impl App {
                     }
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved

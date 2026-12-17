@@ -376,7 +376,9 @@ impl Loop {
             if let Some(forget) = &self.compaction.forget {
                 forget();
             }
-            self.reviewer_compaction(turn)?;
+            if self.reviewer_enabled {
+                self.reviewer_compaction(turn)?;
+            }
         }
         Ok(outcome)
     }

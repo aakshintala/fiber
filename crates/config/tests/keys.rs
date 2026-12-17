@@ -665,7 +665,7 @@ fn with_no_files_the_configuration_is_the_built_in_defaults() {
             "model_lists": {"refresh_after": "24h", "models_dev": true},
             "quota": {"notice_at": 80},
             "retry": {"attempts": 3, "initial_delay_ms": 2000, "max_delay_ms": 60000},
-            "reviewer": {"block_limits": {"consecutive": 3, "session": 20}},
+            "reviewer": {"enabled": true, "block_limits": {"consecutive": 3, "session": 20}},
             "hub": {"allowed_origins": [], "idle_exit_ms": 1800000},
             "sandbox": {"enabled": false, "allow_write": [], "deny_read": []},
             "session": {"idle_exit_ms": 1800000, "keep_exited": 10},
@@ -939,6 +939,52 @@ fn a_run_flag_reviewer_context_is_ignored_as_person_files() {
         config.reviewer_context(),
         "## Notes for this project\n\nNever touch infra/prod."
     );
+}
+
+#[test]
+fn reviewer_enabled_is_global_and_run_config_but_not_project_config() {
+    let global = Setup::new();
+    global.write(&global.global(), r#"{"reviewer":{"enabled":false}}"#);
+    let config = global.load(&[]).unwrap();
+    assert!(config.notices().is_empty(), "{:?}", config.notices());
+    assert_eq!(
+        config.get("reviewer.enabled", None),
+        Some((json!(false), Source::Global(global.global())))
+    );
+
+    let run = global.load(&["reviewer.enabled=true"]).unwrap();
+    assert!(run.notices().is_empty(), "{:?}", run.notices());
+    assert_eq!(
+        run.get("reviewer.enabled", None),
+        Some((json!(true), Source::Run)),
+        "-c overrides the global value"
+    );
+
+    for project_layer in ["repository", "home project"] {
+        let setup = Setup::new();
+        let path = if project_layer == "repository" {
+            setup.repository()
+        } else {
+            setup.project()
+        };
+        setup.write(&path, r#"{"reviewer":{"enabled":false}}"#);
+        let config = setup.load(&[]).unwrap();
+        let [notice] = config.notices() else {
+            panic!("{project_layer}: {:?}", config.notices());
+        };
+        assert_eq!(notice.code, ErrorCode::ConfigKeyIgnored, "{project_layer}");
+        assert!(
+            notice.message.contains(path.to_str().unwrap())
+                && notice.message.contains("reviewer.enabled"),
+            "{project_layer}: {}",
+            notice.message
+        );
+        assert_eq!(
+            config.get("reviewer.enabled", None),
+            Some((json!(true), Source::Default)),
+            "{project_layer} cannot replace the built-in default"
+        );
+    }
 }
 
 #[test]

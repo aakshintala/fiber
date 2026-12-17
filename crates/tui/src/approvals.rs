@@ -668,6 +668,7 @@ impl Queue {
             | EventKind::WorkspaceIdentified
             | EventKind::CommandAccepted
             | EventKind::CommandRejected
+            | EventKind::ReviewerDisabled
             | EventKind::Unknown(_) => {}
         }
     }

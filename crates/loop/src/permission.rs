@@ -105,6 +105,16 @@ pub(crate) fn judge(
     Verdict::Review
 }
 
+/// Replaces the step-7 reviewer fallback with an audited allow when the
+/// session disabled reviewer permission. Earlier verdicts stay unchanged.
+pub(crate) fn without_reviewer(verdict: Verdict) -> Verdict {
+    if matches!(&verdict, Verdict::Review) {
+        Verdict::Allow(Some(DecidedBy::ReviewerDisabled))
+    } else {
+        verdict
+    }
+}
+
 /// Network-only calls with a complete, known host list need no reviewer.
 fn known_network(effects: &Effects, known: &crate::known_hosts::KnownHosts) -> bool {
     !effects.declared.effects.is_empty()

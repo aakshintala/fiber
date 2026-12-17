@@ -180,6 +180,7 @@ fn each_keys_write_scope() {
         ("compaction.tokens", WriteScope::Any { repo: true }),
         ("tui.hover", WriteScope::Any { repo: false }),
         ("diagnostics.level", WriteScope::GlobalOnly),
+        ("reviewer.enabled", WriteScope::GlobalOrRun),
         ("repository_extensions", WriteScope::RepoOnly),
         ("reviewer.context", WriteScope::PersonFiles),
     ] {

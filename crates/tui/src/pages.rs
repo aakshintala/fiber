@@ -287,7 +287,8 @@ impl Index {
                 ProcessBoundaryKind::FiberStarted | ProcessBoundaryKind::FiberExited,
             ) => {}
             Section::SessionAndTurn(
-                SessionAndTurnKind::SessionStarted
+                SessionAndTurnKind::ReviewerDisabled
+                | SessionAndTurnKind::SessionStarted
                 | SessionAndTurnKind::WorkspaceIdentified
                 | SessionAndTurnKind::Rewound
                 | SessionAndTurnKind::Moved

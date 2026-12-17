@@ -535,6 +535,8 @@ pub enum DecidedBy {
     /// No reviewer could be set up, such as with no reviewer model, and no
     /// person could answer the escalation.
     NoReviewer,
+    /// Reviewer permission was disabled, so the call was allowed without a model review.
+    ReviewerDisabled,
     /// A call whose request was pending when the session exited, refused by
     /// a `before_tool` hook on resume, stopped by that hook's failure, or
     /// stopped because the arguments it rewrote no longer fit the tool.

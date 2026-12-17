@@ -250,6 +250,7 @@ fn typed(line: &Envelope, n: usize) -> Result<Typed, String> {
         | EventKind::SkillsResent
         | EventKind::ContextNudged
         | EventKind::ReviewerKept
+        | EventKind::ReviewerDisabled
         | EventKind::McpServerFailed
         | EventKind::McpServerReady
         | EventKind::Reloaded
