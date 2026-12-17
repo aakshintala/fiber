@@ -12,9 +12,11 @@ Fiber is a coding agent for the terminal, written in Rust.
 - Code mode: the model writes a short Lua script that calls any tool,
   built-in, MCP or extension, filters what comes back and keeps only what it
   needs. On by default.
-- Supervision: permission rules, an opt-in OS sandbox on Linux and macOS, and
-  a reviewer model that checks each risky step against what you asked for
-  ([`docs/permissions.md`](docs/permissions.md),
+- Supervision: permission rules and an opt-in OS sandbox on Linux and macOS. A
+  reviewer model checks calls that need review. The person can disable it
+  globally with `reviewer.enabled=false` or for one run with `--yolo`, a
+  shorthand for `-c reviewer.enabled=false`; earlier permission checks still
+  apply ([`docs/permissions.md`](docs/permissions.md),
   [`docs/sandbox.md`](docs/sandbox.md)).
 - Web fetch and web search, skills, and messages between sessions.
 - Memory that carries what an agent learns into later sessions, and search

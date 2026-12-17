@@ -329,6 +329,23 @@ fn explicit_none_isolation_keeps_the_parent_workspace() {
 }
 
 #[test]
+fn a_fork_inherits_a_disabled_reviewer_setting() {
+    let rig = rig();
+    let mut forked = tool(&rig);
+    forked.wiring.reviewer_enabled = false;
+    let output = forked.run(
+        &arguments(),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+    );
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE).recv_or_fail(&rig.launched, "the fork launches");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
 fn the_calling_action_reaches_the_point() {
     let rig = rig();
     let forked = tool(&rig);

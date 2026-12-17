@@ -63,6 +63,8 @@ pub(crate) struct SteerGate {
 /// Steers a running delegate, or resumes a finished one. The fields are
 /// wired by `main`; `bound` is both the stop bound and the closing wait.
 pub struct DelegateMessage {
+    /// The parent's resolved reviewer setting, inherited on resumed runs.
+    pub reviewer_enabled: bool,
     /// Reads the parent's effective sandbox settings for each resumed run.
     pub sandbox: super::SandboxSnapshot,
     /// This session's depth in the delegate tree.

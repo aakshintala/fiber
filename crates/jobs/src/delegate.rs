@@ -103,6 +103,8 @@ pub struct DelegateWiring {
     pub sandbox: SandboxSnapshot,
     /// Reads the parent's run-layer overrides at launch.
     pub run_layer: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    /// The parent's resolved reviewer setting, inherited by every child.
+    pub reviewer_enabled: bool,
     /// Resolves the child's `events.jsonl` from its selected workspace and id.
     pub events_for: EventsFor,
     /// The session clock.
@@ -606,6 +608,7 @@ impl DelegateWiring {
                         .map_or(workspace.clone(), |record| PathBuf::from(&record.path)),
                     added,
                     run_layer,
+                    reviewer_enabled: self.reviewer_enabled,
                     sandbox,
                     worktree,
                     start,

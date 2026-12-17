@@ -406,6 +406,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             parent,
             args.depth.unwrap_or(0),
             prompt,
+            args.overrides,
             args.added,
             adopted,
             clock,
@@ -664,7 +665,7 @@ pub(crate) fn run_new(
             }
             .map_err(|error| failed(error.code(), error))?;
             let mut composed = parts_with_session(
-                Vec::new(),
+                overrides,
                 folded.model.as_deref(),
                 folded.credential.as_deref(),
                 thinking,
@@ -1136,6 +1137,7 @@ pub(crate) fn assemble_session(
         Arc::clone(&sandbox),
         sources.overrides.clone(),
     )
+    .with_reviewer_enabled(reviewer_enabled)
     .with_quota(model_quota)
     .with_protection(Arc::clone(&protection));
     // Before the log exists: a failure here, such as not finding the running

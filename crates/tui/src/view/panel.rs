@@ -21,10 +21,24 @@ pub(crate) mod delegates;
 pub(crate) mod quota;
 mod selection;
 
-/// The permission mode every session runs in (`docs/permissions.md`,
-/// "One mode"): the literal, shared by the Session title row and the
-/// narrow status line's segment.
+/// The default permission mode sessions run in when the fold has not
+/// seen `reviewer_disabled` after the latest `fiber_started`
+/// (`docs/permissions.md`, "One mode").
 pub(super) const PERMISSION_MODE: &str = "auto";
+
+/// The attached or open delegate's effective permission label.
+pub(super) fn permission_mode(app: &App) -> &'static str {
+    let panel = app.panel_state();
+    let reviewer_disabled = match app.delegate_session() {
+        Some(session) => panel.delegate_reviewer_disabled_for(&session),
+        None => panel.reviewer_disabled(),
+    };
+    if reviewer_disabled {
+        "yolo"
+    } else {
+        PERMISSION_MODE
+    }
+}
 
 /// One card the panel draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -672,7 +686,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
     let finished = item
         .as_ref()
         .and_then(|view| (!view.running).then(|| view.word.clone()));
-    let mut figures = vec![Span::styled(PERMISSION_MODE, style(Role::Attention))];
+    let mut figures = vec![Span::styled(permission_mode(app), style(Role::Attention))];
     if let Some(outcome) = finished.as_deref() {
         figures.push(Span::styled(outcome.to_owned(), style(Role::Muted)));
     }

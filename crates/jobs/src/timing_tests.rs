@@ -253,6 +253,7 @@ impl Fixture {
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
                 run_layer: Arc::new(Vec::new),
+                reviewer_enabled: true,
                 events_for: {
                     let sessions = self.sessions.clone();
                     Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl"))
@@ -268,6 +269,7 @@ impl Fixture {
 
     fn messenger(&self, launch: Launch, watch: Watch, last_seq: LastSeq) -> DelegateMessage {
         DelegateMessage {
+            reviewer_enabled: true,
             sandbox: Arc::new(|| Ok(Vec::new())),
             finish: crate::support::clean_finish(),
             depth: 0,

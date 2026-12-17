@@ -97,6 +97,7 @@ pub(crate) fn session_forked(
     parent: Option<Parent>,
     depth: u32,
     prompt: Option<String>,
+    overrides: Vec<String>,
     inherited: Vec<PathBuf>,
     adopted: Option<contract::shapes::Worktree>,
     clock: Arc<dyn contract::clock::Clock>,
@@ -220,7 +221,7 @@ pub(crate) fn session_forked(
         });
     match super::session_command::run_new(
         new,
-        Vec::new(),
+        overrides,
         Vec::new(),
         task,
         parent.is_some(),

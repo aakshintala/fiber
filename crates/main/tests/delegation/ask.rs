@@ -1043,8 +1043,8 @@ const MENU: &str = r#"Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
-  ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
+  fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...                                             Open the terminal
+  ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
   sessions [--all] [--archived] [--json]                                                                          List sessions: id, state, name, what it waits on, spend

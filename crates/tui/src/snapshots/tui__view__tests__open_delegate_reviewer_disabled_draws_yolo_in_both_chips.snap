@@ -1,0 +1,36 @@
+---
+source: crates/tui/src/view_tests.rs
+expression: shown
+---
+  Delegate  ◆ review the change
+ main › ◆ review the change                                                                ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ model test/model                                                                            ◆ review the change   yolo
+ 0 calls · elapsed 0s · session s_bbbbbbbbbbbbbbbb
+ ■ stop s_bbbbbbbbbbbbbbbb
+
+                                                                                             ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆        —
+                                                                                             compacts at —            —
+                                                                                             tokens in / out          —
+                                                                                             cache hits               —
+                                                                                             cache resets in          —
+                                                                                             cost                     —
+                                                                                             cost on subscription     —
+                                                                                             speed, last reply        —
+                                                                                             turns                    0
+⋮                                                                                         ⋮▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+⋮                                                                                         ⋮
+⋮                                                                                         ⋮
+
+
+
+
+
+
+
+
+ Esc close
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ ▌ ›                                                  steering goes to ◆ review the change
+ ▌───────────────────────────────────────────────────────────────────────────────────────
+ ▌yolo                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

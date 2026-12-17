@@ -223,6 +223,8 @@ pub struct Launched {
     pub added: Vec<PathBuf>,
     /// The parent's run-layer overrides captured at launch.
     pub run_layer: Vec<String>,
+    /// Whether the parent session has its reviewer enabled.
+    pub reviewer_enabled: bool,
     /// Effective sandbox configuration overrides captured at this launch.
     pub sandbox: Vec<String>,
     /// The parent's pre-created worktree, absent without isolation.

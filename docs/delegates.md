@@ -194,15 +194,21 @@ final message, any questions, usage totals and worktree state. Their keys are
 
 - Every delegate runs in `auto`, as every session does (`docs/permissions.md`).
 - `delegate_spawn`, `delegate_fork` and `delegate_message` declare `executes`
-  and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so they are
-  always judged by the parent's reviewer: no fast path, session grant or
-  standing allow skips them. The parent's reviewer judges what the parent's
-  model tells a delegate against the parent's own person's messages, because
-  the delegate's reviewer reads that prompt and those messages as the human's.
-- A delegate has its own reviewer. An escalation from it is a block, as
-  for any unattended run, and the delegate carries on. No model answers a
-  delegate's approval, its parent's included, and nothing relays it to a
-  person.
+  and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so they
+  always reach step 7 after earlier permission checks: no fast path, session
+  grant or standing allow skips that step. When the parent's reviewer is
+  enabled, it judges these calls. It compares what the parent's model tells
+  the delegate against the parent's own person's messages; the delegate's
+  reviewer reads that prompt and those messages as the human's. When disabled,
+  step 7 allows the calls without a reviewer request.
+- A delegate inherits the parent's resolved `reviewer.enabled` value in its
+  run overrides on every spawn, fork and resume. It cannot change the inherited
+  value. When disabled, calls that reach step 7 run without review after the
+  earlier permission checks.
+- When enabled, a delegate has its own reviewer. An escalation from it is a
+  block, as for any unattended run, and the delegate carries on. No model
+  answers a delegate's approval, its parent's included, and nothing relays it
+  to a person.
 
 ## Limits
 
@@ -319,8 +325,8 @@ path is `invalid_arguments` and a git failure is `io_failed`.
 - `worktree` outside a git repository fails with `invalid_arguments`.
 - Each delegate inherits the parent's effective sandbox settings at
   launch. Fresh spawns, forks and resumes take a new snapshot, including
-  settings changed during the session. Delegate tool calls stay reviewed
-  ("Permissions").
+  settings changed during the session. Delegate tool calls follow the parent's
+  reviewer setting ("Permissions").
 - A confined delegate can commit and create local branches in its worktree.
   Git grants cover its git directory and the shared `objects/`, `refs/`
   and `logs/` subdirectories, even outside the delegate workspace. All of

@@ -191,6 +191,27 @@ fn explicit_none_isolation_starts_without_a_worktree() {
 }
 
 #[test]
+fn spawn_inherits_a_disabled_reviewer_setting() {
+    let rig = rig();
+    let mut spawned = tool(&rig);
+    spawned.wiring.reviewer_enabled = false;
+    let output = spawned.run(
+        &arguments("fiber:fake/m"),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+    );
+    // Guard first: the child is already running, so arm its watchdog
+    // before any assertion that could fail and strand it.
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE)
+        .recv(&rig.launched)
+        .expect("the launcher ran");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
 fn extension_isolation_and_workspace_use_the_shared_creation_path() {
     let rig = rig();
     let mut spawned = tool(&rig);
@@ -1777,6 +1798,7 @@ pub(crate) mod test_rig {
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
                 run_layer: Arc::new(Vec::new),
+                reviewer_enabled: true,
                 events_for: Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl")),
                 clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
                 bound: Duration::from_secs(5),
@@ -1830,6 +1852,7 @@ pub(crate) mod test_rig {
                 workspace: launched.workspace.clone(),
                 added: launched.added.clone(),
                 run_layer: launched.run_layer.clone(),
+                reviewer_enabled: launched.reviewer_enabled,
                 sandbox: launched.sandbox.clone(),
                 worktree: launched.worktree.clone(),
                 start: launched.start.clone(),

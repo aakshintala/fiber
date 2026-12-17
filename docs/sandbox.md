@@ -26,10 +26,11 @@ A confined call whose sandbox cannot be applied fails;
 Fiber never reruns it unconfined. `/sandbox on` turns the sandbox on for the
 running session only, until `/reload` drops it; `/sandbox off` turns it back
 off. Turning it on while the sandbox is unavailable sets the setting on
-anyway: no call is confined, every call is reviewed, and the session says so
-once. Each delegate inherits the parent's effective sandbox
-settings at launch, including changes made during the session. Fresh spawns,
-forks and resumes all take a new snapshot.
+anyway: no call is confined. Calls that need reviewer judgment go to the
+reviewer when enabled. When disabled, they run without review after earlier
+permission checks; the session says so once. Each delegate inherits the parent's
+effective sandbox settings at launch, including changes made during the session.
+Fresh spawns, forks and resumes all take a new snapshot.
 
 The sandbox's own read deny follows whatever the credential deny covers:
 Fiber home's `credentials/`, `file` sources, and whatever #3025 adds, plus
