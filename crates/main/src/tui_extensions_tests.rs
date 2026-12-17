@@ -4237,6 +4237,29 @@ fn delegates_widget_cost_preserves_absent_null_and_both_totals() {
 }
 
 #[test]
+fn delegates_slot_omits_harness() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(
+            "fiber.slot('card:delegates',{timeout=100,render=function(input) local delegate = input.delegates[1] return {{{text=tostring(delegate.harness == nil) .. '|' .. delegate.model}}} end})",
+        ),
+    );
+    let (renderer, _) = loader.load();
+    let card = Input::Card(tui::ext::Card::Delegates(tui::ext::DelegatesCard {
+        delegates: vec![delegate("1", None, None)],
+        flat: false,
+    }));
+    let Decision::Draw { lines, .. } = render_slot(&*renderer, &ctx(None), "card:delegates", &card)
+    else {
+        panic!("a delegates card draws")
+    };
+    assert_eq!(lines[0][0].text, "true|m");
+}
+
+#[test]
 fn a_delegates_card_renderer_reads_running_then_finished() {
     let (_dir, loader) = fixture();
     package(
