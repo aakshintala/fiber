@@ -119,6 +119,31 @@ fn standing_allow(setup: &support::Setup) {
     .unwrap();
 }
 
+/// Sets the person-level reviewer choice used when each new process loads its
+/// configuration.
+fn set_reviewer_enabled(setup: &support::Setup, enabled: bool) {
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "pa/m", "reviewer": {"model": "pa/m", "enabled": enabled}}),
+    );
+}
+
+/// The delegate tools expose no child-local reviewer setting.
+fn assert_no_reviewer_override(request: &Value, tool_name: &str) {
+    let tool = request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == tool_name)
+        .unwrap_or_else(|| panic!("the request declares {tool_name}"));
+    let schema = &tool["parameters"];
+    assert_eq!(schema["additionalProperties"], false);
+    let properties = schema["properties"].as_object().unwrap();
+    for key in ["reviewer", "reviewer.enabled", "reviewer_enabled"] {
+        assert!(!properties.contains_key(key), "{tool_name} exposes {key}");
+    }
+}
+
 /// The session keeps serving instead of idling out: an exit proves the run
 /// ended on its own.
 fn slow_idle(setup: &support::Setup) {
@@ -3707,6 +3732,67 @@ fn a_delegate_inherits_the_run_layer_reviewer_and_block_limit() {
             "error_message": "The reviewer blocked 2 calls and no person can answer.",
         })
     );
+}
+
+#[test]
+fn a_spawned_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let parent = ProviderServer::start([
+        support::hello(),
+        support::stream(&[spawn_call("fiber:pb/m")]),
+        support::hello(),
+    ])
+    .unwrap();
+    let child = ProviderServer::start([support::hello()]).unwrap();
+    providers(&setup, &parent, &child);
+    set_reviewer_enabled(&setup, false);
+    slow_idle(&setup);
+
+    let parent_id = ::support::mint("s_");
+    let mut running = Running::start(
+        &setup,
+        &parent_id,
+        &["--prompt", "start with the reviewer off"],
+    );
+    running.wait_line("the initial turn ends", |line| {
+        line["kind"] == "turn_completed"
+    });
+
+    // A running session keeps its resolved setting when config changes.
+    set_reviewer_enabled(&setup, true);
+    let client = running.connect(&setup);
+    support::subscribe_direct(&client);
+    client.send(
+        r#"{"id":"c_spawn","command":"prompt","args":{"content":[{"type":"text","text":"spawn a delegate"}]}}"#,
+    );
+    let accepted = support::recv_answer(&client, "c_spawn", "the delegate prompt acknowledgement");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+
+    let mut child_id = String::new();
+    running.wait_line("the delegate finishes", |line| {
+        if line["kind"] == "delegate_started" {
+            child_id = line["payload"]["delegate_session_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+        line["kind"] == "delegate_finished"
+    });
+    assert!(!child_id.is_empty(), "the parent started a delegate");
+    let request = serde_json::from_slice::<Value>(&parent.requests()[0].body).unwrap();
+    assert_no_reviewer_override(&request, "delegate_spawn");
+    let child_lines = read_lines(&ask_sessions(&setup).join(&child_id).join("events.jsonl"));
+    assert!(
+        child_lines
+            .iter()
+            .any(|line| line["kind"] == "reviewer_disabled"),
+        "the child kept the parent's reviewer-off setting after global config changed"
+    );
+
+    close_now(&client);
+    let (status, _, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
 }
 
 #[test]
