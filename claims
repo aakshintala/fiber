@@ -78,3 +78,7 @@ crates/tui/src/view/panel.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/
 crates/tui/src/view/status_rows.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
 crates/tui/src/view/panel_tests.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
 crates/tui/src/view/status_rows_tests.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
+crates/tui/src/app/home.rs	fiber-6282	grant	2026-12-17T13:06:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
+crates/tui/src/view/input_box.rs	fiber-6282	grant	2026-12-17T13:06:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
+crates/main/src/launch.rs	fiber-6282	grant	2026-12-17T13:06:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
+crates/main/src/launch_tests.rs	fiber-6282	grant	2026-12-17T13:06:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
