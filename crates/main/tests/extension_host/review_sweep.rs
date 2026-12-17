@@ -1490,7 +1490,7 @@ fn committed_current_call_metadata_rebuilds_without_duplication() {
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            82,
+            88,
         ),
     ] {
         let mut annotated = 0;
