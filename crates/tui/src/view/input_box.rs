@@ -6,7 +6,9 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::panel::{PERMISSION_MODE, bar_spans, permission_mode, short_tokens};
+#[cfg(test)]
+use super::panel::PERMISSION_MODE;
+use super::panel::{bar_spans, permission_mode, short_tokens};
 use super::status_rows::{Joined, Segment, StatusRow, cut_row, push_segment};
 use contract::events::ContextFill;
 
@@ -305,6 +307,7 @@ fn text_area(area: Rect) -> Rect {
 /// wide, the working directory is cut from the left to keep its tail
 /// first, then the side is cut at its right end
 /// (`docs/tui.md`, "The input box").
+#[cfg(test)]
 fn status_left(workspace: &str, room: usize) -> StatusRow {
     status_left_with_mode(workspace, room, PERMISSION_MODE)
 }
