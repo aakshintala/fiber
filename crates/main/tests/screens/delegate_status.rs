@@ -485,7 +485,7 @@ fn assert_padded_row_value_boundaries() {
     }
 }
 
-/// The row below the description reflects `delegate_started`'s harness/model,
+/// The row below the description reflects `delegate_started`'s model,
 /// or the later `session_status` progress (`docs/delegates.md`, "Events";
 /// `docs/tui.md`, "The panel"). Requiring that event effect, not just the
 /// description row, makes the pointer target ready (`docs/testing/screens.md`, "Screens").
@@ -507,10 +507,31 @@ fn delegate_card_point(grid: &Grid) -> Option<(u16, u16)> {
     grid.text_at(DESCRIPTION)
 }
 
+fn delegate_model_visible(grid: &Grid) -> bool {
+    grid.rows
+        .iter()
+        .any(|row| row.contains("model ") && row.contains(CHILD_MODEL))
+}
+
+#[test]
+fn delegate_model_visibility_requires_a_labeled_expected_model() {
+    let mut matching = vt100::Parser::new(24, 80, 0);
+    matching.process(b"model fiber:child/m");
+    assert!(delegate_model_visible(&Grid::of(&matching)));
+
+    let mut unlabeled = vt100::Parser::new(24, 80, 0);
+    unlabeled.process(b"fiber:child/m");
+    assert!(!delegate_model_visible(&Grid::of(&unlabeled)));
+
+    let mut other_model = vt100::Parser::new(24, 80, 0);
+    other_model.process(b"model fiber:parent/m");
+    assert!(!delegate_model_visible(&Grid::of(&other_model)));
+}
+
 fn delegate_view_open(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
-    grid.contents.contains("harness fiber")
-        && grid.contents.contains("Delegate") // settled: this predicate checks a screen-wait frame.
+    delegate_model_visible(grid)
+        && grid.contents.contains("Delegate")
         && grid.text_at(DESCRIPTION).is_some()
 }
 
@@ -597,9 +618,7 @@ fn close_parent_session(
     let home = run.wait_screen_reporting(
         close,
         "the terminal home screen after closing the parent session",
-        |grid| {
-            !grid.contents.contains("Session status") && !grid.contents.contains("harness fiber")
-        },
+        |grid| !grid.contents.contains("Session status") && !delegate_model_visible(grid),
         || session_evidence(setup, parent_id, child_id),
     );
     record_screen(evidence, "home after closing the parent session", &home);

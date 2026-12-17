@@ -4199,7 +4199,6 @@ fn delegate(
     tui::ext::Delegate {
         job_id,
         description: "review the diff",
-        harness: "fiber",
         model: "m",
         calls: 14,
         step: Some("read app.rs"),
