@@ -150,6 +150,7 @@ fn slow_idle(setup: &support::Setup) {
     let path = setup.home().join("config.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     config["session"]["idle_exit_ms"] = json!(3600000);
+    config["reviewer"]["model"] = json!("pa/m");
     support::write_json(&path, &config);
 }
 
