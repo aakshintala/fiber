@@ -116,3 +116,4 @@ crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__tests__delegate
 crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__tests__delegates_card_from_the_fold.snap	fiber-6272	plan	2026-12-17T06:16:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__tests__delegates_card_scrolled.snap	fiber-6272	plan	2026-12-17T06:16:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__tests__delegates_card_with_statuses.snap	fiber-6272	plan	2026-12-17T06:30:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
+crates/tui/src/view/snapshots/tui__view__panel__tests__delegate_session_card.snap	fiber-6272	plan	2026-12-17T06:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
