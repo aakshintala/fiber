@@ -508,6 +508,7 @@ fn delegate_card_point(grid: &Grid) -> Option<(u16, u16)> {
 }
 
 fn delegate_model_visible(grid: &Grid) -> bool {
+    // settled: called only from wait predicates and on parser-built test grids.
     grid.rows
         .iter()
         .any(|row| row.contains("model ") && row.contains(CHILD_MODEL))
@@ -531,6 +532,7 @@ fn delegate_model_visibility_requires_a_labeled_expected_model() {
 fn delegate_view_open(grid: &Grid) -> bool {
     // settled: this predicate is passed only to `wait_screen`.
     delegate_model_visible(grid)
+        // settled: this predicate is passed only to `wait_screen`.
         && grid.contents.contains("Delegate")
         && grid.text_at(DESCRIPTION).is_some()
 }
