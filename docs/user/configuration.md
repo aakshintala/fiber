@@ -22,6 +22,16 @@ fiber config set reviewer.model <provider/model>
 
 See [reviewer configuration](../configuration.md#keys) and [how the reviewer works](../permissions.md#the-reviewer).
 
+## Turn the reviewer off
+
+`reviewer.enabled` is a person-only setting. Set it globally, not in a project or repository configuration:
+
+```sh
+fiber config set reviewer.enabled false
+```
+
+This disables only the reviewer step. Earlier permission checks still apply. The reviewer stays enabled by default. For one run, use `fiber --yolo` or `fiber ask --yolo`. Either flag is shorthand for `-c reviewer.enabled=false`. See [the order a call is judged in](../permissions.md#the-order-a-call-is-judged-in).
+
 ## Set a value for one project
 
 Use `--project` to set a value for one project. This command sets its default model:

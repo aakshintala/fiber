@@ -149,6 +149,12 @@ refresh; logout hides their models without deleting their caches.
 `--model`, and it may be given more than once. The terminal passes it to each
 session it asks the hub to start, in `start`'s `overrides` ("The hub").
 
+`--yolo` on either session door is shorthand for `-c reviewer.enabled=false`
+for that run. Fiber applies it before explicit `-c` values, so a later
+`-c reviewer.enabled=true` wins. It disables only the reviewer step; earlier
+permission checks stay in force (`docs/permissions.md`, "The order a call is
+judged in").
+
 `--credential <label>` on a resume switches the session to another credential
 label, and the log records the switch (`docs/model-routing.md`, "Which
 credential a session uses"). A new session takes its label from
