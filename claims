@@ -35,8 +35,6 @@ crates/tui/src/app/form.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhouse-1:/sr
 crates/tui/src/app/items.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/tui/src/app/items/output.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/main/src/session_command.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-crates/main/tests/tool_calls/mcp.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-docs/mcp.md	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/contract/src/events/host.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/contract/src/events_tests.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/jobs/src/delegate.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
@@ -91,7 +89,6 @@ crates/main/tests/extension_host/review_sweep.rs:1493-1493	fiber-6280	plan	2026-
 docs/testing/fakes.md:262-262	fiber-6280	plan	2026-12-17T01:26:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
 docs/testing/fakes.md:264-264	fiber-6280	plan	2026-12-17T01:26:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
 docs/testing/fakes.md:283-283	fiber-6280	plan	2026-12-17T01:26:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
-crates/main/tests/hub_daemon/hub_resume.rs	fiber-6283	grant	2026-12-17T02:42:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/bench/examples/bench/wheel.rs:252-253	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/src/keys.rs:197-198	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/src/keys.rs:213-213	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
@@ -191,3 +188,6 @@ docs/permissions.md:870-871	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/s
 docs/permissions.md:893-898	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:1-1	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:3-3	fiber-6282	plan	2026-12-17T02:51:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/main/tests/hub_daemon/hub_resume.rs:1546-1547	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+crates/main/tests/tool_calls/mcp.rs:999-1000	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
+docs/mcp.md:227-227	fiber-6283	plan	2026-12-17T03:14:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
