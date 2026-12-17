@@ -108,3 +108,7 @@ crates/tui/src/view/status_rows.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhou
 crates/tui/src/view/panel_tests.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
 crates/tui/src/view/status_rows_tests.rs	fiber-6282	plan	2026-12-17T03:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-yolo-p2	
 crates/tui/src/view/snapshots/tui__view__status_rows__tests__narrow_with_delegates_and_widget.snap	fiber-6272	grant	2026-12-17T05:31:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
+crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__motion_tests__delegates_card_spinner.snap.new	fiber-6272	grant	2026-12-17T06:00:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
+crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__motion_tests__delegates_card_spinner.snap	fiber-6272	grant	2026-12-17T06:00:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
+crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__motion_tests__delegates_rows_spinner_narrow.snap.new	fiber-6272	grant	2026-12-17T06:00:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
+crates/tui/src/view/panel/snapshots/tui__view__panel__delegates__motion_tests__delegates_rows_spinner_narrow.snap	fiber-6272	grant	2026-12-17T06:00:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
