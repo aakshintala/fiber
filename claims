@@ -37,10 +37,6 @@ crates/tui/src/app/items/output.rs	fiber-6282	plan	2026-12-16T20:50:29Z	roundhou
 crates/main/src/session_command.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/main/tests/tool_calls/mcp.rs	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 docs/mcp.md	fiber-6283	grant	2026-12-16T23:10:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-crates/loop/prompt/reviewer.md	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/loop/src/prompt_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/loop/src/reviewer_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/main/src/live_tests.rs	fiber-6279	grant	2026-12-16T23:23:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
 crates/loop/prompt/reviewer.md	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
 crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
 crates/loop/tests/reviewer_eval.rs	fiber-6280	plan	2026-12-16T23:23:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6280-reviewer-readonly-secrets	
@@ -176,3 +172,9 @@ docs/permissions.md:893-898	fiber-6282	plan	2026-12-16T23:39:42Z	roundhouse-1:/s
 docs/user/permissions.md:1-1	fiber-6282	plan	2026-12-16T23:39:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 docs/user/permissions.md:3-3	fiber-6282	plan	2026-12-16T23:39:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/bench/examples/bench/wheel.rs	fiber-6282	plan	2026-12-17T00:03:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
+crates/loop/prompt/reviewer.md:63-63	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/loop/src/prompt_tests.rs:243-244	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/loop/src/reviewer_tests.rs:37-37	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/loop/src/reviewer_tests.rs:206-207	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/main/src/live_tests.rs:40-41	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
+crates/main/src/live_tests.rs:61-62	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
