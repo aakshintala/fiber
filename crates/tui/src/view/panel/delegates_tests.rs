@@ -178,7 +178,7 @@ fn a_running_delegate_shows_its_description_with_its_state_below() {
         card_texts(&app),
         vec![
             "\u{25cf} review the parser".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned()
+            "  test/model".to_owned()
         ]
     );
     // Once it completes the narrow rows go, and the card keeps it as
@@ -208,7 +208,7 @@ fn a_job_without_delegate_started_is_not_a_delegate() {
 }
 
 #[test]
-fn without_a_status_the_rows_show_the_description_with_harness_and_model_below() {
+fn without_a_status_the_rows_show_the_description_with_model_below() {
     let mut app = attached(160, 40);
     fold_delegate(&mut app, "j_1", "claude", "opus", "write the docs");
     let drawn = super::rows(&app, text_width(&app));
@@ -226,7 +226,7 @@ fn without_a_status_the_rows_show_the_description_with_harness_and_model_below()
         crate::theme::style(crate::theme::Role::Attention)
     );
     let second = &drawn[1];
-    assert_eq!(second.line.to_string(), "  claude \u{00b7} opus");
+    assert_eq!(second.line.to_string(), "  opus");
     assert_eq!(
         second.line.spans.first().map(|span| span.style),
         Some(crate::theme::style(crate::theme::Role::Muted))
@@ -240,10 +240,7 @@ fn three_delegates_show_and_a_fourth_does_not() {
     let three = card_texts(&app);
     assert_eq!(three.len(), 6);
     assert_eq!(three.get(4).map(String::as_str), Some("\u{25cf} task 3"));
-    assert_eq!(
-        three.get(5).map(String::as_str),
-        Some("  fiber \u{00b7} test/model")
-    );
+    assert_eq!(three.get(5).map(String::as_str), Some("  test/model"));
     fold_fiber(&mut app, 4);
     let four = card_texts(&app);
     assert_eq!(four, three);
@@ -340,7 +337,7 @@ fn the_card_takes_its_listed_place() {
             edge,
             delegates,
             "\u{25cf} task 1".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned(),
+            "  test/model".to_owned(),
             edge_bottom,
         ]
     );
@@ -421,9 +418,9 @@ fn finished_fold_keeps_running_first_and_exposes_every_finished_entry_by_scrolli
         done_texts(&app),
         vec![
             "● task 6",
-            "  fiber · test/model",
+            "  test/model",
             "● task 7",
-            "  fiber · test/model",
+            "  test/model",
             "5 finished ▸"
         ]
     );
@@ -432,8 +429,8 @@ fn finished_fold_keeps_running_first_and_exposes_every_finished_entry_by_scrolli
     ));
     // docs/tui.md: running first, then the fold and finished entries in start order.
     let expected = [
-        vec!["● task 6", "  fiber · test/model"],
-        vec!["● task 7", "  fiber · test/model"],
+        vec!["● task 6", "  test/model"],
+        vec!["● task 7", "  test/model"],
         vec!["5 finished ▾"],
         vec!["✓ task 1", "  done"],
         vec!["✓ task 2", "  done"],
@@ -476,9 +473,9 @@ fn finished_fold_keeps_running_first_and_exposes_every_finished_entry_by_scrolli
         done_texts(&app),
         vec![
             "● task 6",
-            "  fiber · test/model",
+            "  test/model",
             "● task 7",
-            "  fiber · test/model",
+            "  test/model",
             "5 finished ▸"
         ]
     );
@@ -507,18 +504,18 @@ fn the_card_shows_from_its_scroll_offset() {
         card_texts(&app),
         vec![
             "\u{25cf} task 2".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned(),
+            "  test/model".to_owned(),
             "\u{25cf} task 3".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned()
+            "  test/model".to_owned()
         ]
     );
     assert_eq!(
         done_texts(&app),
         vec![
             "\u{25cf} task 2".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned(),
+            "  test/model".to_owned(),
             "\u{25cf} task 3".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned(),
+            "  test/model".to_owned(),
             "2 finished ▸".to_owned(),
         ]
     );
@@ -529,9 +526,9 @@ fn the_card_shows_from_its_scroll_offset() {
         done_texts(&app),
         vec![
             "● task 2",
-            "  fiber · test/model",
+            "  test/model",
             "● task 3",
-            "  fiber · test/model",
+            "  test/model",
             "2 finished ▾"
         ]
     );
@@ -541,7 +538,7 @@ fn the_card_shows_from_its_scroll_offset() {
         done_texts(&app),
         vec![
             "● task 3",
-            "  fiber · test/model",
+            "  test/model",
             "2 finished ▾",
             "✓ task 4",
             "  done"
@@ -741,10 +738,7 @@ fn progress_running_rows_show_calls_elapsed_and_the_optional_step() {
     }
     let mut app = attached(160, 40);
     fold_fiber(&mut app, 1);
-    assert_eq!(
-        super::rows(&app, 100)[1].line.to_string(),
-        "  fiber · test/model"
-    );
+    assert_eq!(super::rows(&app, 100)[1].line.to_string(), "  test/model");
     unreadable_status(&mut app, "j_1");
     assert!(
         super::rows(&app, 100)[1]
@@ -994,7 +988,7 @@ fn a_new_running_delegate_shows_before_finished_ones() {
         done_texts(&app),
         vec![
             "\u{25cf} task 2".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned(),
+            "  test/model".to_owned(),
             "1 finished ▸".to_owned(),
         ]
     );
@@ -1007,10 +1001,7 @@ fn a_new_running_delegate_shows_before_finished_ones() {
     );
     assert_eq!(
         card_texts(&app),
-        vec![
-            "\u{25cf} task 2".to_owned(),
-            "  fiber \u{00b7} test/model".to_owned()
-        ]
+        vec!["\u{25cf} task 2".to_owned(), "  test/model".to_owned()]
     );
 }
 

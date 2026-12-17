@@ -177,7 +177,6 @@ fn resume_fixture(
                 &Event::DelegateStarted(DelegateStarted {
                     job_id: JobId((*job).into()),
                     delegate_session_id: crate::test_world::fixture_id(child),
-                    harness: "fiber".into(),
                     model: "pb/m".into(),
                     workspace: workspace.display().to_string(),
                     worktree: None,

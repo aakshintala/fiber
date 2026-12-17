@@ -739,20 +739,19 @@ shared frame. The terminal draws its title row and `Esc close` footer; the
 extension renderer supplies the body. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A delegate's status card gives harness, model,
-  calls, elapsed time and session. The transcript uses the same turn cards
-  as the conversation, and the input box sends steering messages to that
-  delegate. The breadcrumb is bold. The status card is a `surface` slab.
-  For a delegate it reads "harness <name>", then " · model <model> ·
-  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
-  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
-  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
-  working line shows in the view as it does in the conversation, ending
-  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
-  or " · click to interrupt" with none): a click on either interrupts the
-  delegate's turn, not the delegate. Both disappear while the delegate is
-  idle or finished. The footer's "Esc close" label closes the view; the
-  transcript ends above it. The input box's hint reads
+  ("main › ◆ review: …"). A delegate's status card gives the model, thinking
+  level, calls, elapsed time and session. The transcript uses the same turn
+  cards as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab. Its
+  first row reads "model <model>" and, when available, " · <level>", dim; under
+  it, dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session
+  id>" in `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
+  comes before the stop target, and the working line shows in the view as it
+  does in the conversation, ending " · ⌥I or click to interrupt" (the first
+  key bound to `interrupt_turn`, or " · click to interrupt" with none): a click
+  on either interrupts the delegate's turn, not the delegate. Both disappear
+  while the delegate is idle or finished. The footer's "Esc close" label
+  closes the view; the transcript ends above it. The input box's hint reads
   "steering goes to ◆ <description>", dim. A delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
@@ -4119,7 +4118,7 @@ five-file cut does, and the replacement inherits the cap.
 
 | Field | What it holds |
 |---|---|
-| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `harness`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
+| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
 
 `card:jobs` draws the jobs card:
 

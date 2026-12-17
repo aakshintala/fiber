@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/panel/delegates_tests.rs
+assertion_line: 388
 expression: "crate::view::text(&buf)"
 ---
 
@@ -22,5 +23,5 @@ expression: "crate::view::text(&buf)"
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
    Delegates        1 running
    ● review the parser and t…
-     fiber · anthropic/claud…
+     anthropic/claude-opus-5…
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

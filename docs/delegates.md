@@ -159,7 +159,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 The `job_*` kinds are unchanged. A delegate adds two kinds keyed by `job_id`, as
 `job_line` is for monitors: `delegate_started`, naming the delegate's session,
-harness, model, workspace and worktree, and `delegate_finished`, carrying its
+model, workspace and worktree, and `delegate_finished`, carrying its
 final message, any questions, usage totals and worktree state. Their keys are
 `docs/events.md`, "Jobs".
 
