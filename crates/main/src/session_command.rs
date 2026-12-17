@@ -406,6 +406,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             parent,
             args.depth.unwrap_or(0),
             prompt,
+            args.overrides,
             args.added,
             adopted,
             clock,
@@ -664,7 +665,7 @@ pub(crate) fn run_new(
             }
             .map_err(|error| failed(error.code(), error))?;
             let mut composed = parts_with_session(
-                Vec::new(),
+                overrides,
                 folded.model.as_deref(),
                 folded.credential.as_deref(),
                 thinking,

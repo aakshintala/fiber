@@ -3785,7 +3785,11 @@ fn a_spawned_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
     assert!(!child_id.is_empty(), "the parent started a delegate");
     let request = serde_json::from_slice::<Value>(&parent.requests()[0].body).unwrap();
     assert_no_reviewer_override(&request, "delegate_spawn");
-    let child_lines = read_lines(&ask_sessions(&setup).join(&child_id).join("events.jsonl"));
+    let child_lines = read_lines(
+        &sessions_in(&setup.home(), &setup.workspace())
+            .join(&child_id)
+            .join("events.jsonl"),
+    );
     assert!(
         child_lines
             .iter()
@@ -9514,7 +9518,11 @@ fn a_forked_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
     assert!(!fork_id.is_empty(), "the parent started a fork");
     let request = fork_call_request(&server, "fork after config changes");
     assert_no_reviewer_override(&request, "delegate_fork");
-    let fork_lines = read_lines(&ask_sessions(&setup).join(&fork_id).join("events.jsonl"));
+    let fork_lines = read_lines(
+        &sessions_in(&setup.home(), &setup.workspace())
+            .join(&fork_id)
+            .join("events.jsonl"),
+    );
     assert!(
         fork_lines
             .iter()
