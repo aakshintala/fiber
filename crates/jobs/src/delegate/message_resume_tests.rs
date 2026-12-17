@@ -793,6 +793,7 @@ fn a_resume_reports_its_launch_and_queues_both_runs() {
     let launched = rig.launched.lock().unwrap();
     assert_eq!(launched.len(), 1);
     assert!(launched[0].resume);
+    assert!(launched[0].reviewer_enabled);
     assert_eq!(
         launched[0].sandbox,
         [

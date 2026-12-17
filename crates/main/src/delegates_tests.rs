@@ -2394,8 +2394,8 @@ fn a_repository_layer_role_credential_is_ignored() {
     }
     assert_eq!((resolve.credential)("fast"), Ok(None));
     assert_eq!((resolve.credential)("odd"), Ok(None));
-    // The launch then passes no `-c`: the child reads the provider's
-    // configured label.
+    // The launch carries no credential override: the child reads the
+    // provider's configured label.
     let mut launch = launched();
     let jobs::Start::Fresh(jobs::Fresh::Spawn { credential, .. }) = &mut launch.start else {
         panic!("a new launch is a fresh spawn");
@@ -2405,7 +2405,12 @@ fn a_repository_layer_role_credential_is_ignored() {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    assert!(!argv.iter().any(|arg| arg == "-c"), "{argv:?}");
+    let overrides: Vec<_> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(overrides, ["reviewer.enabled=true"]);
 }
 
 #[test]
@@ -2475,16 +2480,19 @@ fn a_label_that_parses_as_json_is_still_a_string() {
 #[test]
 fn a_resume_launch_passes_no_credential_override() {
     // A resume carries no credential: the type makes one
-    // unrepresentable, so the recorded session keeps its label and no
-    // `-c` may travel.
+    // unrepresentable, so the recorded session keeps its label.
     let launch = resumed();
     let command = launcher(std::path::Path::new("/bin/fiber"))(&launch);
     let argv: Vec<_> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    // A resume continues the recorded session: no `-c` may change its label.
-    assert!(!argv.iter().any(|arg| arg == "-c"), "{argv:?}");
+    let overrides: Vec<_> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(overrides, ["reviewer.enabled=true"]);
 }
 
 fn quota_row(provider: &str, credential: &str, entry: QuotaEntry, pending: bool) -> LabelQuota {

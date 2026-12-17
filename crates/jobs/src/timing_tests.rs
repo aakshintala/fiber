@@ -269,6 +269,7 @@ impl Fixture {
 
     fn messenger(&self, launch: Launch, watch: Watch, last_seq: LastSeq) -> DelegateMessage {
         DelegateMessage {
+            reviewer_enabled: true,
             sandbox: Arc::new(|| Ok(Vec::new())),
             finish: crate::support::clean_finish(),
             depth: 0,

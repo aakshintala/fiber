@@ -7727,6 +7727,15 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     assert_eq!(finished[1]["payload"]["text"], "run-two-done");
     let mut expected = RESUME_PARENT_DURABLE_SEGMENTS.concat();
     expected.extend(["reviewer_disabled"]);
+    // Reviewer-off resolves the three permission decisions without making
+    // reviewer requests, so those requests add no usage records.
+    for _ in 0..3 {
+        let usage = expected
+            .iter()
+            .position(|kind| *kind == "usage_recorded")
+            .expect("an expected usage record");
+        expected.remove(usage);
+    }
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
         &expected,
