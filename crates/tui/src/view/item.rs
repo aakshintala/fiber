@@ -112,8 +112,8 @@ pub(crate) fn draw_footer(area: Rect, buf: &mut Buffer, targets: &mut Vec<Target
 
 /// The delegate's status card on the `surface` tint: the model and the
 /// thinking level; under it the calls, the elapsed time and the session;
-/// and the session; then the stop target while it runs, else the
-/// outcome where the stop would be (`docs/tui.md`, "Swapped views").
+/// then the stop target while it runs, else the outcome where the stop would
+/// be (`docs/tui.md`, "Swapped views").
 fn draw_delegate_card(
     view: &ItemView,
     area: Rect,
