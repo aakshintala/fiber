@@ -593,7 +593,7 @@ fn an_exited_child_keeps_its_started_records() {
         &output_rx,
         "the delegate receipt after its child was reaped",
     );
-    let (started, delegate) = started_records(&output);
+    let (started, _) = started_records(&output);
     assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
 }
 
@@ -611,7 +611,7 @@ fn a_new_delegate_times_spawn_to_running() {
     through_launch(&fixture.clock, Duration::from_millis(7), &reached, &release);
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     let output = deadline.recv_or_fail(&output_rx, "the receipt");
-    let (started, delegate) = started_records(&output);
+    let (started, _) = started_records(&output);
     assert_eq!(started.description, "scan");
     assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
     // The drive thread reached its watch and stays there: the record
