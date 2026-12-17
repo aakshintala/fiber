@@ -66,12 +66,6 @@ crates/loop/src/inbox_tests.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1
 crates/loop/src/resume_tests.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/loop/src/shutdown_tests.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
 crates/main/tests/delegation/delegates.rs	fiber-6272	plan	2026-12-16T23:25:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/refactor/6272-drop-delegate-harness	
-crates/loop/prompt/reviewer.md:63-63	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/loop/src/prompt_tests.rs:243-244	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/loop/src/reviewer_tests.rs:37-37	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/loop/src/reviewer_tests.rs:206-207	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/main/src/live_tests.rs:40-41	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
-crates/main/src/live_tests.rs:61-62	fiber-6279	plan	2026-12-17T00:09:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes	
 crates/bench/examples/bench/wheel.rs:252-253	fiber-6282	plan	2026-12-17T00:12:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/src/keys.rs:197-198	fiber-6282	plan	2026-12-17T00:12:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
 crates/config/src/keys.rs:213-213	fiber-6282	plan	2026-12-17T00:12:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6282-reviewer-off	
