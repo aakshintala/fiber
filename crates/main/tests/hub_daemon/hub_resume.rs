@@ -1544,3 +1544,90 @@ fn a_hub_resume_with_an_identity_and_deleted_workspace_keeps_no_longer_exists() 
     drop(client);
     hub.lock().unwrap().take().expect("the hub ran").finish();
 }
+
+#[test]
+fn a_required_mcp_server_failure_refuses_hub_resume_of_an_exited_session() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let mut config = json!({
+        "model": "fake/m",
+        "model_lists": {"models_dev": false},
+        "mcp": {"servers": {"bad": {"command": "/no/such/command"}}},
+    });
+    write_json(&setup.home().join("config.json"), &config);
+
+    let workspace = setup.workspace_text();
+    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
+    let client = connect_detached_hub(&setup, &hub);
+    client.send(&json!({
+        "id": "c_start",
+        "command": "start",
+        "args": {"workspace": workspace},
+    }));
+    let started = until_hub(&client, "the start acknowledgement", |line| {
+        acknowledges(line, "c_start")
+    });
+    let started = started.last().unwrap();
+    assert_eq!(started["kind"], "command_accepted", "{started}");
+    let id = started["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned();
+
+    client.send(&subscribe_line("c_sub", &id));
+    let subscribed = until_hub(&client, "the subscribe acknowledgement", |line| {
+        acknowledges(line, "c_sub")
+    });
+    let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
+    client.send(&prompt("c_first_prompt", &id, "one"));
+    let first_turn = until_hub(&client, "the initial turn", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        first_turn
+            .iter()
+            .any(|line| acknowledges(line, "c_first_prompt")),
+        "the initial turn completed after its prompt acknowledgement: {first_turn:?}"
+    );
+    assert!(
+        setup
+            .log(&id)
+            .iter()
+            .any(|line| line["kind"] == "mcp_server_failed"),
+        "the optional server fails during the initial session"
+    );
+
+    client.send(&close(&id));
+    until_exited(&client, &setup, Some(&sub));
+    config["mcp"]["servers"]["bad"]["required"] = json!(true);
+    write_json(&setup.home().join("config.json"), &config);
+
+    client.send(&prompt("c_resume", &id, "two"));
+    let answer = until_hub(&client, "the hub resume refusal", |line| {
+        line["payload"]["command_id"] == "c_resume"
+    });
+    let answer = answer.last().unwrap();
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(
+        answer["payload"]["code"], "mcp_required_server_failed",
+        "{answer}"
+    );
+    assert!(
+        answer["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("The required MCP server `bad` failed to start"),
+        "{answer}"
+    );
+    assert_eq!(
+        server.requests().len(),
+        1,
+        "the refused resume never reaches the provider"
+    );
+
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").stop();
+    fakes::try_matching_exits(&setup.workspace_text(), setup.deadline)
+        .unwrap_or_else(|err| panic!("waited until the deadline for every session to exit: {err}"));
+}
