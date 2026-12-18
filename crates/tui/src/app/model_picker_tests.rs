@@ -2276,7 +2276,7 @@ fn s_on_home_rides_the_next_start() {
     assert_eq!(args["model"], json!("acme/m1"));
     assert_eq!(
         args["overrides"],
-        json!(["models.\"acme/m1\".thinking=low"])
+        json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
     );
 }
 
@@ -2328,11 +2328,14 @@ fn a_suffix_named_model_is_not_chosen_by_mistake() {
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert_eq!(args["model"], json!("p/m"));
-    assert_eq!(args["overrides"], json!(["models.\"p/m\".thinking=high"]));
+    assert_eq!(
+        args["overrides"],
+        json!(["reviewer.enabled=true", "models.\"p/m\".thinking=high"])
+    );
 }
 
 #[test]
-fn a_model_without_levels_rides_start_with_no_override() {
+fn a_model_without_levels_rides_start_with_no_thinking_override() {
     let mut app = home();
     app.on_line(hello());
     app.on_models(Ok(three()));
@@ -2342,7 +2345,7 @@ fn a_model_without_levels_rides_start_with_no_override() {
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert_eq!(args["model"], json!("acme/m2"));
-    assert!(args.get("overrides").is_none());
+    assert_eq!(args["overrides"], json!(["reviewer.enabled=true"]));
 }
 
 /// A session-only choice for `reference` at `level`: what Ctrl+S holds
@@ -2387,6 +2390,7 @@ fn a_session_only_choice_rides_beside_unrelated_layer_keys() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m1\".thinking=low".to_owned()
         ])
     );
@@ -2403,15 +2407,25 @@ fn a_session_only_choice_without_a_level_keeps_unrelated_layer_keys() {
         Some(held("acme/m1", None)),
     );
     assert_eq!(args.model, Some("acme/m1".to_owned()));
-    assert_eq!(args.overrides, Some(vec!["budget.usd=10".to_owned()]));
-    // Nothing left to merge, the key is absent, as without a layer.
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "budget.usd=10".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
+    );
+    // The chosen model displaces the layer's model key, but the
+    // effective reviewer mode remains explicit.
     let args = merged(
         &mut app,
         vec!["model=cli/m".to_owned()],
         Some(held("acme/m1", None)),
     );
     assert_eq!(args.model, Some("acme/m1".to_owned()));
-    assert_eq!(args.overrides, None);
+    assert_eq!(
+        args.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
 }
 
 #[test]
@@ -2433,6 +2447,7 @@ fn a_launch_thinking_key_for_the_chosen_model_yields_to_the_choice() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m1\".thinking=low".to_owned()
         ])
     );
@@ -2445,7 +2460,10 @@ fn a_launch_thinking_key_for_the_chosen_model_yields_to_the_choice() {
     assert_eq!(args.model, Some("acme/m1".to_owned()));
     assert_eq!(
         args.overrides,
-        Some(vec!["models.acme/m1.thinking=high".to_owned()])
+        Some(vec![
+            "models.acme/m1.thinking=high".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
     );
 }
 
@@ -2496,7 +2514,13 @@ fn with_no_choice_the_layer_rides_untouched() {
     let mut app = home();
     let args = merged(&mut app, vec!["model=cli/m".to_owned()], None);
     assert_eq!(args.model, None);
-    assert_eq!(args.overrides, Some(vec!["model=cli/m".to_owned()]));
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "model=cli/m".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
+    );
 }
 
 #[test]
@@ -2569,13 +2593,13 @@ fn enter_after_s_on_home_forgets_the_session_only_choice() {
     assert!(app.model_picker.start_model.is_none());
     let launch = &app.home.launch;
     assert_eq!(launch.model.as_deref(), Some("acme/m2"));
-    // The next `start` carries neither a model nor an override: the
+    // The next `start` carries no model or model-specific override: the
     // forgotten choice leaves no trace, and the saved default stands
-    // in the config file.
+    // in the config file. The reviewer mode still goes explicitly.
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert!(args.get("model").is_none());
-    assert!(args.get("overrides").is_none());
+    assert_eq!(args["overrides"], json!(["reviewer.enabled=true"]));
 }
 
 #[test]
@@ -2632,7 +2656,7 @@ fn s_after_enter_on_home_still_rides_the_next_start() {
     assert_eq!(args["model"], json!("acme/m1"));
     assert_eq!(
         args["overrides"],
-        json!(["models.\"acme/m1\".thinking=low"])
+        json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
     );
 }
 
@@ -2971,7 +2995,7 @@ fn thinking_low_updates_a_pending_home_choice_and_the_next_start() {
             Some("low"),
             vec!["low", "high"],
             json!("acme/m1"),
-            json!(["models.\"acme/m1\".thinking=low"])
+            json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
         )
     );
 }
