@@ -134,7 +134,7 @@ struct SessionFigures {
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
-    /// Reviewer state since the latest `fiber_started`.
+    /// The reviewer state: fresh starts reset it, resumed starts preserve it.
     reviewer: ReviewerState,
     /// The credential label the latest `preamble_built` or
     /// `model_changed` names: `None` before either, `Some(None)` when
@@ -170,7 +170,11 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
         contract::events::Section::ProcessBoundary(kind) => match kind {
             contract::events::ProcessBoundaryKind::FiberStarted => {
-                figures.reviewer = ReviewerState::Enabled;
+                if !super::read!(envelope, contract::events::FiberStarted)
+                    .is_some_and(|started| started.resumed)
+                {
+                    figures.reviewer = ReviewerState::Enabled;
+                }
             }
             contract::events::ProcessBoundaryKind::FiberExited => {}
         },
@@ -849,8 +853,8 @@ impl PanelState {
         &self.widgets
     }
 
-    /// The attached session's latest reviewer state: disabled only when
-    /// `reviewer_disabled` followed its latest `fiber_started`.
+    /// Whether the attached session's current reviewer state is disabled.
+    /// Fresh starts reset it to enabled; resumed starts preserve it.
     pub(crate) fn reviewer_disabled(&self) -> bool {
         self.figures.reviewer == ReviewerState::Disabled
     }
