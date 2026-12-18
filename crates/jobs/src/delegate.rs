@@ -292,7 +292,11 @@ impl Tool for DelegateSpawn {
                  role name or a full `fiber:` model reference, checked when the \
                  call is made. A bare `provider/model` resolves to \
                  `fiber:provider/model`. List the valid roles and references with \
-                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default. Optional `reviewer` selects `auto` or `yolo`; omission inherits the parent's mode, and choosing `yolo` from an auto session asks the person to approve."
+                 `delegate_models`. Optional `reviewer` selects `auto` or `yolo`; \
+                 omission inherits the parent's mode, and choosing `yolo` from \
+                 an auto session asks the person to approve. Optional \
+                 `timeout_ms` stops the delegate at its deadline, failed with \
+                 code `timeout`; there is no default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",

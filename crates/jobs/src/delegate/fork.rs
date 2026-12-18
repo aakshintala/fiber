@@ -22,8 +22,11 @@ impl Tool for DelegateFork {
                  when its run ends. Returns at once with the fork's job id and \
                  log path; wait for it with `jobs wait`. The point is read \
                  from the calling action when the call is made. Optional \
-                 `timeout_ms` stops the fork at its deadline, failed with code \
-                 `timeout`; there is no default. Optional `reviewer` selects `auto` or `yolo`; omission inherits the parent's mode, and choosing `yolo` from an auto session asks the person to approve."
+                 `reviewer` selects `auto` or `yolo`; omission inherits the \
+                 parent's mode, and choosing `yolo` from an auto session asks \
+                 the person to approve. Optional `timeout_ms` stops the fork \
+                 at its deadline, failed with code `timeout`; there is no \
+                 default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
