@@ -170,7 +170,11 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
         contract::events::Section::ProcessBoundary(kind) => match kind {
             contract::events::ProcessBoundaryKind::FiberStarted => {
-                figures.reviewer = ReviewerState::Enabled;
+                if !super::read!(envelope, contract::events::FiberStarted)
+                    .is_some_and(|started| started.resumed)
+                {
+                    figures.reviewer = ReviewerState::Enabled;
+                }
             }
             contract::events::ProcessBoundaryKind::FiberExited => {}
         },
