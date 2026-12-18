@@ -41,6 +41,10 @@ impl Tool for DelegateFork {
                         "type": "integer",
                         "minimum": 1,
                         "description": TIMEOUT_MS_DESCRIPTION
+                    },
+                    "reviewer_enabled": {
+                        "type": "boolean",
+                        "description": "Whether the fork runs with its reviewer enabled. Defaults to the parent's setting."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -72,6 +76,10 @@ impl Tool for DelegateFork {
             review_when_confined: false,
             hosts: None,
         })
+    }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        super::requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
     fn run(

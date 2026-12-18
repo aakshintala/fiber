@@ -314,6 +314,10 @@ impl Tool for DelegateSpawn {
                     "workspace": { "type": "string" },
                     "model": {
                         "description": "The delegate's model: a configured role name or a full `fiber:` reference, checked when the call is made. Required."
+                    },
+                    "reviewer_enabled": {
+                        "type": "boolean",
+                        "description": "Whether the delegate runs with its reviewer enabled. Defaults to the parent's setting."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -345,6 +349,10 @@ impl Tool for DelegateSpawn {
             review_when_confined: false,
             hosts: None,
         })
+    }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
     fn run(
@@ -461,6 +469,7 @@ impl DelegateSpawn {
                 return Err(JobsError::CredentialUnavailable { message });
             }
         };
+        let reviewer_enabled = reviewer_override(arguments);
         self.wiring.start(
             "delegate_spawn",
             Origin::Spawn {
@@ -473,6 +482,7 @@ impl DelegateSpawn {
             extension,
             isolated,
             workspace,
+            reviewer_enabled,
         )
     }
 }
@@ -520,6 +530,7 @@ impl DelegateWiring {
         mut extension: Option<ExtensionStart<'_>>,
         isolated: bool,
         workspace: PathBuf,
+        reviewer_enabled: Option<bool>,
     ) -> Result<Started, JobsError> {
         // The launch's start, and the record's model and point: a spawn
         // resolves its argument and records the resolved reference; a
@@ -608,7 +619,7 @@ impl DelegateWiring {
                         .map_or(workspace.clone(), |record| PathBuf::from(&record.path)),
                     added,
                     run_layer,
-                    reviewer_enabled: self.reviewer_enabled,
+                    reviewer_enabled: reviewer_enabled.unwrap_or(self.reviewer_enabled),
                     sandbox,
                     worktree,
                     start,
@@ -812,6 +823,7 @@ impl DelegateFork {
         // never resolves a point, and a point failure starts nothing.
         let from =
             (self.point)(action.as_ref()).map_err(|failure| JobsError::ForkPoint { failure })?;
+        let reviewer_enabled = reviewer_override(arguments);
         self.wiring.start(
             "delegate_fork",
             Origin::Fork { from },
@@ -821,6 +833,7 @@ impl DelegateFork {
             None,
             isolated,
             self.wiring.workspace.clone(),
+            reviewer_enabled,
         )
     }
 }
@@ -828,6 +841,19 @@ impl DelegateFork {
 #[allow(
     clippy::result_large_err,
     reason = "every jobs boundary returns the crate's error enum by value"
+)]
+fn reviewer_override(arguments: &Map<String, Value>) -> Option<bool> {
+    arguments.get("reviewer_enabled").and_then(Value::as_bool)
+}
+
+/// Whether the parent must approve choosing yolo for a child.
+fn requires_person_approval(parent_enabled: bool, arguments: &Map<String, Value>) -> bool {
+    parent_enabled && reviewer_override(arguments) == Some(false)
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the jobs boundary returns its typed error by value"
 )]
 fn parse_isolation(arguments: &Map<String, Value>) -> Result<bool, JobsError> {
     match arguments.get("isolation") {

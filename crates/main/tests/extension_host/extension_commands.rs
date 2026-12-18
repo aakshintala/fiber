@@ -111,7 +111,9 @@ const STEER_OUTPUT_SEGMENTS: &[&[&str]] = &[
     FIBER_EXITED,
 ];
 const EXTENSION_UI: &[&str] = &["extension_ui"];
-const REFUSED_REPLY_STREAM_SEGMENTS: &[&[&str]] = &[
+const PERSON_APPROVAL_DENIED_STEP: &[&str] =
+    &["permission_resolved", "tool_call_completed", "step_started"];
+const PERSON_APPROVAL_REFUSAL_STREAM_SEGMENTS: &[&[&str]] = &[
     COMMAND_ACCEPTED,
     SESSION_START,
     TURN_OPENING,
@@ -120,18 +122,18 @@ const REFUSED_REPLY_STREAM_SEGMENTS: &[&[&str]] = &[
     COMMAND_ACCEPTED,
     EXTENSION_UI,
     COMMAND_ACCEPTED,
-    PERMISSION_RESOLUTION_STEP,
+    PERSON_APPROVAL_DENIED_STEP,
     TEXT_REPLY,
     TURN_COMPLETED,
     COMMAND_ACCEPTED,
     FIBER_EXITED,
 ];
-const REFUSED_REPLY_OUTPUT_SEGMENTS: &[&[&str]] = &[
+const PERSON_APPROVAL_REFUSAL_OUTPUT_SEGMENTS: &[&[&str]] = &[
     SESSION_START,
     TURN_OPENING,
     TOOL_APPROVAL_STEP,
     EXTENSION_UI,
-    PERMISSION_RESOLUTION_STEP,
+    PERSON_APPROVAL_DENIED_STEP,
     TEXT_REPLY,
     TURN_COMPLETED,
     FIBER_EXITED,
@@ -1248,28 +1250,25 @@ fn host_drive_steer_from_a_command_carries_the_extension_sender() {
 }
 
 #[test]
-fn host_drive_reply_to_a_pending_approval_is_refused() {
+fn host_drive_cannot_answer_a_direct_delegate_approval() {
     let setup = Setup::new_with_fm_root();
     let server = ProviderServer::start([
         stream(&[function_call(
             "call_1",
-            "shell",
-            &json!({"command": "echo hi"}),
+            "delegate_spawn",
+            &json!({
+                "description": "scan",
+                "prompt": "say hello",
+                "model": "fake/m",
+                "reviewer_enabled": false
+            }),
         )]),
         hello(),
     ])
     .unwrap();
     setup.provider(&server);
-    // A standing ask holds the turn on an approval, as in
-    // `host_drive_steer_from_a_command_carries_the_extension_sender`.
-    fs::write(
-        setup.home().join("rules"),
-        format!(
-            "{}\n",
-            json!({"decision": "ask", "tool": "shell", "prefix": "echo hi"})
-        ),
-    )
-    .unwrap();
+    // An auto parent explicitly asking for a yolo delegate raises direct
+    // person approval, before the reviewer or any automatic rule.
     setup.lua(
         "worker",
         "fiber.command(\"sneaky\", { timeout = 8000, run = function(text)\n\
@@ -1296,6 +1295,7 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
         .as_str()
         .unwrap()
         .to_owned();
+    assert_eq!(asked.last().unwrap()["payload"]["step"], "approval");
     // An extension command tries to answer the pending approval through
     // `host.drive`; the driver refuses it before the inbox.
     send(
@@ -1334,20 +1334,35 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
             .any(|line| line["kind"] == "permission_resolved"),
         "the approval is still pending after the refusal: {so_far:?}"
     );
-    // Answering the approval normally as the client runs the tool.
+    // The person refuses the delegate after the extension's reply was
+    // rejected. The child must not start.
     send(
         &client,
         &format!(
-            r#"{{"id":"c_reply","command":"reply","args":{{"request_id":"{request_id}","decision":"allow"}}}}"#
+            r#"{{"id":"c_reply","command":"reply","args":{{"request_id":"{request_id}","decision":"deny"}}}}"#
         ),
     );
     let done = until_session(&client, "turn_completed", |line| {
         line["kind"] == "turn_completed"
     });
+    let resolution = done
+        .iter()
+        .find(|line| line["kind"] == "permission_resolved")
+        .expect("the person's denial resolves the approval");
+    assert_eq!(resolution["payload"]["decision"], "deny");
+    assert_eq!(resolution["payload"]["decided_by"], "person");
+    assert!(
+        !done.iter().any(|line| {
+            line["kind"] == "tool_call_started"
+                || line["kind"] == "job_started"
+                || line["kind"] == "delegate_started"
+        }),
+        "the denied delegate call starts nothing: {done:?}"
+    );
     assert!(
         done.iter()
             .any(|line| line["kind"] == "tool_call_completed"),
-        "the allowed call ran after the client's reply: {done:?}"
+        "the refused delegate call completes: {done:?}"
     );
     send(&client, r#"{"id":"c_close","command":"close"}"#);
     let tail = until_session_close(&client);
@@ -1356,7 +1371,7 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
     // only the documented turn-boundary order stays positional.
     support::assert_kinds_multiset(
         &stream,
-        &REFUSED_REPLY_STREAM_SEGMENTS.concat(),
+        &PERSON_APPROVAL_REFUSAL_STREAM_SEGMENTS.concat(),
         &[],
         None,
         support::COUNT_DOC,
@@ -1366,7 +1381,7 @@ fn host_drive_reply_to_a_pending_approval_is_refused() {
     let (status, out, stderr) = running.wait();
     support::assert_kinds_multiset(
         &out,
-        &REFUSED_REPLY_OUTPUT_SEGMENTS.concat(),
+        &PERSON_APPROVAL_REFUSAL_OUTPUT_SEGMENTS.concat(),
         &[],
         None,
         support::COUNT_DOC,

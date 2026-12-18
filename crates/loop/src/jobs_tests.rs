@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use contract::clock::Clock as _;
-use contract::commands::{Reply, ReplyAnswer};
+use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::emit::Emit;
 use contract::events::{
     CallStatus, Clients, Decision, DelegateFinished, DelegateStarted, Event, EventKind,
@@ -381,6 +381,54 @@ impl Tool for Settles {
                 text: "claimed\n".into(),
             }],
             settle: Some(Settle(Arc::new(move || taken.clone()))),
+            ..Output::default()
+        }
+    }
+}
+
+/// A tool whose call requires direct person approval, regardless of the
+/// session's reviewer setting.
+struct PersonApproval {
+    runs: AtomicUsize,
+}
+
+impl Tool for PersonApproval {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "person_approval".into(),
+            description: "Requires a person's approval.".into(),
+            input_schema: json!({"type": "object", "additionalProperties": false}),
+            deferred: false,
+            hosted: None,
+        }
+    }
+
+    fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+        Ok(Effects {
+            declared: DeclaredEffects {
+                effects: vec![Effect::Executes],
+                reversible: false,
+                paths: None,
+                confined: false,
+            },
+            subject: Some(String::new()),
+            prefix: None,
+            always_reviewed: true,
+            review_when_confined: false,
+            hosts: None,
+        })
+    }
+
+    fn requires_person_approval(&self, _: &Map<String, Value>) -> bool {
+        true
+    }
+
+    fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Output {
+            content: vec![ContentPart::Text {
+                text: "started".into(),
+            }],
             ..Output::default()
         }
     }
@@ -2020,6 +2068,151 @@ fn allow(request_id: RequestId) -> Delivery {
         },
         ignore(),
     )
+}
+
+#[test]
+fn direct_person_approval_uses_the_person_ask_when_the_reviewer_is_enabled() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![calls("person_approval"), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    world.looped = Some(world.looped.take().unwrap().reviewer_enabled(true));
+    let watcher = world.watched.take().unwrap();
+    let inbox = world.inbox.clone();
+    let (request_tx, request_rx) = mpsc::channel();
+    let (approve_tx, approve_rx) = mpsc::channel();
+    let responder = thread::spawn(move || {
+        let (_, lines) = read_until(watcher, "a person-approval request", |line| {
+            line.kind() == EventKind::PermissionRequested
+        });
+        let request = lines.last().unwrap();
+        request_tx
+            .send((
+                request.payload["step"].as_str().unwrap().to_owned(),
+                RequestId(request.payload["request_id"].as_str().unwrap().to_owned()),
+                lines.iter().map(Envelope::kind).collect::<Vec<_>>(),
+            ))
+            .unwrap();
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&approve_rx)
+            .expect("the test releases the person approval");
+        inbox
+            .send(allow(RequestId(
+                request.payload["request_id"].as_str().unwrap().to_owned(),
+            )))
+            .unwrap();
+    });
+
+    world.send(prompt("go"));
+    let turn = world.spawn();
+    let (step, request_id, before_reply) = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&request_rx)
+        .expect("the person approval is requested");
+    assert_eq!(step, "approval");
+    assert!(!before_reply.contains(&EventKind::ToolCallStarted));
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+
+    for scope in [RememberScope::Project, RememberScope::Session] {
+        let (rejected_tx, rejected_rx) = mpsc::channel();
+        world.send(Delivery::Reply(
+            Reply {
+                request_id: request_id.clone(),
+                answer: ReplyAnswer::Approval {
+                    decision: Decision::Allow,
+                    feedback: None,
+                    remember: Some(Remember {
+                        scope,
+                        prefix: "person_approval".into(),
+                    }),
+                },
+            },
+            reported(rejected_tx),
+        ));
+        assert!(
+            !Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv(&rejected_rx)
+                .expect("a remembered approval is rejected")
+        );
+        let pending = world.turn_lines();
+        assert!(!kinds(&pending).contains(&EventKind::PermissionResolved));
+        assert!(!kinds(&pending).contains(&EventKind::ToolCallStarted));
+        assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+    }
+
+    approve_tx.send(()).unwrap();
+    assert_eq!(
+        world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        Some(TurnOutcome::Completed)
+    );
+    responder.join().unwrap();
+
+    let lines = world.turn_lines();
+    assert_eq!(
+        kinds(&lines),
+        two_steps_with(
+            &[
+                EventKind::PermissionRequested,
+                EventKind::PermissionResolved,
+                EventKind::ToolCallStarted,
+                EventKind::ToolCallCompleted,
+            ],
+            &[],
+        )
+    );
+    let requested = lines
+        .iter()
+        .position(|line| line.kind() == EventKind::PermissionRequested)
+        .unwrap();
+    let resolved = lines
+        .iter()
+        .position(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    let started = lines
+        .iter()
+        .position(|line| line.kind() == EventKind::ToolCallStarted)
+        .unwrap();
+    assert!(requested < resolved && resolved < started);
+    assert_eq!(lines[requested].payload["request_id"], request_id.0);
+    assert_eq!(lines[resolved].payload["decided_by"], "person");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn mandatory_person_approval_is_refused_when_no_person_can_answer() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![calls("person_approval"), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    world.looped = Some(world.looped.take().unwrap().answerable(false));
+    world.send(prompt("go"));
+    let turn = world.spawn();
+    assert_eq!(
+        world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        Some(TurnOutcome::Completed)
+    );
+
+    let lines = world.turn_lines();
+    assert_eq!(
+        kinds(&lines),
+        two_steps_with(
+            &[EventKind::PermissionResolved, EventKind::ToolCallCompleted],
+            &[]
+        )
+    );
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
 }
 
 #[test]

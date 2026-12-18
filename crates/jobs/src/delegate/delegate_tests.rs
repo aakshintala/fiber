@@ -212,6 +212,57 @@ fn spawn_inherits_a_disabled_reviewer_setting() {
 }
 
 #[test]
+fn spawn_explicitly_disables_the_child_reviewer() {
+    let rig = rig();
+    let spawned = tool(&rig);
+    let mut args = arguments("fiber:fake/m");
+    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    let schema = spawned.definition().input_schema;
+    assert_eq!(schema["properties"]["reviewer_enabled"]["type"], "boolean");
+    let output = spawned.run(&args, &fakes::CancelToken::new(), &Recorder::default());
+    // Guard first: the child is already running, so arm its watchdog
+    // before any assertion that could fail and strand it.
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE)
+        .recv(&rig.launched)
+        .expect("the launcher ran");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
+fn spawn_explicitly_enables_the_child_reviewer() {
+    let rig = rig();
+    let mut spawned = tool(&rig);
+    spawned.wiring.reviewer_enabled = false;
+    let mut args = arguments("fiber:fake/m");
+    args.insert("reviewer_enabled".into(), serde_json::json!(true));
+    let output = spawned.run(&args, &fakes::CancelToken::new(), &Recorder::default());
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE)
+        .recv(&rig.launched)
+        .expect("the launcher ran");
+    assert!(launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
+fn an_auto_parent_requires_person_approval_only_for_an_explicit_yolo_spawn() {
+    let rig = rig();
+    let mut spawned = tool(&rig);
+    let mut args = arguments("fiber:fake/m");
+    assert!(!spawned.requires_person_approval(&args));
+    args.insert("reviewer_enabled".into(), serde_json::json!(true));
+    assert!(!spawned.requires_person_approval(&args));
+    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    assert!(spawned.requires_person_approval(&args));
+    spawned.wiring.reviewer_enabled = false;
+    assert!(!spawned.requires_person_approval(&args));
+}
+
+#[test]
 fn extension_isolation_and_workspace_use_the_shared_creation_path() {
     let rig = rig();
     let mut spawned = tool(&rig);

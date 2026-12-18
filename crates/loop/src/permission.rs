@@ -39,6 +39,8 @@ pub(crate) enum Verdict {
     },
     /// A standing ask matched: ask a person, naming the rule that asked.
     Ask(StandingRule),
+    /// A person must approve this call, regardless of the reviewer setting.
+    PersonApproval,
     /// Allowed. `None` is a fast path, which writes no `permission_resolved`;
     /// `Some` says what the decision line reports.
     Allow(Option<DecidedBy>),
@@ -68,10 +70,48 @@ pub(crate) fn judge(
     credentials: &Path,
     files: &[PathBuf],
 ) -> Verdict {
+    judge_with_person_approval(
+        tool,
+        effects,
+        false,
+        rules,
+        grants,
+        known,
+        workspace,
+        added,
+        home,
+        credentials,
+        files,
+    )
+}
+
+/// Judges a call as [`judge`] does, with an additional mandatory person
+/// approval declared by its tool. Denies still take precedence; the approval
+/// outranks standing asks, fast paths, grants, allows and reviewer fallback.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call inputs and direct person-approval declaration are one judgment"
+)]
+pub(crate) fn judge_with_person_approval(
+    tool: &str,
+    effects: &Effects,
+    person_approval: bool,
+    rules: &Result<StandingRules, RulesError>,
+    grants: &[Grant],
+    known: &crate::known_hosts::KnownHosts,
+    workspace: &Path,
+    added: &[PathBuf],
+    home: &Path,
+    credentials: &Path,
+    files: &[PathBuf],
+) -> Verdict {
     let rules = match deny_steps(tool, effects, rules, workspace, credentials, files) {
         Ok(rules) => rules,
         Err(denied) => return denied,
     };
+    if person_approval {
+        return Verdict::PersonApproval;
+    }
     let subject = effects.subject.as_deref();
     if let Some(rule) = find(rules, tool, subject, RuleDecision::Ask) {
         return Verdict::Ask(rule);

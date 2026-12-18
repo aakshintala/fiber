@@ -1316,6 +1316,9 @@ fn fold_index(dir: &Path, chain: &[contract::Envelope]) -> Result<FoldIndex, Str
                     AskStep::StandingAsk { .. } => {
                         index.nonreview.insert(action.0);
                     }
+                    AskStep::Approval => {
+                        index.nonreview.insert(action.0);
+                    }
                 }
             }
             Event::PermissionResolved(resolved) => {

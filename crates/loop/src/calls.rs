@@ -661,14 +661,15 @@ impl Loop {
         let _permission = self
             .diag
             .timed_tool(contract::diag::Op::ToolPermission, &call.name);
-        let judged = self.judge_call(&call.name, &prepared.effects);
+        let judged = self.judge_prepared_call(&call.name, &prepared);
         let decided = match judged {
             // Step 7 is the reviewer: the call is judged by a separate
             // model (`docs/permissions.md`, "The reviewer").
             Verdict::Review => self.review(call, id, turn, prepared),
-            judged @ (Verdict::Deny { .. } | Verdict::Ask(_) | Verdict::Allow(_)) => {
-                self.decide_judged(judged, &call.name, prepared, id, turn)
-            }
+            judged @ (Verdict::Deny { .. }
+            | Verdict::Ask(_)
+            | Verdict::PersonApproval
+            | Verdict::Allow(_)) => self.decide_judged(judged, &call.name, prepared, id, turn),
         };
         decided.map(|decision| (decision, state))
     }
@@ -680,15 +681,35 @@ impl Loop {
     /// share it. Each caller holds its own permission guard across the call,
     /// so the timing spans the same work as before.
     fn judge_call(&self, tool: &str, effects: &Effects) -> Verdict {
+        self.judge_call_with_person_approval(tool, effects, false)
+    }
+
+    /// Judges a prepared call with the person-approval declaration of the
+    /// exact tool arguments that passed hooks.
+    fn judge_prepared_call(&self, tool: &str, prepared: &Prepared) -> Verdict {
+        self.judge_call_with_person_approval(
+            tool,
+            &prepared.effects,
+            prepared.tool.requires_person_approval(&prepared.arguments),
+        )
+    }
+
+    fn judge_call_with_person_approval(
+        &self,
+        tool: &str,
+        effects: &Effects,
+        person_approval: bool,
+    ) -> Verdict {
         // The rules are read once for every call, including ones that later
         // fast-path, so a revoked rule applies to the next call judged
         // (`docs/tui.md`, "Swapped views"). `judge` runs the credential deny before
         // it looks at them, so an unreadable rules file never stops that
         // deny.
         let rules = self.rules.read();
-        let verdict = super::permission::judge(
+        let verdict = super::permission::judge_with_person_approval(
             tool,
             effects,
+            person_approval,
             &rules,
             &self.grants,
             &self.known_hosts,
@@ -748,6 +769,20 @@ impl Loop {
                 // The close already denied the request by `cancel`: the call
                 // completes as one no person can answer (`docs/events.md`,
                 // `permission_resolved`).
+                Asked::Closed => Ok(Err(no_person())),
+            },
+            Verdict::PersonApproval => match self.ask(
+                id,
+                turn,
+                tool,
+                &prepared.effects,
+                AskStep::Approval,
+                prepared.rewrite(),
+            )? {
+                Asked::Allow => Ok(Ok(prepared)),
+                Asked::Deny(completed) | Asked::Gone(completed) => Ok(Err(completed)),
+                Asked::Cancelled => Ok(Err(self.cancelled_before_ran())),
+                Asked::Idle => Ok(Err(self.cancelled_before_ran())),
                 Asked::Closed => Ok(Err(no_person())),
             },
             Verdict::Allow(decided) => {
@@ -1015,7 +1050,7 @@ impl Loop {
         let _permission = self
             .diag
             .timed_tool(contract::diag::Op::ToolPermission, &call.name);
-        let verdict = self.judge_call(&call.name, &prepared.effects);
+        let verdict = self.judge_prepared_call(&call.name, &prepared);
         match verdict {
             // Step 7 is the reviewer: the call is judged by a separate
             // model (`docs/permissions.md`, "The reviewer").
@@ -1029,7 +1064,10 @@ impl Loop {
                 prepared: Some(prepared),
                 state,
             }),
-            key @ (Verdict::Deny { .. } | Verdict::Ask(_) | Verdict::Allow(_)) => {
+            key @ (Verdict::Deny { .. }
+            | Verdict::Ask(_)
+            | Verdict::PersonApproval
+            | Verdict::Allow(_)) => {
                 let stored = prepared.clone();
                 let decision = self.decide_judged(key.clone(), &call.name, prepared, id, turn)?;
                 // Classification is serial per call, so everything buffered
@@ -1400,7 +1438,10 @@ impl Loop {
                     Verdict::Review => {
                         Ok((self.review(&entry.call, &entry.id, turn, prepared)?, cut))
                     }
-                    key @ (Verdict::Deny { .. } | Verdict::Ask(_) | Verdict::Allow(_)) => Ok((
+                    key @ (Verdict::Deny { .. }
+                    | Verdict::Ask(_)
+                    | Verdict::PersonApproval
+                    | Verdict::Allow(_)) => Ok((
                         self.decide_judged(key, &entry.tool, prepared, &entry.id, turn)?,
                         cut,
                     )),
@@ -1423,7 +1464,7 @@ impl Loop {
             let Some(prepared) = entry.prepared.as_ref() else {
                 continue;
             };
-            let fresh = self.judge_call(&entry.tool, &prepared.effects);
+            let fresh = self.judge_prepared_call(&entry.tool, prepared);
             if fresh == *stored {
                 continue;
             }
