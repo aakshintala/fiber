@@ -66,8 +66,8 @@ its own. From the top:
    ("The session list")
 3. the input box, at the bottom where a session's input box sits, so widening
    from a session never moves it. Its bottom row carries the workspace chip,
-   the new worktree switch, the model and thinking chips and "Enter starts a
-   session".
+   the new worktree switch, the model and thinking chips, the reviewer chip,
+   and "Enter starts a session".
 
 Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
@@ -146,6 +146,10 @@ delegate's worktree follows (`docs/invocation.md`, "Isolation"). Outside a git
 repository the switch is not shown.
 
 **The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
+
+**The reviewer chip** follows the thinking chip. It reads `[reviewer: auto]` or
+`[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
+press Enter while it is focused, to toggle the mode for the next session.
 
 **The keyboard reaches every part of home.** Focus runs top to bottom: the
 session list, the entry bar, the chip row. Widening from a session focuses

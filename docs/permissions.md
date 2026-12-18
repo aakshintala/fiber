@@ -904,12 +904,14 @@ is the case it exists for. When `reviewer.enabled` is false, calls that reach
 step 7 are allowed; the earlier credential deny, standing deny and standing
 ask still apply.
 
-The tool can also require a person to approve a specific call. Fiber writes the
-existing person-ask request and waits for a person, even when no client is
-currently attached. The reviewer cannot answer it, and neither a session grant
-nor a standing allow can settle it. A person's refusal fails the call. If the
-session exits while the request is pending, Fiber raises it again when the
-session resumes.
+The tool can also require a person to approve a specific call. In an answerable
+session, Fiber writes the existing person-ask request and waits. If no client is
+attached, the request stays pending; Fiber does not approve it automatically.
+The reviewer cannot answer it, and neither a session grant nor a standing allow
+can settle it. A person's refusal fails the call. If the session exits while
+the request is pending, Fiber raises it again when the session resumes. An
+unanswerable session writes the existing denial instead, without a
+`permission_requested` event.
 
 A client of the hub that wants to answer can. `docs/architecture.md` settles
 that "the terminal is a watcher and a driver, never a participant" — a
@@ -918,8 +920,8 @@ identically, so a client answers exactly as the terminal does and needs no
 private channel. A supervisor is the exception: its session raises no request
 for it to answer ("Supervised sessions").
 
-With no answer possible, escalation is a block and the run continues under
-the rule above until it exhausts the block budget. The turn then completes
+A reviewer escalation with no answer possible is a block, and the run continues
+under the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
 permissions it was not given. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
@@ -942,8 +944,8 @@ exits on the pending escalation and raises it again when resumed
   parent's enabled reviewer judges these calls.
 - Each delegate has its own reviewer setting. An ordinary reviewer escalation
   is a block because a person cannot answer it through the reviewer. A
-  tool-mandated person approval waits for a person; neither the delegate's
-  reviewer nor its parent can answer it.
+  tool-mandated person approval in a delegate uses the existing unanswerable
+  denial. Neither the delegate's reviewer nor its parent can answer it.
 
 ## Supervised sessions
 

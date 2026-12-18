@@ -201,14 +201,15 @@ final message, any questions, usage totals and worktree state. Their keys are
   `delegate_message` declare `executes` and `always_reviewed`
   (`docs/tools.md`, "What a tool declares"). With the parent reviewer enabled,
   its reviewer normally judges those calls. When an enabled parent explicitly
-  requests `reviewer: "yolo"`, Fiber asks the person to approve that call
-  instead. The reviewer cannot answer, and the person cannot save the approval
-  as a session grant or a standing rule. Credential and standing denies still
-  apply first.
+  requests `reviewer: "yolo"`, Fiber asks the person to approve if the parent
+  session can be answered. An unanswerable parent gets the existing denial
+  instead. The reviewer cannot answer the approval, and the person cannot save
+  it as a session grant or a standing rule. Credential and standing denies
+  still apply first.
 - A delegate with reviewer enabled has its own reviewer. An ordinary reviewer
   escalation is a block because no person can answer it through the reviewer.
-  A tool-mandated person approval waits for a person to answer; neither the
-  delegate's reviewer nor its parent can answer it.
+  A tool-mandated person approval in a delegate uses the existing unanswerable
+  denial; neither the delegate's reviewer nor its parent can answer it.
 - A delegate with reviewer disabled allows calls that reach reviewer fallback
   after the earlier permission checks. Mandatory person approval still applies.
 
@@ -226,10 +227,9 @@ final message, any questions, usage totals and worktree state. Their keys are
 ## Lifetime
 
 - A delegate survives cancellation of its parent's turn, as every job does.
-  It does not wait on a reviewer escalation: the block ends its turn. A
-  tool-mandated person approval uses the existing person-ask wait; if the
-  session exits while it is pending, the request is raised again when the
-  session resumes. An `ask_user` question still ends its turn ("Results").
+  A reviewer escalation blocks the call and ends its turn. A tool-mandated
+  person approval in a delegate gets the existing unanswerable denial instead.
+  An `ask_user` question still ends its turn ("Results").
 - A delegate exits as soon as its run finishes: its final answer is
   written and its own jobs are done. It does not wait for `session.idle_exit_ms`
   (`docs/invocation.md`, "Lifecycle").
