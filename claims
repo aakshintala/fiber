@@ -78,5 +78,3 @@ docs/user/headless.md	fiber-6295	plan	2026-12-17T20:57:35Z	roundhouse-1:/srv/lan
 docs/releasing.md	fiber-6295	plan	2026-12-17T20:57:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6295-session-yolo	
 docs/configuration.md	fiber-6295	plan	2026-12-17T20:57:35Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6295-session-yolo	
 crates/loop/src/	fiber-6295	grant	2026-12-17T22:04:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6295-session-yolo	
-crates/main/tests/delegation/delegates.rs:7512-7513	fiber-6298	plan	2026-12-18T02:21:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6298-delegate-resume-flake	
-crates/main/tests/delegation/delegates.rs:7517-7517	fiber-6298	plan	2026-12-18T02:21:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6298-delegate-resume-flake	
