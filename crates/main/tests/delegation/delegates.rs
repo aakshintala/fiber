@@ -7510,11 +7510,15 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         ended += usize::from(line["kind"] == "turn_completed");
         ended == 2
     });
+    assert!(
+        child.await_requests(1, setup.deadline.start_wait()),
+        "the first run's model call"
+    );
     // The parent keeps its resolved setting when the home config changes.
     set_reviewer_enabled(&setup, true);
     child.release_one();
     assert!(
-        child.await_requests(2, setup.deadline),
+        child.await_requests(2, setup.deadline.start_wait()),
         "the resumed run's model call"
     );
     let mut re_ended = 0;
