@@ -1260,7 +1260,7 @@ fn host_drive_cannot_answer_a_direct_delegate_approval() {
                 "description": "scan",
                 "prompt": "say hello",
                 "model": "fake/m",
-                "reviewer_enabled": false
+                "reviewer": "yolo"
             }),
         )]),
         hello(),
