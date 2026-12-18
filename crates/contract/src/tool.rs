@@ -132,9 +132,9 @@ pub trait Tool: Send + Sync {
     fn effects(&self, arguments: &Map<String, Value>) -> Result<Effects, EffectsError>;
 
     /// A person must approve this call. No automatic answer applies: not the
-    /// fast path, a session grant, an allow rule, or the reviewer. The
-    /// declaration can only make this call stricter: it cannot grant
-    /// permission, bypass a check, or change another call. The arguments have
+    /// fast path, a session grant, an allow rule, or the reviewer.
+    /// The declaration can only make this call stricter: it cannot grant permission, bypass a check, or change another call.
+    /// The arguments have
     /// passed the schema and hooks, so the decision names the exact call that
     /// will run. The default declares no such boundary.
     fn requires_person_approval(&self, _arguments: &Map<String, Value>) -> bool {
