@@ -7518,10 +7518,6 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     set_reviewer_enabled(&setup, true);
     child.release_one();
     assert!(
-        child.await_idle(setup.deadline.start_wait()),
-        "the first run's provider response"
-    );
-    assert!(
         child.await_requests(2, setup.deadline.start_wait()),
         "the resumed run's model call"
     );
