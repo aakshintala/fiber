@@ -4219,11 +4219,15 @@ fn chip_rows() -> Value {
         {"key": "model", "shown": "value", "value": "\"hub/m\"",
          "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
-        {"key": "models.hub/m.thinking", "shown": "value", "value": "\"high\"",         "layer": "global", "file": "/hub/config.json", "scope": "global_only",
+        {"key": "models.hub/m.thinking", "shown": "value", "value": "\"high\"",
+         "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
         {"key": "scoped_models", "shown": "value", "value": "[\"hub/m\"]",
          "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+        {"key": "reviewer.enabled", "shown": "value", "value": "true",
+         "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
     ]})
 }
 
@@ -4290,8 +4294,8 @@ fn quiet(watcher: &UnixStream) {
     assert!(idle, "the app wrote a line it owes nothing");
 }
 
-/// A `settings` answer naming only the scoped list: the chip has no
-/// model, so an owed start pick opens.
+/// A `settings` answer with no model and a reviewer default, so an
+/// owed start pick opens with its reviewer mode set from the hub.
 fn chip_settings_scoped(scoped: &str) -> (String, Value, Result<Value, Rejection>) {
     (
         "configure".to_owned(),
@@ -4300,6 +4304,9 @@ fn chip_settings_scoped(scoped: &str) -> (String, Value, Result<Value, Rejection
             {"key": "scoped_models", "shown": "value", "value": scoped,
              "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+            {"key": "reviewer.enabled", "shown": "value", "value": "true",
+             "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
         ]})),
     )
 }
@@ -4313,8 +4320,8 @@ fn chip_rejection(code: &str, message: &str) -> (String, Value, Result<Value, Re
     )
 }
 
-/// A `settings` answer at `workspace` naming only the scoped list:
-/// the chip has no model, so an owed start pick opens.
+/// A `settings` answer at `workspace` with no model and a reviewer
+/// default, so an owed start pick opens with its reviewer mode set by the hub.
 fn chip_settings_scoped_at(
     workspace: &str,
     scoped: &str,
@@ -4326,6 +4333,9 @@ fn chip_settings_scoped_at(
             {"key": "scoped_models", "shown": "value", "value": scoped,
              "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+            {"key": "reviewer.enabled", "shown": "value", "value": "true",
+             "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
         ]})),
     )
 }

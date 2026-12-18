@@ -40,14 +40,17 @@ pub(crate) use login::RemoteLogin;
 pub(crate) use router::{AskError, Caller, Cancel, Pending, Router};
 
 /// The home chips' configuration: the hub model and thinking level on
-/// screen, and the scoped models the checklist marks. Each is absent
-/// when the hub leaves it unset, redacts it, or writes what is not
-/// JSON: the fold keeps the chip's text for those.
+/// screen, the scoped models the checklist marks, and the hub's effective
+/// reviewer mode. Model and thinking are absent when the hub leaves them
+/// unset, redacts them, or writes what is not JSON; reviewer mode is required
+/// because the terminal must not use its client-side setting for a remote
+/// home.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Chip {
     pub(crate) model: Option<String>,
     pub(crate) thinking: Option<String>,
     pub(crate) scoped: Vec<String>,
+    pub(crate) reviewer_enabled: bool,
 }
 
 /// The hub's configuration, with client-owned terminal settings kept local.
@@ -184,6 +187,9 @@ impl Remote {
             text(&crate::app::model_picker::canonical_thinking_key(model))
                 .and_then(|text| serde_json::from_str::<String>(&text).ok())
         });
+        let reviewer_enabled = text("reviewer.enabled")
+            .and_then(|text| serde_json::from_str::<bool>(&text).ok())
+            .ok_or_else(|| decode::io_error("settings"))?;
         let scoped: Vec<String> = text("scoped_models")
             .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
             .unwrap_or_default();
@@ -191,6 +197,7 @@ impl Remote {
             model,
             thinking,
             scoped,
+            reviewer_enabled,
         })
     }
     /// Reads the hub's catalogue at `refresh` for the workspace in use,
