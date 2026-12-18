@@ -131,8 +131,8 @@ pub trait Tool: Send + Sync {
     /// `tool_error`, and it never runs.
     fn effects(&self, arguments: &Map<String, Value>) -> Result<Effects, EffectsError>;
 
-    /// Whether this call must be approved by a person before it runs,
-    /// regardless of reviewer mode or automatic permission rules. The
+    /// A person must approve this call. No automatic answer applies: not the
+    /// fast path, a session grant, an allow rule, or the reviewer. The
     /// declaration can only make this call stricter: it cannot grant
     /// permission, bypass a check, or change another call. The arguments have
     /// passed the schema and hooks, so the decision names the exact call that

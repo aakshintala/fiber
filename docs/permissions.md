@@ -87,7 +87,8 @@ terminal sends the selected value explicitly in `start.overrides`.
 The session log records its starting mode. A resume restores that mode, even
 when the current configuration or resume flags say something else. A delegate
 inherits its parent's mode unless `delegate_spawn` or `delegate_fork` supplies
-a `reviewer_enabled` value (`true` for auto, `false` for yolo).
+an optional `reviewer` value: `"auto"` enables the reviewer, and `"yolo"`
+disables it. Omission inherits the parent's mode.
 
 Yolo disables only reviewer fallback. Credential denies, standing denies,
 standing asks and a tool's mandatory person approval remain in force. A tool
@@ -903,11 +904,12 @@ is the case it exists for. When `reviewer.enabled` is false, calls that reach
 step 7 are allowed; the earlier credential deny, standing deny and standing
 ask still apply.
 
-The tool can also require a person to approve a specific call. When no
-person can answer, Fiber refuses that call immediately and writes no
-`permission_requested`. An answerable session uses the existing person-ask
-request and wait path; if the session exits while the request is pending, it
-raises the request again when resumed.
+The tool can also require a person to approve a specific call. Fiber writes the
+existing person-ask request and waits for a person, even when no client is
+currently attached. The reviewer cannot answer it, and neither a session grant
+nor a standing allow can settle it. A person's refusal fails the call. If the
+session exits while the request is pending, Fiber raises it again when the
+session resumes.
 
 A client of the hub that wants to answer can. `docs/architecture.md` settles
 that "the terminal is a watcher and a driver, never a participant" — a
@@ -930,7 +932,8 @@ exits on the pending escalation and raises it again when resumed
 ## Delegates
 
 - A delegate uses its parent's reviewer mode unless its spawn or fork call
-  sets `reviewer_enabled` explicitly (`docs/delegates.md`, "Permissions").
+  sets the optional `reviewer` value (`"auto"` or `"yolo"`)
+  (`docs/delegates.md`, "Permissions").
 - `delegate_spawn`, `delegate_fork` and `delegate_message` declare `executes`
   and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so no fast
   path, session grant or standing allow skips the parent permission check. If
@@ -938,9 +941,9 @@ exits on the pending escalation and raises it again when resumed
   person approval takes precedence over reviewer fallback. Otherwise the
   parent's enabled reviewer judges these calls.
 - Each delegate has its own reviewer setting. An ordinary reviewer escalation
-  is a block because no person can answer in a delegate. A tool-mandated
-  person approval is refused immediately; neither the delegate's reviewer nor
-  its parent can answer it.
+  is a block because a person cannot answer it through the reviewer. A
+  tool-mandated person approval waits for a person; neither the delegate's
+  reviewer nor its parent can answer it.
 
 ## Supervised sessions
 

@@ -216,9 +216,12 @@ fn spawn_explicitly_disables_the_child_reviewer() {
     let rig = rig();
     let spawned = tool(&rig);
     let mut args = arguments("fiber:fake/m");
-    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
     let schema = spawned.definition().input_schema;
-    assert_eq!(schema["properties"]["reviewer_enabled"]["type"], "boolean");
+    assert_eq!(
+        schema["properties"]["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
+    );
     let output = spawned.run(&args, &fakes::CancelToken::new(), &Recorder::default());
     // Guard first: the child is already running, so arm its watchdog
     // before any assertion that could fail and strand it.
@@ -237,7 +240,7 @@ fn spawn_explicitly_enables_the_child_reviewer() {
     let mut spawned = tool(&rig);
     spawned.wiring.reviewer_enabled = false;
     let mut args = arguments("fiber:fake/m");
-    args.insert("reviewer_enabled".into(), serde_json::json!(true));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
     let output = spawned.run(&args, &fakes::CancelToken::new(), &Recorder::default());
     let _watchdog = child_group(&rig);
     assert!(output.error.is_none());
@@ -254,11 +257,13 @@ fn an_auto_parent_requires_person_approval_only_for_an_explicit_yolo_spawn() {
     let mut spawned = tool(&rig);
     let mut args = arguments("fiber:fake/m");
     assert!(!spawned.requires_person_approval(&args));
-    args.insert("reviewer_enabled".into(), serde_json::json!(true));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
     assert!(!spawned.requires_person_approval(&args));
-    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
     assert!(spawned.requires_person_approval(&args));
     spawned.wiring.reviewer_enabled = false;
+    assert!(!spawned.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
     assert!(!spawned.requires_person_approval(&args));
 }
 
@@ -606,6 +611,16 @@ fn the_schema_leaves_model_optional_and_untyped() {
     assert_eq!(
         definition.input_schema["properties"]["prompt"]["type"],
         serde_json::json!("string")
+    );
+    assert_eq!(
+        definition.input_schema["properties"]["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
+    );
+    assert!(
+        definition.input_schema["properties"]["reviewer"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("yolo from an auto session asks the person")
     );
     let encoded = serde_json::to_value(&definition).unwrap().to_string();
     assert!(!encoded.contains("deep"), "{encoded}");

@@ -350,9 +350,12 @@ fn a_fork_can_explicitly_disable_its_reviewer() {
     let rig = rig();
     let forked = tool(&rig);
     let mut args = arguments();
-    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
     let schema = forked.definition().input_schema;
-    assert_eq!(schema["properties"]["reviewer_enabled"]["type"], "boolean");
+    assert_eq!(
+        schema["properties"]["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
+    );
     let output = forked.run(&args, &fakes::CancelToken::new(), &Recorder::default());
     let _watchdog = child_group(&rig);
     assert!(output.error.is_none());
@@ -367,7 +370,7 @@ fn a_fork_can_explicitly_enable_its_reviewer() {
     let mut forked = tool(&rig);
     forked.wiring.reviewer_enabled = false;
     let mut args = arguments();
-    args.insert("reviewer_enabled".into(), serde_json::json!(true));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
     let output = forked.run(&args, &fakes::CancelToken::new(), &Recorder::default());
     let _watchdog = child_group(&rig);
     assert!(output.error.is_none());
@@ -382,8 +385,15 @@ fn an_auto_parent_requires_person_approval_only_for_an_explicit_yolo_fork() {
     let forked = tool(&rig);
     let mut args = arguments();
     assert!(!forked.requires_person_approval(&args));
-    args.insert("reviewer_enabled".into(), serde_json::json!(false));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
+    assert!(!forked.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
     assert!(forked.requires_person_approval(&args));
+    let mut yolo_parent = tool(&rig);
+    yolo_parent.wiring.reviewer_enabled = false;
+    assert!(!yolo_parent.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
+    assert!(!yolo_parent.requires_person_approval(&args));
 }
 
 #[test]
@@ -542,7 +552,7 @@ fn the_schema_names_description_prompt_isolation_timeout_and_reviewer_mode() {
             "description",
             "isolation",
             "prompt",
-            "reviewer_enabled",
+            "reviewer",
             "timeout_ms"
         ]
     );
@@ -557,10 +567,20 @@ fn the_schema_names_description_prompt_isolation_timeout_and_reviewer_mode() {
         })
     );
     assert_eq!(
-        properties["timeout_ms"]["description"],
-        "Stops the job after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline: delegate work often runs past an hour. Use `jobs` to check or stop it."
+        properties["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
     );
-    assert!(definition.description.ends_with("there is no default."));
+    assert!(
+        properties["reviewer"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Choosing yolo from an auto session asks the person")
+    );
+    assert!(
+        definition
+            .description
+            .contains("choosing `yolo` from an auto session asks the person to approve")
+    );
     assert_eq!(definition.input_schema["additionalProperties"], false);
     assert!(!properties.contains_key("model"), "a fork takes no model");
     // The optional `timeout_ms` keeps the schema out of the strict

@@ -292,7 +292,7 @@ impl Tool for DelegateSpawn {
                  role name or a full `fiber:` model reference, checked when the \
                  call is made. A bare `provider/model` resolves to \
                  `fiber:provider/model`. List the valid roles and references with \
-                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default."
+                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default. Optional `reviewer` selects `auto` or `yolo`; omission inherits the parent's mode, and choosing `yolo` from an auto session asks the person to approve."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -315,9 +315,10 @@ impl Tool for DelegateSpawn {
                     "model": {
                         "description": "The delegate's model: a configured role name or a full `fiber:` reference, checked when the call is made. Required."
                     },
-                    "reviewer_enabled": {
-                        "type": "boolean",
-                        "description": "Whether the delegate runs with its reviewer enabled. Defaults to the parent's setting."
+                    "reviewer": {
+                        "type": "string",
+                        "enum": ["auto", "yolo"],
+                        "description": "The delegate's reviewer mode. Defaults to the parent's mode. Choosing yolo from an auto session asks the person to approve."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -843,12 +844,16 @@ impl DelegateFork {
     reason = "every jobs boundary returns the crate's error enum by value"
 )]
 fn reviewer_override(arguments: &Map<String, Value>) -> Option<bool> {
-    arguments.get("reviewer_enabled").and_then(Value::as_bool)
+    match arguments.get("reviewer").and_then(Value::as_str) {
+        Some("auto") => Some(true),
+        Some("yolo") => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether the parent must approve choosing yolo for a child.
 fn requires_person_approval(parent_enabled: bool, arguments: &Map<String, Value>) -> bool {
-    parent_enabled && reviewer_override(arguments) == Some(false)
+    parent_enabled && arguments.get("reviewer").and_then(Value::as_str) == Some("yolo")
 }
 
 #[allow(

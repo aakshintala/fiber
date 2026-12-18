@@ -386,8 +386,7 @@ impl Tool for Settles {
     }
 }
 
-/// A tool whose call requires direct person approval, regardless of the
-/// session's reviewer setting.
+/// A tool whose call requires direct person approval.
 struct PersonApproval {
     runs: AtomicUsize,
 }
@@ -2182,7 +2181,54 @@ fn direct_person_approval_uses_the_person_ask_when_the_reviewer_is_enabled() {
 }
 
 #[test]
-fn mandatory_person_approval_is_refused_when_no_person_can_answer() {
+fn direct_person_approval_refusal_fails_the_call_without_running_it() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![calls("person_approval"), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    let inbox = world.inbox.clone();
+    let refused = on_request(&world.log, move |request_id| {
+        inbox
+            .send(Delivery::Reply(
+                Reply {
+                    request_id,
+                    answer: ReplyAnswer::Approval {
+                        decision: Decision::Deny,
+                        feedback: None,
+                        remember: None,
+                    },
+                },
+                ignore(),
+            ))
+            .unwrap();
+    });
+
+    world.send(prompt("go"));
+    assert_eq!(world.turn(), Some(TurnOutcome::Completed));
+    refused.join().unwrap();
+
+    let lines = world.turn_lines();
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
+    let completed = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::ToolCallCompleted)
+        .unwrap();
+    assert_eq!(completed.payload["status"], "denied");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn mandatory_person_approval_waits_when_no_person_is_attached() {
     let tool = Arc::new(PersonApproval {
         runs: AtomicUsize::new(0),
     });
@@ -2192,21 +2238,30 @@ fn mandatory_person_approval_is_refused_when_no_person_can_answer() {
         |_| vec![tool.clone()],
     );
     world.looped = Some(world.looped.take().unwrap().answerable(false));
+    let (request_tx, request_rx) = mpsc::channel();
+    let watcher = on_request(&world.log, move |request_id| {
+        request_tx.send(request_id).unwrap();
+    });
     world.send(prompt("go"));
     let turn = world.spawn();
+    let _request_id = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&request_rx)
+        .expect("the mandatory approval stays pending for a person");
+    watcher.join().unwrap();
+
+    let pending = world.turn_lines();
+    assert!(kinds(&pending).contains(&EventKind::PermissionRequested));
+    assert!(!kinds(&pending).contains(&EventKind::PermissionResolved));
+    assert!(!kinds(&pending).contains(&EventKind::ToolCallStarted));
+    assert!(!kinds(&pending).contains(&EventKind::ToolCallCompleted));
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+
+    world.send(Delivery::Close(ignore()));
     assert_eq!(
         world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
         Some(TurnOutcome::Completed)
     );
-
     let lines = world.turn_lines();
-    assert_eq!(
-        kinds(&lines),
-        two_steps_with(
-            &[EventKind::PermissionResolved, EventKind::ToolCallCompleted],
-            &[]
-        )
-    );
     let resolved = lines
         .iter()
         .find(|line| line.kind() == EventKind::PermissionResolved)

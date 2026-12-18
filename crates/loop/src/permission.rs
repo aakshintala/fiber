@@ -39,7 +39,7 @@ pub(crate) enum Verdict {
     },
     /// A standing ask matched: ask a person, naming the rule that asked.
     Ask(StandingRule),
-    /// A person must approve this call, regardless of the reviewer setting.
+    /// A person must approve this call.
     PersonApproval,
     /// Allowed. `None` is a fast path, which writes no `permission_resolved`;
     /// `Some` says what the decision line reports.

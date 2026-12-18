@@ -684,14 +684,15 @@ impl Loop {
         self.judge_call_with_person_approval(tool, effects, false)
     }
 
-    /// Judges a prepared call with the person-approval declaration of the
-    /// exact tool arguments that passed hooks.
+    /// Judges the prepared call with its exact tool declaration. The ordinary
+    /// path keeps the existing permission judge; only a mandatory person ask
+    /// uses the stricter evaluator.
     fn judge_prepared_call(&self, tool: &str, prepared: &Prepared) -> Verdict {
-        self.judge_call_with_person_approval(
-            tool,
-            &prepared.effects,
-            prepared.tool.requires_person_approval(&prepared.arguments),
-        )
+        if prepared.tool.requires_person_approval(&prepared.arguments) {
+            self.judge_call_with_person_approval(tool, &prepared.effects, true)
+        } else {
+            self.judge_call(tool, &prepared.effects)
+        }
     }
 
     fn judge_call_with_person_approval(
@@ -706,19 +707,34 @@ impl Loop {
         // it looks at them, so an unreadable rules file never stops that
         // deny.
         let rules = self.rules.read();
-        let verdict = super::permission::judge_with_person_approval(
-            tool,
-            effects,
-            person_approval,
-            &rules,
-            &self.grants,
-            &self.known_hosts,
-            &self.workspace,
-            self.changes.added(),
-            &self.prompt.home,
-            &self.credentials,
-            &self.credential_files,
-        );
+        let verdict = if person_approval {
+            super::permission::judge_with_person_approval(
+                tool,
+                effects,
+                true,
+                &rules,
+                &self.grants,
+                &self.known_hosts,
+                &self.workspace,
+                self.changes.added(),
+                &self.prompt.home,
+                &self.credentials,
+                &self.credential_files,
+            )
+        } else {
+            super::permission::judge(
+                tool,
+                effects,
+                &rules,
+                &self.grants,
+                &self.known_hosts,
+                &self.workspace,
+                self.changes.added(),
+                &self.prompt.home,
+                &self.credentials,
+                &self.credential_files,
+            )
+        };
         if self.reviewer_enabled {
             verdict
         } else {
@@ -1513,9 +1529,10 @@ impl Loop {
         step: AskStep,
         rewrite: (Option<Map<String, Value>>, Option<Vec<String>>),
     ) -> Result<Asked, Error> {
-        if !self.answerable {
-            // Step 7 checks `answerable` before asking; only a standing
-            // ask reaches this denial.
+        if !self.answerable && !matches!(&step, AskStep::Approval) {
+            // Ordinary headless asks cannot be answered. A mandatory person
+            // approval stays on the existing wait path so a person can answer
+            // it when the session is attached or resumed.
             return Ok(Asked::Gone(self.unanswerable(id, turn)?));
         }
         let (arguments, changed_by) = rewrite;

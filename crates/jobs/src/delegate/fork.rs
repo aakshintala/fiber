@@ -23,7 +23,7 @@ impl Tool for DelegateFork {
                  log path; wait for it with `jobs wait`. The point is read \
                  from the calling action when the call is made. Optional \
                  `timeout_ms` stops the fork at its deadline, failed with code \
-                 `timeout`; there is no default."
+                 `timeout`; there is no default. Optional `reviewer` selects `auto` or `yolo`; omission inherits the parent's mode, and choosing `yolo` from an auto session asks the person to approve."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -42,9 +42,10 @@ impl Tool for DelegateFork {
                         "minimum": 1,
                         "description": TIMEOUT_MS_DESCRIPTION
                     },
-                    "reviewer_enabled": {
-                        "type": "boolean",
-                        "description": "Whether the fork runs with its reviewer enabled. Defaults to the parent's setting."
+                    "reviewer": {
+                        "type": "string",
+                        "enum": ["auto", "yolo"],
+                        "description": "The fork's reviewer mode. Defaults to the parent's mode. Choosing yolo from an auto session asks the person to approve."
                     }
                 },
                 "required": ["description", "prompt"],

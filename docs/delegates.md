@@ -33,8 +33,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms`, `reviewer_enabled` (optional boolean) | Starts a delegate. Returns a receipt with the delegate id and the output path. |
-| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms`, `reviewer_enabled` (optional boolean) | Starts a delegate from the parent's conversation. No model or thinking level: see "Forks". |
+| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate. Returns a receipt with the delegate id and the output path. |
+| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate from the parent's conversation. No model or thinking level: see "Forks". |
 | `delegate_message` | `id`, `message` | Steers a running delegate, or resumes a finished one. |
 | `delegate_models` | `filter` (optional) | Returns the session's own model first, then the configured roles, what each maps to now, the references available grouped by provider with counts, and the quota of each provider credential label (`docs/tools.md`, "Provider quota"). `filter` keeps only references containing it. |
 | `jobs` | as `docs/tools.md` | Lists, waits for and stops delegates. |
@@ -193,21 +193,22 @@ final message, any questions, usage totals and worktree state. Their keys are
 ## Permissions
 
 - A delegate inherits its parent's reviewer mode by default. `delegate_spawn`
-  and `delegate_fork` accept `reviewer_enabled`: `true` selects auto and
-  `false` selects yolo. The choice is saved in the delegate's session and
-  stays in effect when that session resumes.
+  and `delegate_fork` accept an optional `reviewer` value: `"auto"` enables
+  the reviewer, and `"yolo"` disables it. Omission inherits the parent's mode.
+  The choice is saved in the delegate's session and stays in effect when that
+  session resumes.
 - The parent's calls to `delegate_spawn`, `delegate_fork` and
   `delegate_message` declare `executes` and `always_reviewed`
   (`docs/tools.md`, "What a tool declares"). With the parent reviewer enabled,
   its reviewer normally judges those calls. When an enabled parent explicitly
-  starts or forks a yolo delegate, Fiber asks the person to approve that call
+  requests `reviewer: "yolo"`, Fiber asks the person to approve that call
   instead. The reviewer cannot answer, and the person cannot save the approval
   as a session grant or a standing rule. Credential and standing denies still
   apply first.
-- A delegate with reviewer enabled has its own reviewer. If it asks a person
-  to resolve a reviewer escalation, the call is blocked because no person can
-  answer in a delegate. A tool-mandated person approval is refused at once;
-  neither the delegate's reviewer nor its parent can answer it.
+- A delegate with reviewer enabled has its own reviewer. An ordinary reviewer
+  escalation is a block because no person can answer it through the reviewer.
+  A tool-mandated person approval waits for a person to answer; neither the
+  delegate's reviewer nor its parent can answer it.
 - A delegate with reviewer disabled allows calls that reach reviewer fallback
   after the earlier permission checks. Mandatory person approval still applies.
 
@@ -225,8 +226,10 @@ final message, any questions, usage totals and worktree state. Their keys are
 ## Lifetime
 
 - A delegate survives cancellation of its parent's turn, as every job does.
-  A delegate never waits on a person: an escalation is a block and an
-  `ask_user` question ends its turn ("Results").
+  It does not wait on a reviewer escalation: the block ends its turn. A
+  tool-mandated person approval uses the existing person-ask wait; if the
+  session exits while it is pending, the request is raised again when the
+  session resumes. An `ask_user` question still ends its turn ("Results").
 - A delegate exits as soon as its run finishes: its final answer is
   written and its own jobs are done. It does not wait for `session.idle_exit_ms`
   (`docs/invocation.md`, "Lifecycle").

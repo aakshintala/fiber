@@ -10,10 +10,10 @@ Auto sends calls that reach reviewer fallback to the reviewer. Yolo allows those
 
 A session keeps the mode it started with. `fiber resume`, `fiber ask --resume` and a delegate resume restore that mode from the session log. Resume-time configuration, `-c reviewer.enabled=...` and `--yolo` do not change it.
 
-A delegate inherits its parent's mode unless `delegate_spawn` or `delegate_fork` sets `reviewer_enabled` to `true` for Auto or `false` for Yolo.
+A delegate inherits its parent's mode unless `delegate_spawn` or `delegate_fork` sets the optional `reviewer` value to `"auto"` or `"yolo"`. Omission inherits. Choosing `"yolo"` from an auto session asks the person to approve the call.
 
 ## Mandatory person approval
 
 A tool can require a person to approve a specific call. This rule is stricter than reviewer mode, fast paths, session grants and standing allows. The reviewer and `host.drive` cannot answer it, and the approval cannot be saved as a session grant or standing rule.
 
-When no person can answer, Fiber refuses the call immediately. In an answerable session, Fiber uses the existing person-approval request and wait; a pending request returns when the session resumes.
+If no person is attached, the request stays pending rather than receiving an automatic answer. A person's refusal fails the call. If the session exits while the request is pending, Fiber raises it again when the session resumes.
