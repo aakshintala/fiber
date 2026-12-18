@@ -4821,16 +4821,7 @@ fn the_chip_answer_keeps_each_toggle() {
     // The chosen workspace reads directly, with no `global_file`.
     let (mut app, hub) = scripted_remote(vec![
         pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value",
-                    "value": "[\"acme/m1\",\"acme/m2\",\"gone/x\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
+        chip_settings_scoped("[\"acme/m1\",\"acme/m2\",\"gone/x\"]"),
         set_saved(),
     ]);
     // The seeded catalogue holds rows 1, 2 and 3; the placeholder
@@ -4855,6 +4846,7 @@ fn the_chip_answer_keeps_each_toggle() {
     // `gone/x`: row 1 adopts the answer, row 2 keeps the person's
     // mark, row 3 stays unmarked.
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     assert_eq!(marks(&app), Some(vec![true, false, false]));
     let (app, effect) = saving(app);
     assert_eq!(effect, Effect::None);
@@ -4866,18 +4858,7 @@ fn the_chip_answer_keeps_each_toggle() {
 #[test]
 fn a_twice_toggled_row_keeps_its_mark_against_an_answer_omitting_it() {
     // The chosen workspace reads directly, with no `global_file`.
-    let (mut app, hub) = scripted_remote(vec![
-        pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value", "value": "[\"acme/m1\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
-    ]);
+    let (mut app, hub) = scripted_remote(vec![pending(), chip_settings_scoped("[\"acme/m1\"]")]);
     app.on_models(Ok(three()));
     app.model_picker.scoped = vec!["acme/m2".to_owned()];
     // The remote home opens with the workspace picker showing; choosing
@@ -4895,6 +4876,7 @@ fn a_twice_toggled_row_keeps_its_mark_against_an_answer_omitting_it() {
     assert_eq!(press_key(&mut app, Key::Enter), Effect::None);
     assert_eq!(marks(&app), Some(vec![false, true, false]));
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     Deadline::start().recv_or_fail(&hub.done, "wire script");
     assert_eq!(marks(&app), Some(vec![true, true, false]));
     quiet(&hub.watcher);
@@ -4986,16 +4968,7 @@ fn a_mark_cell_click_joins_the_toggled_set() {
     // The chosen workspace reads directly, with no `global_file`.
     let (mut app, hub) = scripted_remote(vec![
         pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value",
-                    "value": "[\"acme/m1\",\"acme/m2\",\"gone/x\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
+        chip_settings_scoped("[\"acme/m1\",\"acme/m2\",\"gone/x\"]"),
         set_saved(),
     ]);
     app.on_models(Ok(three()));
@@ -5012,6 +4985,7 @@ fn a_mark_cell_click_joins_the_toggled_set() {
     assert_eq!(app.model_picker.click_cell(4, 0), None);
     assert_eq!(marks(&app), Some(vec![false, false, false]));
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     assert_eq!(marks(&app), Some(vec![true, false, false]));
     let (app, effect) = saving(app);
     assert_eq!(effect, Effect::None);
