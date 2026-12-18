@@ -1093,6 +1093,9 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // A resumed process keeps the mode in the session's initial events;
+    // only a fresh seed writes a new reviewer-disabled marker.
+    let write_reviewer_disabled = matches!(&seed, Seed::Fresh(_));
     let log = match &seed {
         Seed::Resume { log, .. } => Some(Arc::clone(log)),
         Seed::Fresh(_) => None,
@@ -1647,6 +1650,7 @@ pub(crate) fn assemble_session(
                     }),
                     &log,
                     reviewer_enabled,
+                    write_reviewer_disabled,
                     budget,
                     idle,
                     warm,
@@ -2100,6 +2104,7 @@ pub(crate) fn assemble_session(
                 }),
                 &log,
                 reviewer_enabled,
+                write_reviewer_disabled,
                 budget,
                 idle,
                 warm,

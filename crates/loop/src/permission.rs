@@ -58,6 +58,7 @@ pub(crate) enum Verdict {
     clippy::too_many_arguments,
     reason = "each is one input to the judgment; none belong together"
 )]
+#[cfg(test)]
 pub(crate) fn judge(
     tool: &str,
     effects: &Effects,

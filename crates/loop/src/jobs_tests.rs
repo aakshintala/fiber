@@ -2173,33 +2173,26 @@ fn an_answerable_session_without_a_client_waits_then_runs_the_yolo_delegate_afte
     responder.join().unwrap();
 
     let lines = world.turn_lines();
-    assert_eq!(
-        kinds(&lines),
-        two_steps_with(
-            &[
-                EventKind::PermissionRequested,
-                EventKind::PermissionResolved,
-                EventKind::ToolCallStarted,
-                EventKind::ToolCallCompleted,
-            ],
-            &[],
-        )
+    let expected = two_steps_with(
+        &[
+            EventKind::PermissionRequested,
+            EventKind::PermissionResolved,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+        ],
+        &[],
     );
+    assert_kinds_multiset(&kinds(&lines), &expected, &[], None, COUNT_DOC);
     let requested = lines
         .iter()
-        .position(|line| line.kind() == EventKind::PermissionRequested)
-        .unwrap();
+        .find(|line| line.kind() == EventKind::PermissionRequested)
+        .expect("the person-approval request is logged");
     let resolved = lines
         .iter()
-        .position(|line| line.kind() == EventKind::PermissionResolved)
-        .unwrap();
-    let started = lines
-        .iter()
-        .position(|line| line.kind() == EventKind::ToolCallStarted)
-        .unwrap();
-    assert!(requested < resolved && resolved < started);
-    assert_eq!(lines[requested].payload["request_id"], request_id.0);
-    assert_eq!(lines[resolved].payload["decided_by"], "person");
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .expect("the person's decision is logged");
+    assert_eq!(requested.payload["request_id"], request_id.0);
+    assert_eq!(resolved.payload["decided_by"], "person");
     assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
 }
 

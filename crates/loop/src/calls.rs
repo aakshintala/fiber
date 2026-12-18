@@ -707,34 +707,19 @@ impl Loop {
         // it looks at them, so an unreadable rules file never stops that
         // deny.
         let rules = self.rules.read();
-        let verdict = if person_approval {
-            super::permission::judge_with_person_approval(
-                tool,
-                effects,
-                true,
-                &rules,
-                &self.grants,
-                &self.known_hosts,
-                &self.workspace,
-                self.changes.added(),
-                &self.prompt.home,
-                &self.credentials,
-                &self.credential_files,
-            )
-        } else {
-            super::permission::judge(
-                tool,
-                effects,
-                &rules,
-                &self.grants,
-                &self.known_hosts,
-                &self.workspace,
-                self.changes.added(),
-                &self.prompt.home,
-                &self.credentials,
-                &self.credential_files,
-            )
-        };
+        let verdict = super::permission::judge_with_person_approval(
+            tool,
+            effects,
+            person_approval,
+            &rules,
+            &self.grants,
+            &self.known_hosts,
+            &self.workspace,
+            self.changes.added(),
+            &self.prompt.home,
+            &self.credentials,
+            &self.credential_files,
+        );
         if self.reviewer_enabled {
             verdict
         } else {
