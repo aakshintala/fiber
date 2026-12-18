@@ -354,6 +354,13 @@ impl contract::tool::Tool for LiveSpawn {
         self.fresh().effects(arguments)
     }
 
+    fn requires_person_approval(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
+        self.fresh().requires_person_approval(arguments)
+    }
+
     fn run(
         &self,
         arguments: &serde_json::Map<String, serde_json::Value>,

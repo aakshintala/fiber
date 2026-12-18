@@ -372,6 +372,8 @@ pub enum AskStep {
         /// The rule that asked.
         standing_rule: StandingRule,
     },
+    /// A person must approve the call regardless of reviewer mode or rules.
+    Approval,
     /// Step 7, review.
     Review {
         /// In `auto`, why the reviewer handed the call to a person.
@@ -389,6 +391,7 @@ pub enum AskStep {
 #[serde(rename_all = "snake_case")]
 enum StepName {
     StandingAsk,
+    Approval,
     Review,
 }
 
@@ -491,6 +494,7 @@ impl TryFrom<PermissionRequestedLine> for PermissionRequested {
             (StepName::StandingAsk, Some(standing_rule), None, None) => {
                 AskStep::StandingAsk { standing_rule }
             }
+            (StepName::Approval, None, None, None) => AskStep::Approval,
             (StepName::Review, None, escalation, rule) => AskStep::Review { escalation, rule },
             _ => return Err("a permission request carries only the keys its step defines"),
         };

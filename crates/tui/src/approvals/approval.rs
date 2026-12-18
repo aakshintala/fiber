@@ -161,6 +161,7 @@ impl Approval {
     /// The rule an allow can remember, offered only at review.
     fn rule(&self) -> Option<&RuleOffer> {
         match &self.step {
+            AskStep::Approval => None,
             AskStep::Review { rule, .. } => rule.as_ref(),
             AskStep::StandingAsk { .. } => None,
         }
@@ -179,6 +180,7 @@ impl Approval {
     /// (`docs/tui.md`, "An approval").
     fn why(&self) -> String {
         match &self.step {
+            AskStep::Approval => "the tool requires person approval".to_owned(),
             AskStep::StandingAsk { standing_rule } => {
                 let scope = match standing_rule.scope {
                     RuleScope::Global => "global",

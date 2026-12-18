@@ -128,8 +128,9 @@ fn set_reviewer_enabled(setup: &support::Setup, enabled: bool) {
     support::write_json(&path, &config);
 }
 
-/// The delegate tools expose no child-local reviewer setting.
-fn assert_no_reviewer_override(request: &Value, tool_name: &str) {
+/// Checks the delegate reviewer option: spawn and fork expose the optional
+/// `auto`/`yolo` enum, while delegate_message has no child-mode option.
+fn assert_reviewer_schema(request: &Value, tool_name: &str, expected_modes: Option<&[&str]>) {
     let tool = request["tools"]
         .as_array()
         .unwrap()
@@ -139,8 +140,29 @@ fn assert_no_reviewer_override(request: &Value, tool_name: &str) {
     let schema = &tool["parameters"];
     assert_eq!(schema["additionalProperties"], false);
     let properties = schema["properties"].as_object().unwrap();
-    for key in ["reviewer", "reviewer.enabled", "reviewer_enabled"] {
+    for key in ["reviewer.enabled", "reviewer_enabled"] {
         assert!(!properties.contains_key(key), "{tool_name} exposes {key}");
+    }
+    match expected_modes {
+        Some(modes) => {
+            let reviewer = properties
+                .get("reviewer")
+                .unwrap_or_else(|| panic!("{tool_name} exposes the reviewer option"));
+            assert_eq!(reviewer["type"], "string");
+            assert_eq!(reviewer["enum"], json!(modes));
+            assert!(
+                !schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|required| required.as_str() == Some("reviewer")),
+                "{tool_name} reviewer remains optional"
+            );
+        }
+        None => assert!(
+            !properties.contains_key("reviewer"),
+            "{tool_name} does not expose reviewer"
+        ),
     }
 }
 
@@ -3785,7 +3807,7 @@ fn a_spawned_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
     });
     assert!(!child_id.is_empty(), "the parent started a delegate");
     let request = serde_json::from_slice::<Value>(&parent.requests()[0].body).unwrap();
-    assert_no_reviewer_override(&request, "delegate_spawn");
+    assert_reviewer_schema(&request, "delegate_spawn", Some(&["auto", "yolo"]));
     let child_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&child_id)
@@ -7685,7 +7707,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
                 .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "delegate_message"))
         })
         .expect("the parent request declares delegate_message");
-    assert_no_reviewer_override(&schema_request, "delegate_message");
+    assert_reviewer_schema(&schema_request, "delegate_message", None);
     // The delegate's log: one run, then the resumed run's lines, with the
     // message in the second turn's input and the second finish naming the
     // second reply.
@@ -7697,7 +7719,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     let mut expected = ROLE_CHILD_DURABLE_SEGMENTS.concat();
     let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
     expected.extend(resumed_child);
-    expected.extend(["reviewer_disabled", "reviewer_disabled"]);
+    expected.extend(["reviewer_disabled"]);
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
         &expected,
@@ -7716,8 +7738,8 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
             .iter()
             .filter(|line| line["kind"] == "reviewer_disabled")
             .count(),
-        2,
-        "the original and resumed child runs inherit reviewer-off"
+        1,
+        "resume preserves the original reviewer-off marker without writing a replacement"
     );
     let turns: Vec<&Value> = child_lines
         .iter()
@@ -9522,7 +9544,7 @@ fn a_forked_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
     });
     assert!(!fork_id.is_empty(), "the parent started a fork");
     let request = fork_call_request(&server, "fork after config changes");
-    assert_no_reviewer_override(&request, "delegate_fork");
+    assert_reviewer_schema(&request, "delegate_fork", Some(&["auto", "yolo"]));
     let fork_lines = read_lines(
         &sessions_in(&setup.home(), &setup.workspace())
             .join(&fork_id)

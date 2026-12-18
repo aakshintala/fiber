@@ -318,6 +318,7 @@ fn ready(prepared: Prepared, recorded: &PermissionRequested, state: Vec<StateLin
         AskStep::StandingAsk { standing_rule } => AskStep::StandingAsk {
             standing_rule: standing_rule.clone(),
         },
+        AskStep::Approval => AskStep::Approval,
         AskStep::Review { escalation, .. } => AskStep::Review {
             escalation: escalation.clone(),
             rule: crate::reviewer::rule_offer(&prepared.effects),

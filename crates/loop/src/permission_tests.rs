@@ -1741,6 +1741,128 @@ fn denies_asks_and_always_reviewed_stay_first_for_confined_calls() {
 }
 
 #[test]
+fn mandatory_person_approval_overrides_shortcuts_but_not_denies() {
+    let (_root, workspace, home, credentials) = dirs();
+    let judge = |tool: &str,
+                 effects: &Effects,
+                 standing: &Result<StandingRules, RulesError>,
+                 grants: &[Grant]| {
+        super::judge_with_person_approval(
+            tool,
+            effects,
+            true,
+            standing,
+            grants,
+            &crate::known_hosts::KnownHosts::default(),
+            &workspace,
+            &[],
+            &home,
+            &credentials,
+            &[],
+        )
+    };
+
+    let effects = reviewed(call(vec![Effect::Executes], None, Some("run")));
+    let grant = [Grant {
+        tool: "delegate_spawn".into(),
+        prefix: "run".into(),
+    }];
+    for standing in [
+        empty_rules(),
+        rules(
+            vec![rule(RuleDecision::Allow, "delegate_spawn", "")],
+            vec![],
+        ),
+        rules(vec![rule(RuleDecision::Ask, "delegate_spawn", "")], vec![]),
+    ] {
+        assert!(matches!(
+            judge("delegate_spawn", &effects, &standing, &grant),
+            Verdict::PersonApproval
+        ));
+    }
+
+    // Each automatic path would decide this call without a person unless
+    // mandatory approval runs before it.
+    assert_eq!(
+        judge(
+            "delegate_spawn",
+            &call(vec![Effect::Reads], None, Some("file")),
+            &empty_rules(),
+            &[],
+        ),
+        Verdict::PersonApproval
+    );
+    assert_eq!(
+        judge(
+            "delegate_spawn",
+            &call(vec![Effect::Executes], None, Some("run")),
+            &empty_rules(),
+            &grant,
+        ),
+        Verdict::PersonApproval
+    );
+    assert_eq!(
+        judge(
+            "delegate_spawn",
+            &call(vec![Effect::Executes], None, Some("run")),
+            &rules(
+                vec![rule(RuleDecision::Allow, "delegate_spawn", "run")],
+                vec![],
+            ),
+            &[],
+        ),
+        Verdict::PersonApproval
+    );
+    assert_eq!(
+        judge(
+            "delegate_spawn",
+            &call(vec![Effect::Executes], None, Some("run")),
+            &empty_rules(),
+            &[],
+        ),
+        Verdict::PersonApproval
+    );
+
+    assert!(matches!(
+        judge(
+            "delegate_spawn",
+            &effects,
+            &rules(
+                vec![rule(RuleDecision::Deny, "delegate_spawn", "run")],
+                vec![]
+            ),
+            &grant,
+        ),
+        Verdict::Deny {
+            by: DecidedBy::StandingRule,
+            reason: "standing_rule",
+            ..
+        }
+    ));
+
+    let secret = credentials.join("token");
+    std::fs::write(&secret, "s3cret").unwrap();
+    let secret_path = secret.display().to_string();
+    assert!(matches!(
+        judge(
+            "read",
+            &call(
+                vec![Effect::Reads],
+                Some(vec![secret_path.as_str()]),
+                Some("token")
+            ),
+            &empty_rules(),
+            &[],
+        ),
+        Verdict::Deny {
+            by: DecidedBy::CredentialDeny,
+            reason: "credentials",
+            ..
+        }
+    ));
+}
+
+#[test]
 fn reviewer_disabled_allows_the_final_fallback_for_regular_and_always_reviewed_calls() {
     let (_root, workspace, home, credentials) = dirs();
     for effects in [

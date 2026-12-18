@@ -22,8 +22,11 @@ impl Tool for DelegateFork {
                  when its run ends. Returns at once with the fork's job id and \
                  log path; wait for it with `jobs wait`. The point is read \
                  from the calling action when the call is made. Optional \
-                 `timeout_ms` stops the fork at its deadline, failed with code \
-                 `timeout`; there is no default."
+                 `reviewer` selects `auto` or `yolo`; omission inherits the \
+                 parent's mode, and choosing `yolo` from an auto session asks \
+                 the person to approve. Optional `timeout_ms` stops the fork \
+                 at its deadline, failed with code `timeout`; there is no \
+                 default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -41,6 +44,11 @@ impl Tool for DelegateFork {
                         "type": "integer",
                         "minimum": 1,
                         "description": TIMEOUT_MS_DESCRIPTION
+                    },
+                    "reviewer": {
+                        "type": "string",
+                        "enum": ["auto", "yolo"],
+                        "description": "The fork's reviewer mode. Defaults to the parent's mode. Choosing yolo from an auto session asks the person to approve."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -72,6 +80,10 @@ impl Tool for DelegateFork {
             review_when_confined: false,
             hosts: None,
         })
+    }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        super::requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
     fn run(

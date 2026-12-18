@@ -33,8 +33,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms` | Starts a delegate. Returns a receipt with the delegate id and the output path. |
-| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms` | Starts a delegate from the parent's conversation. No model or thinking level: see "Forks". |
+| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate. Returns a receipt with the delegate id and the output path. |
+| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate from the parent's conversation. No model or thinking level: see "Forks". |
 | `delegate_message` | `id`, `message` | Steers a running delegate, or resumes a finished one. |
 | `delegate_models` | `filter` (optional) | Returns the session's own model first, then the configured roles, what each maps to now, the references available grouped by provider with counts, and the quota of each provider credential label (`docs/tools.md`, "Provider quota"). `filter` keeps only references containing it. |
 | `jobs` | as `docs/tools.md` | Lists, waits for and stops delegates. |
@@ -192,23 +192,26 @@ final message, any questions, usage totals and worktree state. Their keys are
 
 ## Permissions
 
-- Every delegate runs in `auto`, as every session does (`docs/permissions.md`).
-- `delegate_spawn`, `delegate_fork` and `delegate_message` declare `executes`
-  and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so they
-  always reach step 7 after earlier permission checks: no fast path, session
-  grant or standing allow skips that step. When the parent's reviewer is
-  enabled, it judges these calls. It compares what the parent's model tells
-  the delegate against the parent's own person's messages; the delegate's
-  reviewer reads that prompt and those messages as the human's. When disabled,
-  step 7 allows the calls without a reviewer request.
-- A delegate inherits the parent's resolved `reviewer.enabled` value in its
-  run overrides on every spawn, fork and resume. It cannot change the inherited
-  value. When disabled, calls that reach step 7 run without review after the
-  earlier permission checks.
-- When enabled, a delegate has its own reviewer. An escalation from it is a
-  block, as for any unattended run, and the delegate carries on. No model
-  answers a delegate's approval, its parent's included, and nothing relays it
-  to a person.
+- A delegate inherits its parent's reviewer mode by default. `delegate_spawn`
+  and `delegate_fork` accept an optional `reviewer` value: `"auto"` enables
+  the reviewer, and `"yolo"` disables it. Omission inherits the parent's mode.
+  The choice is saved in the delegate's session and stays in effect when that
+  session resumes.
+- The parent's calls to `delegate_spawn`, `delegate_fork` and
+  `delegate_message` declare `executes` and `always_reviewed`
+  (`docs/tools.md`, "What a tool declares"). With the parent reviewer enabled,
+  its reviewer normally judges those calls. When an enabled parent explicitly
+  requests `reviewer: "yolo"`, Fiber asks the person to approve if the parent
+  session can be answered. An unanswerable parent gets the existing denial
+  instead. The reviewer cannot answer the approval, and the person cannot save
+  it as a session grant or a standing rule. Credential and standing denies
+  still apply first.
+- A delegate with reviewer enabled has its own reviewer. An ordinary reviewer
+  escalation is a block because no person can answer it through the reviewer.
+  A tool-mandated person approval in a delegate uses the existing unanswerable
+  denial; neither the delegate's reviewer nor its parent can answer it.
+- A delegate with reviewer disabled allows calls that reach reviewer fallback
+  after the earlier permission checks. Mandatory person approval still applies.
 
 ## Limits
 
@@ -224,8 +227,9 @@ final message, any questions, usage totals and worktree state. Their keys are
 ## Lifetime
 
 - A delegate survives cancellation of its parent's turn, as every job does.
-  A delegate never waits on a person: an escalation is a block and an
-  `ask_user` question ends its turn ("Results").
+  A reviewer escalation blocks the call and ends its turn. A tool-mandated
+  person approval in a delegate gets the existing unanswerable denial instead.
+  An `ask_user` question still ends its turn ("Results").
 - A delegate exits as soon as its run finishes: its final answer is
   written and its own jobs are done. It does not wait for `session.idle_exit_ms`
   (`docs/invocation.md`, "Lifecycle").

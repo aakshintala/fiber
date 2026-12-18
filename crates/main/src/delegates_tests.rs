@@ -153,6 +153,18 @@ fn reviewer_choice_is_shared_by_spawn_and_fork_wiring() {
 }
 
 #[test]
+fn live_spawn_forwards_person_approval_requirement() {
+    let root = fakes::TempDir::new("delegate-person-approval");
+    let delegates = delegates_for(&root, "s_parent");
+    let tool = delegates.tool();
+    let arguments = json!({"reviewer": "yolo"}).as_object().unwrap().clone();
+
+    assert!(contract::tool::Tool::requires_person_approval(
+        &tool, &arguments
+    ));
+}
+
+#[test]
 fn reviewer_setting_is_last_for_spawn_fork_and_resume_launches() {
     let fork = jobs::Launched {
         start: jobs::Start::Fresh(jobs::Fresh::Fork {

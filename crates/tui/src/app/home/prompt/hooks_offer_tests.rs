@@ -297,7 +297,7 @@ fn empty_names_and_query_errors_settle_the_original_refusal() {
         let ticket = match job {
             crate::install_worker::HooksJob::Query(query) => {
                 assert_eq!(query.workspace, PathBuf::from("/w"));
-                assert!(query.overrides.is_empty());
+                assert_eq!(query.overrides, vec!["reviewer.enabled=true".to_owned()]);
                 query.ticket
             }
             crate::install_worker::HooksJob::Install(_) => panic!("the refusal queues names"),
@@ -615,7 +615,12 @@ fn accepting_resends_the_retained_start_unchanged() {
             assert_eq!(query.workspace, PathBuf::from("/w"));
             assert_eq!(
                 query.overrides,
-                vec!["z=1".to_owned(), "a=2".to_owned(), "z=1".to_owned()]
+                vec![
+                    "z=1".to_owned(),
+                    "a=2".to_owned(),
+                    "z=1".to_owned(),
+                    "reviewer.enabled=true".to_owned(),
+                ]
             );
             query.ticket
         }
@@ -1574,7 +1579,10 @@ fn intercepting_a_tracked_start_keeps_its_typed_args() {
         panic!("the tracked start is retained");
     };
     assert_eq!(args.workspace, "/w");
-    assert_eq!(args.overrides, None);
+    assert_eq!(
+        args.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
     assert_eq!(state.refused_id, id);
 }
 

@@ -912,6 +912,7 @@ fn finish(
     looped: Result<Loop, r#loop::Error>,
     log: &Log,
     reviewer_enabled: bool,
+    write_reviewer_disabled: bool,
     budget: Option<f64>,
     idle: Option<Duration>,
     warm: Option<u32>,
@@ -923,7 +924,7 @@ fn finish(
     cancel: Arc<r#loop::TurnCancel>,
     slot: &mut Option<r#loop::Summary>,
 ) -> Result<(), Failure> {
-    if !reviewer_enabled {
+    if write_reviewer_disabled && !reviewer_enabled {
         let event = Event::ReviewerDisabled(Empty {});
         log.append(&event, None, None)
             .map_err(|error| failed(ErrorCode::IoFailed, error))?;

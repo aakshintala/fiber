@@ -767,6 +767,7 @@ impl Loop {
         ) {
             crate::permission::Verdict::Deny { why, .. } => Some(why),
             crate::permission::Verdict::Ask(_)
+            | crate::permission::Verdict::PersonApproval
             | crate::permission::Verdict::Allow(_)
             | crate::permission::Verdict::Review => None,
         }

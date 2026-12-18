@@ -1825,6 +1825,27 @@ fn permission_requested_arguments_read_with_and_without_changed_by() {
 }
 
 #[test]
+fn person_approval_permission_requests_round_trip_without_reviewer_fields() {
+    let payload = json!({
+        "request_id": "r_approval",
+        "effects": ["executes"],
+        "reversible": false,
+        "always_reviewed": true,
+        "step": "approval"
+    });
+    let Some(Event::PermissionRequested(request)) =
+        read("permission_requested", payload.clone()).unwrap()
+    else {
+        panic!("not a permission_requested event");
+    };
+    assert_eq!(request.step, AskStep::Approval);
+    assert_eq!(
+        Value::Object(Event::PermissionRequested(request).payload().unwrap()),
+        payload
+    );
+}
+
+#[test]
 fn a_permission_request_carries_only_the_keys_its_step_defines() {
     let base = || json!({"request_id": "r", "effects": [], "reversible": true});
     let rule = json!({"subject": "npm test", "prefix": "npm"});
@@ -1843,6 +1864,9 @@ fn a_permission_request_carries_only_the_keys_its_step_defines() {
         ("readonly", vec![]),
         ("readonly", vec![("standing_rule", &standing)]),
         ("review", vec![("standing_rule", &standing)]),
+        ("approval", vec![("standing_rule", &standing)]),
+        ("approval", vec![("escalation", &escalation)]),
+        ("approval", vec![("rule", &rule)]),
     ];
     for (step, keys) in invalid {
         let mut payload = base();

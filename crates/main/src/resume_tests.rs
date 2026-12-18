@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use contract::SessionId;
 use contract::events::{
-    Event, ExtensionStateSet, FiberStarted, OnFork, Parent, Rewind, SessionStarted, Variables,
-    VariablesSource,
+    Empty, Event, ExtensionStateSet, FiberExited, FiberStarted, OnFork, Parent, Rewind,
+    SessionStarted, Variables, VariablesSource,
 };
 use contract::shapes::{Point, Worktree};
 use contract::{ErrorCode, JobId, Seq, clock::Clock, shapes::Failure};
@@ -27,10 +27,145 @@ use serde_json::{Value, json};
 
 use super::{
     chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable,
+    recreatable, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
+
+#[test]
+fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
+    for (initially_enabled, resume_flag) in [(true, false), (false, true)] {
+        let home = fakes::TempDir::new("main-resume-reviewer-mode");
+        let sessions = home.path().join("sessions");
+        let dir = sessions.join("s_0123456789abcdef");
+        let log = reviewer_mode_session(&dir);
+        if !initially_enabled {
+            log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+                .unwrap();
+        }
+        log.append(
+            &Event::FiberExited(FiberExited {
+                exit_code: 0,
+                usage: Default::default(),
+                final_message: None,
+                error: None,
+                suspended_on: None,
+                questions: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+        if initially_enabled {
+            // An older resume could have written this from its own config;
+            // it must not replace the mode set at session creation.
+            log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+                .unwrap();
+        }
+
+        let overrides =
+            reviewer_mode_overrides(&dir, vec![format!("reviewer.enabled={resume_flag}")]).unwrap();
+        assert_eq!(
+            overrides.last().map(String::as_str),
+            Some(if initially_enabled {
+                "reviewer.enabled=true"
+            } else {
+                "reviewer.enabled=false"
+            }),
+            "resume configuration cannot replace the initial mode"
+        );
+    }
+}
+
+#[test]
+fn resume_reviewer_mode_is_fixed_at_the_first_preamble() {
+    let home = fakes::TempDir::new("main-resume-reviewer-preamble");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = reviewer_mode_session(&dir);
+    log.append(
+        &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            reason: contract::events::PreambleReason::Start,
+            model: "scripted/test".to_owned(),
+            context_window: 1,
+            trigger_at: None,
+            budget: None,
+            thinking: None,
+            tool_choice: "auto".to_owned(),
+            cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
+            credential: None,
+            system_prompt: String::new(),
+            tools: Vec::new(),
+            replaced: Vec::new(),
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+        .unwrap();
+
+    let overrides = reviewer_mode_overrides(&dir, Vec::new()).unwrap();
+    assert_eq!(
+        overrides.last().map(String::as_str),
+        Some("reviewer.enabled=true")
+    );
+}
+
+#[test]
+fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
+    let home = fakes::TempDir::new("main-resume-reviewer-generation");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = reviewer_mode_session(&dir);
+    log.append(
+        &Event::FiberStarted(FiberStarted {
+            version: "test".to_owned(),
+            resumed: true,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+        .unwrap();
+
+    let overrides = reviewer_mode_overrides(&dir, Vec::new()).unwrap();
+    assert_eq!(
+        overrides.last().map(String::as_str),
+        Some("reviewer.enabled=true")
+    );
+}
+
+fn reviewer_mode_session(dir: &Path) -> Log {
+    let sessions = dir.parent().unwrap().to_path_buf();
+    let id = SessionId(dir.file_name().unwrap().to_string_lossy().into_owned());
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, Arc::clone(&clock)).unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted::new(
+            "/nowhere".to_owned(),
+            Variables {
+                path: "/usr/bin:/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )),
+        None,
+        None,
+    )
+    .unwrap();
+    log.append(
+        &Event::FiberStarted(FiberStarted {
+            version: "test".to_owned(),
+            resumed: false,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log
+}
 
 #[test]
 fn keeper_acquiring_the_lock_after_precheck_is_refused_without_attach() {
