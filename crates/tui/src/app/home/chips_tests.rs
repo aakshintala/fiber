@@ -152,6 +152,13 @@ fn chips(app: &App) -> Vec<String> {
 }
 
 #[test]
+fn new_with_home_starts_with_reviewer_auto_before_launch_is_set() {
+    let app = App::new_with_home(PathBuf::from("/w"), None);
+    let chips = chips(&app);
+    assert!(chips.contains(&"[reviewer: auto]".to_owned()), "{chips:?}");
+}
+
+#[test]
 fn left_and_right_stop_at_the_ends_of_the_chip_row() {
     // Inside git the row holds five chips.
     let mut app = home_with(Some("acme/m1"));
