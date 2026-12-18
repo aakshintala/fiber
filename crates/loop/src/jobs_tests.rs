@@ -272,6 +272,19 @@ fn calls_with(name: &str, arguments: Value) -> Scripted {
     }
 }
 
+/// A yolo delegate call for a tool that records whether launch ran.
+fn yolo_delegate_call() -> Scripted {
+    calls_with(
+        "delegate_spawn",
+        json!({
+            "description": "scan",
+            "prompt": "say hello",
+            "model": "fake/m",
+            "reviewer": "yolo"
+        }),
+    )
+}
+
 /// The scripted provider, sending each call's deliveries to the inbox as
 /// that call is made: they arrive while its reply streams.
 struct During {
@@ -386,7 +399,7 @@ impl Tool for Settles {
     }
 }
 
-/// A tool whose call requires direct person approval.
+/// A delegate tool whose call requires direct person approval.
 struct PersonApproval {
     runs: AtomicUsize,
 }
@@ -394,9 +407,19 @@ struct PersonApproval {
 impl Tool for PersonApproval {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
-            name: "person_approval".into(),
-            description: "Requires a person's approval.".into(),
-            input_schema: json!({"type": "object", "additionalProperties": false}),
+            name: "delegate_spawn".into(),
+            description: "Requires a person's approval before launching.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "model": {"type": "string"},
+                    "reviewer": {"type": "string", "enum": ["auto", "yolo"]}
+                },
+                "required": ["description", "prompt"],
+                "additionalProperties": false
+            }),
             deferred: false,
             hosted: None,
         }
@@ -2070,12 +2093,12 @@ fn allow(request_id: RequestId) -> Delivery {
 }
 
 #[test]
-fn direct_person_approval_uses_the_person_ask_when_the_reviewer_is_enabled() {
+fn an_answerable_session_without_a_client_waits_then_runs_the_yolo_delegate_after_approval() {
     let tool = Arc::new(PersonApproval {
         runs: AtomicUsize::new(0),
     });
     let mut world = World::new(
-        vec![calls("person_approval"), Scripted::text("Done.")],
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
         Vec::new(),
         |_| vec![tool.clone()],
     );
@@ -2125,7 +2148,7 @@ fn direct_person_approval_uses_the_person_ask_when_the_reviewer_is_enabled() {
                     feedback: None,
                     remember: Some(Remember {
                         scope,
-                        prefix: "person_approval".into(),
+                        prefix: "delegate_spawn".into(),
                     }),
                 },
             },
@@ -2186,7 +2209,7 @@ fn direct_person_approval_refusal_fails_the_call_without_running_it() {
         runs: AtomicUsize::new(0),
     });
     let mut world = World::new(
-        vec![calls("person_approval"), Scripted::text("Done.")],
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
         Vec::new(),
         |_| vec![tool.clone()],
     );
@@ -2228,45 +2251,62 @@ fn direct_person_approval_refusal_fails_the_call_without_running_it() {
 }
 
 #[test]
-fn mandatory_person_approval_waits_when_no_person_is_attached() {
+fn fiber_ask_denies_a_yolo_delegate_without_asking_for_approval() {
     let tool = Arc::new(PersonApproval {
         runs: AtomicUsize::new(0),
     });
     let mut world = World::new(
-        vec![calls("person_approval"), Scripted::text("Done.")],
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
         Vec::new(),
         |_| vec![tool.clone()],
     );
     world.looped = Some(world.looped.take().unwrap().answerable(false));
-    let (request_tx, request_rx) = mpsc::channel();
-    let watcher = on_request(&world.log, move |request_id| {
-        request_tx.send(request_id).unwrap();
+    let watcher = world.log.watch();
+    let inbox = world.inbox.clone();
+    let (requested_tx, requested_rx) = mpsc::channel();
+    let observer = thread::spawn(move || {
+        let (_, lines) = read_until(watcher, "approval or completed turn", |line| {
+            matches!(
+                line.kind(),
+                EventKind::PermissionRequested | EventKind::TurnCompleted
+            )
+        });
+        let requested = lines.last().unwrap().kind() == EventKind::PermissionRequested;
+        if requested {
+            inbox.send(Delivery::Close(ignore())).unwrap();
+        }
+        requested_tx.send(requested).unwrap();
     });
+
     world.send(prompt("go"));
     let turn = world.spawn();
-    let _request_id = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv(&request_rx)
-        .expect("the mandatory approval stays pending for a person");
-    watcher.join().unwrap();
-
-    let pending = world.turn_lines();
-    assert!(kinds(&pending).contains(&EventKind::PermissionRequested));
-    assert!(!kinds(&pending).contains(&EventKind::PermissionResolved));
-    assert!(!kinds(&pending).contains(&EventKind::ToolCallStarted));
-    assert!(!kinds(&pending).contains(&EventKind::ToolCallCompleted));
-    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
-
-    world.send(Delivery::Close(ignore()));
     assert_eq!(
         world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
         Some(TurnOutcome::Completed)
     );
+    let requested = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&requested_rx)
+        .expect("the observer sees either the denial or an unexpected ask");
+    observer.join().unwrap();
+    assert!(
+        !requested,
+        "fiber ask must not request an unanswerable approval"
+    );
+
     let lines = world.turn_lines();
     let resolved = lines
         .iter()
         .find(|line| line.kind() == EventKind::PermissionResolved)
         .unwrap();
     assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "standing_rule");
+    assert_eq!(
+        resolved.payload["reason"],
+        "No person can answer an approval in this session."
+    );
+    assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
+    assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
+    assert!(!kinds(&lines).contains(&EventKind::JobStarted));
     assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
 }
 

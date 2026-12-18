@@ -2148,6 +2148,35 @@ fn shell_true_call() -> Response {
     Response::stream(body)
 }
 
+/// An `openai-responses` stream calling `delegate_spawn` with an explicit
+/// yolo mode.
+fn yolo_delegate_call() -> Response {
+    let arguments = json!({
+        "description": "scan",
+        "prompt": "say hello",
+        "model": "fake/m",
+        "reviewer": "yolo"
+    });
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_1", "call_id": "call_1",
+            "name": "delegate_spawn", "arguments": arguments.to_string()}}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}}}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|event| {
+            format!(
+                "event: {}\ndata: {event}\n\n",
+                event["type"].as_str().unwrap()
+            )
+        })
+        .collect();
+    Response::stream(body)
+}
+
 /// An `openai-responses` stream answering `allow` in one fragment: the
 /// reviewer's stage-1 verdict.
 fn allow_text() -> Response {
@@ -2164,6 +2193,49 @@ fn allow_text() -> Response {
         .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
         .collect();
     Response::stream(body)
+}
+
+#[test]
+fn fiber_ask_denies_a_yolo_delegate_when_no_person_can_answer() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([yolo_delegate_call(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let run = setup.run_with_stdin(&["ask", "go"], None);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let resolved = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "permission_resolved")
+        .expect("the unanswerable approval is resolved");
+    assert_eq!(resolved["payload"]["decision"], "deny");
+    assert_eq!(resolved["payload"]["decided_by"], "standing_rule");
+    assert_eq!(
+        resolved["payload"]["reason"],
+        "No person can answer an approval in this session."
+    );
+    assert!(
+        !run.lines
+            .iter()
+            .any(|line| line["kind"] == "permission_requested"),
+        "fiber ask cannot wait for a person: {:?}",
+        run.lines
+    );
+    assert!(
+        !run.lines.iter().any(|line| matches!(
+            line["kind"].as_str(),
+            Some("tool_call_started" | "job_started" | "delegate_started")
+        )),
+        "the denied delegate starts nothing: {:?}",
+        run.lines
+    );
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "tool_call_completed")
+        .expect("the refused call completes");
+    assert_eq!(completed["payload"]["status"], "denied");
 }
 
 #[test]

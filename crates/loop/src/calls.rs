@@ -1529,10 +1529,7 @@ impl Loop {
         step: AskStep,
         rewrite: (Option<Map<String, Value>>, Option<Vec<String>>),
     ) -> Result<Asked, Error> {
-        if !self.answerable && !matches!(&step, AskStep::Approval) {
-            // Ordinary headless asks cannot be answered. A mandatory person
-            // approval stays on the existing wait path so a person can answer
-            // it when the session is attached or resumed.
+        if !self.answerable {
             return Ok(Asked::Gone(self.unanswerable(id, turn)?));
         }
         let (arguments, changed_by) = rewrite;
