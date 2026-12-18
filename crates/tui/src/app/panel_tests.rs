@@ -28,6 +28,15 @@ fn process_started(session: &str, resumed: bool) -> Line {
     ))
 }
 
+/// One `fiber_exited` for `session`.
+fn process_exited(session: &str) -> Line {
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "fiber_exited",
+        json!({"exit_code": 0, "usage": contract::shapes::Usage::default()}),
+    ))
+}
+
 /// The Session title row as drawn by the panel.
 fn session_title(app: &App) -> String {
     crate::view::panel::rows(app, 34)
@@ -50,6 +59,15 @@ fn reviewer_disabled_only_applies_after_the_latest_fiber_started() {
     app.on_line(session_line(SESSION, "reviewer_disabled", json!({})));
     assert!(session_title(&app).ends_with("yolo"));
 
+    app.on_line(process_exited(SESSION));
+    app.on_line(process_started(SESSION, true));
+    assert!(session_title(&app).ends_with("yolo"));
+
+    app.on_line(process_exited(SESSION));
+    app.on_line(process_started(SESSION, false));
+    assert!(session_title(&app).ends_with("auto"));
+
+    app.on_line(process_exited(SESSION));
     app.on_line(process_started(SESSION, true));
     assert!(session_title(&app).ends_with("auto"));
 }
