@@ -147,7 +147,7 @@ repository the switch is not shown.
 
 **The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
-**The reviewer chip** follows the thinking chip. It reads `[reviewer: auto]` or
+**The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
 `[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
 press Enter while it is focused, to toggle the mode for the next session.
 
@@ -162,7 +162,8 @@ focuses the chip row, on the chip focused there last, the workspace chip at
 first, and ↑ goes back. ← and → move between the chips and stop at the ends. → or Esc goes back to the session home came from when the box is empty and nothing is open; Esc also goes back with a chip focused. Esc is `close_or_interrupt`'s bound key.
 Enter on a focused chip does what a click does: the workspace chip opens the
 workspace picker, the new worktree switch toggles, the model chip opens the
-model picker, and the thinking chip opens it at the model's thinking chips.
+model picker, the thinking chip opens it at the model's thinking chips, and the
+reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
 and so does Backspace on a chip; Backspace on a row acts as "The session
