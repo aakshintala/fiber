@@ -560,8 +560,10 @@ cut with "…". The cards draw:
 
 - **Session status.** The title is "Session status" in bold, with the
   permission mode right-aligned in `attention`. It reads `auto` by default.
-  A `reviewer_disabled` event after the latest `fiber_started` changes it to
-  `yolo`; a later `fiber_started` resets it to `auto`. Then the working directory;
+  A `reviewer_disabled` event after the latest `fiber_started` whose
+  `resumed` is `false` changes it to `yolo`. A later `fiber_started` whose
+  `resumed` is `false` resets it to `auto`; one whose `resumed` is `true`
+  keeps the restored mode. Then the working directory;
   "git" dim and the branch
   in `secondary`; the model in `accent`, with the thinking level
   right-aligned in `attention` and a dim "∴" after it while the model thinks.
@@ -2638,9 +2640,11 @@ status row, in every layout, and the status line after them while the panel
 is not shown ("The narrow layout"). The rule is ─ in `rule` from the
 stripe's next column to one column short of the slab's right edge. The
 status row has two sides. On the left: the working directory, then the
-permission mode in `attention`, `auto` by default. A `reviewer_disabled` event
-after the latest `fiber_started` changes it to `yolo`; a later
-`fiber_started` resets it to `auto`. Right-aligned, ending one column short of
+permission mode in `attention`, `auto` by default. A `reviewer_disabled`
+event after the latest `fiber_started` whose `resumed` is `false` changes
+it to `yolo`. A later `fiber_started` whose `resumed` is `false` resets it
+to `auto`; one whose `resumed` is `true` keeps the restored mode.
+Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
 of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
