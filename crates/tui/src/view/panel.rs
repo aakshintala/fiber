@@ -21,8 +21,8 @@ pub(crate) mod delegates;
 pub(crate) mod quota;
 mod selection;
 
-/// The default permission mode sessions run in when the fold has not
-/// seen `reviewer_disabled` after the latest `fiber_started`
+/// The default permission mode; fresh starts reset to it, while resumed
+/// starts preserve the current mode until `reviewer_disabled`
 /// (`docs/permissions.md`, "One mode").
 pub(super) const PERMISSION_MODE: &str = "auto";
 

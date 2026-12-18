@@ -47,7 +47,7 @@ fn session_title(app: &App) -> String {
 }
 
 #[test]
-fn reviewer_disabled_only_applies_after_the_latest_fiber_started() {
+fn fresh_starts_reset_reviewer_state_and_resumed_starts_preserve_it() {
     let mut app = home();
     app.attach(contract::SessionId(SESSION.to_owned()));
     assert!(session_title(&app).ends_with("auto"));

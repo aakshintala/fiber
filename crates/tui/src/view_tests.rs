@@ -285,7 +285,7 @@ fn open_delegate_reviewer_disabled_draws_yolo_in_both_chips() {
 }
 
 #[test]
-fn resumed_process_without_a_later_reviewer_event_draws_auto() {
+fn resumed_process_without_a_later_reviewer_event_draws_yolo() {
     let mut app = permission_screen_app();
     app.on_line(process_started(S_A, false));
     app.on_line(session_line(
@@ -296,13 +296,13 @@ fn resumed_process_without_a_later_reviewer_event_draws_auto() {
     ));
     app.on_line(process_started(S_A, true));
     let shown = sized(&mut app, 120, 32);
-    assert_eq!(shown.matches("auto").count(), 2, "{shown}");
-    assert!(!shown.contains("yolo"), "{shown}");
-    assert_attention_label(&buffer(&app, 120, 32), "auto");
+    assert_eq!(shown.matches("yolo").count(), 2, "{shown}");
+    assert!(!shown.contains("auto"), "{shown}");
+    assert_attention_label(&buffer(&app, 120, 32), "yolo");
     insta::assert_snapshot!(shown, @"
 
                                                                                                ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-                                                                                                 Session status        auto
+                                                                                                 Session status        yolo
 
 
 
@@ -330,7 +330,7 @@ fn resumed_process_without_a_later_reviewer_event_draws_auto() {
      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
      ▌ ›
      ▌───────────────────────────────────────────────────────────────────────────────────────
-     ▌auto                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+     ▌yolo                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
      ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
     ");
 }
