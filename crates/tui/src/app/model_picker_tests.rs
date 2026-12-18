@@ -2465,6 +2465,7 @@ fn a_canonical_thinking_key_for_a_dotted_reference_yields_to_the_choice() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m.1\".thinking=low".to_owned()
         ]),
         "{layer:?}"
@@ -2482,7 +2483,10 @@ fn a_canonical_thinking_key_with_a_quoted_value_yields_to_the_choice() {
     assert_eq!(args.model, Some("acme/m1".to_owned()));
     assert_eq!(
         args.overrides,
-        Some(vec!["models.\"acme/m1\".thinking=low".to_owned()]),
+        Some(vec![
+            "reviewer.enabled=true".to_owned(),
+            "models.\"acme/m1\".thinking=low".to_owned()
+        ]),
         "{layer:?}"
     );
 }
