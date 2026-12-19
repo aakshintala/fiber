@@ -613,6 +613,7 @@ fn stable_journey_nightlies_use_next_minor() {
         "next: {}",
         pair.next
     );
+    // `docs/releasing.md`, "Versions": stable 1.0.0 uses 1.1.0 nightlies.
     assert!(stable < floor, "floor must be newer than the stable binary");
     assert!(stable < next, "next must be newer than the stable binary");
     assert_eq!(
@@ -632,6 +633,7 @@ fn nightly_journey_nightlies_advance_own_base_and_date() {
 
     assert_eq!(pair.floor, "1.4.0-nightly.20261002");
     assert_eq!(pair.next, "1.4.0-nightly.20261003");
+    // `docs/releasing.md`, "Versions": nightlies retain their base; later dates sort higher.
     assert!(input < floor, "floor must be newer than the nightly binary");
     assert!(input < next, "next must be newer than the nightly binary");
     assert!(floor < next, "floor must be older than next");
