@@ -17,3 +17,5 @@ crates/provider/tests/responses.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhou
 providers/muse/tests/models-listed.json	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
 xtask/tests/models_dev.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
 xtask/tests/models-dev.json	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/cli/src/extension_tests.rs	fiber-6306	plan	2026-12-19T14:06:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/extensions/src/update.rs	fiber-6306	plan	2026-12-19T14:06:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
