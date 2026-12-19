@@ -980,6 +980,29 @@ fn an_observed_stable_tag_writes_its_probes_line() {
 }
 
 #[test]
+fn latest_stable_tag_preserves_a_tag_named_releases() {
+    let path = "/aakshintala/fiber";
+    let target = format!("{path}/releases/tag/releases");
+    let mut redirect = fakes::Response::status(302, "");
+    redirect
+        .headers
+        .push(("location".into(), target.clone()));
+    let latest = format!("{path}/releases/latest");
+    let server = fakes::ProviderServer::start_routed(
+        [
+            (latest.as_str(), redirect),
+            (target.as_str(), fakes::Response::status(200, "")),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let web_base = format!("{}{path}", server.url());
+    let tag = latest_stable_tag_observed(&web_base, &silent(&clock)).unwrap();
+    assert_eq!(tag.as_deref(), Some("releases"));
+}
+
+#[test]
 fn latest_stable_tag_preserves_other_empty_redirect_targets() {
     for target in ["/", "/releases/tag/"] {
         let mut redirect = fakes::Response::status(302, "");

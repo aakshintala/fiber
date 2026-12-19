@@ -481,6 +481,8 @@ fn stable_update_without_a_release() {
         CliError::Extensions(extensions::Error::StableNoRelease)
     ));
     let requests = world.server.requests_since(&requests_before);
+    // `docs/releasing.md`, "Updating", step 1: stable reads the tag from the
+    // `releases/latest` redirect.
     assert_eq!(
         requests
             .iter()
