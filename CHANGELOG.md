@@ -48,6 +48,8 @@ The first stable release.
 
 - One mode: every session runs in auto mode. Each tool call is judged by what it does, such as read, write, execute or network, not by its command text.
 - Reviewer model: a model you pick for each provider at login reviews calls that no rule settles. It sees your messages and the agent's tool calls, not the agent's reasoning. After 3 blocks in a row, or 20 in a session, the call comes to you instead.
+- Reviewer switch: the Home screen starts sessions in Auto or Yolo, defaulting to the effective setting. The choice persists through resume, rewind and fork, and `--yolo` starts one new session without the reviewer ([`docs/tui.md`](docs/tui.md), [`docs/user/permissions.md`](docs/user/permissions.md)).
+- Yolo delegates: a delegate inherits its parent's mode unless it sets its own. An auto parent's yolo delegate call asks the person for approval ([`docs/user/permissions.md`](docs/user/permissions.md)).
 - Standing rules: remember a decision for the session, the project or everywhere. `/rules` shows them.
 - Credential protection: Fiber refuses any tool call that touches its stored credentials. No rule or extension can lift this.
 - Destructive-command guard: commands such as `rm -rf`, `git reset --hard` and `git push` are always reviewed, even inside the sandbox.
@@ -84,5 +86,6 @@ The first stable release.
 - Setup: `fiber setup` asks for providers, import, default model, shell completions and the hub. Run it again to change any answer.
 - Import: `fiber import claude-code` or `fiber import codex` copies that tool's configuration into Fiber, once.
 - Update: `fiber update` updates Fiber and its extensions together, and never touches your configuration, credentials or sessions. Choose the stable or nightly channel.
+- If you installed a 0.x nightly, reinstall with install.sh; `fiber update` can't move across major versions.
 - Doctor and feedback: `fiber doctor` says why a session will not start and how to fix it. `fiber feedback` writes a report that carries no session content.
 - No telemetry: Fiber sends no telemetry, analytics or crash uploads, and never checks for updates on its own.
