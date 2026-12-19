@@ -185,7 +185,7 @@ fn person_names_at_79_and_80_scalars_stay_whole_and_81_keeps_a_word_boundary() {
 #[test]
 fn name_cleaning_removes_formatting_at_range_edges_and_keeps_adjacent_text() {
     let raw = "\u{200a}a\u{200b}b\u{200f}\u{2010}c\u{2029}d\u{202a}e\u{202e}\u{202f}f\u{205f}g\u{2060}h\u{206f}\u{2070}";
-    let expected = "\u{200a}ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
+    let expected = "ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
     assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
 }
 
@@ -209,11 +209,15 @@ fn by_person_clears_only_on_the_exact_empty_string() {
     let cleared = by_person(String::new());
     assert_eq!(cleared.name, None);
     assert_eq!(cleared.by, NamedBy::Person);
-    for text in ["Mine", "  Mine  ", " ", &"x".repeat(61)] {
+    for (text, expected) in [("Mine", "Mine"), ("  Mine  ", "Mine  "), (" ", "")] {
         let kept = by_person(text.to_owned());
-        assert_eq!(kept.name.as_deref(), Some(text));
+        assert_eq!(kept.name.as_deref(), Some(expected));
         assert_eq!(kept.by, NamedBy::Person);
     }
+    let long = "x".repeat(61);
+    let kept = by_person(long.clone());
+    assert_eq!(kept.name.as_deref(), Some(long.as_str()));
+    assert_eq!(kept.by, NamedBy::Person);
 }
 
 #[test]
