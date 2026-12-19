@@ -13,3 +13,16 @@ crates/main/src/rewind_tests.rs:81-81	fiber-6304	plan	2026-12-19T17:20:14Z	round
 crates/main/src/rewind_tests.rs:83-84	fiber-6304	plan	2026-12-19T17:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
 crates/main/src/rewind_tests.rs:86-86	fiber-6304	plan	2026-12-19T17:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
 crates/main/src/rewind_tests.rs:90-90	fiber-6304	plan	2026-12-19T17:20:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
+crates/loop/src/naming.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/loop/src/naming_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/contract/src/events/context.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/contract/src/events/context_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/loop/src/reviewer.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/loop/src/reviewer_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/view/model_picker.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/view/model_picker_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/notices.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/notices_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/app/rewind/view.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/tui/src/app/rewind_tests.rs	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+docs/tui.md	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
