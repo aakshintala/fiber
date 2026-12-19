@@ -129,6 +129,7 @@ const WEATHER_TOOL_REPLY: &[&str] = &[
     "tool_call_completed",
 ];
 const WEATHER_TEXT_DELTA_RUN: &[&str] = &["assistant_message_delta"; 4];
+const WEATHER_REASONING_DELTA: &[&str] = &["reasoning_delta"];
 const WEATHER_REASONING_END: &[&str] = &["reasoning_started", "reasoning_completed"];
 const WEATHER_TURN_KINDS: &[&[&str]] = &[
     ASK_SESSION_START,
@@ -136,9 +137,11 @@ const WEATHER_TURN_KINDS: &[&[&str]] = &[
     WEATHER_STEP_START,
     WEATHER_TOOL_ARGUMENTS,
     WEATHER_TOOL_REPLY,
+    WEATHER_REASONING_DELTA,
     WEATHER_STEP_START,
     WEATHER_TEXT_DELTA_RUN,
     WEATHER_REASONING_END,
+    WEATHER_REASONING_DELTA,
     support::DURABLE_TEXT_REPLY,
     ASK_PROCESS_EXIT,
 ];
@@ -826,10 +829,7 @@ fn two_prompts_or_none_is_a_usage_error() {
 #[test]
 fn opencode_providers_name_the_opencode_extension() {
     let setup = Setup::new_with_started_deadline();
-    for reference in [
-        "opencode-go/muse-spark-1.3-contributor",
-        "opencode-zen/muse-spark-1.3",
-    ] {
+    for reference in ["opencode-go/minimax-m4", "opencode-zen/muse-spark-1.3"] {
         let run = setup.run_with_stdin(&["ask", "--model", reference, "hi"], None);
         assert_pre_session(&run, 1, "extension_missing");
         let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
@@ -1417,17 +1417,77 @@ fn package(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The OpenCode Go tool exchange with `muse-spark-1.3-contributor`: the
-/// recorded tool call, then the probe's answer after the tool result.
+/// The OpenCode Go tool exchange for MiniMax M4: the tool call, then the
+/// answer after the tool result, using chat completions.
 fn go_exchange() -> [Response; 2] {
+    let reasoning = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"reasoning_content": "Find current weather."}}]
+    });
+    let introduction = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "I'll check "}}]
+    });
+    let context = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "the weather in "}}]
+    });
+    let tool_call = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {
+            "content": "Paris.",
+            "tool_calls": [{
+                "index": 0,
+                "id": "call-weather",
+                "type": "function",
+                "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}
+            }]
+        }, "finish_reason": "tool_calls"}]
+    });
+    let tool_usage = json!({
+        "id": "chatcmpl-weather",
+        "choices": [],
+        "usage": {"prompt_tokens": 546, "completion_tokens": 129, "total_tokens": 675}
+    });
+    let answer_reasoning = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"reasoning_content": "The conditions are clear."}}]
+    });
+    let answer_start = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {
+            "role": "assistant",
+            "content": "The weather in "
+        }}]
+    });
+    let answer_middle = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "Paris is 18°C "}}]
+    });
+    let answer_end = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "and clear."}, "finish_reason": "stop"}]
+    });
+    let answer_usage = json!({
+        "id": "chatcmpl-weather-answer",
+        "choices": [],
+        "usage": {"prompt_tokens": 720, "completion_tokens": 11, "total_tokens": 731}
+    });
     [
-        Response::stream(
-            include_bytes!("../../../provider/tests/recordings/opencode-go-tool-call.sse").to_vec(),
-        ),
-        Response::stream(
-            include_bytes!("../../../../research/opencode-probe/raw/go_stream_tools_1.sse")
-                .to_vec(),
-        ),
+        Response::stream(format!(
+            "data: {reasoning}\n\ndata: {introduction}\n\ndata: {context}\n\ndata: {tool_call}\n\ndata: {tool_usage}\n\ndata: [DONE]\n\n"
+        )),
+        Response::stream(format!(
+            "data: {answer_reasoning}\n\ndata: {answer_start}\n\ndata: {answer_middle}\n\ndata: {answer_end}\n\ndata: {answer_usage}\n\ndata: [DONE]\n\n"
+        )),
     ]
 }
 
@@ -1972,7 +2032,7 @@ fn opencode_go_installed_by_path_completes_a_turn_with_its_session_header() {
         &[
             "ask",
             "--model",
-            "opencode-go/muse-spark-1.3-contributor",
+            "minimax-m4",
             "What is the weather in Paris?",
         ],
         &[("OPENCODE_API_KEY", "sk-test-opencode-go")],
@@ -1984,11 +2044,11 @@ fn opencode_go_installed_by_path_completes_a_turn_with_its_session_header() {
     // recorded yet, so only the turn's own requests are pinned here.
     let calls: Vec<_> = requests
         .iter()
-        .filter(|request| request.path == "/zen/go/v1/responses")
+        .filter(|request| request.path == "/zen/go/v1/chat/completions")
         .collect();
     assert_eq!(calls.len(), 2);
     for request in &calls {
-        assert_eq!(request.path, "/zen/go/v1/responses");
+        assert_eq!(request.path, "/zen/go/v1/chat/completions");
         assert_fingerprint(request, "authorization", "Bearer sk-test-opencode-go");
         assert_eq!(request.header("x-opencode-session"), Some(run.session_id()));
         assert!(request.header("user-agent").unwrap().starts_with("fiber/"));
@@ -2087,10 +2147,7 @@ fn muse_recording() -> Response {
 fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([
-        Response::status(
-            200,
-            r#"{"object":"list","data":[{"id":"muse-spark-1.3-contributor"}]}"#,
-        ),
+        Response::status(200, r#"{"object":"list","data":[{"id":"muse-spark-1.3"}]}"#),
         muse_recording(),
     ])
     .unwrap();
@@ -2100,7 +2157,7 @@ fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     );
 
     let run = setup.fiber_with_env(
-        &["ask", "--model", "muse/muse-spark-1.3-contributor", "hi"],
+        &["ask", "--model", "muse/muse-spark-1.3", "hi"],
         &[("META_API_KEY", "sk-test-muse")],
     );
 
@@ -2244,7 +2301,7 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     let server = ProviderServer::start([
         Response::status(
             200,
-            r#"{"object":"list","data":[{"id":"muse-spark-1.3"},{"id":"muse-spark-1.3-contributor"}]}"#,
+            r#"{"object":"list","data":[{"id":"muse-spark-1.3"},{"id":"muse-ember-1.0"}]}"#,
         ),
         shell_true_call(),
         allow_text(),
@@ -2260,7 +2317,7 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
         &[
             "ask",
             "-c",
-            "providers.muse.reviewer_model=muse-spark-1.3-contributor",
+            "providers.muse.reviewer_model=muse-ember-1.0",
             "--model",
             "muse/muse-spark-1.3",
             "Touch the marker.",
@@ -2280,7 +2337,7 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     assert_eq!(resolved["payload"]["decision"], "allow");
     assert_eq!(
         resolved["payload"]["reviewer"]["model"],
-        "muse/muse-spark-1.3-contributor"
+        "muse/muse-ember-1.0"
     );
     let requested_models: Vec<_> = server
         .requests()
@@ -2293,13 +2350,12 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
                 .to_owned()
         })
         .collect();
+    // `docs/loop.md`, "One step": step 4 sends the main request; step 5
+    // checks tool-call permission with the reviewer; the next step sends the
+    // main request again.
     assert_eq!(
         requested_models,
-        [
-            "muse-spark-1.3",
-            "muse-spark-1.3-contributor",
-            "muse-spark-1.3"
-        ]
+        ["muse-spark-1.3", "muse-ember-1.0", "muse-spark-1.3"]
     );
 }
 
@@ -2882,7 +2938,7 @@ fn live_opencode_go_completes_one_turn() {
         "FIBER_LIVE_OPENCODE_KEY_FILE",
         "opencode",
         "opencode-go",
-        "muse-spark-1.3-contributor",
+        "minimax-m4",
         "OPENCODE_API_KEY",
     );
 }
@@ -2893,7 +2949,7 @@ fn live_muse_completes_one_turn() {
         "FIBER_LIVE_MUSE_KEY_FILE",
         "muse",
         "muse",
-        "muse-spark-1.3-contributor",
+        "muse-spark-1.3",
         "META_API_KEY",
     );
 }

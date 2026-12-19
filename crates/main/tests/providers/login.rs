@@ -1394,9 +1394,9 @@ fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
         shown.contains("`nope` is not a listed reviewer"),
         "{shown:?}"
     );
-    run.screen.type_text("muse-spark-1.3-contributor\n");
+    run.screen.type_text("minimax-m4\n");
     run.screen
-        .wait_for("fiber: reviewer opencode-go muse-spark-1.3-contributor");
+        .wait_for("fiber: reviewer opencode-go minimax-m4");
     let status = run.finish();
     let shown = &run.screen.seen;
     assert_eq!(status.code(), Some(0), "{shown:?}");
@@ -1409,7 +1409,7 @@ fn opencode_go_login_asks_with_nothing_preselected_and_saves_the_pick() {
     let config = global_config(&setup);
     assert_eq!(
         config["providers"]["opencode-go"]["reviewer_model"],
-        json!("muse-spark-1.3-contributor")
+        json!("minimax-m4")
     );
     assert!(
         config["providers"].get("opencode").is_none(),
