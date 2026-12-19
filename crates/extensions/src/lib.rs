@@ -128,7 +128,7 @@ pub use providers::{
 };
 pub use providers::{closest_refs, distance, roles_line};
 pub use release::fetch_nightly_tag;
-pub use release::fetch_release_tag_commit_observed;
+pub use release::fetch_tag_commit_observed;
 pub use release::install_docs_if_missing;
 pub use release::latest_stable_tag;
 pub use release::{Release, install_release};

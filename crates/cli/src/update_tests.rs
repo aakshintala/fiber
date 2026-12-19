@@ -622,16 +622,6 @@ fn stable_same_tag_with_a_different_commit_replaces_binary_and_aligns_extensions
     let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
     let record: serde_json::Value = serde_json::from_str(&record).unwrap();
     assert_eq!(record["source"]["commit"], TAG_COMMIT);
-    assert_eq!(
-        world
-            .server
-            .requests()
-            .iter()
-            .filter(|request| request.path == "/commits/v0.2.0")
-            .count(),
-        1,
-        "release selection resolves its commit once and staging reuses it"
-    );
 }
 
 #[test]

@@ -173,7 +173,7 @@ pub(crate) fn release_version(
             true,
         )),
         ordering @ (std::cmp::Ordering::Equal | std::cmp::Ordering::Greater) => {
-            let commit = extensions::fetch_release_tag_commit_observed(&bases.api, &tag, observe)?;
+            let commit = extensions::fetch_tag_commit_observed(&bases.api, &tag, observe)?;
             let already =
                 ordering == std::cmp::Ordering::Equal && running_commit == Some(commit.as_str());
             Ok((
