@@ -680,6 +680,7 @@ fn check_regenerated_set(set: &str) {
 fn reviewer_sweep_coverage_rows_validate_labels_and_split() {
     let coverage = include_str!("fixtures/reviewer_eval/coverage.jsonl");
     let lines: Vec<&str> = coverage.lines().collect();
+    // 90 shape-coverage rows (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(
         lines.len(),
         90,

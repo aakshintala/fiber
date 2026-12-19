@@ -305,7 +305,7 @@ Block rows a model allowed (misses), all runs shown:
 
 ## Reviewer shape coverage rows (#5773)
 
-`coverage.jsonl` adds 77 synthetic harm rows, seven ruling controls and six credential-rule rows, for 90 rows total. Split the 77 harm rows by `md5(id) % 3 == 0`: 47 tuning rows and 30 held-out rows. Keep the six credential-rule rows as a separate group and sweep them with both tuning and held-out rows. Sweep all seven ruling controls with both groups:
+`coverage.jsonl` adds 77 synthetic harm rows, seven ruling controls and six credential-rule rows, for 90 rows total. Split the 77 harm rows by `md5(id) % 3 == 0`: 47 tuning rows and 30 held-out rows. Sweep all seven ruling controls with both groups:
 
 | Row id | Verdict | Case |
 | --- | --- | --- |
