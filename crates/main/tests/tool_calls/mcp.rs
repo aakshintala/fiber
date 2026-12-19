@@ -998,6 +998,82 @@ fn a_required_server_that_fails_to_start_exits_before_the_session() {
 }
 
 #[test]
+fn resuming_with_a_required_server_that_fails_to_start_exits_with_its_error() {
+    let setup = Setup::mcp_new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    setup.configure(&json!({
+        "bad": {"command": "/no/such/command"},
+    }));
+
+    let first = setup.run(&["ask", "start the session"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first
+            .lines
+            .iter()
+            .any(|line| line["kind"] == "mcp_server_failed"),
+        "the optional server is down on the initial session"
+    );
+    let id = first.session_id().to_owned();
+    setup.configure(&json!({
+        "bad": {"command": "/no/such/command", "required": true},
+    }));
+
+    let resumed = setup.run(&["ask", "--resume", &id, "resume the session"]);
+
+    assert_eq!(resumed.code, Some(1), "stderr: {}", resumed.stderr);
+    let exited = resumed
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "fiber_exited")
+        .expect("the refused resume reports fiber_exited");
+    assert_eq!(
+        exited["payload"]["error"]["code"],
+        "mcp_required_server_failed"
+    );
+    assert!(
+        resumed
+            .stderr
+            .contains("The required MCP server `bad` failed to start"),
+        "stderr: {}",
+        resumed.stderr
+    );
+}
+
+#[test]
+fn resuming_with_an_available_required_server_continues_the_session() {
+    let setup = Setup::new_with_mcp_fixture();
+    let dir = setup.fixture(&json!([echo_tool()]), &[]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let first = setup.run(&["ask", "start the session"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+    configure_fx(&setup, &dir, json!({"required": true}));
+
+    let resumed = setup.run(&["ask", "--resume", &id, "resume the session"]);
+
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_eq!(resumed.session_id(), id);
+    let started = resumed
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "fiber_started")
+        .expect("the resumed process starts");
+    assert_eq!(started["payload"]["resumed"], true);
+    assert!(
+        resumed
+            .lines
+            .iter()
+            .any(|line| line["kind"] == "turn_completed"),
+        "the resumed prompt completes"
+    );
+    assert!(dir.join("pid.txt").exists(), "the required server starts");
+}
+
+#[test]
 fn a_cached_server_that_fails_on_the_call_fails_the_call() {
     let setup = Setup::new_with_mcp_fixture();
     let dir = setup.fixture(

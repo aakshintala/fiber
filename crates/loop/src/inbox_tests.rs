@@ -389,7 +389,6 @@ fn extension_job() -> Delivery {
             job_id: id,
             delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                 .expect("canonical session ID"),
-            harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
             worktree: None,

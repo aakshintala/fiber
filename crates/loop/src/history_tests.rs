@@ -304,7 +304,6 @@ fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.to_owned()),
         delegate_session_id: crate::test_world::fixture_id(session),
-        harness: "fiber".to_owned(),
         model: "fake/model-1".to_owned(),
         workspace: "/w".to_owned(),
         worktree: None,

@@ -139,7 +139,7 @@ pub(crate) fn running_rows(app: &App, started: &DelegateStarted, description: &s
             )]),
         },
         None => Line::from(vec![Span::styled(
-            format!("  {} · {}", started.harness, started.model),
+            format!("  {}", started.model),
             style(Role::Muted),
         )]),
     };

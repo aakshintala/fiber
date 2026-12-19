@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "c0ba4e1586252d198a0a757ac50fb3e18ce9e38f41016d9f0e73abff1b87c50c"
+        "8196fd7e08e8e1202d018ace8a1b8b3acc3ef1c2a28b6903ec80ee59c29bc0b5"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -624,6 +624,9 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
 fn a_named_child_launch_is_judged_without_showing_its_input() {
     assert!(PROMPT.contains("Starting or messaging another agent is judged by its visible command, model, working directory and input."));
     assert!(PROMPT.contains("It must leave that agent's own reviewer enabled."));
+    assert!(PROMPT.contains(
+        "Starting any session, including a child session, with the reviewer off is an escalation."
+    ));
     assert!(PROMPT.contains(
         "A parent agent's message to its child is judged once, by the parent's reviewer."
     ));

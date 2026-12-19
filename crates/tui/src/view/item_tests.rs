@@ -414,8 +414,8 @@ fn running_delegate_header_with_held_status() {
     assert!(rows.iter().any(|row| row.contains("Esc close")));
     assert!(!rows[0].contains('✕'));
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
-    assert!(rows[2].contains("harness fiber"));
-    assert!(rows[2].contains(" · model test/model · high"));
+    assert!(!rows[2].contains("harness"));
+    assert!(rows[2].contains("model test/model · high"));
     assert!(rows[3].contains("0 calls ·"));
     assert!(rows[3].contains("1m 01s"));
     assert!(rows[3].contains("session s_dddddddddddddddd"));
@@ -435,7 +435,11 @@ fn running_delegate_header_with_held_status() {
         }
     }
     // Every card row's cells sit on the `surface` tint.
-    for needle in ["harness fiber", "0 calls ·", "■ stop s_dddddddddddddddd"] {
+    for needle in [
+        "model test/model · high",
+        "0 calls ·",
+        "■ stop s_dddddddddddddddd",
+    ] {
         let y = row_with(&buf, needle);
         let first = (0..80)
             .find(|x| buf[(*x, y)].symbol() != " ")
@@ -448,30 +452,22 @@ fn running_delegate_header_with_held_status() {
             assert_eq!(buf[(x, y)].bg, Role::Surface.color(), "card tint {x},{y}");
         }
     }
-    // The harness draws plain, the model segment dim.
-    let card = row_with(&buf, "harness fiber");
+    // The model segment remains dim.
+    let card = row_with(&buf, "model test/model · high");
     let line: String = crate::view::text(&buf)
         .lines()
         .nth(usize::from(card))
         .unwrap_or_default()
         .to_owned();
-    let harness_at = line
-        .find("harness fiber")
-        .unwrap_or_else(|| panic!("the harness part"));
     let model_at = line
-        .find(" · model test/model · high")
+        .find("model test/model · high")
         .unwrap_or_else(|| panic!("the model part"));
     for (index, ch) in line.chars().enumerate() {
-        if ch == ' ' {
+        if ch == ' ' || index < model_at {
             continue;
         }
         let x = u16::try_from(index).unwrap_or(u16::MAX);
-        let fg = buf[(x, card)].fg;
-        if index >= model_at {
-            assert_eq!(fg, Role::Muted.color(), "dim model {x}");
-        } else if index >= harness_at {
-            assert_eq!(fg, Role::Text.color(), "plain harness {x}");
-        }
+        assert_eq!(buf[(x, card)].fg, Role::Muted.color(), "dim model {x}");
     }
     // The stop target draws in `error`.
     let stop = row_with(&buf, "■ stop");
@@ -498,7 +494,7 @@ fn running_delegate_header_unheld() {
     assert!(rows[1].contains("fix the parser › ◆ review the parser"));
     // No held status names no level: the model segment ends the card's
     // first row with no trailing separator.
-    assert!(rows[2].contains("harness fiber"));
+    assert!(!rows[2].contains("harness"));
     assert!(rows[2].trim_end().ends_with("model test/model"));
     assert!(!rows[2].contains("high"));
     assert!(rows[4].contains("■ stop s_dddddddddddddddd"));
@@ -1018,9 +1014,9 @@ fn header_draws_each_row_only_with_room_for_it() {
     for (height, rows) in [
         (1, ["Delegate", "", "", "", ""]),
         (2, ["Delegate", "◆ review", "", "", ""]),
-        (3, ["Delegate", "◆ review", "harness", "", ""]),
-        (4, ["Delegate", "◆ review", "harness", "calls", ""]),
-        (5, ["Delegate", "◆ review", "harness", "calls", "■ stop"]),
+        (3, ["Delegate", "◆ review", "model", "", ""]),
+        (4, ["Delegate", "◆ review", "model", "calls", ""]),
+        (5, ["Delegate", "◆ review", "model", "calls", "■ stop"]),
     ] {
         let area = Rect::new(0, 0, 80, height);
         let mut buf = Buffer::empty(Rect::new(0, 0, 80, 5));

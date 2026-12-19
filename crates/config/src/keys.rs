@@ -195,6 +195,9 @@ pub enum WriteScope {
     /// Only Fiber home's `config.json` may set it: any other layer's value
     /// is ignored with a notice.
     GlobalOnly,
+    /// Fiber home's `config.json` or a `-c` run override may set it; all other
+    /// layers' values are ignored with a notice.
+    GlobalOrRun,
     /// Only a repository's own file may set it: any other layer's value is
     /// ignored with a notice.
     RepoOnly,
@@ -210,7 +213,7 @@ impl WriteScope {
         match self {
             Self::Any { repo } => repo,
             Self::RepoOnly => true,
-            Self::GlobalOnly | Self::PersonFiles => false,
+            Self::GlobalOnly | Self::GlobalOrRun | Self::PersonFiles => false,
         }
     }
 }
@@ -238,7 +241,6 @@ pub struct Key {
     pub(crate) kind: Kind,
     pub(crate) scope: WriteScope,
     pub(crate) merge: Merge,
-    /// The built-in default, as JSON text.
     pub(crate) default: Option<&'static str>,
 }
 
@@ -288,16 +290,38 @@ const fn global_only(
     }
 }
 
+/// A key only Fiber home's `config.json` may set, with a per-run override.
+const fn global_or_run(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
+    Key {
+        path,
+        metadata,
+        kind,
+        scope: WriteScope::GlobalOrRun,
+        merge: Merge::Replace,
+        default,
+    }
+}
+
 /// A key only the person's own files in Fiber home may set: the global
 /// `config.json` or the project's `config.json` in Fiber home.
-const fn person_files(path: &'static str, kind: Kind, metadata: SettingsMetadata) -> Key {
+const fn person_files(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
     Key {
         path,
         metadata,
         kind,
         scope: WriteScope::PersonFiles,
         merge: Merge::Replace,
-        default: None,
+        default,
     }
 }
 
@@ -494,6 +518,16 @@ pub const KEYS: &[Key] = &[
             SettingsTab::Advanced,
             "Keep exited sessions",
             "How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all.",
+        ),
+    ),
+    global_or_run(
+        "reviewer.enabled",
+        Bool,
+        Some("true"),
+        tabbed(
+            SettingsTab::Permissions,
+            "Reviewer enabled",
+            "Whether calls that reach the reviewer are reviewed before they run.",
         ),
     ),
     key(
@@ -1227,6 +1261,7 @@ pub const KEYS: &[Key] = &[
     person_files(
         "reviewer.context",
         Str,
+        None,
         untabbed(
             "Reviewer context",
             "Notes about your environment, in prose, that the reviewer reads after its fixed instructions.",
@@ -1327,6 +1362,14 @@ fn walk(
                     WriteScope::GlobalOnly if !matches!(source, Source::Global(_)) => {
                         notices.push(ignored(path, "only Fiber home's `config.json` may set"));
                     }
+                    WriteScope::GlobalOrRun
+                        if !matches!(source, Source::Global(_) | Source::Run) =>
+                    {
+                        notices.push(ignored(
+                            path,
+                            "only Fiber home's `config.json` or `-c` may set",
+                        ));
+                    }
                     WriteScope::PersonFiles
                         if !matches!(source, Source::Global(_) | Source::Project(_)) =>
                     {
@@ -1339,6 +1382,7 @@ fn walk(
                     WriteScope::Any { .. }
                     | WriteScope::RepoOnly
                     | WriteScope::GlobalOnly
+                    | WriteScope::GlobalOrRun
                     | WriteScope::PersonFiles => {
                         if key.kind.accepts(&value) {
                             // A repository's role cannot name a credential:

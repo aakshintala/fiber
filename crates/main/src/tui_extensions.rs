@@ -1711,7 +1711,6 @@ fn delegates_value(card: &tui::ext::DelegatesCard<'_>) -> Value {
             let mut out = serde_json::Map::new();
             out.insert("job_id".to_owned(), json!(delegate.job_id));
             out.insert("description".to_owned(), json!(delegate.description));
-            out.insert("harness".to_owned(), json!(delegate.harness));
             out.insert("model".to_owned(), json!(delegate.model));
             out.insert("calls".to_owned(), json!(delegate.calls));
             insert_present(&mut out, "step", delegate.step.map(|step| json!(step)));

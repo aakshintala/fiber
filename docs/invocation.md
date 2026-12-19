@@ -109,8 +109,8 @@ groups, then the flags and examples.
 
 | Command | What it does |
 |---|---|
-| `fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
-| `ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
+| `fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
+| `ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
 | `resume [<id>] [--credential <label>]` | Opens a session in the terminal, resuming it if it has exited. With no id, opens home at the session list (`docs/tui.md`, "The session list"). |
 | `continue [--hub <name>]` | Opens the most recent session in this project, the launch directory's own outside a git repository, live or exited, never an archived one ("Archiving"), in the terminal. With `--hub`, it asks for `active: true` and opens the entry with the greatest (`active`, `id`) among entries whose `active` is not `null` across every project, since a client has no launch directory there; with no eligible entry it is the same usage error as an empty hub. With none, it is a usage error naming `fiber`. |
 | `sessions [--all] [--archived] [--json]` | Lists sessions: id, state, the cleaned name or first prompt, what it waits on, and spend (`docs/tools.md`, "Naming the session"). Archived sessions are left out; `--archived` lists only them ("Archiving"). |
@@ -148,6 +148,19 @@ refresh; logout hides their models without deleting their caches.
 (`docs/configuration.md`, "Layers"). Both doors take it, as they take
 `--model`, and it may be given more than once. The terminal passes it to each
 session it asks the hub to start, in `start`'s `overrides` ("The hub").
+
+`--yolo` on either session door sets `reviewer.enabled=false` for a new
+session. It does not change a resumed session's saved mode. Fiber applies the
+setting before explicit `-c` values, so a later `-c reviewer.enabled=true`
+wins. It disables only the reviewer step; earlier permission checks stay in
+force (`docs/permissions.md`, "The order a call is judged in").
+
+The terminal's new-session screen offers Auto or Yolo, defaulting to the
+effective `reviewer.enabled` setting. It sends the selected value explicitly
+in `start.overrides`, so inherited configuration cannot change the choice.
+The session log records the starting mode. A resume restores that mode and
+ignores resume-time configuration and flags; `reviewer_disabled` means Yolo,
+and its absence means Auto (`docs/events.md`).
 
 `--credential <label>` on a resume switches the session to another credential
 label, and the log records the switch (`docs/model-routing.md`, "Which
@@ -717,7 +730,9 @@ sessions. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect when the resume starts
 the session's process. A session still running keeps the configuration it
-started with, and they are ignored.
+started with, and they are ignored. The reviewer mode is the exception: Fiber
+restores the mode recorded when the session started, whatever the current
+configuration or resume flags say.
 
 **A session exits when it has been idle for `session.idle_exit_ms`**, 30 minutes
 by default (`docs/configuration.md`), whoever is connected. Idle means no turn
@@ -1385,6 +1400,10 @@ Each is answered with one `command_accepted` or `command_rejected`, as a
 session's commands are. A client offers the workspaces of recent sessions
 first when it asks where to start one, and lists directories with
 `directories`.
+
+For terminal-created sessions, the Home screen's Auto or Yolo choice is sent
+explicitly in `start.overrides` as `reviewer.enabled=true` or `false`. A `fork`
+uses the source session's recorded reviewer mode.
 
 `search_files` runs both file-panel modes (`docs/tui.md`, "Keys") on
 the hub's machine. `~/` starts at the hub's home; `../` starts at `workspace`.

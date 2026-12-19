@@ -542,7 +542,9 @@ fn refused_why(segments: &[String], source: &Source) -> &'static str {
             "a repository may not set it"
         }
         Some(found) => match found.scope {
-            keys::WriteScope::GlobalOnly => "only Fiber home's `config.json` may set it",
+            keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
+                "only Fiber home's `config.json` may set it"
+            }
             keys::WriteScope::PersonFiles => {
                 "only Fiber home's `config.json` or the project's `config.json` in Fiber home may set it"
             }

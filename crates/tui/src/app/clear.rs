@@ -33,10 +33,11 @@ pub(super) struct Clear {
 impl App {
     /// `/clear`: starts a fresh session in the attached session's
     /// workspace, in place. The `start` carries the old session's model,
-    /// its thinking level when it has one, and its credential label; the
-    /// screen switches only once the hub answers with a `session_id`,
-    /// and the old session is sent `close` only then. The phase stays
-    /// attached to the old session until that answer.
+    /// its thinking level when it has one, its credential label, and the
+    /// terminal's effective reviewer mode explicitly; the screen switches
+    /// only once the hub answers with a `session_id`, and the old session
+    /// is sent `close` only then. The phase stays attached to the old
+    /// session until that answer.
     pub(super) fn clear(&mut self) -> Effect {
         if self.clear.pending.is_some() {
             self.draft.clear();
@@ -94,6 +95,10 @@ impl App {
             let provider = status.model.split('/').next().unwrap_or(&status.model);
             overrides.push(format!("providers.\"{provider}\".credential={label}"));
         }
+        overrides.push(format!(
+            "reviewer.enabled={}",
+            self.home.launch.reviewer_enabled
+        ));
         let start = Start {
             model: Some(status.model),
             overrides: (!overrides.is_empty()).then_some(overrides),

@@ -10,8 +10,8 @@ Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
-  ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
+  fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...                                             Open the terminal
+  ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
   sessions [--all] [--archived] [--json]                                                                          List sessions: id, state, name, what it waits on, spend
@@ -105,7 +105,8 @@ Arguments:
 
 Options:
       --model <model>       The model for this run, as a person types it
-  -c <key>=<value>          One configuration key for this run, `<key>=<value>`: the value is JSON, or a bare string when it does not parse as JSON. May repeat; a later one wins, and every one wins over `--model`
+      --yolo                Disable the reviewer for this run. Earlier permission checks still apply
+  -c <key>=<value>          One configuration key for this run, `<key>=<value>`: the value is JSON, or a bare string when it does not parse as JSON. May repeat; a later one wins, including over `--model` and `--yolo`
       --resume <id>         Resume the session: sends the prompt to an existing session instead of starting a new one (`docs/invocation.md`, "Lifecycle")
       --credential <label>  On a resume, the credential label to switch the session to
       --worktree            Run the session in a new worktree (`docs/invocation.md`, "Isolation")

@@ -570,29 +570,23 @@ fn the_delegate_view_matches_the_doc() {
     assert_dim(&grid, y_top, "◆ review the parser");
     let crumb = row_with(&grid, "› ◆ review the parser");
     assert_bold(&grid, crumb, "› ◆ review the parser");
-    // The status card sits on the `surface` tint: the harness, the
-    // model, the calls with the elapsed time and the session, then the
-    // stop target with that same session. The card rows sit below the
-    // header's own top row, so they anchor to it: the panel's session
-    // list names the same harness and model on its own rows.
+    // The status card sits on the `surface` tint: the model, the calls with
+    // the elapsed time and the session, then the stop target with that same
+    // session. The card rows sit below the header's own top row, so they anchor
+    // to it: the panel's session list names the same model on its own rows.
     let card = y_top + 2;
     // settled: the grid came from the completed item-view screen wait.
     let card_row = &grid.rows[card as usize];
-    assert!(
-        card_row.contains("harness fiber"),
-        "the card's first row:\n{card_row}"
-    );
     let model = card_row
-        .split(" · model ")
+        .split("model ")
         .nth(1)
         .and_then(|rest| rest.split_whitespace().next())
         .filter(|model| !model.is_empty())
         // settled: the grid came from the completed item-view screen wait.
         .unwrap_or_else(|| panic!("the model in\n{}", grid.contents))
         .to_owned();
-    let model_segment = format!(" · model {model}");
+    let model_segment = format!("model {model}");
     assert_dim(&grid, card, &model_segment);
-    assert_span_tint(&grid, card, "harness fiber", SURFACE);
     assert_span_tint(&grid, card, &model_segment, SURFACE);
     // No held status names no level: past the model, the `surface` slab
     // is blank until the panel's own ground.

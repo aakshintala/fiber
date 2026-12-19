@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/panel/delegates_motion_tests.rs
+assertion_line: 176
 expression: shown
 ---
 
@@ -24,7 +25,7 @@ expression: shown
 
 
  ⠋ alpha
-   fiber · test/model
+   test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────────────────────────

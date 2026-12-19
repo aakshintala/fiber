@@ -74,6 +74,7 @@ struct Launched {
     parent: SessionId,
     prompt: String,
     workspace: std::path::PathBuf,
+    reviewer_enabled: bool,
     sandbox: Vec<String>,
     worktree: Option<contract::shapes::Worktree>,
     resume: bool,
@@ -178,6 +179,7 @@ fn resume_rig_with_steer(
             parent: launched.parent.clone(),
             prompt: launched.prompt.clone(),
             workspace: launched.workspace.clone(),
+            reviewer_enabled: launched.reviewer_enabled,
             sandbox: launched.sandbox.clone(),
             worktree: launched.worktree.clone(),
             resume: matches!(launched.start, Start::Resume),
@@ -268,6 +270,7 @@ fn resume_rig_with_steer(
         },
     );
     let tool = Arc::new(DelegateMessage {
+        reviewer_enabled: true,
         sandbox: Arc::new(|| {
             Ok(vec![
                 "sandbox.enabled=true".into(),
@@ -790,6 +793,7 @@ fn a_resume_reports_its_launch_and_queues_both_runs() {
     let launched = rig.launched.lock().unwrap();
     assert_eq!(launched.len(), 1);
     assert!(launched[0].resume);
+    assert!(launched[0].reviewer_enabled);
     assert_eq!(
         launched[0].sandbox,
         [

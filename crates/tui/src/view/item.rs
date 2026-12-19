@@ -110,10 +110,10 @@ pub(crate) fn draw_footer(area: Rect, buf: &mut Buffer, targets: &mut Vec<Target
     );
 }
 
-/// The delegate's status card on the `surface` tint: the harness, the
-/// model and the thinking level; under it the calls, the elapsed time
-/// and the session; then the stop target while it runs, else the
-/// outcome where the stop would be (`docs/tui.md`, "Swapped views").
+/// The delegate's status card on the `surface` tint: the model and the
+/// thinking level; under it the calls, the elapsed time and the session;
+/// then the stop target while it runs, else the outcome where the stop would
+/// be (`docs/tui.md`, "Swapped views").
 fn draw_delegate_card(
     view: &ItemView,
     area: Rect,
@@ -124,7 +124,7 @@ fn draw_delegate_card(
     let surface = Style::new().bg(Role::Surface.color());
     let y = area.y.saturating_add(2);
     let wide = usize::from(area.width);
-    let mut model = format!(" · model {}", view.model);
+    let mut model = format!("model {}", view.model);
     if let Some(level) = &view.level {
         model.push_str(&format!(" · {level}"));
     }
@@ -133,13 +133,7 @@ fn draw_delegate_card(
         area.x,
         y,
         wide,
-        &[
-            (
-                &format!("harness {}", view.harness),
-                style(Role::Text).bg(Role::Surface.color()),
-            ),
-            (&model, style(Role::Muted).bg(Role::Surface.color())),
-        ],
+        &[(&model, style(Role::Muted).bg(Role::Surface.color()))],
     );
     if area.height < 4 {
         return;

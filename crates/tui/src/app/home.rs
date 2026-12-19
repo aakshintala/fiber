@@ -700,6 +700,17 @@ impl App {
                         Some(Spot::Thinking),
                         format!("[thinking: {}]", thinking.as_deref().unwrap_or("default")),
                     ),
+                    chip(
+                        Some(Spot::Reviewer),
+                        format!(
+                            "[reviewer: {}]",
+                            if home.launch.reviewer_enabled {
+                                "auto"
+                            } else {
+                                "yolo"
+                            }
+                        ),
+                    ),
                     chip(None, "Enter starts a session".to_owned()),
                 ]);
                 chips
@@ -1594,9 +1605,9 @@ impl App {
     /// live session or archives an exited one, a `More` row reveals
     /// its project's loaded exited rows, the workspace chip opens the
     /// picker, the worktree switch toggles it, the model chip opens the model picker, the
-    /// thinking chip opens it at the model's thinking chips, a picker
-    /// row chooses its workspace, and a quit choice does what its key
-    /// does while the quit question is open, on home or over a session.
+    /// thinking chip opens it at the model's thinking chips, and the reviewer chip toggles
+    /// auto or yolo for the next session. A picker row chooses its workspace, and a quit
+    /// choice does what its key does while the quit question is open, on home or over a session.
     pub(super) fn home_click(&mut self, spot: Spot) -> Effect {
         if let Spot::Quit(choice) = spot {
             return self.quit_click(choice);
@@ -1619,6 +1630,11 @@ impl App {
             Spot::Worktree => self.toggle_worktree(),
             Spot::Model => self.open_model_picker(crate::model_picker::Mode::Choose),
             Spot::Thinking => self.open_thinking(),
+            Spot::Reviewer => {
+                let enabled = self.home.launch.reviewer_enabled;
+                self.home.launch.reviewer_enabled = !enabled;
+                Effect::None
+            }
             Spot::Pick(at) => self.pick(at),
             Spot::PickCompletion(identity) => self.pick_completion(identity),
             Spot::Blocker(index) => {
@@ -1830,6 +1846,7 @@ impl App {
             | Spot::Worktree
             | Spot::Model
             | Spot::Thinking
+            | Spot::Reviewer
             | Spot::Pick(_)
             | Spot::PickCompletion(_)
             | Spot::Blocker(_)
@@ -1845,9 +1862,9 @@ impl App {
     /// workspace. Bare `fiber`'s
     /// `--model` and `-c` ride in `overrides`, normalized into the
     /// per-run layer (`docs/invocation.md`, "Commands and flags"). The new
-    /// worktree switch adds `"worktree": true` only while it shows and
-    /// is on. Sending one hides the placeholder and clears the blocker
-    /// lines until the run ends.
+    /// `reviewer.enabled` is always sent explicitly: the selected mode
+    /// overrides any inherited launch layer. Sending one hides the
+    /// placeholder and clears the blocker lines until the run ends.
     pub(super) fn start_args(&mut self) -> Option<Start> {
         let home = &mut self.home;
         home.prompted = true;
@@ -1868,8 +1885,10 @@ impl App {
                     .filter(|workspace| !workspace.as_os_str().is_empty())
                     .map(|workspace| workspace.display().to_string())
             })?;
+        let mut overrides = self.launch_overrides.clone();
+        overrides.push(format!("reviewer.enabled={}", home.launch.reviewer_enabled));
         Some(Start {
-            overrides: (!self.launch_overrides.is_empty()).then(|| self.launch_overrides.clone()),
+            overrides: Some(overrides),
             worktree: (home.chooser.worktree() && home.in_git()).then_some(true),
             ..Start::new(workspace)
         })

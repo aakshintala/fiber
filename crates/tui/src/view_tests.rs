@@ -57,6 +57,17 @@ fn empty() -> App {
     app
 }
 
+/// An attached session with the Session card visible in a wide panel.
+fn permission_screen_app() -> App {
+    let mut app = App::new(PathBuf::from("/w"));
+    let mut launch = crate::app::testkit::launch();
+    launch.panel_cards = vec!["session".to_owned()];
+    app.set_home(launch);
+    attach(&mut app, S_A);
+    app.set_size(120, 32);
+    app
+}
+
 /// Attaches the app to `session`.
 fn attach(app: &mut App, session: &str) {
     app.attach(contract::SessionId(session.to_owned()));
@@ -82,6 +93,16 @@ fn session_line(
     })
 }
 
+/// A process start for `session`.
+fn process_started(session: &str, resumed: bool) -> Line {
+    session_line(
+        session,
+        "fiber_started",
+        serde_json::json!({"version": "0.0.1", "resumed": resumed}),
+        None,
+    )
+}
+
 /// A `turn_started` envelope with one message.
 fn turn_started(session: &str, text: &str) -> Line {
     session_line(
@@ -101,6 +122,27 @@ fn row_text(buf: &Buffer, y: u16) -> String {
     (0..buf.area.width)
         .map(|x| buf[(x, y)].symbol().to_owned())
         .collect()
+}
+
+/// Both permission labels draw in the attention colour, in the panel and input row.
+fn assert_attention_label(buf: &Buffer, label: &str) {
+    let mut rows_with_label = 0;
+    for y in 0..buf.area.height {
+        let row = row_text(buf, y);
+        if let Some(start) = row.find(label) {
+            let x = u16::try_from(row[..start].chars().count()).expect("label column fits");
+            for offset in 0..label.chars().count() {
+                let x = x.saturating_add(u16::try_from(offset).expect("label offset fits"));
+                assert_eq!(
+                    buf[(x, y)].fg,
+                    Role::Attention.color(),
+                    "{label} cell at ({x}, {y})"
+                );
+            }
+            rows_with_label += 1;
+        }
+    }
+    assert_eq!(rows_with_label, 2, "one label in the panel and input row");
 }
 
 /// A `turn_completed` envelope.
@@ -154,7 +196,143 @@ fn reads(app: &mut App, calls: &[(&str, &str)]) {
 
 #[test]
 fn first_frame() {
-    insta::assert_snapshot!("first_frame", screen(&empty()));
+    let app = empty();
+    insta::assert_snapshot!("first_frame", screen(&app));
+}
+
+#[test]
+fn reviewer_disabled_after_process_start_draws_yolo_in_both_chips() {
+    let mut app = permission_screen_app();
+    app.on_line(process_started(S_A, false));
+    app.on_line(session_line(
+        S_A,
+        "reviewer_disabled",
+        serde_json::json!({}),
+        None,
+    ));
+    let shown = sized(&mut app, 120, 32);
+    assert_eq!(shown.matches("yolo").count(), 2, "{shown}");
+    assert_attention_label(&buffer(&app, 120, 32), "yolo");
+    insta::assert_snapshot!(shown, @"
+
+                                                                                               ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                                                                                                 Session status        yolo
+
+
+
+                                                                                                 ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆        —
+                                                                                                 compacts at —            —
+                                                                                                 tokens in / out          —
+                                                                                                 cache hits               —
+                                                                                                 cache resets in          —
+                                                                                                 cost                     —
+                                                                                                 cost on subscription     —
+                                                                                                 speed, last reply        —
+                                                                                                 turns                    0
+    ⋮                                                                                         ⋮▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ⋮                                                                                         ⋮
+    ⋮                                                                                         ⋮
+
+
+
+
+
+
+
+
+
+     ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+     ▌ ›
+     ▌───────────────────────────────────────────────────────────────────────────────────────
+     ▌yolo                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ");
+}
+
+#[test]
+fn open_delegate_reviewer_disabled_draws_yolo_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(at(
+        "job_started",
+        None,
+        0,
+        json!({"job_id": "j_yolo", "description": "review the change", "output_path": "/o"}),
+    ));
+    app.on_line(at(
+        "delegate_started",
+        Some("a_1"),
+        0,
+        json!({"job_id": "j_yolo", "delegate_session_id": S_B,
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+    ));
+    let _effect = app.open_item(&contract::JobId("j_yolo".to_owned()));
+    assert_eq!(
+        app.delegate_session(),
+        Some(contract::SessionId(S_B.to_owned()))
+    );
+
+    app.on_line(process_started(S_B, false));
+    app.on_line(session_line(S_B, "reviewer_disabled", json!({}), None));
+    let shown = sized(&mut app, 120, 32);
+    assert_eq!(shown.matches("yolo").count(), 2, "{shown}");
+    assert_attention_label(&buffer(&app, 120, 32), "yolo");
+    insta::assert_snapshot!(
+        "open_delegate_reviewer_disabled_draws_yolo_in_both_chips",
+        shown
+    );
+}
+
+#[test]
+fn resumed_process_without_a_later_reviewer_event_draws_yolo() {
+    let mut app = permission_screen_app();
+    app.on_line(process_started(S_A, false));
+    app.on_line(session_line(
+        S_A,
+        "reviewer_disabled",
+        serde_json::json!({}),
+        None,
+    ));
+    app.on_line(process_started(S_A, true));
+    let shown = sized(&mut app, 120, 32);
+    assert_eq!(shown.matches("yolo").count(), 2, "{shown}");
+    assert!(!shown.contains("auto"), "{shown}");
+    assert_attention_label(&buffer(&app, 120, 32), "yolo");
+    insta::assert_snapshot!(shown, @"
+
+                                                                                               ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+                                                                                                 Session status        yolo
+
+
+
+                                                                                                 ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆        —
+                                                                                                 compacts at —            —
+                                                                                                 tokens in / out          —
+                                                                                                 cache hits               —
+                                                                                                 cache resets in          —
+                                                                                                 cost                     —
+                                                                                                 cost on subscription     —
+                                                                                                 speed, last reply        —
+                                                                                                 turns                    0
+    ⋮                                                                                         ⋮▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ⋮                                                                                         ⋮
+    ⋮                                                                                         ⋮
+
+
+
+
+
+
+
+
+
+     ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+     ▌ ›
+     ▌───────────────────────────────────────────────────────────────────────────────────────
+     ▌yolo                                                                 ctx ▆▆▆▆▆▆▆▆ — · —
+     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+    ");
 }
 
 #[test]

@@ -55,6 +55,57 @@ fn quoted_key_spellings_canonicalize_in_the_layer_and_name_the_chip() {
 }
 
 #[test]
+fn reviewer_mode_uses_the_effective_launch_layer() {
+    let dir = fakes::TempDir::new("fiber-launch-reviewer");
+    let workspace = dir.path().to_path_buf();
+    let identity = workspace
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("canonical: {err}"));
+    let configured = config(dir.path(), &workspace, Vec::new());
+
+    let automatic = fresh_launch(&dir, &workspace, &identity, &configured, None, Vec::new());
+    assert!(automatic.reviewer_enabled);
+
+    let configured_yolo = config(
+        dir.path(),
+        &workspace,
+        vec!["reviewer.enabled=false".to_owned()],
+    );
+    let yolo_from_config = fresh_launch(
+        &dir,
+        &workspace,
+        &identity,
+        &configured_yolo,
+        None,
+        Vec::new(),
+    );
+    assert!(!yolo_from_config.reviewer_enabled);
+
+    let yolo = fresh_launch(
+        &dir,
+        &workspace,
+        &identity,
+        &configured,
+        None,
+        vec!["reviewer.enabled=false".to_owned()],
+    );
+    assert!(!yolo.reviewer_enabled);
+
+    let automatic_after_yolo = fresh_launch(
+        &dir,
+        &workspace,
+        &identity,
+        &configured,
+        None,
+        vec![
+            "reviewer.enabled=false".to_owned(),
+            "reviewer.enabled=true".to_owned(),
+        ],
+    );
+    assert!(automatic_after_yolo.reviewer_enabled);
+}
+
+#[test]
 fn an_identity_equal_to_the_workspace_is_not_git() {
     let dir = fakes::TempDir::new("fiber-launch");
     let workspace = dir.path().to_path_buf();

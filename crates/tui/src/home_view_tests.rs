@@ -4009,9 +4009,9 @@ fn the_chips_join_with_two_spaces_from_the_box_edge() {
     assert_eq!(workspace.rect.x, 2);
     let drawn = screen(&app, 80, 24);
     assert!(
-        drawn.lines().any(|row| row.contains(
-            "[w]  [no model]  [thinking: default]  Enter starts a session"
-        )),
+        drawn
+            .lines()
+            .any(|row| row.contains("[w]  [no model]  [thinking: default]  [reviewer: auto]")),
         "the chips join with two spaces"
     );
 }
@@ -5607,6 +5607,44 @@ fn no_color_boxes_the_home_box_and_narrows_its_text() {
             .contains(ratatui::style::Modifier::REVERSED)
     );
     assert!((1..79).contains(&cursor.x));
+}
+
+#[test]
+fn no_color_chip_targets_stop_before_box_side() {
+    let app = home(2, 24);
+    let (_, targets) = no_color_home(&app, 2, 24);
+    let workspace = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace))
+        .unwrap_or_else(|| panic!("workspace chip at two columns"));
+    assert_eq!(workspace.rect.right(), 2);
+
+    let app = home(3, 24);
+    let (_, targets) = no_color_home(&app, 3, 24);
+    assert!(
+        !targets.iter().any(|target| matches!(
+            target.id,
+            crate::mouse::TargetId::Home(spot) if spot.is_chip()
+        )),
+        "a three-column box has no room for chip text"
+    );
+
+    let app = home(4, 24);
+    let (_, targets) = no_color_home(&app, 4, 24);
+    let chips: Vec<_> = targets
+        .iter()
+        .filter(|target| {
+            matches!(
+                target.id,
+                crate::mouse::TargetId::Home(spot) if spot.is_chip()
+            )
+        })
+        .collect();
+    assert!(!chips.is_empty(), "the four-column box shows a chip cell");
+    assert!(
+        chips.iter().all(|target| target.rect.right() <= 3),
+        "chip cells stay left of the box's right side"
+    );
 }
 
 #[test]

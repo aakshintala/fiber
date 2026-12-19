@@ -113,6 +113,17 @@ enum ThinkingState {
     Closed,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ReviewerState {
+    /// No process start has established this session's reviewer setting.
+    #[default]
+    BeforeStart,
+    /// The current process uses the reviewer.
+    Enabled,
+    /// The current process has disabled the reviewer.
+    Disabled,
+}
+
 /// The session figures one fold keeps: the attached session's or one
 /// open delegate's. The attached fold and the delegate fold share one
 /// fold over these, fed the selected session, so the two never drift
@@ -123,6 +134,8 @@ struct SessionFigures {
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
+    /// The reviewer state: fresh starts reset it, resumed starts preserve it.
+    reviewer: ReviewerState,
     /// The credential label the latest `preamble_built` or
     /// `model_changed` names: `None` before either, `Some(None)` when
     /// the provider takes no credential.
@@ -146,15 +159,25 @@ struct SessionFigures {
     down: BTreeSet<String>,
 }
 
-/// Folds one session-figure envelope into `figures`: `session_status`,
-/// `preamble_built`, `model_changed`, `turn_started`,
-/// `turn_completed`, `assistant_message_started`, the thinking latches,
-/// `usage_recorded`, and the MCP down/ready lines. Any other envelope
-/// leaves `figures` alone, so each caller routes only its own
-/// session's lines here (`docs/tui.md`, "Swapped views").
+/// Folds one session-figure envelope into `figures`: `fiber_started`,
+/// `reviewer_disabled`, `session_status`, `preamble_built`,
+/// `model_changed`, `turn_started`, `turn_completed`,
+/// `assistant_message_started`, the thinking latches, `usage_recorded`,
+/// and the MCP down/ready lines. Any other envelope leaves `figures`
+/// alone, so each caller routes only its own session's lines here
+/// (`docs/tui.md`, "Swapped views").
 fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
-        contract::events::Section::ProcessBoundary(_) => {}
+        contract::events::Section::ProcessBoundary(kind) => match kind {
+            contract::events::ProcessBoundaryKind::FiberStarted => {
+                if !super::read!(envelope, contract::events::FiberStarted)
+                    .is_some_and(|started| started.resumed)
+                {
+                    figures.reviewer = ReviewerState::Enabled;
+                }
+            }
+            contract::events::ProcessBoundaryKind::FiberExited => {}
+        },
         contract::events::Section::SessionAndTurn(kind) => match kind {
             contract::events::SessionAndTurnKind::SessionStatus => {
                 if let Some(status) = super::read!(envelope, SessionStatus) {
@@ -178,6 +201,12 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
                 // thinking-only turn never draws a stale `∴`.
                 figures.thinking_state = ThinkingState::Closed;
             }
+            contract::events::SessionAndTurnKind::ReviewerDisabled => match figures.reviewer {
+                ReviewerState::BeforeStart => {}
+                ReviewerState::Enabled | ReviewerState::Disabled => {
+                    figures.reviewer = ReviewerState::Disabled;
+                }
+            },
             contract::events::SessionAndTurnKind::SessionStarted
             | contract::events::SessionAndTurnKind::WorkspaceIdentified
             | contract::events::SessionAndTurnKind::Rewound
@@ -404,7 +433,9 @@ impl PanelState {
     /// Folds one envelope of the attached session into the panel's data.
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::ProcessBoundary(_) => {
+                fold_session_figures(&mut self.figures, envelope);
+            }
             contract::events::Section::SessionAndTurn(kind) => match kind {
                 contract::events::SessionAndTurnKind::SessionStatus => {
                     if let Some(status) = super::read!(envelope, SessionStatus) {
@@ -428,6 +459,9 @@ impl PanelState {
                     }
                 }
                 contract::events::SessionAndTurnKind::WorkspaceIdentified => {}
+                contract::events::SessionAndTurnKind::ReviewerDisabled => {
+                    fold_session_figures(&mut self.figures, envelope);
+                }
                 contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
                 | contract::events::SessionAndTurnKind::StepStarted
@@ -603,13 +637,14 @@ impl PanelState {
         }
         self.delegate.session = Some(envelope.session_id.clone());
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::ProcessBoundary(_) => {
+                fold_session_figures(&mut self.delegate.figures, envelope);
+            }
             contract::events::Section::SessionAndTurn(kind) => match kind {
                 contract::events::SessionAndTurnKind::SessionStatus
                 | contract::events::SessionAndTurnKind::TurnStarted
-                | contract::events::SessionAndTurnKind::TurnCompleted => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
+                | contract::events::SessionAndTurnKind::TurnCompleted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled => {
                     fold_session_figures(&mut self.delegate.figures, envelope);
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
@@ -816,6 +851,18 @@ impl PanelState {
     /// The attached session's widgets, in arrival order.
     pub(crate) fn widgets(&self) -> &[Widget] {
         &self.widgets
+    }
+
+    /// Whether the attached session's current reviewer state is disabled.
+    /// Fresh starts reset it to enabled; resumed starts preserve it.
+    pub(crate) fn reviewer_disabled(&self) -> bool {
+        self.figures.reviewer == ReviewerState::Disabled
+    }
+
+    /// The open delegate's latest reviewer state, if its view has folded it.
+    pub(crate) fn delegate_reviewer_disabled_for(&self, session: &SessionId) -> bool {
+        self.delegate_for(session)
+            .is_some_and(|delegate| delegate.figures.reviewer == ReviewerState::Disabled)
     }
 
     /// The latest `session_status` of the attached session, if any.
@@ -1359,6 +1406,7 @@ impl App {
                     }
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved

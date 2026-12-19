@@ -19,6 +19,59 @@ fn attached() -> App {
     app
 }
 
+/// One `fiber_started` for `session`.
+fn process_started(session: &str, resumed: bool) -> Line {
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "fiber_started",
+        json!({"version": "0.0.1", "resumed": resumed}),
+    ))
+}
+
+/// One `fiber_exited` for `session`.
+fn process_exited(session: &str) -> Line {
+    Line::Session(crate::app::testkit::envelope(
+        session,
+        "fiber_exited",
+        json!({"exit_code": 0, "usage": contract::shapes::Usage::default()}),
+    ))
+}
+
+/// The Session title row as drawn by the panel.
+fn session_title(app: &App) -> String {
+    crate::view::panel::rows(app, 34)
+        .get(1)
+        .expect("the Session title row")
+        .line
+        .to_string()
+}
+
+#[test]
+fn fresh_starts_reset_reviewer_state_and_resumed_starts_preserve_it() {
+    let mut app = home();
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    assert!(session_title(&app).ends_with("auto"));
+
+    app.on_line(session_line(SESSION, "reviewer_disabled", json!({})));
+    assert!(session_title(&app).ends_with("auto"));
+
+    app.on_line(process_started(SESSION, false));
+    app.on_line(session_line(SESSION, "reviewer_disabled", json!({})));
+    assert!(session_title(&app).ends_with("yolo"));
+
+    app.on_line(process_exited(SESSION));
+    app.on_line(process_started(SESSION, true));
+    assert!(session_title(&app).ends_with("yolo"));
+
+    app.on_line(process_exited(SESSION));
+    app.on_line(process_started(SESSION, false));
+    assert!(session_title(&app).ends_with("auto"));
+
+    app.on_line(process_exited(SESSION));
+    app.on_line(process_started(SESSION, true));
+    assert!(session_title(&app).ends_with("auto"));
+}
+
 /// One envelope of `session` at `ts`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
     ts_line(session, kind, 0, payload)

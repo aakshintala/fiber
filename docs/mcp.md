@@ -224,7 +224,8 @@ it per server.
   list.
 
 The first request to the model waits for these, and a person can type while
-they connect.
+they connect. `required` is checked at every process start, whether new or
+resumed from exit; attaching to a running process does not restart servers.
 
 **A server that fails to start** is recorded as the durable event
 `mcp_server_failed` (`docs/events.md`), whose `error.message` is Fiber's own

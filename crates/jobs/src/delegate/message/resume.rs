@@ -192,6 +192,7 @@ impl DelegateMessage {
                 // them again.
                 added: Vec::new(),
                 run_layer: Vec::new(),
+                reviewer_enabled: self.reviewer_enabled,
                 sandbox,
                 worktree: None,
                 start: Start::Resume,

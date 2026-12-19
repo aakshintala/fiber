@@ -47,7 +47,8 @@ nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
 enforces it: the person merging the release pull request checks the smoke's
 result on that nightly's run first.
 
-When a push to `main` changes the version, the release workflow:
+On every push to `main`, stable preflight checks the head package version. If
+it is stable and its `v<version>` tag is absent, the release workflow:
 
 1. builds the three artifacts from that commit
 2. runs the release gate in `docs/ci.md`, "Releases", against those exact
@@ -59,8 +60,10 @@ When a push to `main` changes the version, the release workflow:
    section
 
 No step creates a tag before every earlier step has passed, so a failed
-release leaves no tag behind. A failed run is re-run from the Actions tab on
-the same commit. Nobody creates a version tag by hand.
+release leaves no tag behind. The next push to `main` releases that version
+again, because its tag still doesn't exist; push the fix for the failure, or
+re-run the failed run when nothing in the repository caused it. Nobody
+creates a version tag by hand.
 
 After a stable release, the release workflow reads the Linux x86_64
 benchmark report from its own run and writes a patch that lowers every

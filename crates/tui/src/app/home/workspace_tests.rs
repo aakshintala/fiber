@@ -8,8 +8,13 @@ use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
+use fakes::Deadline;
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::thread;
 
 /// The launch home opens: local /w with the model chip set.
 fn launch() -> Launch {
@@ -296,6 +301,163 @@ fn remote() -> App {
         test_value
     });
     app
+}
+
+/// A hub settings answer with the effective reviewer mode.
+fn reviewer_settings(enabled: bool) -> Value {
+    json!({"rows": [{
+        "key":"reviewer.enabled", "shown":"value", "value":enabled.to_string(),
+        "layer":"default", "scope":"global_only", "label":"L",
+        "description":"D", "control":{"kind":"boolean"}
+    }]})
+}
+
+/// A remote home whose client setting differs from the hub's. The hub
+/// answers the startup global read and a later workspace read.
+fn remote_reviewer_home(
+    client_enabled: bool,
+    overrides: Vec<String>,
+    settings: Value,
+) -> (App, mpsc::Receiver<()>) {
+    let router = crate::remote::Router::new();
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let remote = Arc::new(crate::remote::Remote::new(
+        Arc::new(crate::configure_fake::Fake::new(vec![])),
+        PathBuf::from("/client"),
+        Arc::clone(&router),
+    ));
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(hub);
+        for (args, result) in [
+            (
+                json!({"operation":"import_pending"}),
+                json!({"pending":false}),
+            ),
+            (
+                json!({"operation":"global_file"}),
+                json!({"file":"/hub/config.json"}),
+            ),
+            (
+                json!({"operation":"settings","workspace":"/hub"}),
+                settings.clone(),
+            ),
+            (
+                json!({"operation":"settings","workspace":"/remote/w"}),
+                settings,
+            ),
+        ] {
+            let mut text = String::new();
+            reader.read_line(&mut text).unwrap();
+            let line: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(line["command"], "configure");
+            assert_eq!(line["args"], args);
+            assert!(router.route(&accepted(
+                line["id"].as_str().expect("configure command id"),
+                result,
+            )));
+        }
+        done_tx.send(()).unwrap();
+    });
+    let mut launch = crate::app::testkit::launch_remote("box");
+    launch.reviewer_enabled = client_enabled;
+    let mut app = home_with(80, 24, launch);
+    app.set_launch_overrides(overrides);
+    app.set_remote(remote);
+    (app, done_rx)
+}
+
+/// Folds a hub line on a thread of its own because remote chip reads
+/// wait for the hub's configure answer.
+fn fold_remote(app: App, line: Line) -> (App, Vec<String>) {
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut app = app;
+        let outgoing = app.on_line(line);
+        done_tx.send((app, outgoing)).unwrap();
+    });
+    Deadline::start().recv_or_fail(&done_rx, "remote home fold")
+}
+
+/// Chooses a workspace on a thread of its own because the chip read
+/// waits for the hub's configure answer.
+fn choose_remote_workspace(mut app: App, workspace: &str) -> App {
+    let workspace = workspace.to_owned();
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        app.choose_workspace(workspace);
+        done_tx.send(app).unwrap();
+    });
+    Deadline::start().recv_or_fail(&done_rx, "remote workspace choice")
+}
+
+#[test]
+fn remote_home_uses_the_hub_reviewer_mode_for_start() {
+    let (app, done) = remote_reviewer_home(false, vec![], reviewer_settings(true));
+    let (app, _) = fold_remote(app, hello());
+    assert!(chips(&app).contains(&"[reviewer: auto]".to_owned()));
+
+    let mut app = choose_remote_workspace(app, "/remote/w");
+    Deadline::start().recv_or_fail(&done, "hub reviewer settings");
+    assert_eq!(
+        app.start_args().unwrap().overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
+}
+
+#[test]
+fn remote_home_uses_a_disabled_hub_reviewer_mode_for_start() {
+    let (app, done) = remote_reviewer_home(true, vec![], reviewer_settings(false));
+    let (app, _) = fold_remote(app, hello());
+    assert!(chips(&app).contains(&"[reviewer: yolo]".to_owned()));
+
+    let mut app = choose_remote_workspace(app, "/remote/w");
+    Deadline::start().recv_or_fail(&done, "hub reviewer settings");
+    assert_eq!(
+        app.start_args().unwrap().overrides,
+        Some(vec!["reviewer.enabled=false".to_owned()])
+    );
+}
+
+#[test]
+fn remote_home_keeps_explicit_reviewer_overrides_over_the_hub() {
+    for (hub_enabled, explicit, expected) in [(true, false, "yolo"), (false, true, "auto")] {
+        let override_value = format!("reviewer.enabled={explicit}");
+        let (app, done) = remote_reviewer_home(
+            !hub_enabled,
+            vec![override_value.clone()],
+            reviewer_settings(hub_enabled),
+        );
+        let (app, _) = fold_remote(app, hello());
+        let mut app = choose_remote_workspace(app, "/remote/w");
+        Deadline::start().recv_or_fail(&done, "hub reviewer settings");
+        assert!(chips(&app).contains(&format!("[reviewer: {expected}]")));
+        assert_eq!(
+            app.start_args().unwrap().overrides.unwrap().last(),
+            Some(&override_value)
+        );
+    }
+}
+
+#[test]
+fn remote_home_fails_closed_when_the_hub_reviewer_setting_is_missing() {
+    for (overrides, expected, start_override) in [
+        (vec![], "auto", "reviewer.enabled=true"),
+        (
+            vec!["reviewer.enabled=false".to_owned()],
+            "yolo",
+            "reviewer.enabled=false",
+        ),
+    ] {
+        let (app, done) = remote_reviewer_home(false, overrides, json!({"rows": []}));
+        let (app, _) = fold_remote(app, hello());
+        let mut app = choose_remote_workspace(app, "/remote/w");
+        Deadline::start().recv_or_fail(&done, "hub reviewer settings");
+        assert!(chips(&app).contains(&format!("[reviewer: {expected}]")));
+        let overrides = app.start_args().unwrap().overrides.unwrap();
+        assert_eq!(overrides.last().map(String::as_str), Some(start_override));
+    }
 }
 
 fn read_only_remote(path: &str) -> App {

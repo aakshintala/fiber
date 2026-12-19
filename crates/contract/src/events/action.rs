@@ -372,6 +372,8 @@ pub enum AskStep {
         /// The rule that asked.
         standing_rule: StandingRule,
     },
+    /// A person must approve the call regardless of reviewer mode or rules.
+    Approval,
     /// Step 7, review.
     Review {
         /// In `auto`, why the reviewer handed the call to a person.
@@ -389,6 +391,7 @@ pub enum AskStep {
 #[serde(rename_all = "snake_case")]
 enum StepName {
     StandingAsk,
+    Approval,
     Review,
 }
 
@@ -491,6 +494,7 @@ impl TryFrom<PermissionRequestedLine> for PermissionRequested {
             (StepName::StandingAsk, Some(standing_rule), None, None) => {
                 AskStep::StandingAsk { standing_rule }
             }
+            (StepName::Approval, None, None, None) => AskStep::Approval,
             (StepName::Review, None, escalation, rule) => AskStep::Review { escalation, rule },
             _ => return Err("a permission request carries only the keys its step defines"),
         };
@@ -535,6 +539,8 @@ pub enum DecidedBy {
     /// No reviewer could be set up, such as with no reviewer model, and no
     /// person could answer the escalation.
     NoReviewer,
+    /// Reviewer permission was disabled, so the call was allowed without a model review.
+    ReviewerDisabled,
     /// A call whose request was pending when the session exited, refused by
     /// a `before_tool` hook on resume, stopped by that hook's failure, or
     /// stopped because the arguments it rewrote no longer fit the tool.

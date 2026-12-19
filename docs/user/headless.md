@@ -12,14 +12,15 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
 
 The other install options are on [Installing Fiber](install.md).
 
-## Give it a reviewer model, or standing rules
+## Set up permissions for a headless session
 
-A call that is not on a fast path, a session grant or a standing rule goes to the reviewer. With no reviewer model it is blocked, and a run that keeps being blocked ends `failed` with code `blocked` ([How it runs](../permissions.md#how-it-runs), [Headless](../permissions.md#headless)). The stream carries one `notice` with code `no_model`, and the log records `decided_by: no_reviewer`.
+When the reviewer is enabled, calls that match no fast path, session grant or standing rule go to the reviewer after earlier permission checks. Without a reviewer model, Fiber blocks such a call. A run that keeps being blocked ends `failed` with code `blocked` ([How it runs](../permissions.md#how-it-runs), [Headless](../permissions.md#headless)). The stream carries one `notice` with code `no_model`; the log records `decided_by: no_reviewer`.
 
-Either of these prevents that:
+Choose how Fiber should handle calls that would otherwise reach the reviewer:
 
 - Set a reviewer model: `fiber setup --reviewer-model <provider/model>`. Which source wins is [How it runs](../permissions.md#how-it-runs); the setting is in [Configuration](../configuration.md).
 - Write a standing allow rule for the calls the job needs ([Remembering a decision](../permissions.md#remembering-a-decision), file format in [Standing rules](../configuration.md#standing-rules)). A session grant is gone when its session ends, so a new headless session starts with none to lean on. A resumed session keeps the grants already in its log.
+- Turn off the reviewer for one run with `fiber ask --yolo`. This is shorthand for `-c reviewer.enabled=false` and skips only the reviewer step. Credential denials, standing denials and standing asks still apply, and the sandbox remains in force ([The order a call is judged in](../permissions.md#the-order-a-call-is-judged-in), [Sandbox](../sandbox.md)).
 
 ## Choose a model
 

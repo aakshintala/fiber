@@ -73,8 +73,14 @@ fn rows_with(grid: &support::pty::Grid, needle: &str) -> Vec<String> {
         .collect()
 }
 
+/// The running binary embeds its own version and changelog, so which
+/// view `/release-notes` draws (the section, or the stub) follows the
+/// stamped version. This test pins neither: it waits on the title both
+/// views share and proves the notes path tunnels no request through the
+/// proxy. The stub view itself is pinned in process by
+/// `release_notes_show_the_stub_view_when_the_version_has_no_section`.
 #[test]
-fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
+fn release_notes_make_no_request_through_the_proxy() {
     let proxy = fakes::ConnectProxy::start().unwrap();
     let setup = support::Setup::new();
     let mut run = terminal(&setup, &proxy);
@@ -83,16 +89,9 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     let __pty_mark_3 = run.wait_bytes_any(support::pty::MOTION, "mouse motion enabled");
     let baseline = proxy.connects().len();
     let __pty_mark_4 = run.write(b"/release-notes\r");
-    let no_notes = run.wait_screen(__pty_mark_4, "the no-notes view", |grid| {
-        grid.contents.contains("No notes for this version")
-            && !rows_with(grid, contract::releases::RELEASES).is_empty()
+    run.wait_screen(__pty_mark_4, "the notes view", |grid| {
+        grid.contents.contains("Release notes")
     });
-    // The stub shows the releases page (`docs/tui.md`, "Swapped views",
-    // "The release notes"): presence, not a count.
-    assert!(
-        !rows_with(&no_notes, contract::releases::RELEASES).is_empty(),
-        "the releases url draws"
-    );
     // Esc returns to home; reopening shows the view again.
     let __pty_mark_5 = run.write(b"\x1b[27u");
     run.wait_screen(__pty_mark_5, "home again", |grid| {
@@ -101,13 +100,11 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     let __pty_mark_6 = run.write(b"/release-notes\r");
     run.wait_bytes(__pty_mark_6, FRAME_END, "the reopened frame");
     run.wait_screen(__pty_mark_6, "the reopened view", |grid| {
-        grid.contents.contains("No notes for this version")
-            && grid.rows.first().is_some_and(|header| {
-                header.contains("Release notes")
-                    && header.contains("/release-notes")
-                    && !header.contains("Esc")
-            })
-            && grid.rows.iter().any(|row| row.contains("Esc close"))
+        grid.rows.first().is_some_and(|header| {
+            header.contains("Release notes")
+                && header.contains("/release-notes")
+                && !header.contains("Esc")
+        }) && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
     // The `FRAME_END` close marker above is the click's readiness signal
     // (`docs/testing/screens.md`, "Screens"): it proves the reopened
@@ -130,22 +127,17 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     // A child-backed resize keeps the view reachable.
     let __pty_mark_8 = run.write(b"/release-notes\r");
     run.wait_screen(__pty_mark_8, "the view before resize", |grid| {
-        grid.contents.contains("No notes for this version")
+        grid.contents.contains("Release notes")
     });
     run.resize(100, 28);
-    let resized = run.wait_screen(__pty_mark_8, "the view after resize", |grid| {
-        grid.contents.contains("No notes for this version")
-            && !rows_with(grid, contract::releases::RELEASES).is_empty()
+    run.wait_screen(__pty_mark_8, "the view after resize", |grid| {
+        grid.contents.contains("Release notes")
     });
-    // Presence again after the resize: no count pinned.
-    assert!(
-        !rows_with(&resized, contract::releases::RELEASES).is_empty(),
-        "the url survives resize"
-    );
     quit(run);
-    // Opening, scrolling, closing and reopening the notes tunnelled no
-    // request through the proxy: the view reads the embedded stub and
-    // asks nothing (`docs/tui.md`, "Swapped views", "The release notes").
+    // Opening, closing, reopening and resizing the notes tunnelled no
+    // request through the proxy: the view reads the embedded changelog
+    // and asks nothing (`docs/tui.md`, "Swapped views", "The release
+    // notes").
     let connects = proxy.connects();
     assert_eq!(
         connects.len(),
@@ -209,14 +201,25 @@ fn drain(stream: &UnixStream) -> Vec<u8> {
     out
 }
 
-#[test]
-fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
+/// An in-process terminal running `tui::run` at `cols` by `rows` with
+/// the given launch version and changelog source, behind a hub socket
+/// the test holds.
+struct InProcess {
+    run: support::pty::Run,
+    hub: UnixStream,
+    deadline: support::Deadline,
+    finished: mpsc::Receiver<i32>,
+    _workspace: fakes::TempDir,
+    _diag_home: fakes::TempDir,
+}
+
+fn in_process(cols: u16, rows: u16, version: &str, notes: &'static str) -> InProcess {
     let deadline = support::Deadline::start();
-    let term = support::pty::open(48, 14);
+    let term = support::pty::open(cols, rows);
     let master = File::from(term.main);
     let slave = term.terminal;
-    let mut run = support::pty::Run::attach(master, 48, 14, deadline);
-    let (client, mut hub) = UnixStream::pair().unwrap();
+    let run = support::pty::Run::attach(master, cols, rows, deadline);
+    let (client, hub) = UnixStream::pair().unwrap();
     let hello = contract::HubLine {
         kind: contract::HubEventKind::HubHello,
         ts: 0,
@@ -245,8 +248,8 @@ fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
             project: "notes-ws".to_owned(),
             git: false,
         },
-        version: "0.0.1".to_owned(),
-        release_notes: SYNTHETIC,
+        version: version.to_owned(),
+        release_notes: notes,
         model: Some("test/model".to_owned()),
         logo_glyph: "⌇".to_owned(),
         rail_share: 15.0,
@@ -263,6 +266,90 @@ fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
             done.send(code).unwrap_or(());
         })
         .unwrap();
+    InProcess {
+        run,
+        hub,
+        deadline,
+        finished,
+        _workspace: workspace,
+        _diag_home: diag_home,
+    }
+}
+
+/// A changelog with sections for other versions only: no `## 0.0.1`.
+static NO_SECTION: &str = "# Changelog\n\n## 9.9.9\n\n- A section for another version.\n";
+
+#[test]
+fn release_notes_show_the_stub_view_when_the_version_has_no_section() {
+    let InProcess {
+        mut run,
+        mut hub,
+        deadline,
+        finished,
+        _workspace,
+        _diag_home,
+    } = in_process(120, 32, "0.0.1", NO_SECTION);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
+    wait_home_burst(&mut hub, deadline);
+    let __pty_mark_2 = run.write(b"/release-notes\r");
+    let no_notes = run.wait_screen(__pty_mark_2, "the no-notes view", |grid| {
+        grid.contents.contains("No notes for this version")
+            && !rows_with(grid, contract::releases::RELEASES).is_empty()
+    });
+    // The stub shows the releases page (`docs/tui.md`, "Swapped views",
+    // "The release notes"): presence, not a count.
+    assert!(
+        !rows_with(&no_notes, contract::releases::RELEASES).is_empty(),
+        "the releases url draws"
+    );
+    assert!(
+        !no_notes.contents.contains("A section for another version"),
+        "another version's section is not the stub"
+    );
+    // Esc returns to home; reopening shows the view again.
+    let __pty_mark_3 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_3, "home again", |grid| {
+        !grid.contents.contains("Release notes")
+    });
+    let __pty_mark_4 = run.write(b"/release-notes\r");
+    run.wait_bytes(__pty_mark_4, FRAME_END, "the reopened frame");
+    run.wait_screen(__pty_mark_4, "the reopened view", |grid| {
+        grid.contents.contains("No notes for this version")
+            && grid.rows.first().is_some_and(|header| {
+                header.contains("Release notes")
+                    && header.contains("/release-notes")
+                    && !header.contains("Esc")
+            })
+            && grid.rows.iter().any(|row| row.contains("Esc close"))
+    });
+    // Open, close and reopen wrote no driver line to the hub.
+    let hub_bytes = drain(&hub);
+    assert!(
+        hub_bytes.is_empty(),
+        "the notes sent nothing to the hub: {:?}",
+        String::from_utf8_lossy(&hub_bytes)
+    );
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_5, "the restored terminal", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    let code = deadline
+        .recv(&finished)
+        .expect("run returns under the deadline");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
+    let InProcess {
+        mut run,
+        mut hub,
+        deadline,
+        finished,
+        _workspace,
+        _diag_home,
+    } = in_process(48, 14, "0.0.1", SYNTHETIC);
     run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let __pty_mark_9 = run.ready();
     // Home's one-shot `feed` and `recent` burst: only the test's own

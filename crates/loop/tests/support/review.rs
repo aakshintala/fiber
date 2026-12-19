@@ -766,6 +766,9 @@ impl Driver {
                         AskStep::StandingAsk { .. } => {
                             index.nonreview.insert(action.0);
                         }
+                        AskStep::Approval => {
+                            index.nonreview.insert(action.0);
+                        }
                     }
                 }
                 Event::PermissionResolved(resolved) => {
@@ -812,6 +815,7 @@ impl Driver {
                 Event::FiberStarted(_)
                 | Event::FiberExited(_)
                 | Event::SessionStarted(_)
+                | Event::ReviewerDisabled(_)
                 | Event::WorkspaceIdentified(_)
                 | Event::Rewound(_)
                 | Event::Moved(_)

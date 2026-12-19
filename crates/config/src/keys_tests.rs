@@ -88,6 +88,35 @@ fn a_repository_may_set_cache_diagnostics() {
 }
 
 #[test]
+fn reviewer_enabled_defaults_to_true_and_is_a_person_boolean_key() {
+    let key = KEYS
+        .iter()
+        .find(|key| key.path == "reviewer.enabled")
+        .expect("reviewer.enabled is registered");
+    assert!(matches!(key.kind, Kind::Bool));
+    assert_eq!(
+        key.scope,
+        WriteScope::GlobalOrRun,
+        "reviewer.enabled is person-only and accepts a run override"
+    );
+    assert!(
+        !key.scope.repo(),
+        "a repository cannot set reviewer.enabled"
+    );
+    assert_eq!(
+        defaults().pointer("/reviewer/enabled"),
+        Some(&serde_json::json!(true)),
+        "the built-in default keeps review enabled"
+    );
+    for value in [serde_json::json!(true), serde_json::json!(false)] {
+        assert!(key.kind.accepts(&value), "accepts {value}");
+    }
+    for value in [serde_json::json!("false"), serde_json::Value::Null] {
+        assert!(!key.kind.accepts(&value), "rejects {value}");
+    }
+}
+
+#[test]
 fn thinking_key_values_match_the_contract_levels() {
     let names = contract::ThinkingLevel::ALL.map(contract::ThinkingLevel::as_str);
     // Both thinking keys accept exactly the contract's names: nothing
@@ -355,6 +384,7 @@ const TABBED: &[(SettingsTab, &[&str])] = &[
     (
         SettingsTab::Permissions,
         &[
+            "reviewer.enabled",
             "reviewer.model",
             "reviewer.block_limits.consecutive",
             "reviewer.block_limits.session",
