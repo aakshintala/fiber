@@ -55,3 +55,4 @@ crates/extensions/src/update.rs:423-424	fiber-6306	plan	2026-12-19T14:55:36Z	rou
 crates/extensions/src/update.rs:434-434	fiber-6306	plan	2026-12-19T14:55:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/main/src/main.rs:321-322	fiber-6306	plan	2026-12-19T14:55:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/main/src/main.rs:446-447	fiber-6306	plan	2026-12-19T14:55:36Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/main/tests/support/package.rs	fiber-6296	grant	2026-12-19T14:58:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
