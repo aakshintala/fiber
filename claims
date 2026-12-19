@@ -5,10 +5,5 @@ crates/cli/src/update.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv
 crates/cli/src/update_tests.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/extensions/src/release.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/extensions/src/lib.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
-xtask/src/models_dev_table.rs	fiber-6296	grant	2026-12-19T13:34:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
-xtask/tests/models_dev.rs	fiber-6296	grant	2026-12-19T13:34:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
-xtask/tests/models-dev.json	fiber-6296	grant	2026-12-19T13:34:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
-crates/extensions/tests/models.rs	fiber-6296	grant	2026-12-19T13:34:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
-providers/muse/tests/models-listed.json	fiber-6296	grant	2026-12-19T13:34:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
 crates/main/src/main.rs	fiber-6306	plan	2026-12-19T13:35:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/cli/src/extension.rs	fiber-6306	plan	2026-12-19T13:35:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
