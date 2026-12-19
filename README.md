@@ -40,8 +40,10 @@ These are ceilings, not averages, measured on Linux x86_64
 ## Also included
 
 - Auto mode: a reviewer model judges each call that no rule settles, and asks
-  you when it keeps blocking the agent
-  ([`docs/permissions.md`](docs/permissions.md)).
+  you when it keeps blocking the agent. Turn the reviewer off for one run with
+  `--yolo`, or everywhere with `reviewer.enabled=false`; rules and protected
+  paths still apply ([`docs/permissions.md`](docs/permissions.md),
+  [`docs/user/permissions.md`](docs/user/permissions.md)).
 - An opt-in OS sandbox for shell commands on Linux and macOS
   ([`docs/sandbox.md`](docs/sandbox.md)).
 - MCP servers, code mode and skills ([`docs/mcp.md`](docs/mcp.md),
