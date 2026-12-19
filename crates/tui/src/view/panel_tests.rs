@@ -2863,6 +2863,154 @@ fn delegate_session_card_shows_the_open_delegate_and_restores_on_esc() {
     );
 }
 
+/// A delegate's usage after `session_status` supplies its latest context
+/// and spend figures.
+#[test]
+fn delegate_session_card_uses_usage_recorded_after_its_status() {
+    let mut app = attached(160, 40);
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff", 0);
+    open_delegate(&mut app, "j_1");
+    app.on_line(delegate_preamble(DELEGATE, "two/model", "medium"));
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(timed_line_for(
+        DELEGATE,
+        "usage_recorded",
+        3000,
+        serde_json::json!({
+            "generation_id": "g_1", "model": "two/model",
+            "tokens": {"input": 1000, "cache_read": 500,
+                "cache_write": {"5m": 300}, "output": 200},
+            "input_bytes": 0, "cost": 0.25,
+        }),
+    ));
+
+    let card = session_card(&app, 40);
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("▆") && row.contains("2.0k")),
+        "the usage-derived context replaces the older status context: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("tokens in / out") && row.contains("1.8k / 200")),
+        "the usage-derived tokens replace the older status tokens: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("cache hits") && row.contains("27%")),
+        "cache hits use the delegate's recorded usage: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("cost ") && row.contains("$0.25")),
+        "cost uses the delegate's recorded usage: {card:?}"
+    );
+
+    // A later status is newer than the retained usage and supplies both
+    // the rendered spend and context until another eligible usage arrives.
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    let card = session_card(&app, 40);
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("▆") && row.contains("1.5k")),
+        "the later status supplies context: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("tokens in / out") && row.contains("14 / 5")),
+        "the later status supplies token figures: {card:?}"
+    );
+    assert!(
+        card.iter()
+            .any(|row| row.starts_with("cost ") && row.contains("$0.02")),
+        "the later status supplies cost: {card:?}"
+    );
+
+    let assert_status_context = |app: &App, why: &str| {
+        let card = session_card(app, 40);
+        assert!(
+            card.iter()
+                .any(|row| row.starts_with("▆") && row.contains("1.5k")),
+            "{why}: {card:?}"
+        );
+    };
+    let usage_line = |generation_id: &str,
+                      input: u64,
+                      output: u64,
+                      action_id: Option<&str>,
+                      origin_session_id: Option<&str>,
+                      extension: Option<&str>| {
+        let mut line = timed_line_for(
+            DELEGATE,
+            "usage_recorded",
+            4000,
+            serde_json::json!({
+                "generation_id": generation_id,
+                "model": "two/model",
+                "tokens": {"input": input, "cache_read": 0,
+                    "cache_write": {}, "output": output},
+                "input_bytes": 0, "cost": 0.01,
+            }),
+        );
+        if let Line::Session(envelope) = &mut line {
+            envelope.action_id = action_id.map(|id| contract::ActionId(id.to_owned()));
+            if let Some(origin) = origin_session_id {
+                envelope
+                    .payload
+                    .insert("origin_session_id".to_owned(), serde_json::json!(origin));
+            }
+            if let Some(extension) = extension {
+                envelope
+                    .payload
+                    .insert("extension".to_owned(), serde_json::json!(extension));
+            }
+        }
+        line
+    };
+
+    // Without an action id, this usage may update spend but not the
+    // session's context estimate.
+    app.on_line(usage_line("g_2", 1000, 100, None, None, None));
+    assert_status_context(&app, "usage without an action id keeps status context");
+
+    // A copied usage line has an origin session and cannot replace the
+    // delegate session's context estimate.
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(usage_line(
+        "g_3",
+        2000,
+        100,
+        Some("a_3"),
+        Some("s_bbbbbbbbbbbbbbbb"),
+        None,
+    ));
+    assert_status_context(&app, "copied usage keeps status context");
+
+    // Extension usage is not a session-model context estimate.
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(usage_line(
+        "g_4",
+        3000,
+        100,
+        Some("a_4"),
+        None,
+        Some("fixture"),
+    ));
+    assert_status_context(&app, "extension usage keeps status context");
+
+    // A correction to an already folded generation updates its spend but
+    // must not make that generation a newer context estimate.
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(usage_line("g_1", 4000, 100, Some("a_5"), None, None));
+    assert_status_context(&app, "corrected usage keeps status context");
+
+    // With no prompt tokens, the strict zero boundary does not yield a
+    // context estimate even when the reply has output tokens.
+    app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
+    app.on_line(usage_line("g_5", 0, 100, Some("a_6"), None, None));
+    assert_status_context(&app, "zero-prompt usage keeps status context");
+}
+
 /// With the parent seeded but no delegate line folded, the delegate's
 /// card shows unknown forms, never the parent's figures.
 #[test]

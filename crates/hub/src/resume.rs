@@ -40,7 +40,7 @@ use crate::start::{self, Bind, Cause};
 pub(crate) const SHUTDOWN_BOUND: Duration = Duration::from_secs(5);
 
 /// How often the hub tries an exiting session again on the injected clock.
-const HELD_POLL: Duration = Duration::from_millis(100);
+pub(crate) const HELD_POLL: Duration = Duration::from_millis(100);
 
 /// A connection to `session`'s socket: the running session's, or, when
 /// none accepts, a resumed one's. `session` has the minted shape. Under the
@@ -73,6 +73,27 @@ pub(crate) fn exited(home: &Path, session: &SessionId) -> bool {
         .is_some_and(|(_, dir)| exited_in(dir))
 }
 
+/// The final complete raw log line for `session`, when that line is a
+/// `fiber_exited` event. The reverse scan stops at the first complete line,
+/// including when it is malformed or another kind, so an earlier exit is
+/// never mistaken for the session's ending. The original bytes and sequence
+/// number let a client receive the logged event without re-serializing it.
+pub(crate) fn last_fiber_exited_line(home: &Path, session: &SessionId) -> Option<(u64, Vec<u8>)> {
+    let (_, dir) = crate::recent::lookup_logged(home, session)?;
+    log::last_line_where(&dir, |raw| {
+        let found = serde_json::from_slice::<Value>(raw).ok().and_then(|event| {
+            let kind = contract::events::EventKind::from_name(event.get("kind")?.as_str()?);
+            if kind != contract::events::EventKind::FiberExited {
+                return None;
+            }
+            Some((event.get("seq")?.as_u64()?, raw.to_vec()))
+        });
+        // `Some(None)` stops at the final complete line even if it cannot
+        // supply an exit event; searching farther back would be incorrect.
+        Some(found)
+    })?
+}
+
 /// The kind of the last line of `session`'s log, from one log lookup:
 /// `fiber_exited` is a clean exit, `rewound` a rewind, anything else a
 /// session that did not exit.
@@ -82,7 +103,7 @@ pub(crate) fn last_kind(home: &Path, session: &SessionId) -> Option<String> {
 }
 
 /// Whether the log in `dir` ends in `fiber_exited`.
-fn exited_in(dir: &Path) -> bool {
+pub(crate) fn exited_in(dir: &Path) -> bool {
     log::last_kind(dir).as_deref() == Some("fiber_exited")
 }
 

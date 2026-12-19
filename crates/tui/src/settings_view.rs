@@ -1540,19 +1540,6 @@ impl Settings {
             }
             Mode::Choices { .. } => Act::Stay,
             Mode::Rows => match &edit {
-                Edit::Left | Edit::Right
-                    if self.search.is_none()
-                        && self.selected().is_some_and(|row| {
-                            number_slider(&row.key).is_some()
-                                || number_list(&row.key).is_some()
-                                || text_list(&row.key).is_some()
-                        }) =>
-                {
-                    let row = self.selected().cloned();
-                    row.map_or(Act::Stay, |row| {
-                        self.step_number(ctx, &row, edit == Edit::Right, false)
-                    })
-                }
                 // Left and Right never switch tabs with a search open:
                 // they edit the query instead.
                 Edit::Left | Edit::Right if self.search.is_some() => {
@@ -1806,12 +1793,12 @@ impl Settings {
                 Act::Stay
             }
             (SettingControl::Number, _) if number_slider(&row.key).is_some() => {
-                self.step_number(ctx, &row, true, true)
+                self.step_number(ctx, &row)
             }
             (SettingControl::Number | SettingControl::Text, _)
                 if number_list(&row.key).is_some() || text_list(&row.key).is_some() =>
             {
-                self.step_number(ctx, &row, true, true)
+                self.step_number(ctx, &row)
             }
             (SettingControl::Number | SettingControl::Text, value) => {
                 let mut draft = Draft::default();
@@ -1870,8 +1857,9 @@ impl Settings {
         }
     }
 
-    /// Steps one numeric setting by its documented slider or list control.
-    fn step_number(&mut self, ctx: &Ctx<'_>, row: &SettingRow, forward: bool, enter: bool) -> Act {
+    /// Enter on a slider or list: steps up one value, wrapping from the
+    /// top back to the bottom.
+    fn step_number(&mut self, ctx: &Ctx<'_>, row: &SettingRow) -> Act {
         if is_run(row) {
             return Act::Stay;
         }
@@ -1882,11 +1870,9 @@ impl Settings {
         };
         let layer = Self::write_layer(row);
         if let Some(values) = text_list(&row.key) {
-            let next = match next_text_value(values, &text, forward) {
+            let next = match next_text_value(values, &text) {
                 Some(next) => next,
-                None if enter && refresh_millis(&text).is_some() => {
-                    values.first().copied().unwrap_or(&text)
-                }
+                None if refresh_millis(&text).is_some() => values.first().copied().unwrap_or(&text),
                 None => return Act::Stay,
             };
             self.save(ctx, layer, &row.key, &quoted(next));
@@ -1896,18 +1882,11 @@ impl Settings {
             return Act::Stay;
         };
         if row.key == "budget.usd" && matches!(row.value, Shown::Value(_)) && value == 0.0 {
-            if forward {
-                self.save(ctx, layer, &row.key, "1");
-            } else if let Some(expected) = layer_named(&row.layer).map(|_| text.as_str()) {
-                match ctx.seam.reset(ctx.workspace, layer, &row.key, expected) {
-                    Ok(_) => self.reread(ctx),
-                    Err(error) => self.said = vec![error.message],
-                }
-            }
+            self.save(ctx, layer, &row.key, "1");
             return Act::Stay;
         }
         if let Some((minimum, maximum, step)) = number_slider(&row.key) {
-            let next = slider_step(value, minimum, maximum, step, forward, enter);
+            let next = slider_step(value, minimum, maximum, step);
             if next == value {
                 return Act::Stay;
             }
@@ -1917,11 +1896,9 @@ impl Settings {
         let Some(values) = number_list(&row.key) else {
             return Act::Stay;
         };
-        let next = match next_number_value(values, value, forward) {
-            Some(next) => next,
-            None if enter => values.first().copied().unwrap_or(value),
-            None => return Act::Stay,
-        };
+        let next = next_number_value(values, value)
+            .or_else(|| values.first().copied())
+            .unwrap_or(value);
 
         if row.key == "budget.usd" && next == 0.0 {
             let Some(expected) = layer_named(&row.layer).map(|_| text.as_str()) else {
@@ -2487,6 +2464,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft: None,
                 footer: spans,
             }),
@@ -3244,6 +3222,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: layout.top,
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft,
                 footer: spans,
             }),
@@ -3530,6 +3509,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft,
                 footer: spans,
             }),
@@ -3596,6 +3576,7 @@ impl Settings {
             title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
                 draft: None,
                 footer: spans,
             }),
@@ -3669,7 +3650,7 @@ const COMPACTION_TOKEN_VALUES: &[f64] = &[
 ];
 const BUDGET_VALUES: &[f64] = &[0.0, 1.0, 5.0, 10.0, 25.0, 50.0, 100.0];
 const REVIEWER_CONSECUTIVE_VALUES: &[f64] = &[1.0, 2.0, 3.0, 5.0, 10.0];
-const REVIEWER_SESSION_VALUES: &[f64] = &[5.0, 10.0, 20.0, 50.0, 100.0];
+const REVIEWER_SESSION_VALUES: &[f64] = &[0.0, 5.0, 10.0, 20.0, 50.0, 100.0];
 const INITIAL_DELAY_VALUES: &[f64] = &[500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0];
 const MAX_DELAY_VALUES: &[f64] = &[10_000.0, 30_000.0, 60_000.0, 120_000.0, 300_000.0];
 const SESSION_IDLE_VALUES: &[f64] = &[300_000.0, 900_000.0, 1_800_000.0, 3_600_000.0, 7_200_000.0];
@@ -3697,6 +3678,8 @@ enum NumberFormat {
     Tokens,
     Dollars,
     Blocks,
+    /// Blocks, where 0 is "No limit".
+    SessionBlocks,
     Milliseconds,
     RefreshDuration,
     KeptSessions,
@@ -3793,7 +3776,7 @@ const NUMERIC_SPECS: &[NumericSpec] = &[
         key: "reviewer.block_limits.session",
         default: Some("20"),
         kind: NumericKind::NumberList(REVIEWER_SESSION_VALUES),
-        format: NumberFormat::Blocks,
+        format: NumberFormat::SessionBlocks,
     },
     NumericSpec {
         key: "retry.initial_delay_ms",
@@ -3869,38 +3852,21 @@ fn slider_bar((minimum, maximum, _step): (f64, f64, f64), shown: &Shown) -> Opti
     ))
 }
 
-/// Slider minimum, maximum and step for a documented numeric key.
-fn slider_step(
-    value: f64,
-    minimum: f64,
-    maximum: f64,
-    step: f64,
-    forward: bool,
-    enter: bool,
-) -> f64 {
-    if value < minimum {
+/// The slider value after one Enter: up one step, to the next tick from
+/// between ticks, and from the maximum, or above it, to the minimum.
+fn slider_step(value: f64, minimum: f64, maximum: f64, step: f64) -> f64 {
+    if value < minimum || value >= maximum {
         return minimum;
-    }
-    if value > maximum {
-        return if enter && forward { minimum } else { maximum };
     }
     let position = (value - minimum) / step;
     let nearest = position.round();
     let distance = (position - nearest).abs();
-    let on_tick = within_slider_tick_tolerance(distance);
-    let tick = if on_tick {
-        nearest + if forward { 1.0 } else { -1.0 }
-    } else if forward {
+    let tick = if within_slider_tick_tolerance(distance) {
+        nearest + 1.0
+    } else {
         position.ceil()
-    } else {
-        position.floor()
     };
-    let next = (minimum + tick * step).clamp(minimum, maximum);
-    if enter && forward && on_tick && value == maximum {
-        minimum
-    } else {
-        next
-    }
+    (minimum + tick * step).clamp(minimum, maximum)
 }
 
 // Mutating this tolerance boundary does not change reachable stepping behaviour.
@@ -3924,18 +3890,13 @@ fn number_slider(key: &str) -> Option<(f64, f64, f64)> {
     }
 }
 
-/// A list's next value, with directional selection for custom values.
-fn next_number_value(values: &[f64], current: f64, forward: bool) -> Option<f64> {
-    let at = values.iter().position(|value| *value == current);
-    let to = match at {
-        Some(at) if forward => at + 1,
-        Some(at) => at.checked_sub(1)?,
-        None if forward => values
-            .iter()
-            .position(|value| nearest_number_above(*value, current))?,
+/// A list's next value up, or `None` past the top.
+fn next_number_value(values: &[f64], current: f64) -> Option<f64> {
+    let to = match values.iter().position(|value| *value == current) {
+        Some(at) => at + 1,
         None => values
             .iter()
-            .rposition(|value| nearest_number_below(*value, current))?,
+            .position(|value| nearest_number_above(*value, current))?,
     };
     values.get(to).copied()
 }
@@ -3944,12 +3905,6 @@ fn next_number_value(values: &[f64], current: f64, forward: bool) -> Option<f64>
 #[cfg_attr(false, mutants::skip)]
 fn nearest_number_above(candidate: f64, current: f64) -> bool {
     candidate > current
-}
-
-// Equality cannot occur after the exact-match search has failed.
-#[cfg_attr(false, mutants::skip)]
-fn nearest_number_below(candidate: f64, current: f64) -> bool {
-    candidate < current
 }
 
 fn refresh_millis(text: &str) -> Option<u64> {
@@ -3966,25 +3921,16 @@ fn refresh_millis(text: &str) -> Option<u64> {
     })
 }
 
-fn next_text_value(
-    values: &'static [&'static str],
-    current: &str,
-    forward: bool,
-) -> Option<&'static str> {
+fn next_text_value(values: &'static [&'static str], current: &str) -> Option<&'static str> {
     let current_ms = refresh_millis(current)?;
-    let at = values
+    let to = match values
         .iter()
-        .position(|value| refresh_millis(value) == Some(current_ms));
-    let to = match at {
-        Some(at) if forward => at + 1,
-        Some(at) => at.checked_sub(1)?,
-        None if forward => values.iter().position(|value| {
+        .position(|value| refresh_millis(value) == Some(current_ms))
+    {
+        Some(at) => at + 1,
+        None => values.iter().position(|value| {
             refresh_millis(value)
                 .is_some_and(|candidate| nearest_duration_above(candidate, current_ms))
-        })?,
-        None => values.iter().rposition(|value| {
-            refresh_millis(value)
-                .is_some_and(|candidate| nearest_duration_below(candidate, current_ms))
         })?,
     };
     values.get(to).copied()
@@ -3994,12 +3940,6 @@ fn next_text_value(
 #[cfg_attr(false, mutants::skip)]
 fn nearest_duration_above(candidate: u64, current: u64) -> bool {
     candidate > current
-}
-
-// Equality cannot occur after the exact-match search has failed.
-#[cfg_attr(false, mutants::skip)]
-fn nearest_duration_below(candidate: u64, current: u64) -> bool {
-    candidate < current
 }
 
 /// A listed value as given, anything else with "(custom)" after it.
@@ -4038,6 +3978,12 @@ fn number_text(key: &str, text: &str) -> String {
             format!("${}", trimmed(n)),
         ),
         NumberFormat::Blocks => listed(
+            n,
+            number_list(key).unwrap_or(&[]),
+            counted(n, "block", "blocks"),
+        ),
+        NumberFormat::SessionBlocks if n == 0.0 => "No limit".to_owned(),
+        NumberFormat::SessionBlocks => listed(
             n,
             number_list(key).unwrap_or(&[]),
             counted(n, "block", "blocks"),

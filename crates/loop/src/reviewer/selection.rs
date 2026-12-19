@@ -135,7 +135,7 @@ impl Loop {
                         pending = 0;
                     }
                 }
-                Shown::Call(_) => {}
+                Shown::Call(_) | Shown::DelegateFinished(_) => {}
             }
         }
         if persons.is_empty() {

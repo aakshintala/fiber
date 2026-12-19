@@ -11,8 +11,8 @@ use crate::completion::Shell;
 use super::{
     ApproveArgs, AskArgs, ChannelArg, Commands, ConfigCommands, ExtensionCommands, HubCommands,
     ImportSource, Invocation, LoginArgs, LogoutArgs, MENU, McpAddArgs, McpCommands, McpRemoveArgs,
-    SessionArgs, SessionsArgs, SessionsCommands, SetupArgs, TokenCommands, TopLevel, command,
-    parse_from, usage_sentence, version_line,
+    SessionArgs, SessionsArgs, SessionsCommands, SetupArgs, TestBaseUrl, TokenCommands, TopLevel,
+    command, parse_from, usage_sentence, version_line,
 };
 
 #[test]
@@ -47,7 +47,7 @@ fn hub_list_commands_and_client_flags_parse() {
     }
     assert!(matches!(
         parse_from(vec!["fiber", "hub", "status", "--hub", "box"]),
-        Invocation::Usage { .. }
+        Invocation::Run(Some(Commands::Hub(HubCommands::Status { .. })), _)
     ));
 }
 
@@ -271,6 +271,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Extension(ExtensionCommands::Update {
                     name: None,
+                    test_base_url: TestBaseUrl { base_url: None },
                 })),
                 TopLevel::default(),
             ),
@@ -280,6 +281,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Extension(ExtensionCommands::Update {
                     name: Some("x".to_owned()),
+                    test_base_url: TestBaseUrl { base_url: None },
                 })),
                 TopLevel::default(),
             ),
@@ -812,6 +814,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Ask(AskArgs {
                     model: None,
+                    yolo: false,
                     overrides: Vec::new(),
                     resume: Some("s_abc".to_owned()),
                     credential: None,
@@ -826,6 +829,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Ask(AskArgs {
                     model: None,
+                    yolo: false,
                     overrides: Vec::new(),
                     resume: Some("s_abc".to_owned()),
                     credential: None,
@@ -840,6 +844,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Ask(AskArgs {
                     model: None,
+                    yolo: false,
                     overrides: Vec::new(),
                     resume: None,
                     credential: None,
@@ -854,6 +859,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Ask(AskArgs {
                     model: None,
+                    yolo: false,
                     overrides: Vec::new(),
                     resume: None,
                     credential: None,
@@ -876,6 +882,7 @@ fn parses_argv_into_its_invocation() {
             Invocation::Run(
                 Some(Commands::Ask(AskArgs {
                     model: None,
+                    yolo: false,
                     overrides: Vec::new(),
                     resume: Some("s_abc".to_owned()),
                     credential: Some("home".to_owned()),
@@ -1302,14 +1309,20 @@ fn parses_argv_into_its_invocation() {
         (
             &["fiber", "hub", "status"],
             Invocation::Run(
-                Some(Commands::Hub(HubCommands::Status { json: false })),
+                Some(Commands::Hub(HubCommands::Status {
+                    hub: None,
+                    json: false,
+                })),
                 TopLevel::default(),
             ),
         ),
         (
             &["fiber", "hub", "status", "--json"],
             Invocation::Run(
-                Some(Commands::Hub(HubCommands::Status { json: true })),
+                Some(Commands::Hub(HubCommands::Status {
+                    hub: None,
+                    json: true,
+                })),
                 TopLevel::default(),
             ),
         ),
@@ -1621,6 +1634,63 @@ fn update_and_release_install_share_one_hidden_base_url() {
 }
 
 #[test]
+fn extension_update_accepts_the_shared_hidden_base_url() {
+    for (args, expected_name) in [
+        (
+            vec![
+                "fiber",
+                "extension",
+                "update",
+                "--base-url",
+                "http://127.0.0.1:1",
+            ],
+            None,
+        ),
+        (
+            vec![
+                "fiber",
+                "extension",
+                "update",
+                "x",
+                "--base-url",
+                "http://127.0.0.1:1",
+            ],
+            Some("x"),
+        ),
+    ] {
+        let Invocation::Run(
+            Some(Commands::Extension(ExtensionCommands::Update {
+                name,
+                test_base_url,
+            })),
+            _,
+        ) = parse_from(args.clone())
+        else {
+            panic!("{args:?} did not parse");
+        };
+        assert_eq!(name.as_deref(), expected_name, "{args:?}");
+        assert_eq!(
+            test_base_url.base_url.as_deref(),
+            Some("http://127.0.0.1:1"),
+            "{args:?}"
+        );
+    }
+
+    let cmd = command();
+    let extension = cmd
+        .find_subcommand("extension")
+        .unwrap_or_else(|| panic!("extension is a subcommand"));
+    let update = extension
+        .find_subcommand("update")
+        .unwrap_or_else(|| panic!("extension update is a subcommand"));
+    let arg = update
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("base-url"))
+        .unwrap_or_else(|| panic!("extension update takes --base-url"));
+    assert!(arg.is_hide_set(), "extension update hides --base-url");
+}
+
+#[test]
 fn update_rejects_a_positional_argument_and_an_unknown_channel() {
     let error = sentence(&["fiber", "update", "extra"]);
     assert!(error.starts_with("Unexpected argument 'extra'"), "{error}");
@@ -1864,6 +1934,74 @@ fn bare_fiber_takes_model_and_repeatable_dash_c_as_the_terminal_layer() {
         };
         assert_eq!(top.model.as_deref(), model, "{argv:?}");
         assert_eq!(top.overrides, overrides, "{argv:?}");
+    }
+}
+
+#[test]
+fn yolo_inserts_reviewer_disabled_before_explicit_overrides_on_both_session_doors() {
+    let Invocation::Run(None, top) = parse_from(["fiber", "--yolo"]) else {
+        panic!("bare fiber with --yolo");
+    };
+    assert_eq!(top.overrides, vec!["reviewer.enabled=false"]);
+
+    let Invocation::Run(None, top) = parse_from(["fiber", "--yolo", "-c", "reviewer.enabled=true"])
+    else {
+        panic!("bare fiber with --yolo and -c");
+    };
+    assert_eq!(
+        top.overrides,
+        vec!["reviewer.enabled=false", "reviewer.enabled=true"]
+    );
+
+    let Invocation::Run(Some(Commands::Ask(args)), _) =
+        parse_from(["fiber", "ask", "--yolo", "hi"])
+    else {
+        panic!("fiber ask with --yolo");
+    };
+    assert_eq!(args.overrides, vec!["reviewer.enabled=false"]);
+
+    let Invocation::Run(Some(Commands::Ask(args)), _) = parse_from([
+        "fiber",
+        "ask",
+        "--yolo",
+        "-c",
+        "reviewer.enabled=true",
+        "hi",
+    ]) else {
+        panic!("fiber ask with --yolo and -c");
+    };
+    assert_eq!(
+        args.overrides,
+        vec!["reviewer.enabled=false", "reviewer.enabled=true"]
+    );
+
+    let menu = menu();
+    assert!(menu.contains("fiber [--hub <name>] [--model <model>] [--yolo]"));
+    assert!(menu.contains("ask [--model <model>] [--yolo]"));
+    assert!(super::render_help(&["ask"]).unwrap().contains("--yolo"));
+}
+
+#[test]
+fn yolo_is_absent_by_default_and_rejected_outside_the_session_doors() {
+    let Invocation::Run(None, top) = parse_from(["fiber"]) else {
+        panic!("bare fiber");
+    };
+    assert!(top.overrides.is_empty());
+
+    let Invocation::Run(Some(Commands::Ask(args)), _) = parse_from(["fiber", "ask", "hi"]) else {
+        panic!("fiber ask");
+    };
+    assert!(args.overrides.is_empty());
+
+    for args in [
+        &["fiber", "--yolo", "doctor"][..],
+        &["fiber", "doctor", "--yolo"],
+        &["fiber", "--yolo", "ask", "hi"],
+    ] {
+        assert!(
+            matches!(parse_from(args.iter().copied()), Invocation::Usage { .. }),
+            "unsupported placement: {args:?}"
+        );
     }
 }
 
@@ -4020,11 +4158,11 @@ fn doc_synopses_are_the_commands_section() {
     assert_eq!(synopses.len(), 47);
     assert_eq!(
         synopses[0],
-        "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
+        "fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]..."
     );
     assert_eq!(
         synopses[1],
-        "ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]"
+        "ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]"
     );
     assert!(
         synopses.contains(&"logout <provider> [--as <label> | --all]".to_owned()),

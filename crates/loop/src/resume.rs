@@ -26,7 +26,7 @@ use crate::completion::resolved;
 use crate::jobs::OrphanEnd;
 use crate::reviewer::Reviewed;
 use crate::suspend::Pending;
-use crate::{Error, Loop, Session, Step};
+use crate::{Error, Loop, Preamble, Session, Step};
 
 /// The denial's reason for a request re-raised in a session nobody can
 /// answer (`docs/events.md`, `permission_resolved`).
@@ -414,6 +414,7 @@ impl Loop {
             thinking,
             offers,
             naming,
+            preamble,
             fired,
             settings,
             model: recorded_model,
@@ -453,6 +454,15 @@ impl Loop {
         // Registered where a new loop registers: a `Tool::definition()`
         // may read the log.
         let (tools, replaced) = calls::register(std::mem::take(&mut session.tools));
+        let preamble_baseline = preamble
+            .filter(|built| built.model == session.model.reference)
+            .map(|built| {
+                let registry_definitions = tools
+                    .values()
+                    .map(|(_, _, definition)| definition.clone())
+                    .collect();
+                Preamble::logged(&built, registry_definitions)
+            });
         let workspace = PathBuf::from(&session.permissions.workspace);
         let workspace = workspace.canonicalize().unwrap_or(workspace);
         let credentials = crate::permission::resolved(session.permissions.credentials.clone());
@@ -521,6 +531,7 @@ impl Loop {
                 mode: crate::Mode::of(is_delegate, supervised),
             },
         )?;
+        resumed.preamble_baseline = preamble_baseline;
         resumed.kept = kept;
         let (settled, backfill) = {
             let settled = resumed.settle_orphans(
@@ -1240,6 +1251,9 @@ impl Loop {
             // shutdown code persists.
             completed = crate::ended(TurnOutcome::Interrupted, None);
         }
+        // Apply switches admitted during the turn before recording its
+        // completion, even when no next prompt arrives.
+        self.apply_switches()?;
         let outcome = completed.outcome;
         self.append(&Event::TurnCompleted(completed), turn, None)?;
         // The turn's resources, right after its `turn_completed`: a turn

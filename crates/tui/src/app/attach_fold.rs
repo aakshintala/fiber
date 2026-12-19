@@ -572,6 +572,7 @@ impl App {
                     }
                 }
             }
+            Line::PreSessionExit(_) => {}
             Line::Hub(line) => {
                 // A `full` hub accept carrying the missing workspace
                 // opens its session read only: the pass boundary and

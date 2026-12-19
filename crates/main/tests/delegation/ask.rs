@@ -129,6 +129,7 @@ const WEATHER_TOOL_REPLY: &[&str] = &[
     "tool_call_completed",
 ];
 const WEATHER_TEXT_DELTA_RUN: &[&str] = &["assistant_message_delta"; 4];
+const WEATHER_REASONING_DELTA: &[&str] = &["reasoning_delta"];
 const WEATHER_REASONING_END: &[&str] = &["reasoning_started", "reasoning_completed"];
 const WEATHER_TURN_KINDS: &[&[&str]] = &[
     ASK_SESSION_START,
@@ -136,9 +137,11 @@ const WEATHER_TURN_KINDS: &[&[&str]] = &[
     WEATHER_STEP_START,
     WEATHER_TOOL_ARGUMENTS,
     WEATHER_TOOL_REPLY,
+    WEATHER_REASONING_DELTA,
     WEATHER_STEP_START,
     WEATHER_TEXT_DELTA_RUN,
     WEATHER_REASONING_END,
+    WEATHER_REASONING_DELTA,
     support::DURABLE_TEXT_REPLY,
     ASK_PROCESS_EXIT,
 ];
@@ -826,10 +829,7 @@ fn two_prompts_or_none_is_a_usage_error() {
 #[test]
 fn opencode_providers_name_the_opencode_extension() {
     let setup = Setup::new_with_started_deadline();
-    for reference in [
-        "opencode-go/muse-spark-1.3-contributor",
-        "opencode-zen/muse-spark-1.3",
-    ] {
+    for reference in ["opencode-go/minimax-m4", "opencode-zen/muse-spark-1.3"] {
         let run = setup.run_with_stdin(&["ask", "--model", reference, "hi"], None);
         assert_pre_session(&run, 1, "extension_missing");
         let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
@@ -1043,8 +1043,8 @@ const MENU: &str = r#"Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
-  ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
+  fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...                                             Open the terminal
+  ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
   sessions [--all] [--archived] [--json]                                                                          List sessions: id, state, name, what it waits on, spend
@@ -1072,7 +1072,7 @@ Fiber itself:
 Extensions:
   extension install [--project] <name or path>  Install an extension and its dependencies
   extension update [<name>]         Update one extension, or every installed extension, to its newest tag
-  extension remove <name>           Remove an extension, the dependencies nothing else uses, and their data
+  extension remove <name>             Remove an extension, the dependencies nothing else uses, and their data
   extension reinstall <name>        Remove an extension and install it again from its recorded source and commit
   extension list                    List installed extensions: name, version and commit
   extension test [<path>]           Run an extension's test cases against the scripted provider
@@ -1095,7 +1095,7 @@ The hub:
   hub remove <name>                    Remove a hub from this client's list
   hub install [--port <port>]          Register the hub as a login service
   hub uninstall                        Remove the hub's login service; running sessions carry on
-  hub status [--json]                  Print the hub's state: running, version, port, clients, devices, installed
+  hub status [--hub <name>] [--json]   Report the local or selected hub's status
   hub refresh                          Rebuild the hub's environment for the sessions it starts from now on
   hub pair <device> [--address <url>]  Print a pairing code for a device of that name
   hub token list                       List paired devices: name, when paired, last connection
@@ -1417,17 +1417,77 @@ fn package(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The OpenCode Go tool exchange with `muse-spark-1.3-contributor`: the
-/// recorded tool call, then the probe's answer after the tool result.
+/// The OpenCode Go tool exchange for MiniMax M4: the tool call, then the
+/// answer after the tool result, using chat completions.
 fn go_exchange() -> [Response; 2] {
+    let reasoning = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"reasoning_content": "Find current weather."}}]
+    });
+    let introduction = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": "I'll check "}}]
+    });
+    let context = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "the weather in "}}]
+    });
+    let tool_call = json!({
+        "id": "chatcmpl-weather",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {
+            "content": "Paris.",
+            "tool_calls": [{
+                "index": 0,
+                "id": "call-weather",
+                "type": "function",
+                "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}
+            }]
+        }, "finish_reason": "tool_calls"}]
+    });
+    let tool_usage = json!({
+        "id": "chatcmpl-weather",
+        "choices": [],
+        "usage": {"prompt_tokens": 546, "completion_tokens": 129, "total_tokens": 675}
+    });
+    let answer_reasoning = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"reasoning_content": "The conditions are clear."}}]
+    });
+    let answer_start = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {
+            "role": "assistant",
+            "content": "The weather in "
+        }}]
+    });
+    let answer_middle = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "Paris is 18°C "}}]
+    });
+    let answer_end = json!({
+        "id": "chatcmpl-weather-answer",
+        "object": "chat.completion.chunk",
+        "choices": [{"index": 0, "delta": {"content": "and clear."}, "finish_reason": "stop"}]
+    });
+    let answer_usage = json!({
+        "id": "chatcmpl-weather-answer",
+        "choices": [],
+        "usage": {"prompt_tokens": 720, "completion_tokens": 11, "total_tokens": 731}
+    });
     [
-        Response::stream(
-            include_bytes!("../../../provider/tests/recordings/opencode-go-tool-call.sse").to_vec(),
-        ),
-        Response::stream(
-            include_bytes!("../../../../research/opencode-probe/raw/go_stream_tools_1.sse")
-                .to_vec(),
-        ),
+        Response::stream(format!(
+            "data: {reasoning}\n\ndata: {introduction}\n\ndata: {context}\n\ndata: {tool_call}\n\ndata: {tool_usage}\n\ndata: [DONE]\n\n"
+        )),
+        Response::stream(format!(
+            "data: {answer_reasoning}\n\ndata: {answer_start}\n\ndata: {answer_middle}\n\ndata: {answer_end}\n\ndata: {answer_usage}\n\ndata: [DONE]\n\n"
+        )),
     ]
 }
 
@@ -1480,7 +1540,10 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
     assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
-    let removed = setup.run_with_stdin(&["extension", "remove", "muse"], None);
+    let relisted = setup.run_with_stdin(&["extension", "list"], None);
+    assert_eq!(relisted.code, Some(0), "stderr: {}", relisted.stderr);
+    assert_eq!(relisted.raw, [format!("{name} 0.0.0 local")]);
+    let removed = setup.run_with_stdin(&["extension", "remove", "muse", "--yes"], None);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert_eq!(removed.stderr, format!("fiber: removed {name}\n"));
     assert!(
@@ -1529,14 +1592,36 @@ fn extension_update_all_updates_every_requested_extension() {
     let run = setup.run_with_stdin(&["extension", "update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(run.raw.is_empty());
-    assert!(
-        run.stderr
-            .contains("fiber: installed github.com/aakshintala/fiber/providers/muse")
-    );
-    assert!(
-        run.stderr
-            .contains("fiber: installed github.com/aakshintala/fiber/providers/opencode")
-    );
+    for name in [
+        "github.com/aakshintala/fiber/providers/muse",
+        "github.com/aakshintala/fiber/providers/opencode",
+    ] {
+        assert_eq!(
+            run.stderr
+                .lines()
+                .filter(|line| *line == format!("fiber: installed {name}"))
+                .count(),
+            1,
+            "{name}: {}",
+            run.stderr
+        );
+    }
+    assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
+    let listed = setup.run_with_stdin(&["extension", "list"], None);
+    assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
+    let expected = [
+        "github.com/aakshintala/fiber/providers/muse 0.0.0 local",
+        "github.com/aakshintala/fiber/providers/opencode 0.0.0 local",
+    ];
+    assert_eq!(listed.raw.len(), expected.len(), "{:?}", listed.raw);
+    for line in expected {
+        assert_eq!(
+            listed.raw.iter().filter(|actual| **actual == line).count(),
+            1,
+            "{line}: {:?}",
+            listed.raw
+        );
+    }
 }
 
 #[test]
@@ -1551,9 +1636,9 @@ fn extension_update_all_on_an_empty_home_exits_zero() {
 #[test]
 fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
     let setup = Setup::new_with_started_deadline();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release_with_needs_muse("v0.1.0", "v1.0.0", "v0.1.0");
-    let run = setup.fiber_with_env(&["extension", "install", NEEDS_MUSE], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     gh.release_with_needs_muse("v0.2.0", "v1.0.1", "v0.1.0");
     let v2 = git(setup.deadline, &gh.repo, &["rev-parse", "v0.2.0^{commit}"]);
@@ -1564,7 +1649,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains(&format!("{MUSE} v0.2.0 {v2}"))),
+            .any(|line| line.contains(&format!("{} v0.2.0 {v2}", gh.muse_name))),
         "muse moves to v0.2.0 when update-all moves unrequested extensions: {:?}",
         listed.raw
     );
@@ -1572,23 +1657,35 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains("needs-muse") && line.contains("v1.0.1")),
+            .any(|line| line.contains(&gh.needs_muse_name) && line.contains("v1.0.1")),
         "{:?}",
         listed.raw
     );
     // The move recorded a floor without making muse a person request.
+    let muse_dir = config::dir_name(&gh.muse_name);
     let record: Value = serde_json::from_str(
-        &fs::read_to_string(setup.home().join("extensions/muse/.fiber.json")).unwrap(),
+        &fs::read_to_string(
+            setup
+                .home()
+                .join("extensions")
+                .join(muse_dir)
+                .join(".fiber.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     assert_eq!(record["floor"], json!("v0.2.0"), "{record}");
     assert_eq!(record["requested"], json!(false), "{record}");
     // muse is still a dependency only: removing what needed it removes it.
-    let removed = setup.run_with_stdin(&["extension", "remove", NEEDS_MUSE], None);
+    let removed =
+        setup.run_with_stdin(&["extension", "remove", &gh.needs_muse_name, "--yes"], None);
     assert_eq!(removed.code, Some(0), "{}", removed.stderr);
     assert_eq!(
         removed.stderr,
-        format!("fiber: removed {NEEDS_MUSE}\nfiber: removed {MUSE}\n")
+        format!(
+            "fiber: removed {}\nfiber: removed {}\n",
+            gh.needs_muse_name, gh.muse_name
+        )
     );
     assert!(
         setup
@@ -1651,13 +1748,25 @@ struct Github {
     deadline: Deadline,
     key: String,
     value: String,
+    muse_name: String,
+    needs_muse_name: String,
 }
 
 impl Github {
     #[track_caller]
     fn new(setup: &Setup) -> Self {
+        Self::with_owner(setup, "aakshintala")
+    }
+
+    #[track_caller]
+    fn third_party(setup: &Setup) -> Self {
+        Self::with_owner(setup, "example")
+    }
+
+    #[track_caller]
+    fn with_owner(setup: &Setup, owner: &str) -> Self {
         let base = setup.root.path().join("gh");
-        let repo = base.join("aakshintala/fiber");
+        let repo = base.join(owner).join("fiber");
         fs::create_dir_all(&repo).unwrap();
         git(setup.deadline, &repo, &["init", "--quiet"]);
         Self {
@@ -1665,6 +1774,8 @@ impl Github {
             deadline: setup.deadline,
             key: format!("url.file://{}/.insteadOf", base.display()),
             value: "https://github.com/".into(),
+            muse_name: format!("github.com/{owner}/fiber/providers/muse"),
+            needs_muse_name: format!("github.com/{owner}/fiber/providers/needs-muse"),
         }
     }
 
@@ -1681,9 +1792,16 @@ impl Github {
     fn release(&self, tag: &str) {
         let dir = self.repo.join("providers/muse");
         fs::create_dir_all(dir.join("providers")).unwrap();
-        for file in ["extension.json", "providers/muse.json"] {
-            fs::copy(package("muse").join(file), dir.join(file)).unwrap();
-        }
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(package("muse").join("extension.json")).unwrap())
+                .unwrap();
+        manifest["name"] = json!(self.muse_name);
+        fs::write(dir.join("extension.json"), manifest.to_string()).unwrap();
+        fs::copy(
+            package("muse").join("providers/muse.json"),
+            dir.join("providers/muse.json"),
+        )
+        .unwrap();
         fs::write(dir.join("NOTES.md"), format!("notes for {tag}\n")).unwrap();
         git(self.deadline, &self.repo, &["add", "."]);
         git(self.deadline, &self.repo, &["commit", "--quiet", "-m", tag]);
@@ -1697,14 +1815,22 @@ impl Github {
     fn release_with_needs_muse(&self, muse_tag: &str, needs_tag: &str, muse_min: &str) {
         let muse = self.repo.join("providers/muse");
         fs::create_dir_all(muse.join("providers")).unwrap();
-        for file in ["extension.json", "providers/muse.json"] {
-            fs::copy(package("muse").join(file), muse.join(file)).unwrap();
-        }
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(package("muse").join("extension.json")).unwrap())
+                .unwrap();
+        manifest["name"] = json!(self.muse_name);
+        fs::write(muse.join("extension.json"), manifest.to_string()).unwrap();
+        fs::copy(
+            package("muse").join("providers/muse.json"),
+            muse.join("providers/muse.json"),
+        )
+        .unwrap();
         fs::write(muse.join("NOTES.md"), format!("notes for {muse_tag}\n")).unwrap();
         let dir = self.repo.join("providers/needs-muse");
         fs::create_dir_all(dir.join("providers")).unwrap();
         let manifest = format!(
-            r#"{{"name":"{NEEDS_MUSE}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{MUSE}":"{muse_min}"}}}}"#
+            r#"{{"name":"{}","version":"0.0.0","fiber":"0.0.0","api":1,"depends":{{"{}":"{muse_min}"}}}}"#,
+            self.needs_muse_name, self.muse_name,
         );
         fs::write(dir.join("extension.json"), manifest).unwrap();
         fs::write(dir.join("providers/.gitkeep"), "").unwrap();
@@ -1721,7 +1847,6 @@ impl Github {
 }
 
 const MUSE: &str = "github.com/aakshintala/fiber/providers/muse";
-const NEEDS_MUSE: &str = "github.com/aakshintala/fiber/providers/needs-muse";
 
 #[test]
 fn install_by_short_name_fetches_from_git_headless_and_list_shows_the_commit() {
@@ -1804,23 +1929,24 @@ fn install_by_name_in_a_terminal_shows_the_version_asks_and_can_show_the_source(
 #[test]
 fn update_moves_to_the_newest_tag_and_a_terminal_shows_what_changed() {
     let setup = Setup::new_with_started_deadline();
-    let gh = Github::new(&setup);
+    let gh = Github::third_party(&setup);
     gh.release("v0.1.0");
-    let run = setup.fiber_with_env(&["extension", "install", "muse"], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "install", &gh.muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     gh.release("v0.2.0");
-    let declined = setup.fiber_typing_env(&["extension", "update", "muse"], "n\n", &gh.env());
+    let declined =
+        setup.fiber_typing_env(&["extension", "update", &gh.muse_name], "n\n", &gh.env());
     assert_eq!(declined.code, Some(1), "stderr: {}", declined.stderr);
     assert!(declined.stderr.contains("Update "), "{}", declined.stderr);
     assert!(declined.stderr.contains("NOTES.md"), "{}", declined.stderr);
     assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains("v0.1.0"));
-    let run = setup.fiber_with_env(&["extension", "update", "muse"], &gh.env());
+    let run = setup.fiber_with_env(&["extension", "update", &gh.muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains(" v0.2.0 "));
 }
 
 #[test]
-fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
+fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_refuses_without_yes() {
     let setup = Setup::new_with_started_deadline();
     let gh = Github::new(&setup);
     gh.release("v0.1.0");
@@ -1871,8 +1997,9 @@ fn remove_in_a_terminal_lists_the_data_and_asks_and_headless_goes_ahead() {
     );
     fs::create_dir_all(&data).unwrap();
     let headless = setup.run_with_stdin(&["extension", "remove", "muse"], None);
-    assert_eq!(headless.code, Some(0), "stderr: {}", headless.stderr);
-    assert!(!data.exists());
+    assert_eq!(headless.code, Some(2), "stderr: {}", headless.stderr);
+    assert!(headless.stderr.contains("--yes"), "{}", headless.stderr);
+    assert!(data.exists());
 }
 
 /// Asserts a completed turn that answered the weather question.
@@ -1905,7 +2032,7 @@ fn opencode_go_installed_by_path_completes_a_turn_with_its_session_header() {
         &[
             "ask",
             "--model",
-            "opencode-go/muse-spark-1.3-contributor",
+            "minimax-m4",
             "What is the weather in Paris?",
         ],
         &[("OPENCODE_API_KEY", "sk-test-opencode-go")],
@@ -1917,11 +2044,11 @@ fn opencode_go_installed_by_path_completes_a_turn_with_its_session_header() {
     // recorded yet, so only the turn's own requests are pinned here.
     let calls: Vec<_> = requests
         .iter()
-        .filter(|request| request.path == "/zen/go/v1/responses")
+        .filter(|request| request.path == "/zen/go/v1/chat/completions")
         .collect();
     assert_eq!(calls.len(), 2);
     for request in &calls {
-        assert_eq!(request.path, "/zen/go/v1/responses");
+        assert_eq!(request.path, "/zen/go/v1/chat/completions");
         assert_fingerprint(request, "authorization", "Bearer sk-test-opencode-go");
         assert_eq!(request.header("x-opencode-session"), Some(run.session_id()));
         assert!(request.header("user-agent").unwrap().starts_with("fiber/"));
@@ -2020,10 +2147,7 @@ fn muse_recording() -> Response {
 fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([
-        Response::status(
-            200,
-            r#"{"object":"list","data":[{"id":"muse-spark-1.3-contributor"}]}"#,
-        ),
+        Response::status(200, r#"{"object":"list","data":[{"id":"muse-spark-1.3"}]}"#),
         muse_recording(),
     ])
     .unwrap();
@@ -2033,7 +2157,7 @@ fn muse_installed_by_path_completes_a_turn_on_metas_recorded_stream() {
     );
 
     let run = setup.fiber_with_env(
-        &["ask", "--model", "muse/muse-spark-1.3-contributor", "hi"],
+        &["ask", "--model", "muse/muse-spark-1.3", "hi"],
         &[("META_API_KEY", "sk-test-muse")],
     );
 
@@ -2081,6 +2205,35 @@ fn shell_true_call() -> Response {
     Response::stream(body)
 }
 
+/// An `openai-responses` stream calling `delegate_spawn` with an explicit
+/// yolo mode.
+fn yolo_delegate_call() -> Response {
+    let arguments = json!({
+        "description": "scan",
+        "prompt": "say hello",
+        "model": "fake/m",
+        "reviewer": "yolo"
+    });
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_1", "call_id": "call_1",
+            "name": "delegate_spawn", "arguments": arguments.to_string()}}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}}}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|event| {
+            format!(
+                "event: {}\ndata: {event}\n\n",
+                event["type"].as_str().unwrap()
+            )
+        })
+        .collect();
+    Response::stream(body)
+}
+
 /// An `openai-responses` stream answering `allow` in one fragment: the
 /// reviewer's stage-1 verdict.
 fn allow_text() -> Response {
@@ -2100,10 +2253,56 @@ fn allow_text() -> Response {
 }
 
 #[test]
+fn fiber_ask_denies_a_yolo_delegate_when_no_person_can_answer() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([yolo_delegate_call(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let run = setup.run_with_stdin(&["ask", "go"], None);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let resolved = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "permission_resolved")
+        .expect("the unanswerable approval is resolved");
+    assert_eq!(resolved["payload"]["decision"], "deny");
+    assert_eq!(resolved["payload"]["decided_by"], "standing_rule");
+    assert_eq!(
+        resolved["payload"]["reason"],
+        "No person can answer an approval in this session."
+    );
+    assert!(
+        !run.lines
+            .iter()
+            .any(|line| line["kind"] == "permission_requested"),
+        "fiber ask cannot wait for a person: {:?}",
+        run.lines
+    );
+    assert!(
+        !run.lines.iter().any(|line| matches!(
+            line["kind"].as_str(),
+            Some("tool_call_started" | "job_started" | "delegate_started")
+        )),
+        "the denied delegate starts nothing: {:?}",
+        run.lines
+    );
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "tool_call_completed")
+        .expect("the refused call completes");
+    assert_eq!(completed["payload"]["status"], "denied");
+}
+
+#[test]
 fn the_providers_reviewer_model_decides_a_reviewed_call() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([
-        Response::status(200, r#"{"object":"list","data":[{"id":"muse-spark-1.3"}]}"#),
+        Response::status(
+            200,
+            r#"{"object":"list","data":[{"id":"muse-spark-1.3"},{"id":"muse-ember-1.0"}]}"#,
+        ),
         shell_true_call(),
         allow_text(),
         hello(),
@@ -2115,7 +2314,14 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     );
 
     let run = setup.fiber_with_env(
-        &["ask", "--model", "muse/muse-spark-1.3", "Touch the marker."],
+        &[
+            "ask",
+            "-c",
+            "providers.muse.reviewer_model=muse-ember-1.0",
+            "--model",
+            "muse/muse-spark-1.3",
+            "Touch the marker.",
+        ],
         &[("META_API_KEY", "sk-test-muse")],
     );
 
@@ -2131,7 +2337,25 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
     assert_eq!(resolved["payload"]["decision"], "allow");
     assert_eq!(
         resolved["payload"]["reviewer"]["model"],
-        "muse/muse-spark-1.3"
+        "muse/muse-ember-1.0"
+    );
+    let requested_models: Vec<_> = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .map(|request| {
+            serde_json::from_slice::<Value>(&request.body).unwrap()["model"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    // `docs/loop.md`, "One step": step 4 sends the main request; step 5
+    // checks tool-call permission with the reviewer; the next step sends the
+    // main request again.
+    assert_eq!(
+        requested_models,
+        ["muse-spark-1.3", "muse-ember-1.0", "muse-spark-1.3"]
     );
 }
 
@@ -2714,7 +2938,7 @@ fn live_opencode_go_completes_one_turn() {
         "FIBER_LIVE_OPENCODE_KEY_FILE",
         "opencode",
         "opencode-go",
-        "muse-spark-1.3-contributor",
+        "minimax-m4",
         "OPENCODE_API_KEY",
     );
 }
@@ -2725,7 +2949,7 @@ fn live_muse_completes_one_turn() {
         "FIBER_LIVE_MUSE_KEY_FILE",
         "muse",
         "muse",
-        "muse-spark-1.3-contributor",
+        "muse-spark-1.3",
         "META_API_KEY",
     );
 }
@@ -4185,7 +4409,10 @@ fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
         .collect();
     assert_eq!(notices.len(), 1, "{:?}", run.kinds());
     assert_eq!(notices[0]["payload"]["code"], "no_model");
-    assert_eq!(notices[0]["payload"]["message"], r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(
+        notices[0]["payload"]["message"],
+        "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule."
+    );
     // Only the session model was ever requested: nothing fell back to it
     // as a reviewer, and no reviewer request ran. The second request is
     // the session continuing after the denial.

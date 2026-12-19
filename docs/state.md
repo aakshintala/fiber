@@ -39,6 +39,7 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   credentials/<name>/<label>       one file per stored provider credential, mode 0600
   credentials/<name>              one file per extension secret, mode 0600
   credentials/hubs/<name>         one device token per hub this client paired with, mode 0600
+  locks/hub-list/<name>.lock      persistent lock for a client-side hub entry
   credentials/mcp/<url-hash>      one OAuth token per remote MCP server URL, mode 0600
   hub/devices/<device>            one record per device paired with this hub: name, when, token hash
   run/<session_id>                one local socket per running session
@@ -47,6 +48,7 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   cache/models/<provider>.json    discovered model list
   cache/mcp/<server>.json         an MCP server's last tool and prompt lists, and whether it offers resources
   cache/images/<session>-<file>    an image the terminal opened in the system viewer (docs/tui.md, "Images")
+  cache/extension-fetch/<prefix>-<pid>-<n>/    the scratch for one extension fetch, update or release, mode 0700, removed when it ends; outside every directory the sandbox grants (docs/sandbox.md)
   crashes/<id>-<ms>.txt           one report per panic (docs/code-quality.md)
   logs/hub.log, logs/hub.log.1    the hub's diagnostic log and its previous file
   logs/<kind>-<id>.log            one other process's diagnostic log
@@ -247,6 +249,13 @@ provider's discovered model list, one file per provider at
 server's last tool and prompt lists and whether it offers resources at `cache/mcp/<server>.json`, keyed by a hash
 of the server's declaration (`docs/mcp.md`, "Starting servers"). A writer replaces
 a file by rename, so two sessions refreshing one list leave one whole file.
+`cache/extension-fetch/` holds a fetch in progress: a crash can leave a
+directory there, and it is safe to delete while no `fiber` process is
+installing or updating. Deleting it under a running install fails that
+install with `io_failed` and loses nothing: a release unpacks from the
+scratch before it changes installed state, an update stages its binaries
+before it does, and a failure after that point recovers as any write failure
+does.
 
 **Crash reports.** `crashes/<session_id>-<ms>.txt` holds one panic's
 message, thread name and backtrace, named by the process id instead when the
@@ -724,7 +733,10 @@ Every whole-file write is a temporary file renamed over the old one, so a
 reader sees the old file or the new one, never half. A write that fails before
 its rename leaves the old file and removes its temporary file. A file that is
 read, changed and written back — the config default, standing rules — takes a lock
-file first. Appends (`history.jsonl`, `events.jsonl`) are one line per single
+file first. The client hub list uses `locks/hub-list/<name>.lock` for add,
+remove and default changes. The lock sits outside `credentials/hubs/`, and
+Fiber never unlinks it because another process may still hold that inode.
+Appends (`history.jsonl`, `events.jsonl`) are one line per single
 write. Readers never lock.
 
 A write that fails before its rename leaves the old file; one that fails after

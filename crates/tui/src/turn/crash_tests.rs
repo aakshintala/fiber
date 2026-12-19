@@ -1,6 +1,7 @@
 //! Tests for the asides and what shows after a crash, driven through the
 //! app.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -164,6 +165,34 @@ fn open(app: &mut App, text: &str) {
 }
 
 #[test]
+fn a_detached_job_id_survives_crash_fold_seeding() {
+    let payload = json!({
+        "job_id": "j_detached",
+        "description": "sleep 300",
+        "output_path": "/tmp/out",
+        "kind": "detached",
+    });
+    let event = crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name("job_started"),
+        contract::SessionId(SESSION.to_owned()),
+        0,
+        None,
+        None,
+        Some(contract::Seq(0)),
+        payload.as_object().cloned().expect("job_started payload"),
+    );
+    let mut fold = super::Fold::default();
+    let mut turns = Vec::new();
+    super::fold(&mut turns, &mut fold, &event);
+
+    let expected: HashSet<String> = ["j_detached".to_owned()].into_iter().collect();
+    assert_eq!(fold.detached_jobs(), expected);
+
+    let seeded = super::Fold::seeded(0, false, None, false, HashMap::new(), expected.clone());
+    assert_eq!(seeded.detached_jobs(), expected);
+}
+
+#[test]
 fn a_resumed_process_closes_the_cut_short_turn() {
     let mut app = crashed();
     // While the turn runs, a started call is running.
@@ -230,7 +259,7 @@ fn a_rewound_session_places_the_line_naming_the_new_session() {
     assert!(
         lines
             .iter()
-            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored · jobs stopped: none"),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "{lines:?}"
     );
 }
@@ -238,8 +267,8 @@ fn a_rewound_session_places_the_line_naming_the_new_session() {
 #[test]
 fn a_rewound_session_lists_the_jobs_that_stopped() {
     let mut app = crashed();
-    // Two jobs still running when the session is rewound: both stop
-    // with it (`docs/tui.md`, "Rewind"; `docs/events.md`, "Rewind").
+    // Two jobs stop with the rewind; a detached job is not listed as stopped
+    // (`docs/tui.md`, "Rewind"; `docs/tools.md`, "Background jobs").
     feed_durable(
         &mut app,
         "job_started",
@@ -252,11 +281,18 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
         11_000,
         json!({"job_id": "j_1", "description": "first task", "output_path": "/tmp/out"}),
     );
+    feed_durable(
+        &mut app,
+        "job_started",
+        12_000,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
     // The stop wait writes each cancelled completion before `rewound`.
     feed_durable(
         &mut app,
         "job_completed",
-        12_000,
+        13_000,
         json!({"job_id": "j_2", "status": "cancelled"}),
     );
     // Hook notices are ephemeral and may appear between durable stops.
@@ -264,29 +300,65 @@ fn a_rewound_session_lists_the_jobs_that_stopped() {
         &mut app,
         "notice",
         None,
-        12_500,
+        13_500,
         json!({"code": "hook_failed", "message": "end hook failed"}),
     );
     feed_durable(
         &mut app,
         "job_completed",
-        13_000,
+        14_000,
         json!({"job_id": "j_1", "status": "cancelled"}),
     );
     // End hooks may also write durable state lines during the stop run.
     feed_durable(
         &mut app,
         "extension_state_set",
-        14_000,
+        15_000,
         json!({"extension": "example", "key": "status", "value": "stopped"}),
     );
     rewound(&mut app, 60_000);
     let lines = texts(&app);
-    // Sorted by description, so the line is stable no matter which
-    // `job_started` arrived first.
+    // The stopped descriptions are sorted; the detached job start that
+    // Rewind does not stop is absent from the old-session line
+    // (`docs/tui.md`, "Rewind").
     assert!(
         lines.iter().any(|line| line.trim_start()
             == "⟲ s_ccc · nothing restored · jobs stopped: first task, second task"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_detached_job_cancelled_before_rewind_is_not_reported_as_stopped() {
+    let mut app = crashed();
+    feed_durable(
+        &mut app,
+        "job_started",
+        10_000,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
+    feed_durable(
+        &mut app,
+        "job_completed",
+        11_000,
+        json!({"job_id": "j_detached", "status": "cancelled"}),
+    );
+    rewound(&mut app, 60_000);
+    let lines = texts(&app);
+
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("jobs stopped:")),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("sleep 300")),
         "{lines:?}"
     );
 }
@@ -352,7 +424,7 @@ fn a_durable_line_between_the_stop_and_rewound_drops_the_stop() {
     assert!(
         lines
             .iter()
-            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored · jobs stopped: none"),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "{lines:?}"
     );
     assert!(
@@ -800,4 +872,122 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             " ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
         ]
     );
+}
+
+/// A durable `session_started` that continues a rewind, with `summary`
+/// when given.
+fn rewound_start(app: &mut App, summary: Option<&str>) {
+    feed_durable(
+        app,
+        "session_started",
+        1,
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+            "rewind": {"summary": summary, "note": ""},
+        }),
+    );
+}
+
+/// The conversation rows with their margins trimmed.
+fn trimmed(app: &App) -> Vec<String> {
+    texts(app)
+        .into_iter()
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// The drawn row that ends in the summary toggle, margins and all.
+fn summary_row(app: &App) -> String {
+    texts(app)
+        .into_iter()
+        .find(|line| line.ends_with("▸ summary"))
+        .expect("a row ends in the summary toggle")
+}
+
+#[test]
+fn a_rewound_session_with_a_summary_ends_its_line_in_a_closed_toggle() {
+    let mut app = app();
+    rewound_start(&mut app, Some("first\nsecond"));
+    // Closed by default: the line keeps its wording and ends in the toggle.
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+    // The toggle opens the summary under the line, a dim row per line.
+    let row = summary_row(&app);
+    open(&mut app, &row);
+    assert_eq!(
+        trimmed(&app),
+        [
+            format!("⟲ {SESSION} · nothing restored · ▸ summary"),
+            "first".to_owned(),
+            "second".to_owned(),
+        ]
+    );
+    // The same action closes it again.
+    let row = summary_row(&app);
+    open(&mut app, &row);
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+}
+
+#[test]
+fn a_rewound_session_without_a_summary_has_no_toggle() {
+    let mut app = app();
+    rewound_start(&mut app, None);
+    assert_eq!(trimmed(&app), [format!("⟲ {SESSION} · nothing restored")]);
+    assert!(
+        app.targets()
+            .iter()
+            .all(|(_, target)| !matches!(target, Target::Summary(_))),
+        "no row opens a summary"
+    );
+}
+
+#[test]
+fn an_empty_summary_still_gets_its_toggle() {
+    // A present summary, even an empty one, is the ticket's `Some`: the
+    // distinction from an absent one stays.
+    let mut app = app();
+    rewound_start(&mut app, Some(""));
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+}
+
+#[test]
+fn set_open_and_toggle_find_only_their_own_summary() {
+    let is_open = |aside: &super::Aside| matches!(aside, super::Aside::Rewind { open: true, .. });
+    let mut aside = super::Aside::Rewind {
+        id: 7,
+        line: "⟲ s".to_owned(),
+        summary: "text".to_owned(),
+        open: false,
+    };
+    assert!(aside.set_open(&Target::Summary(7), true));
+    assert!(is_open(&aside));
+    assert!(aside.set_open(&Target::Summary(7), false));
+    assert!(!is_open(&aside));
+    // Another id and another kind of target change nothing.
+    assert!(!aside.set_open(&Target::Summary(8), true));
+    assert!(!aside.set_open(&Target::Orphans(7), true));
+    assert!(!is_open(&aside));
+    assert_eq!(aside.toggle(Target::Summary(8)), None);
+    assert_eq!(aside.toggle(Target::Orphans(7)), None);
+    // Toggling flips it and says where it landed.
+    assert_eq!(aside.toggle(Target::Summary(7)), Some(true));
+    assert_eq!(aside.toggle(Target::Summary(7)), Some(false));
+    // A summary target opens no orphaned-jobs line.
+    let mut orphans = super::Aside::Orphans {
+        id: 7,
+        jobs: Vec::new(),
+        open: false,
+    };
+    assert!(!orphans.set_open(&Target::Summary(7), true));
+    assert_eq!(orphans.toggle(Target::Summary(7)), None);
 }

@@ -329,6 +329,74 @@ fn explicit_none_isolation_keeps_the_parent_workspace() {
 }
 
 #[test]
+fn a_fork_inherits_a_disabled_reviewer_setting() {
+    let rig = rig();
+    let mut forked = tool(&rig);
+    forked.wiring.reviewer_enabled = false;
+    let output = forked.run(
+        &arguments(),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+    );
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE).recv_or_fail(&rig.launched, "the fork launches");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
+fn a_fork_can_explicitly_disable_its_reviewer() {
+    let rig = rig();
+    let forked = tool(&rig);
+    let mut args = arguments();
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
+    let schema = forked.definition().input_schema;
+    assert_eq!(
+        schema["properties"]["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
+    );
+    let output = forked.run(&args, &fakes::CancelToken::new(), &Recorder::default());
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE).recv_or_fail(&rig.launched, "the fork launches");
+    assert!(!launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
+fn a_fork_can_explicitly_enable_its_reviewer() {
+    let rig = rig();
+    let mut forked = tool(&rig);
+    forked.wiring.reviewer_enabled = false;
+    let mut args = arguments();
+    args.insert("reviewer".into(), serde_json::json!("auto"));
+    let output = forked.run(&args, &fakes::CancelToken::new(), &Recorder::default());
+    let _watchdog = child_group(&rig);
+    assert!(output.error.is_none());
+    let launched = Deadline::after(DEADLINE).recv_or_fail(&rig.launched, "the fork launches");
+    assert!(launched.reviewer_enabled);
+    rig.registry.stop_delegates();
+}
+
+#[test]
+fn an_auto_parent_requires_person_approval_only_for_an_explicit_yolo_fork() {
+    let rig = rig();
+    let forked = tool(&rig);
+    let mut args = arguments();
+    assert!(!forked.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
+    assert!(!forked.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("yolo"));
+    assert!(forked.requires_person_approval(&args));
+    let mut yolo_parent = tool(&rig);
+    yolo_parent.wiring.reviewer_enabled = false;
+    assert!(!yolo_parent.requires_person_approval(&args));
+    args.insert("reviewer".into(), serde_json::json!("auto"));
+    assert!(!yolo_parent.requires_person_approval(&args));
+}
+
+#[test]
 fn the_calling_action_reaches_the_point() {
     let rig = rig();
     let forked = tool(&rig);
@@ -469,7 +537,7 @@ fn the_start_writes_the_point_model_verbatim_with_its_point() {
 }
 
 #[test]
-fn the_schema_names_only_description_prompt_isolation_and_timeout_ms() {
+fn the_schema_names_description_prompt_isolation_timeout_and_reviewer_mode() {
     let rig = rig();
     let definition = tool(&rig).definition();
     assert_eq!(definition.name, "delegate_fork");
@@ -478,7 +546,16 @@ fn the_schema_names_only_description_prompt_isolation_and_timeout_ms() {
         .expect("an object schema");
     let mut keys: Vec<_> = properties.keys().cloned().collect();
     keys.sort();
-    assert_eq!(keys, ["description", "isolation", "prompt", "timeout_ms"]);
+    assert_eq!(
+        keys,
+        [
+            "description",
+            "isolation",
+            "prompt",
+            "reviewer",
+            "timeout_ms"
+        ]
+    );
     assert_eq!(
         definition.input_schema["required"],
         serde_json::json!(["description", "prompt"])
@@ -488,6 +565,21 @@ fn the_schema_names_only_description_prompt_isolation_and_timeout_ms() {
         serde_json::json!({
             "type": "string", "enum": ["none", "worktree"]
         })
+    );
+    assert_eq!(
+        properties["reviewer"]["enum"],
+        serde_json::json!(["auto", "yolo"])
+    );
+    assert!(
+        properties["reviewer"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Choosing yolo from an auto session asks the person")
+    );
+    assert!(
+        definition
+            .description
+            .contains("choosing `yolo` from an auto session asks the person to approve")
     );
     assert_eq!(definition.input_schema["additionalProperties"], false);
     assert!(!properties.contains_key("model"), "a fork takes no model");

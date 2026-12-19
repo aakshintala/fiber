@@ -15,8 +15,8 @@ const MENU: &str = r#"Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
-  ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
+  fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...                                             Open the terminal
+  ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
   sessions [--all] [--archived] [--json]                                                                          List sessions: id, state, name, what it waits on, spend
@@ -44,7 +44,7 @@ Fiber itself:
 Extensions:
   extension install [--project] <name or path>  Install an extension and its dependencies
   extension update [<name>]         Update one extension, or every installed extension, to its newest tag
-  extension remove <name>           Remove an extension, the dependencies nothing else uses, and their data
+  extension remove <name>             Remove an extension, the dependencies nothing else uses, and their data
   extension reinstall <name>        Remove an extension and install it again from its recorded source and commit
   extension list                    List installed extensions: name, version and commit
   extension test [<path>]           Run an extension's test cases against the scripted provider
@@ -67,7 +67,7 @@ The hub:
   hub remove <name>                    Remove a hub from this client's list
   hub install [--port <port>]          Register the hub as a login service
   hub uninstall                        Remove the hub's login service; running sessions carry on
-  hub status [--json]                  Print the hub's state: running, version, port, clients, devices, installed
+  hub status [--hub <name>] [--json]   Report the local or selected hub's status
   hub refresh                          Rebuild the hub's environment for the sessions it starts from now on
   hub pair <device> [--address <url>]  Print a pairing code for a device of that name
   hub token list                       List paired devices: name, when paired, last connection
@@ -124,7 +124,8 @@ pub(crate) struct TopLevel {
     pub(crate) model: Option<String>,
     /// `--hub <name>`: the listed hub the terminal opens on.
     pub(crate) hub: Option<String>,
-    /// Each `-c <key>=<value>`, in order.
+    /// The per-run configuration overrides in order; `--yolo` prepends
+    /// its reviewer-off setting.
     pub(crate) overrides: Vec<String>,
 }
 
@@ -148,10 +149,14 @@ struct Cli {
     #[arg(long, value_name = "name")]
     hub: Option<String>,
 
+    /// Disable the reviewer for this run. Earlier permission checks still apply.
+    #[arg(long)]
+    yolo: bool,
+
     /// One configuration key for this terminal run, `<key>=<value>`:
     /// bare `fiber` only, carried on each `start` in `overrides`. May
-    /// repeat; a later one wins, and every one wins over `--model`
-    /// (`docs/configuration.md`, "Layers").
+    /// repeat; a later one wins, and every one wins over `--model`; the
+    /// `--yolo` override comes before these (`docs/configuration.md`, "Layers").
     #[arg(short = 'c', value_name = "key>=<value", value_parser = parse_override)]
     overrides: Vec<String>,
 
@@ -381,8 +386,11 @@ pub(crate) enum HubCommands {
     },
     /// Remove the hub's login service; running sessions carry on
     Uninstall,
-    /// Print the hub's state: running, version, port, clients, devices, installed
+    /// Report the local or selected hub's status
     Status {
+        /// Use a hub from this client's list; host details are local to the hub.
+        #[arg(long, value_name = "name")]
+        hub: Option<String>,
         /// Print one JSON object.
         #[arg(long)]
         json: bool,
@@ -564,12 +572,17 @@ pub(crate) enum ExtensionCommands {
         /// The installed extension's name.
         #[arg(value_name = "name")]
         name: Option<String>,
+        #[command(flatten)]
+        test_base_url: TestBaseUrl,
     },
     /// Remove an extension, the dependencies nothing else uses, and their data
     Remove {
         /// The installed extension's name.
         #[arg(value_name = "name")]
         name: String,
+        /// Remove without asking.
+        #[arg(long)]
+        yes: bool,
     },
     /// Remove an extension and install it again from its recorded source and commit
     Reinstall {
@@ -987,9 +1000,13 @@ pub(crate) struct AskArgs {
     #[arg(long, value_name = "model")]
     pub(crate) model: Option<String>,
 
+    /// Disable the reviewer for this run. Earlier permission checks still apply.
+    #[arg(long)]
+    pub(crate) yolo: bool,
+
     /// One configuration key for this run, `<key>=<value>`: the value is
     /// JSON, or a bare string when it does not parse as JSON. May repeat;
-    /// a later one wins, and every one wins over `--model`.
+    /// a later one wins, including over `--model` and `--yolo`.
     #[arg(short = 'c', value_name = "key>=<value", value_parser = parse_override)]
     pub(crate) overrides: Vec<String>,
 
@@ -1043,6 +1060,13 @@ fn parse_override(text: &str) -> Result<String, String> {
     } else {
         Err("expected a dotted key and a value, as in `-c compaction.tokens=200000`".to_owned())
     }
+}
+
+fn with_yolo_override(yolo: bool, mut overrides: Vec<String>) -> Vec<String> {
+    if yolo {
+        overrides.insert(0, "reviewer.enabled=false".to_owned());
+    }
+    overrides
 }
 
 /// A delegate id: `j_` followed by exactly 16 lowercase hex digits, the
@@ -1178,14 +1202,51 @@ fn parse_from(args: impl IntoIterator<Item = impl Into<OsString>>) -> Invocation
                 }
                 // `--forked-from` with `--parent` is a delegate fork: its
                 // complete launch contract is checked again before startup.
-                command => Invocation::Run(
-                    command,
-                    TopLevel {
-                        model: cli.model,
-                        hub: cli.hub,
-                        overrides: cli.overrides,
-                    },
-                ),
+                command => {
+                    let command = command.map(|command| match command {
+                        Commands::Ask(mut args) => {
+                            args.overrides = with_yolo_override(args.yolo, args.overrides);
+                            args.yolo = false;
+                            Commands::Ask(args)
+                        }
+                        command @ (Commands::Update { .. }
+                        | Commands::Resume { .. }
+                        | Commands::Continue { .. }
+                        | Commands::Sessions(_)
+                        | Commands::Reviewer(_)
+                        | Commands::Models(_)
+                        | Commands::Extension(_)
+                        | Commands::Mcp(_)
+                        | Commands::Approve(_)
+                        | Commands::Config(_)
+                        | Commands::Import { .. }
+                        | Commands::Login(_)
+                        | Commands::Setup(_)
+                        | Commands::Logout(_)
+                        | Commands::Doctor
+                        | Commands::Stop { .. }
+                        | Commands::Feedback(_)
+                        | Commands::Completion { .. }
+                        | Commands::Version
+                        | Commands::Help { .. }
+                        | Commands::Grep { .. }
+                        | Commands::Find { .. }
+                        | Commands::Image { .. }
+                        | Commands::ExtensionCase { .. }
+                        | Commands::Session(_)
+                        | Commands::RefreshModelLists { .. }
+                        | Commands::ReleaseInstall { .. }
+                        | Commands::Hub(_)) => command,
+                    });
+                    Invocation::Run(
+                        command,
+                        TopLevel {
+                            model: cli.model,
+                            hub: cli.hub,
+                            overrides: with_yolo_override(cli.yolo, cli.overrides),
+                        },
+                    )
+                }
             },
             Err(error) => usage(error, ask),
         },

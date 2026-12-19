@@ -57,6 +57,17 @@ pub(crate) fn launch(
     // plain string; the value reads as `-c` documents it: JSON, or a bare
     // string when it does not parse as JSON.
     let layer = canonical_layer(crate::per_run(model, overrides));
+    let reviewer_enabled = layer
+        .iter()
+        .rev()
+        .find_map(|override_text| {
+            let (key, value) = override_text.split_once('=')?;
+            (key == "reviewer.enabled")
+                .then(|| serde_json::from_str::<bool>(value).ok())
+                .flatten()
+        })
+        .or_else(|| config.flag("reviewer.enabled", None))
+        .unwrap_or(true);
     let model = layer
         .iter()
         .rev()
@@ -66,7 +77,7 @@ pub(crate) fn launch(
         })
         .next()
         .or_else(|| config.text("model", None));
-    let thinking = config.text("thinking", None);
+    let thinking = config.text("thinking", model.as_deref());
     // `scoped_models`, empty for every installed model
     // (`docs/configuration.md`, "Keys").
     let scoped_models = config.list("scoped_models", None);
@@ -87,6 +98,7 @@ pub(crate) fn launch(
         release_notes: include_str!("../../../CHANGELOG.md"),
         model,
         overrides: layer,
+        reviewer_enabled,
         thinking,
         models: None,
         scoped_models,

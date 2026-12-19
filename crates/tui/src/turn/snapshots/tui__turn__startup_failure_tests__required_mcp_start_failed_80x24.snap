@@ -1,0 +1,29 @@
+---
+source: crates/tui/src/turn/startup_failure_tests.rs
+assertion_line: 165
+expression: "crate::view::text(screen.backend().buffer())"
+---
+
+
+
+
+
+
+
+
+
+
+
+⋮
+⋮
+⋮
+
+
+
+
+   ⚠ mcp_required_server_failed · The required MCP server `required-stdio` fa… ✕
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ ▌ › Reply ok.
+ ▌─────────────────────────────────────────────────────────────────────────────
+ ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

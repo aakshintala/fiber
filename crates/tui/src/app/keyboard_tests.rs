@@ -543,7 +543,7 @@ fn back_esc_with_a_chip_focused_goes_back() {
     assert!(matches!(
         app.focused(),
         Some(crate::mouse::TargetId::Home(
-            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking
+            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking | Spot::Reviewer
         ))
     ));
     let Effect::Send(lines) = press(&mut app, "esc") else {
@@ -2089,6 +2089,41 @@ fn ctrl_c_twice_quits_through_the_clear_question_on_a_stroke() {
     let at = now();
 
     assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_inside_quit_overlay_key_event_arms_then_quits() {
+    let mut app = hub_attached();
+    app.set_size(80, 24);
+    turn_starts(&mut app);
+    assert_eq!(app.quit(), Effect::None);
+    let opened = screen(&app);
+    assert!(opened.contains("1 session working"), "{opened}");
+
+    let at = now();
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    let armed = screen(&app);
+    assert!(armed.contains("1 session working"), "{armed}");
+    assert!(armed.contains("Press Ctrl+C again to quit"), "{armed}");
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+}
+
+#[test]
+fn ctrl_c_inside_quit_overlay_physical_stroke_arms_then_quits() {
+    let mut app = hub_attached();
+    app.set_size(80, 24);
+    turn_starts(&mut app);
+    assert_eq!(app.quit(), Effect::None);
+    let opened = screen(&app);
+    assert!(opened.contains("1 session working"), "{opened}");
+
+    let ctrl_c = Stroke::parse("ctrl+c").unwrap();
+    let at = now();
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    let armed = screen(&app);
+    assert!(armed.contains("1 session working"), "{armed}");
+    assert!(armed.contains("Press Ctrl+C again to quit"), "{armed}");
     assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
 }
 

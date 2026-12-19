@@ -140,8 +140,9 @@ pub(crate) fn read(
             {
                 return None;
             }
-            let (login, hint) = match &data.credential_from {
-                config::CredentialFrom::Stored { .. } => (true, String::new()),
+            let login = data.credential_from.advises_login();
+            let hint = match &data.credential_from {
+                config::CredentialFrom::Stored { .. } => String::new(),
                 config::CredentialFrom::Function(sources) => {
                     let hints = sources
                         .credential_env
@@ -154,7 +155,7 @@ pub(crate) fn read(
                             )
                         }))
                         .collect::<Vec<_>>();
-                    (false, hints.join(", "))
+                    hints.join(", ")
                 }
             };
             Some(tui::LoggedOutProvider {
@@ -309,6 +310,7 @@ fn entries(providers: &Providers, config: &Config) -> Vec<tui::ModelEntry> {
                     .and_then(|(value, _)| value.as_str().map(str::to_owned)),
                 roles: cli::roles_of(config, &reference),
                 is_new: model.is_new,
+                recommended: data.recommended.contains(&model.id),
                 price: price(model.cost.as_ref()),
             });
         }

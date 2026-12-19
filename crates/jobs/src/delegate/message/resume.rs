@@ -191,6 +191,8 @@ impl DelegateMessage {
                 // already holds every inherited root, so no argv carries
                 // them again.
                 added: Vec::new(),
+                run_layer: Vec::new(),
+                reviewer_enabled: self.reviewer_enabled,
                 sandbox,
                 worktree: None,
                 start: Start::Resume,

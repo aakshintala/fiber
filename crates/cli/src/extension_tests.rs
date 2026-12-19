@@ -16,8 +16,13 @@ use std::time::Duration;
 use contract::ErrorCode;
 use extensions::{Origin, Request};
 use fakes::Deadline;
+use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
-use super::{Io, install, list, remove, update_all};
+use crate::update::{Channel, ReleaseBases};
+
+use super::{
+    ExtensionUpdateContext, Io, first_party_archive_extension, install, list, remove, update_all,
+};
 use crate::CliError;
 
 #[test]
@@ -326,13 +331,13 @@ fn scoped_install_writes_keys_before_commit_and_other_commands_keep_them() {
                 assert_eq!(json_file(&global), off);
             }
             assert_eq!(
-                run_remove(&setup.home(), "acme", false, &mut Unread)
+                run_remove(&setup.home(), "acme", true, false, &mut Unread)
                     .1
                     .unwrap(),
                 0
             );
-            assert_eq!(json_file(&project), on);
-            assert_eq!(json_file(&global), off);
+            assert_eq!(json_file(&project), serde_json::json!({}));
+            assert_eq!(json_file(&global), serde_json::json!({}));
         },
     );
 }
@@ -1080,6 +1085,7 @@ fn run_update_all(
 fn run_remove(
     home: &Path,
     typed: &str,
+    yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
 ) -> (String, Result<i32, CliError>) {
@@ -1088,6 +1094,7 @@ fn run_remove(
     let got = remove(
         home,
         typed,
+        yes,
         &*clock,
         Io {
             terminal,
@@ -1537,7 +1544,7 @@ fn update_all_on_an_empty_home_is_zero_and_silent() {
 }
 
 #[test]
-fn remove_without_a_terminal_removes_and_names_it() {
+fn remove_without_a_terminal_refuses_and_keeps_it() {
     let setup = Setup::new();
     install_fixture(
         &setup.home(),
@@ -1548,10 +1555,15 @@ fn remove_without_a_terminal_removes_and_names_it() {
         ),
     );
     let mut unread = Unread;
-    let (err, got) = run_remove(&setup.home(), NAME_A, false, &mut unread);
-    assert_eq!(got.unwrap(), 0);
-    assert_eq!(err, format!("fiber: removed {NAME_A}\n"));
-    assert!(!setup.home().join("extensions").join(SLUG_A).exists());
+    let (err, got) = run_remove(&setup.home(), NAME_A, false, false, &mut unread);
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::NobodyToAsk { .. }),
+        "expected NobodyToAsk, got {failure:?}"
+    );
+    assert_eq!(failure.code(), ErrorCode::Usage);
+    assert!(err.is_empty(), "{err}");
+    assert!(setup.home().join("extensions").join(SLUG_A).exists());
 }
 
 #[test]
@@ -1566,7 +1578,7 @@ fn remove_declined_removes_nothing_and_exits_one() {
         ),
     );
     let mut input = io::Cursor::new(b"n\n".to_vec());
-    let (err, got) = run_remove(&setup.home(), NAME_A, true, &mut input);
+    let (err, got) = run_remove(&setup.home(), NAME_A, false, true, &mut input);
     assert_eq!(got.unwrap(), 1);
     assert!(err.ends_with("fiber: nothing was removed.\n"), "{err}");
     assert!(setup.home().join("extensions").join(SLUG_A).exists());
@@ -1576,7 +1588,7 @@ fn remove_declined_removes_nothing_and_exits_one() {
 fn remove_of_a_name_not_installed_fails() {
     let setup = Setup::new();
     let mut unread = Unread;
-    let (_, got) = run_remove(&setup.home(), NAME_A, false, &mut unread);
+    let (_, got) = run_remove(&setup.home(), NAME_A, false, false, &mut unread);
     let failure = got.unwrap_err();
     assert!(
         matches!(&failure, CliError::Extensions(_)),
@@ -1686,7 +1698,7 @@ fn run_case(case: &str) {
             ),
             "update-one" => super::extension_update(Some(NAME_A), FIBER_VERSION, &*clock),
             "update-all" => super::extension_update(None, FIBER_VERSION, &*clock),
-            "remove" => super::extension_remove(NAME_A, &*clock),
+            "remove" => super::extension_remove(NAME_A, true, &*clock),
             "reinstall" => super::extension_reinstall(NAME_A, FIBER_VERSION, &*clock),
             "install-by-name" => super::extension_install(
                 "github.com/acme/fiber-acme",
@@ -1748,7 +1760,12 @@ fn run_case(case: &str) {
                     .exists()
             );
         }
-        "update-one" | "update-all" | "reinstall" => {
+        "update-one" | "update-all" => {
+            assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
+            assert_eq!(stdout, "");
+            assert_eq!(stderr, format!("fiber: installed {NAME_A}\n"));
+        }
+        "reinstall" => {
             assert_eq!(output.status.code(), Some(0), "{case}: {stderr}");
             assert_eq!(stdout, "");
             assert_eq!(stderr, format!("fiber: installed {NAME_A}\n"));
@@ -1836,7 +1853,7 @@ fn run_dir_case(case: &str) {
             "install-dir" => {
                 super::extension_install("github.com/acme/fiber-acme", true, FIBER_VERSION, &*clock)
             }
-            "remove-dir" => super::extension_remove("github.com/acme/fiber-acme", &*clock),
+            "remove-dir" => super::extension_remove("github.com/acme/fiber-acme", false, &*clock),
             _ => super::extension_list(&*clock),
         };
         std::process::exit(code);
@@ -1967,4 +1984,481 @@ fn a_debug_path_install_omits_the_manifest_binary_path() {
     assert_eq!(data["status"], 200, "{data}");
     assert_eq!(data["response_bytes"], body.len(), "{data}");
     assert_eq!(requests[0]["process"], "cli");
+}
+
+const ARCHIVE_MEMORY: &str = "github.com/aakshintala/fiber/extensions/memory";
+const ARCHIVE_EXPORT: &str = "github.com/aakshintala/fiber/extensions/export";
+const ARCHIVE_RELEASE: &str = "0.2.0";
+const ARCHIVE_RELEASE_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn archive_extension_manifest(name: &str, version: &str) -> String {
+    serde_json::json!({
+        "name": name,
+        "version": version,
+        "fiber": FIBER_VERSION,
+        "api": 1,
+    })
+    .to_string()
+}
+
+fn serve_extension_archive(version: &str, manifests: &[(&str, &str)]) -> fakes::ProviderServer {
+    let archive_members: Vec<_> = manifests
+        .iter()
+        .map(|(short, manifest)| {
+            (
+                header(
+                    &format!("{short}/extension.json"),
+                    b'0',
+                    manifest.len() as u64,
+                    0o644,
+                    "",
+                ),
+                manifest.as_bytes(),
+            )
+        })
+        .collect();
+    let archive_bytes = gzip(&archive(&archive_members));
+    let tag = format!("v{version}");
+    let ok = |body: Vec<u8>| fakes::Response::status(200, body);
+    let mut latest = fakes::Response::status(302, "");
+    latest
+        .headers
+        .push(("location".to_owned(), format!("/releases/tag/{tag}")));
+    let routes = [
+        ("/releases/latest".to_owned(), latest),
+        (format!("/releases/tag/{tag}"), ok(Vec::new())),
+        (
+            format!("/releases/download/{tag}/fiber-extensions.tar.gz"),
+            ok(archive_bytes.clone()),
+        ),
+        (
+            format!("/releases/download/{tag}/fiber-extensions.tar.gz.sha256"),
+            ok(sha(&archive_bytes).into_bytes()),
+        ),
+        (
+            format!("/commits/{tag}"),
+            ok(serde_json::json!({ "sha": ARCHIVE_RELEASE_COMMIT })
+                .to_string()
+                .into_bytes()),
+        ),
+    ];
+    fakes::ProviderServer::start_routed(
+        routes
+            .iter()
+            .map(|(path, response)| (path.as_str(), response.clone())),
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap()
+}
+
+fn install_local_extension(setup: &Setup, short: &str, name: &str) -> PathBuf {
+    let source = setup.source(
+        short,
+        &serde_json::json!({
+            "name": name,
+            "version": "v0.1.0",
+            "fiber": FIBER_VERSION,
+            "api": 1,
+        }),
+        &[],
+    );
+    install_fixture(&setup.home(), &source);
+    source
+}
+
+fn install_first_party_git_members(setup: &Setup, members: &[(&str, &str)]) {
+    const TAG: &str = "v0.1.0";
+    let repo = setup.root.path().join("first-party-repo");
+    fs::create_dir_all(&repo).unwrap();
+    for (short, name) in members {
+        write_file(
+            &repo.join("extensions").join(short).join("extension.json"),
+            &serde_json::json!({
+                "name": name,
+                "version": TAG,
+                "fiber": FIBER_VERSION,
+                "api": 1,
+            })
+            .to_string(),
+        );
+    }
+    fakes::git::git(&repo, &["init", "--quiet"]);
+    fakes::git::git(&repo, &["add", "."]);
+    fakes::git::git(&repo, &["commit", "--quiet", "-m", TAG]);
+    fakes::git::git(&repo, &["tag", TAG]);
+    let origin_repo = repo.clone();
+    let origin = Origin::new("git", move |name| {
+        assert_eq!(name, "github.com/aakshintala/fiber");
+        format!("file://{}", origin_repo.display())
+    });
+    let clock = fakes::clock::FakeClock::new();
+    for (_, name) in members {
+        extensions::plan(
+            &setup.home(),
+            &Request::Install((*name).to_owned()),
+            FIBER_VERSION,
+            &origin,
+            clock.as_ref(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+    }
+}
+
+fn install_git_extension(setup: &Setup) -> (PathBuf, Origin) {
+    let source = setup.source("third-party", &manifest(NAME_A), &[]);
+    fakes::git::git(&source, &["init", "--quiet"]);
+    fakes::git::git(&source, &["add", "."]);
+    fakes::git::git(&source, &["commit", "--quiet", "-m", "v1.0.0"]);
+    fakes::git::git(&source, &["tag", "v1.0.0"]);
+    let repo = source.clone();
+    let origin = Origin::new("git", move |name| {
+        assert_eq!(name, NAME_A);
+        format!("file://{}", repo.display())
+    });
+    let clock = fakes::clock::FakeClock::new();
+    extensions::plan(
+        &setup.home(),
+        &Request::Install(NAME_A.into()),
+        FIBER_VERSION,
+        &origin,
+        clock.as_ref(),
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    (source, origin)
+}
+
+fn publish_git_extension(source: &Path) {
+    write_file(
+        &source.join("extension.json"),
+        &serde_json::json!({
+            "name": NAME_A,
+            "version": "v1.1.0",
+            "fiber": FIBER_VERSION,
+            "api": 1,
+        })
+        .to_string(),
+    );
+    fakes::git::git(source, &["add", "."]);
+    fakes::git::git(source, &["commit", "--quiet", "-m", "v1.1.0"]);
+    fakes::git::git(source, &["tag", "v1.1.0"]);
+}
+
+fn run_release_extension_update(
+    home: &Path,
+    name: Option<&str>,
+    bases: &ReleaseBases,
+    origin: &Origin,
+    terminal: bool,
+    input: &mut dyn BufRead,
+) -> (String, Result<i32, CliError>) {
+    let clock = fakes::clock::FakeClock::new();
+    let mut err = Vec::new();
+    let got = super::update_from_channel(
+        home,
+        name,
+        ExtensionUpdateContext {
+            fiber_version: FIBER_VERSION,
+            running_commit: None,
+            channel: Channel::Stable,
+            bases,
+            origin,
+            clock: clock.as_ref(),
+        },
+        Io {
+            terminal,
+            input,
+            err: &mut err,
+        },
+    );
+    (String::from_utf8(err).unwrap(), got)
+}
+
+#[test]
+fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_member_alone() {
+    let setup = Setup::new();
+    install_first_party_git_members(
+        &setup,
+        &[("memory", ARCHIVE_MEMORY), ("export", ARCHIVE_EXPORT)],
+    );
+    let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
+    let export = archive_extension_manifest(ARCHIVE_EXPORT, ARCHIVE_RELEASE);
+    let server =
+        serve_extension_archive(ARCHIVE_RELEASE, &[("memory", &memory), ("export", &export)]);
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let (err, result) = run_release_extension_update(
+        &setup.home(),
+        Some("memory"),
+        &bases,
+        &origin,
+        false,
+        &mut Unread,
+    );
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(
+        err,
+        format!("fiber: installed {ARCHIVE_MEMORY}\n"),
+        "a headless named update reports its committed extension"
+    );
+    assert_eq!(
+        extensions::list(&setup.home(), &fakes::clock::SystemClock)
+            .unwrap()
+            .installed
+            .iter()
+            .find(|item| item.name == ARCHIVE_MEMORY)
+            .unwrap()
+            .version,
+        ARCHIVE_RELEASE
+    );
+    assert_eq!(
+        extensions::list(&setup.home(), &fakes::clock::SystemClock)
+            .unwrap()
+            .installed
+            .iter()
+            .find(|item| item.name == ARCHIVE_EXPORT)
+            .unwrap()
+            .version,
+        "v0.1.0"
+    );
+    let paths: Vec<String> = server
+        .requests()
+        .iter()
+        .map(|request| request.path.clone())
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.ends_with("fiber-extensions.tar.gz")),
+        "the extension archive is fetched: {paths:?}"
+    );
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.contains("fiber-docs") && !path.contains("fiber-x86")),
+        "extension update fetches no binary or docs archive: {paths:?}"
+    );
+}
+
+#[test]
+fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
+    let setup = Setup::new();
+    install_first_party_git_members(
+        &setup,
+        &[("memory", ARCHIVE_MEMORY), ("export", ARCHIVE_EXPORT)],
+    );
+    let (git_source, git_origin) = install_git_extension(&setup);
+    publish_git_extension(&git_source);
+    let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
+    let export = archive_extension_manifest(ARCHIVE_EXPORT, ARCHIVE_RELEASE);
+    let server =
+        serve_extension_archive(ARCHIVE_RELEASE, &[("memory", &memory), ("export", &export)]);
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let (err, result) =
+        run_release_extension_update(&setup.home(), None, &bases, &git_origin, false, &mut Unread);
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    for name in [ARCHIVE_MEMORY, ARCHIVE_EXPORT, NAME_A] {
+        let line = format!("fiber: installed {name}");
+        assert_eq!(
+            err.lines().filter(|candidate| *candidate == line).count(),
+            1,
+            "{err}"
+        );
+    }
+    let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    assert_eq!(
+        listing
+            .installed
+            .iter()
+            .find(|item| item.name == ARCHIVE_MEMORY)
+            .unwrap()
+            .version,
+        ARCHIVE_RELEASE
+    );
+    assert_eq!(
+        listing
+            .installed
+            .iter()
+            .find(|item| item.name == NAME_A)
+            .unwrap()
+            .version,
+        "v1.1.0"
+    );
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|request| request.path.ends_with("fiber-extensions.tar.gz")),
+        "first-party members use the release archive"
+    );
+}
+
+#[test]
+fn archive_extension_update_decline_keeps_the_installed_member_unchanged() {
+    let setup = Setup::new();
+    install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+    let before = fs::read(setup.home().join("extensions/memory/extension.json")).unwrap();
+    let memory = archive_extension_manifest(ARCHIVE_MEMORY, ARCHIVE_RELEASE);
+    let server = serve_extension_archive(ARCHIVE_RELEASE, &[("memory", &memory)]);
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let mut input = io::Cursor::new(b"n\n".to_vec());
+    let (err, result) = run_release_extension_update(
+        &setup.home(),
+        Some("memory"),
+        &bases,
+        &origin,
+        true,
+        &mut input,
+    );
+
+    assert_eq!(result.unwrap(), 1, "{err}");
+    assert!(err.contains("Go ahead?"), "{err}");
+    assert!(err.ends_with("fiber: nothing was installed.\n"), "{err}");
+    assert_eq!(
+        fs::read(setup.home().join("extensions/memory/extension.json")).unwrap(),
+        before,
+        "declining happens before the archive member is committed"
+    );
+}
+
+#[test]
+fn first_party_archive_extension_rejects_unregistered_first_party_prefix_names() {
+    assert!(first_party_archive_extension("memory"));
+    assert!(!first_party_archive_extension(
+        "github.com/aakshintala/fiber/extensions/notashort"
+    ));
+}
+
+#[test]
+fn extension_update_named_first_party_path_install_uses_its_recorded_path() {
+    let setup = Setup::new();
+    let source = install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
+    let server =
+        fakes::ProviderServer::start([fakes::Response::status(500, "unexpected release fetch")])
+            .unwrap();
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let (err, result) = run_release_extension_update(
+        &setup.home(),
+        Some(ARCHIVE_MEMORY),
+        &bases,
+        &origin,
+        false,
+        &mut Unread,
+    );
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(err, format!("fiber: installed {ARCHIVE_MEMORY}\n"));
+    assert!(
+        server.requests().is_empty(),
+        "path updates do not fetch releases"
+    );
+    let item = extensions::list(&setup.home(), &fakes::clock::SystemClock)
+        .unwrap()
+        .installed
+        .into_iter()
+        .find(|item| item.name == ARCHIVE_MEMORY)
+        .unwrap();
+    assert_eq!(
+        item.provenance,
+        extensions::Provenance::Path(fs::canonicalize(source).unwrap())
+    );
+}
+
+#[test]
+fn extension_update_all_keeps_first_party_path_installs_on_their_recorded_paths() {
+    let setup = Setup::new();
+    let memory = install_local_extension(&setup, "memory", ARCHIVE_MEMORY);
+    let export = install_local_extension(&setup, "export", ARCHIVE_EXPORT);
+    let server =
+        fakes::ProviderServer::start([fakes::Response::status(500, "unexpected release fetch")])
+            .unwrap();
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let (err, result) =
+        run_release_extension_update(&setup.home(), None, &bases, &origin, false, &mut Unread);
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    for name in [ARCHIVE_MEMORY, ARCHIVE_EXPORT] {
+        assert_eq!(
+            err.lines()
+                .filter(|line| *line == format!("fiber: installed {name}"))
+                .count(),
+            1,
+            "{err}"
+        );
+    }
+    assert!(
+        server.requests().is_empty(),
+        "path updates do not fetch releases"
+    );
+    let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    for (name, source) in [(ARCHIVE_MEMORY, memory), (ARCHIVE_EXPORT, export)] {
+        let item = listing
+            .installed
+            .iter()
+            .find(|item| item.name == name)
+            .unwrap();
+        assert_eq!(
+            item.provenance,
+            extensions::Provenance::Path(fs::canonicalize(source).unwrap())
+        );
+    }
+}
+
+#[test]
+fn archive_extension_update_named_third_party_keeps_the_git_path() {
+    let setup = Setup::new();
+    let (git_source, origin) = install_git_extension(&setup);
+    publish_git_extension(&git_source);
+    let server =
+        fakes::ProviderServer::start([fakes::Response::status(500, "unexpected release fetch")])
+            .unwrap();
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let (err, result) = run_release_extension_update(
+        &setup.home(),
+        Some(NAME_A),
+        &bases,
+        &origin,
+        false,
+        &mut Unread,
+    );
+
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(err, format!("fiber: installed {NAME_A}\n"));
+    assert!(
+        server.requests().is_empty(),
+        "a third-party update uses Git only"
+    );
+    let item = extensions::list(&setup.home(), &fakes::clock::SystemClock)
+        .unwrap()
+        .installed
+        .into_iter()
+        .find(|item| item.name == NAME_A)
+        .unwrap();
+    assert_eq!(item.version, "v1.1.0");
 }

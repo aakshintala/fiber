@@ -59,6 +59,14 @@ pub(super) fn settle(
     if state == CommandState::Partial {
         return Some(Settled::Indeterminate(id));
     }
+    // An accepted `close` marks the session: once it exits, only a person
+    // acting on it resumes it (`docs/invocation.md`, "Lifecycle").
+    if ack.verdict == Verdict::Accepted
+        && command.get("command").and_then(Value::as_str) == Some("close")
+        && let Ok(session) = SessionId::parse(session)
+    {
+        hub.mark_closed(session);
+    }
     match &ack.verdict {
         Verdict::Closing
             if exiting

@@ -73,6 +73,9 @@ pub(super) struct Home {
     /// This connection's subscriptions, the session opening and the
     /// lowering lines queued.
     subs: Subscriptions,
+    /// The first-stage subscribe's retry context, while it waits for an
+    /// answer: its id, session, credential and reconnect hold.
+    pub(super) opening_retry: Option<(String, SessionId, Option<String>, bool)>,
     /// The target the next home frame focuses, if a list open asked for it.
     focus_list: Option<ListFocus>,
     /// The session list's scroll offset: the wheel over its rows moves
@@ -118,6 +121,7 @@ impl Home {
             sessions: Sessions::default(),
             recent: Recent::default(),
             subs: Subscriptions::default(),
+            opening_retry: None,
             focus_list: None,
             list_scroll: Cell::new(0),
             last_chip: Spot::Workspace,
@@ -537,6 +541,11 @@ impl App {
                     },
                 });
             }
+            crashed += section
+                .exited
+                .iter()
+                .filter(|row| row.left == Some(Left::Crashed))
+                .count();
             // The header draws the hub's total when one is held,
             // counting loaded rows only before the first scoped answer.
             if count > 0 {
@@ -691,6 +700,17 @@ impl App {
                         Some(Spot::Thinking),
                         format!("[thinking: {}]", thinking.as_deref().unwrap_or("default")),
                     ),
+                    chip(
+                        Some(Spot::Reviewer),
+                        format!(
+                            "[reviewer: {}]",
+                            if home.launch.reviewer_enabled {
+                                "auto"
+                            } else {
+                                "yolo"
+                            }
+                        ),
+                    ),
                     chip(None, "Enter starts a session".to_owned()),
                 ]);
                 chips
@@ -742,7 +762,21 @@ impl App {
         // A reconnect queues its scoped refetch before this pass: the
         // asks ride here, beside the sessions request that follows.
         out.extend(home.subs.take_outbox());
+        // The refused first-stage subscribe needs its original target if
+        // it opens the hooks offer. The row is the best workspace source;
+        // a local launch directory is the fallback for a not-yet-listed row.
+        let resume = match &self.home.launch.open_at {
+            crate::OpenAt::Session(session, credential) => {
+                Some((session.clone(), credential.clone()))
+            }
+            crate::OpenAt::Home | crate::OpenAt::List => None,
+        };
         out.extend(self.launch_lines());
+        if let Some((session, credential)) = resume
+            && let Some(id) = self.home.subs.pending_summary(&self.outbox, &session)
+        {
+            self.home.opening_retry = Some((id, session, credential, false));
+        }
         out.append(&mut asks);
         out
     }
@@ -817,6 +851,14 @@ impl App {
                     }
                     if how == Left::Exited {
                         self.rail_state.note_exited(&exited);
+                        // The gone session's requests and questions close
+                        // with it; the attached one's exit is an explicit
+                        // stop when the link drops next.
+                        self.queue.retire_session(&exited);
+                        if after_attach {
+                            self.retire_gone_prompt(&exited);
+                            self.note_stopped();
+                        }
                     }
                     // The command's confirmed stops retire here: only an
                     // exit permits its one delete.
@@ -848,19 +890,17 @@ impl App {
                 } else if kind == contract::HubEventKind::SessionDeleted
                     || kind == contract::HubEventKind::SessionArchived
                 {
-                    // A deleted or archived session left the feed on every
-                    // terminal: drop its row and re-ask that project's
-                    // counts, as the exit path does, but with the project
-                    // the hub line carries — the row may already be gone.
-                    // A line missing its session or project, or naming an
-                    // empty project, is ignored. No unscoped refill and
-                    // no rail or exit bookkeeping: it is not an exit.
+                    // A line missing its session or project is ignored. An
+                    // empty project still identifies a valid forgotten
+                    // session, but has no scoped counts to re-ask. No
+                    // unscoped refill and no rail or exit bookkeeping: it is
+                    // not an exit.
                     let id = hub.payload.get("session_id").and_then(Value::as_str)?;
                     let project = hub.payload.get("project").and_then(Value::as_str)?;
+                    self.home.sessions.remove(&SessionId(id.to_owned()));
                     if project.is_empty() {
                         return Some(Vec::new());
                     }
-                    self.home.sessions.remove(&SessionId(id.to_owned()));
                     // Both counts, as the exit path does: a delete or an
                     // archive can move either total. Each id rides paired,
                     // so a failed write settles by the carried id.
@@ -946,6 +986,16 @@ impl App {
                             }
                         }
                         Some(super::Waiting::Subscribe { .. }) => {
+                            // A hub subscribe refusal can open the hooks
+                            // offer before the ordinary subscribe fold.
+                            if !accepted {
+                                let code = super::hub_code(&hub.payload);
+                                let message =
+                                    super::hub_string(&hub.payload, "message").unwrap_or_default();
+                                if self.intercept_hooks_offer(id, code.name(), &message) {
+                                    return Some(Vec::new());
+                                }
+                            }
                             // A hub subscribe answer has no source
                             // session and matches by id.
                             if let Some(lines) =
@@ -1055,6 +1105,7 @@ impl App {
                     None
                 }
             }
+            Line::PreSessionExit(_) => None,
             Line::Session(envelope) => {
                 if envelope.kind() == contract::events::EventKind::SessionStatus {
                     // A delegate's own summary is for its parent's panel,
@@ -1154,7 +1205,11 @@ impl App {
                         Some(super::Waiting::Subscribe { .. }) => {
                             // A session answer names its source session:
                             // only the session the subscribe went out
-                            // for folds it here.
+                            // for folds it here. A rewound open's `full`
+                            // raise refused for the level the hub already
+                            // gave this connection is accepted.
+                            let accepted = accepted
+                                || self.home.subs.raise_already_held(&envelope.session_id, id);
                             if let Some(lines) = self.subscribe_answer(
                                 id,
                                 accepted,
@@ -1550,9 +1605,9 @@ impl App {
     /// live session or archives an exited one, a `More` row reveals
     /// its project's loaded exited rows, the workspace chip opens the
     /// picker, the worktree switch toggles it, the model chip opens the model picker, the
-    /// thinking chip opens it at the model's thinking chips, a picker
-    /// row chooses its workspace, and a quit choice does what its key
-    /// does while the quit question is open, on home or over a session.
+    /// thinking chip opens it at the model's thinking chips, and the reviewer chip toggles
+    /// auto or yolo for the next session. A picker row chooses its workspace, and a quit
+    /// choice does what its key does while the quit question is open, on home or over a session.
     pub(super) fn home_click(&mut self, spot: Spot) -> Effect {
         if let Spot::Quit(choice) = spot {
             return self.quit_click(choice);
@@ -1575,6 +1630,11 @@ impl App {
             Spot::Worktree => self.toggle_worktree(),
             Spot::Model => self.open_model_picker(crate::model_picker::Mode::Choose),
             Spot::Thinking => self.open_thinking(),
+            Spot::Reviewer => {
+                let enabled = self.home.launch.reviewer_enabled;
+                self.home.launch.reviewer_enabled = !enabled;
+                Effect::None
+            }
             Spot::Pick(at) => self.pick(at),
             Spot::PickCompletion(identity) => self.pick_completion(identity),
             Spot::Blocker(index) => {
@@ -1786,6 +1846,7 @@ impl App {
             | Spot::Worktree
             | Spot::Model
             | Spot::Thinking
+            | Spot::Reviewer
             | Spot::Pick(_)
             | Spot::PickCompletion(_)
             | Spot::Blocker(_)
@@ -1801,9 +1862,9 @@ impl App {
     /// workspace. Bare `fiber`'s
     /// `--model` and `-c` ride in `overrides`, normalized into the
     /// per-run layer (`docs/invocation.md`, "Commands and flags"). The new
-    /// worktree switch adds `"worktree": true` only while it shows and
-    /// is on. Sending one hides the placeholder and clears the blocker
-    /// lines until the run ends.
+    /// `reviewer.enabled` is always sent explicitly: the selected mode
+    /// overrides any inherited launch layer. Sending one hides the
+    /// placeholder and clears the blocker lines until the run ends.
     pub(super) fn start_args(&mut self) -> Option<Start> {
         let home = &mut self.home;
         home.prompted = true;
@@ -1824,8 +1885,10 @@ impl App {
                     .filter(|workspace| !workspace.as_os_str().is_empty())
                     .map(|workspace| workspace.display().to_string())
             })?;
+        let mut overrides = self.launch_overrides.clone();
+        overrides.push(format!("reviewer.enabled={}", home.launch.reviewer_enabled));
         Some(Start {
-            overrides: (!self.launch_overrides.is_empty()).then(|| self.launch_overrides.clone()),
+            overrides: Some(overrides),
             worktree: (home.chooser.worktree() && home.in_git()).then_some(true),
             ..Start::new(workspace)
         })

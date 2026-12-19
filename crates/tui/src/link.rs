@@ -7,6 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{SendError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
+use contract::PreSessionExit;
 use contract::{Envelope, HubLine};
 
 use crate::Input;
@@ -17,6 +18,8 @@ pub(crate) enum Line {
     /// A line for the connection: `hub_hello`, or the answer to a hub
     /// command.
     Hub(HubLine),
+    /// A process exit before any session existed.
+    PreSessionExit(PreSessionExit),
     /// A session's line, relayed by the hub.
     Session(Envelope),
 }
@@ -25,6 +28,12 @@ pub(crate) enum Line {
 /// not. A line that is neither is `None`, and the reader drops it.
 pub(crate) fn parse_line(text: &str) -> Option<Line> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    // A pre-session exit has no session id or HubLine timestamp.
+    if value.get("session_id").is_none()
+        && let Ok(exit) = serde_json::from_value::<PreSessionExit>(value.clone())
+    {
+        return Some(Line::PreSessionExit(exit));
+    }
     if value.get("session_id").is_some() {
         serde_json::from_value(value).ok().map(Line::Session)
     } else {

@@ -1146,6 +1146,7 @@ fn usage_of(input: u64) -> Line {
 fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry {
     let (provider, id) = reference.split_once('/').unwrap();
     crate::catalogue::ModelEntry {
+        recommended: false,
         reference: reference.to_owned(),
         provider: provider.to_owned(),
         id: id.to_owned(),
@@ -1518,8 +1519,8 @@ fn stray_accepted() -> Line {
     })
 }
 
-/// The remote offer's hub reads in order: pending first, then the
-/// chips' global file and settings the home also owes.
+/// The remote offer reads pending first. The home then reads the hub-global
+/// file and settings, including the required `reviewer.enabled` chip value.
 fn offer_script(pending: bool) -> Vec<(serde_json::Value, serde_json::Value)> {
     use serde_json::json;
     vec![
@@ -1533,7 +1534,11 @@ fn offer_script(pending: bool) -> Vec<(serde_json::Value, serde_json::Value)> {
         ),
         (
             json!({"command":"configure","args":{"operation":"settings","workspace":"/hub/.fiber"}}),
-            json!({"rows": []}),
+            json!({"rows": [{
+                "key":"reviewer.enabled", "shown":"value", "value":"true",
+                "layer":"default", "scope":"global_only", "label":"L",
+                "description":"D", "control":{"kind":"boolean"}
+            }]}),
         ),
     ]
 }

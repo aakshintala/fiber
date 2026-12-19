@@ -166,6 +166,8 @@ mod must_succeed;
 mod narrating_comments;
 mod nightly_fixture;
 mod nightly_pair;
+#[cfg(test)]
+mod nightly_publish_gate;
 mod rules;
 mod screen_ratchet;
 mod select;

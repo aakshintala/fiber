@@ -252,6 +252,8 @@ impl Fixture {
                 workspace: self._dir.path().to_path_buf(),
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
+                run_layer: Arc::new(Vec::new),
+                reviewer_enabled: true,
                 events_for: {
                     let sessions = self.sessions.clone();
                     Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl"))
@@ -267,6 +269,7 @@ impl Fixture {
 
     fn messenger(&self, launch: Launch, watch: Watch, last_seq: LastSeq) -> DelegateMessage {
         DelegateMessage {
+            reviewer_enabled: true,
             sandbox: Arc::new(|| Ok(Vec::new())),
             finish: crate::support::clean_finish(),
             depth: 0,
@@ -592,9 +595,8 @@ fn an_exited_child_keeps_its_started_records() {
         &output_rx,
         "the delegate receipt after its child was reaped",
     );
-    let (started, delegate) = started_records(&output);
+    let (started, _) = started_records(&output);
     assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
-    assert_eq!(delegate.harness, "fiber");
 }
 
 #[test]
@@ -611,10 +613,9 @@ fn a_new_delegate_times_spawn_to_running() {
     through_launch(&fixture.clock, Duration::from_millis(7), &reached, &release);
     let deadline = Deadline::after(MUST_SUCCEED_WITHIN);
     let output = deadline.recv_or_fail(&output_rx, "the receipt");
-    let (started, delegate) = started_records(&output);
+    let (started, _) = started_records(&output);
     assert_eq!(started.description, "scan");
     assert_eq!(started.tool.as_deref(), Some("delegate_spawn"));
-    assert_eq!(delegate.harness, "fiber");
     // The drive thread reached its watch and stays there: the record
     // below arrives while the watch is still held.
     deadline.recv_or_fail(&entered, "the drive inside its watch");
@@ -1023,7 +1024,6 @@ fn untimed_and_timed_spawns_agree() {
             washed,
             started.description,
             started.tool,
-            delegate.harness,
             delegate.model,
             ended.status,
             probe.calls(),
@@ -1032,14 +1032,13 @@ fn untimed_and_timed_spawns_agree() {
     };
     let untimed = run("fiber-p10-agree-a", false);
     let timed = run("fiber-p10-agree-b", true);
-    assert_eq!(untimed.6, 0, "untimed installs nothing");
-    assert_eq!(timed.6, 1, "timed starts once");
-    assert!(!untimed.7, "untimed hears nothing");
-    assert!(timed.7, "timed closes one scope");
+    assert_eq!(untimed.5, 0, "untimed installs nothing");
+    assert_eq!(timed.5, 1, "timed starts once");
+    assert!(!untimed.6, "untimed hears nothing");
+    assert!(timed.6, "timed closes one scope");
     assert_eq!(untimed.0, timed.0, "the same receipt text");
     assert_eq!(untimed.1, timed.1, "the same description");
     assert_eq!(untimed.2, timed.2, "the same tool");
-    assert_eq!(untimed.3, timed.3, "the same harness");
-    assert_eq!(untimed.4, timed.4, "the same model");
-    assert_eq!(untimed.5, timed.5, "the same end status");
+    assert_eq!(untimed.3, timed.3, "the same model");
+    assert_eq!(untimed.4, timed.4, "the same end status");
 }

@@ -430,6 +430,20 @@ pub(crate) fn relay_command(
 /// enqueued on the session's acknowledgement queue in read order, except
 /// one the session answers when it ends, such as `shell`: acknowledgements
 /// wait on that queue so the client reads them in command order.
+/// The message of the `closing` refusal for a command to a session closed
+/// through the hub, after its exit.
+const CLOSED: &str = "The session was closed; a prompt resumes it.";
+
+/// Whether `stripped` resumes a session closed through the hub: `prompt`,
+/// a `full` `subscribe`, `rewind` or `change_workspace`.
+fn resumes_closed(stripped: &Map<String, Value>) -> bool {
+    match stripped.get("command").and_then(Value::as_str) {
+        Some("prompt" | "rewind" | "change_workspace") => true,
+        Some("subscribe") => subscribe_level(stripped) == Some(SubscribeLevel::Full),
+        _ => false,
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the command, its session, the hub, the client and the relays are one hand-off"
@@ -764,6 +778,22 @@ pub(crate) fn route(
             return;
         }
     };
+    // A session closed through the hub stays closed after its exit: only a
+    // prompt, full subscribe, rewind or workspace change resumes it
+    // (`docs/invocation.md`, "Lifecycle").
+    let closed_exit = hub.closed(&session_id) && crate::resume::exited(&hub.home, &session_id);
+    if closed_exit && !resumes_closed(&stripped) {
+        crate::retire::refuse(
+            writer,
+            hub,
+            relays,
+            session,
+            id,
+            &ErrorCode::Closing,
+            CLOSED,
+        );
+        return;
+    }
     let opened = if exited {
         crate::resume::resume_exited(hub, &session_id, credential.as_deref())
     } else {
@@ -785,6 +815,9 @@ pub(crate) fn route(
             return;
         }
     };
+    if closed_exit {
+        hub.reopened(&session_id);
+    }
     // With no relay published, the target identity comes from the newly
     // connected socket: a peer-credential failure is a live unreadable
     // target, never a replay. The refusal runs before the relay publishes
@@ -827,6 +860,7 @@ pub(crate) fn route(
     // The retry below sends the same subscription and command again, so
     // copies stay beside the originals: the first attach moves them.
     let retry_kept = kept.clone();
+    let retry_resumes = resumes_closed(&stripped);
     let retry_command = Some((id.clone(), bytes.clone(), stripped.clone()));
     // The connection's subscription first, under an id of the hub's own,
     // so the client's command reaches a subscribed connection.
@@ -852,9 +886,24 @@ pub(crate) fn route(
             // gate and opening mark; a command is delivered once, in the
             // order read (`docs/invocation.md`, "Lifecycle"). A retry
             // that also fails is refused with the resume's own failure,
-            // never a new `session_not_found` for a log that exists.
+            // never a new `session_not_found` for a log that exists. A
+            // session closed through the hub is not resumed for it unless
+            // it is a prompt, full subscribe, rewind or workspace change.
+            if hub.closed(&session_id) && !retry_resumes {
+                crate::retire::refuse(
+                    writer,
+                    hub,
+                    relays,
+                    session,
+                    id,
+                    &ErrorCode::Closing,
+                    CLOSED,
+                );
+                return;
+            }
             match crate::resume::resume_exited(hub, &session_id, credential.as_deref()) {
                 Ok(stream) => {
+                    hub.reopened(&session_id);
                     #[cfg(test)]
                     {
                         // Taken out before the attach below, as
@@ -2052,6 +2101,23 @@ fn relay(
                     drop(guard);
                     continue;
                 }
+                if ack
+                    .as_ref()
+                    .is_some_and(|ack| ack.verdict == Verdict::Closing)
+                    && !forward_missing_logged_exit(
+                        &session_id,
+                        &kept,
+                        accepted_full_last_seq,
+                        &mut last_forwarded_seq,
+                        hub,
+                        writer,
+                        relays,
+                        &order,
+                        epoch,
+                    )
+                {
+                    break;
+                }
                 // An acknowledgement for a command the relay no longer
                 // keeps was passed on to the resumed session, which
                 // answers it there: it is not forwarded again. Read before
@@ -2211,6 +2277,21 @@ fn relay(
             }
         }
     }
+    if ended
+        && !forward_missing_logged_exit(
+            &session_id,
+            &kept,
+            accepted_full_last_seq,
+            &mut last_forwarded_seq,
+            hub,
+            writer,
+            relays,
+            &order,
+            epoch,
+        )
+    {
+        ended = false;
+    }
     let mut failed_tail = false;
     if ended && !gone.load(Ordering::SeqCst) {
         match delegate_tail::replay_delegate_tail(
@@ -2287,6 +2368,48 @@ fn subscribe_level(line: &Map<String, Value>) -> Option<SubscribeLevel> {
         serde_json::from_value::<contract::commands::SubscribeArgs>(line.get("args")?.clone())
             .ok()?;
     Some(args.level)
+}
+
+/// For a pending `full` subscribe, sends its final logged exit event when
+/// neither the fold nor this live relay has already sent that sequence.
+/// The kept lock ends before the log lookup; the client write takes no hub
+/// state lock.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the exit event needs the relay's independent queue, sequence, stream and writer state"
+)]
+fn forward_missing_logged_exit(
+    session_id: &SessionId,
+    kept: &Kept,
+    accepted_full_last_seq: Option<u64>,
+    last_forwarded_seq: &mut Option<u64>,
+    hub: &Arc<Hub>,
+    writer: &Arc<Mutex<UnixStream>>,
+    relays: &Arc<Mutex<Relays>>,
+    order: &Arc<AckOrder>,
+    epoch: u64,
+) -> bool {
+    let full_subscribe_pending = lock(kept).iter().any(|(_, command, _)| {
+        command.get("command").and_then(Value::as_str) == Some("subscribe")
+            && subscribe_level(command) == Some(SubscribeLevel::Full)
+    });
+    if !full_subscribe_pending {
+        return true;
+    }
+    let Some((seq, mut line)) = crate::resume::last_fiber_exited_line(&hub.home, session_id) else {
+        return true;
+    };
+    if last_forwarded_seq.is_some_and(|forwarded| seq <= forwarded)
+        || accepted_full_last_seq.is_some_and(|folded| seq <= folded)
+    {
+        return true;
+    }
+    line.push(b'\n');
+    if crate::retire::forward(&line, None, writer, relays, hub, order, epoch).is_err() {
+        return false;
+    }
+    *last_forwarded_seq = Some(seq);
+    true
 }
 
 /// `line` as one JSON line.

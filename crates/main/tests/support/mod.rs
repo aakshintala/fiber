@@ -490,6 +490,16 @@ impl Setup {
         );
     }
 
+    /// Declares the installed test model `m` as a route that ignores a
+    /// declared tool, so the reviewer asks and reads in prose
+    /// (`docs/permissions.md`, "Its verdict"). A test whose fake server
+    /// scripts the reviewer's replies as text, and tells a reviewer request
+    /// from the session's by its lack of tools, calls this after
+    /// [`Setup::provider`].
+    pub(crate) fn reviewer_in_prose(&self) {
+        self.update_test_provider_model("compat", json!({"tool_choice": "ignored"}));
+    }
+
     /// As [`Setup::provider`], with the model's data setting
     /// `deferred_tools` as `deferred` says: the deferral tests run the
     /// provider with deferral on, and the no-deferral case with it off.

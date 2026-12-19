@@ -225,6 +225,8 @@ fn watch(hop: &Hop, clock: &dyn Clock, cancel: &dyn Cancel, deadline: Instant, l
 pub(super) struct Head {
     pub(super) status: u16,
     pub(super) content_type: Option<String>,
+    /// The representation encoding to decode before content-type handling.
+    pub(super) content_encoding: Option<String>,
     pub(super) location: Option<String>,
     /// The body's length as the server stated it in `content-length`:
     /// server input, a size hint only.
@@ -394,6 +396,7 @@ impl Hop {
         let head = Head {
             status: response.status().as_u16(),
             content_type: header("content-type"),
+            content_encoding: header("content-encoding"),
             location: header("location"),
             content_length: response.body().content_length(),
         };

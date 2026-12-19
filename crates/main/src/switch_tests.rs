@@ -646,6 +646,7 @@ fn a_model_switch_rebuilds_the_delegate_resolver_around_the_new_model() {
             deny_read: Vec::new(),
             fiber_home: std::path::PathBuf::new(),
         })),
+        Vec::new(),
     ));
     switching.set_delegates(&delegates);
     // The tools the session installed before the switch: the loop keeps
@@ -748,8 +749,8 @@ fn a_file_behind_a_symlink_names_its_target() {
 }
 
 /// Every check that can reject runs before the read: an unsupported
-/// level, an unparseable one, an unknown model, and the new model being the
-/// reviewer's. None runs the `command`, and none caches a key.
+/// level, an unparseable one and an unknown model. None runs the `command`, and none
+/// caches a key.
 #[test]
 fn every_rejection_comes_before_the_read() {
     let fixture = fixture("fiber-switch-pre-read");
@@ -758,22 +759,43 @@ fn every_rejection_comes_before_the_read() {
         (args_thinking("other/m2", "high"), "unsupported level"),
         (args_thinking("other/m", "sideways"), "unparseable level"),
         (args("other/x"), "unknown model"),
-        (args("other/m"), "the reviewer's model"),
     ];
     for (asked, case) in &cases {
         let rejection = rejected(&switching, asked, None);
         assert_eq!(rejection.code, ErrorCode::InvalidArguments, "{case}");
     }
-    let collision = rejected(&switching, &args("other/m"), None);
-    assert_eq!(
-        collision.message,
-        "`other/m` is this session's reviewer model; set `reviewer.model` to another model first."
-    );
     assert_eq!(runs(&fixture.marker), 0, "no read ran");
     assert_eq!(
         keys(&switching),
         vec!["claude".to_owned(), "fake".to_owned()]
     );
+}
+
+#[test]
+fn switch_to_explicit_reviewer_model_is_allowed() {
+    let fixture = fixture("fiber-switch-explicit-reviewer-collision");
+    let switching = switching(&fixture, &["reviewer.model=fake/r"]);
+    let made = prepared(&switching, &args("fake/r"), None);
+    assert_eq!(made.model.reference, "fake/r");
+    assert_eq!(
+        made.reviewer
+            .expect("the explicit reviewer resolves")
+            .model
+            .reference,
+        "fake/r"
+    );
+}
+
+#[test]
+fn switch_level_on_default_reviewer_is_allowed_and_leaves_no_reviewer() {
+    let fixture = fixture("fiber-switch-default-reviewer-level");
+    let switching = switching(&fixture, &["providers.fake.reviewer_model=n"]);
+    let made = prepared(&switching, &args_thinking("fake/n", "high"), None);
+    assert_eq!(made.model.reference, "fake/n");
+    assert_eq!(made.thinking, Some(ThinkingLevel::High));
+    let failure = reviewer_failed(made.reviewer);
+    assert_eq!(failure.code, ErrorCode::NoModel);
+    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
 }
 
 /// A reviewer on the new session provider reuses the session's read: the
@@ -2254,6 +2276,7 @@ fn the_missing_label_check_reads_selected_at_read_time() {
 
 fn fake_data() -> config::ProviderData {
     config::ProviderData {
+        recommended: Vec::new(),
         name: "fake".into(),
         credential_from: config::CredentialFrom::Stored {
             credential: None,
@@ -2390,16 +2413,14 @@ fn switching_providers_changes_the_provider_local_reviewer() {
 }
 
 #[test]
-fn a_provider_local_collision_is_refused_before_any_read() {
+fn a_provider_local_collision_is_allowed_and_leaves_no_reviewer() {
     let fixture = fixture("fiber-switch-provider-collision");
     let switching = switching(&fixture, &["providers.fake.reviewer_model=r"]);
-    let collision = rejected(&switching, &args("fake/r"), None);
-    assert_eq!(collision.code, ErrorCode::InvalidArguments);
-    assert_eq!(
-        collision.message,
-        "`fake/r` is this session's reviewer model; set `reviewer.model` to another model first."
-    );
-    assert_eq!(runs(&fixture.marker), 0, "no read ran");
+    let made = prepared(&switching, &args("fake/r"), None);
+    assert_eq!(made.model.reference, "fake/r");
+    let failure = reviewer_failed(made.reviewer);
+    assert_eq!(failure.code, ErrorCode::NoModel);
+    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
 }
 
 /// `Switching` sharing a debug writer, as `parts_in` shares it: both

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use super::super::super::{App, Effect, Kind, NoticeLine, Phase, Sent, hub_line};
+use super::super::super::{App, Effect, Kind, NoticeLine, Phase, Sent, Waiting, hub_line};
 use super::Prompt;
 use crate::configure::ConfigureError;
 use crate::home::HooksChoice;
@@ -51,7 +51,19 @@ enum Stage {
     Installing(Vec<String>),
 }
 
-/// The refused start behind the install offer, until one path settles
+/// The refused operation behind the offer: a new start with its typed
+/// args, or an opening subscribe with its original resume context.
+#[derive(Debug, Clone)]
+enum Target {
+    Start(Start),
+    Resume {
+        session: contract::SessionId,
+        credential: Option<String>,
+        held: bool,
+    },
+}
+
+/// The refused operation behind the install offer, until one path settles
 /// it: a query answer, a committed install, a decline, or a dropped
 /// connection.
 #[derive(Debug, Clone)]
@@ -67,9 +79,8 @@ pub(in crate::app::home) struct State {
     /// The original refusal, for the decline and query-error paths.
     code: ErrorCode,
     message: String,
-    /// The refused start's args, read before settlement: the retry
-    /// resends them unchanged under a fresh command id.
-    args: Start,
+    /// The refused operation and its retry target.
+    target: Target,
 }
 
 impl State {
@@ -175,10 +186,10 @@ impl App {
         self.hooks_job.take()
     }
 
-    /// Intercepts a refused `start` for missing blocking hooks: only a
-    /// pending start refused with `extension_missing` and the exact
-    /// missing-hooks message opens the offer. Anything else settles as
-    /// today. True when the refusal is held for the offer's query.
+    /// Intercepts a refused start or the opening subscribe for a resumed
+    /// session: only `extension_missing` with the exact hooks message
+    /// opens the offer. Anything else settles as today. True when the
+    /// refusal is held for the offer's query.
     pub(in crate::app) fn intercept_hooks_offer(
         &mut self,
         id: &str,
@@ -191,9 +202,6 @@ impl App {
         if message != MISSING_HOOKS {
             return false;
         }
-        if !matches!(self.outbox.pending.get(id), Some((Kind::Start, _))) {
-            return false;
-        }
         // Another question owns the foot: the refusal settles as today
         // rather than clobbering it.
         if self.home.questions.prompt().is_some() {
@@ -202,26 +210,63 @@ impl App {
         let Some(seam) = self.configure_seam() else {
             return false;
         };
-        let Some(line) = self.outbox.start_line(id) else {
-            return false;
-        };
-        // The refused start's args, recovered as the typed `start`
-        // they went out as: anything else settles as today, with no
-        // offer.
-        let Some(args) = serde_json::from_str::<Value>(&line)
-            .ok()
-            .and_then(|line| line.get("args").cloned())
-            .and_then(|args| serde_json::from_value::<Start>(args).ok())
-        else {
-            return false;
-        };
-        let workspace = args.workspace.clone();
-        let overrides = args.overrides.clone().unwrap_or_default();
+        let (target, workspace, overrides) =
+            if matches!(self.outbox.pending.get(id), Some((Kind::Start, _))) {
+                let Some(line) = self.outbox.start_line(id) else {
+                    return false;
+                };
+                // The refused start's args are the typed `start` the line
+                // went out as; anything else settles with no offer.
+                let Some(args) = serde_json::from_str::<Value>(&line)
+                    .ok()
+                    .and_then(|line| line.get("args").cloned())
+                    .and_then(|args| serde_json::from_value::<Start>(args).ok())
+                else {
+                    return false;
+                };
+                let workspace = PathBuf::from(args.workspace.clone());
+                let overrides = args.overrides.clone().unwrap_or_default();
+                (Target::Start(args), workspace, overrides)
+            } else {
+                let Some((opening_id, session, credential, held)) = self.home.opening_retry.clone()
+                else {
+                    return false;
+                };
+                if opening_id != id || self.session() != Some(&session) {
+                    return false;
+                }
+                if !matches!(
+                    self.outbox.waiting(id),
+                    Some(Waiting::Subscribe {
+                        session: ref pending,
+                        level: contract::commands::SubscribeLevel::Summary,
+                    }) if pending == &session
+                ) {
+                    return false;
+                }
+                let workspace = self
+                    .home
+                    .sessions
+                    .row(&session)
+                    .filter(|row| !row.workspace.is_empty())
+                    .map(|row| PathBuf::from(&row.workspace))
+                    .or_else(|| self.home.launch.location.workspace().map(PathBuf::from))
+                    .unwrap_or_default();
+                (
+                    Target::Resume {
+                        session,
+                        credential,
+                        held,
+                    },
+                    workspace,
+                    Vec::new(),
+                )
+            };
         self.hooks_ticket = self.hooks_ticket.wrapping_add(1);
         let ticket = self.hooks_ticket;
         self.hooks_job = Some(HooksJob::Query(HooksQuery {
             ticket,
-            workspace: PathBuf::from(workspace),
+            workspace,
             overrides,
             seam,
         }));
@@ -232,7 +277,7 @@ impl App {
             top: 0,
             code: ErrorCode::from_name(code),
             message: message.to_owned(),
-            args,
+            target,
         };
         self.home.questions.prompt = Some(Prompt::HooksOffer(state));
         true
@@ -322,12 +367,36 @@ impl App {
         Effect::None
     }
 
-    /// Settles the refused start behind the offer through the existing
-    /// rejected paths: the clear-staged start through its clear path,
-    /// anything else through the ordinary refusal. Exactly one notice.
+    /// Settles the refused operation through its existing answer path.
+    /// A resumed subscribe uses its typed wait; a start uses the ordinary
+    /// or clear-staged rejection path. Exactly one refusal notice.
     fn settle_refused(&mut self, state: &State) {
-        if !self.clear_rejected(&state.refused_id, state.code.clone(), &state.message) {
-            self.rejected(&state.refused_id, state.code.clone(), state.message.clone());
+        match &state.target {
+            Target::Start(_) => {
+                if !self.clear_rejected(&state.refused_id, state.code.clone(), &state.message) {
+                    self.rejected(&state.refused_id, state.code.clone(), state.message.clone());
+                }
+            }
+            Target::Resume { .. } => self.settle_resume_refusal(state, true),
+        }
+    }
+
+    /// Settles the refused resume subscribe through the existing fold.
+    /// Install failure clears the refusal notice after the fold, so only
+    /// the install's own failure remains visible.
+    fn settle_resume_refusal(&mut self, state: &State, show_notice: bool) {
+        let payload = [
+            (
+                "code".to_owned(),
+                Value::String(state.code.name().to_owned()),
+            ),
+            ("message".to_owned(), Value::String(state.message.clone())),
+        ]
+        .into_iter()
+        .collect();
+        self.subscribe_answer(&state.refused_id, false, &payload, None);
+        if !show_notice {
+            self.notices.clear_code(state.code.clone(), &state.message);
         }
     }
 
@@ -335,7 +404,7 @@ impl App {
     /// session starts and no hook point runs. The retained refusal
     /// settles exactly once through the existing rejected paths, so an
     /// ordinary start restores its draft and a clear-staged start stays
-    /// attached to the old session.
+    /// attached to the old session; a resumed session returns home.
     fn decline_hooks_offer(&mut self) {
         let Some(state) = self.take_hooks_offer() else {
             return;
@@ -345,16 +414,14 @@ impl App {
     }
 
     /// Closes the offer on an install that never runs — no seam, or no
-    /// hub link for a remote — settling the refused start silently and
-    /// presenting the failure naming the install command instead.
+    /// hub link for a remote — settling the refused operation silently
+    /// and presenting the failure naming the install command instead.
     /// A connection loss the worker reports is the install's own
-    /// failure, not the link's condition: it folds as the
-    /// `extension_failed` event, so the reconnect's clearing of
-    /// `connection_failed` notices never erases it, while its text
-    /// keeps the connection detail and the install-command guidance.
-    /// Either way no start is retried. The pushed notice is stashed
-    /// while it stands, so a dropped connection can upgrade a raw
-    /// worker error to the connection-loss text.
+    /// failure, not the link's condition: it folds as an
+    /// `extension_failed` event, so reconnect clearing does not erase it.
+    /// Its text keeps the connection detail and install guidance. No retry
+    /// is sent. The stashed notice can be upgraded to connection-loss text
+    /// while it still stands.
     fn fail_hooks_install(&mut self, error: ConfigureError) {
         if let Some(state) = self.take_hooks_offer() {
             let code = if matches!(error.code, ErrorCode::ConnectionFailed) {
@@ -364,21 +431,25 @@ impl App {
             } else {
                 error.code.clone()
             };
-            self.settle_hooks_start(&state);
+            self.settle_hooks_refusal(&state);
             let text = install_failure_text(&error);
             self.hooks_failed = Some((code.clone(), text.clone()));
             self.push_notice(code, text);
         }
     }
 
-    /// Settles the refused start behind the offer without its refusal
-    /// notice: the install's own failure replaces it. An ordinary
-    /// start restores its draft and phase; a clear-staged start stays
-    /// attached to the old session.
-    fn settle_hooks_start(&mut self, state: &State) {
-        if !self.settle_clear_hooks_start(&state.refused_id) {
-            self.fail(&state.refused_id);
-            self.outbox.answered(&state.refused_id);
+    /// Settles the refused operation behind the offer without its refusal
+    /// notice: the install's own failure replaces it. A start restores its
+    /// draft and phase; a resume returns home without its refusal notice.
+    fn settle_hooks_refusal(&mut self, state: &State) {
+        match &state.target {
+            Target::Start(_) => {
+                if !self.settle_clear_hooks_start(&state.refused_id) {
+                    self.fail(&state.refused_id);
+                    self.outbox.answered(&state.refused_id);
+                }
+            }
+            Target::Resume { .. } => self.settle_resume_refusal(state, false),
         }
     }
 
@@ -417,11 +488,10 @@ impl App {
         }
     }
 
-    /// Folds the install's answer: success resends the retained start
-    /// args unchanged under a fresh command id, and the hub reruns its
-    /// gate; failure replaces the offer with its error, naming
-    /// `fiber extension install hooks`. Either way no second result
-    /// for the ticket can retry.
+    /// Folds the install's answer: success retries the retained start or
+    /// resumes the refused session through its open path; failure replaces
+    /// the offer with its error, naming `fiber extension install hooks`.
+    /// Either way no second result for the ticket can retry.
     pub(crate) fn on_hooks_installed(
         &mut self,
         ticket: u64,
@@ -435,34 +505,49 @@ impl App {
                 let Some(state) = self.take_hooks_offer() else {
                     return Vec::new();
                 };
-                let id = CommandId(support::mint("c_"));
-                let sent = Sent {
-                    line: hub_line(&id, HubCommand::Start(state.args)),
-                    id: id.clone(),
-                };
-                let draft = self
-                    .outbox
-                    .fail(&state.refused_id)
-                    .map(|(_, draft)| draft)
-                    .unwrap_or_default();
-                // The retry is actually sent now: the clear's close
-                // follows only this new start's answer.
-                if !self.retry_clear_start(&state.refused_id, sent.id.0.clone()) {
-                    self.phase = Phase::Pending {
-                        command_id: sent.id.0.clone(),
-                    };
-                }
-                match self
-                    .outbox
-                    .send(sent.id.0.clone(), Kind::Start, draft, sent.line.clone())
-                {
-                    // The retry cruises the fold with its id paired,
-                    // like every resent start.
-                    Some(_) => {
-                        self.outbox.note_hub_sent(&sent.id, &sent.line);
-                        vec![sent.line]
+                match state.target {
+                    Target::Start(args) => {
+                        let id = CommandId(support::mint("c_"));
+                        let sent = Sent {
+                            line: hub_line(&id, HubCommand::Start(args)),
+                            id: id.clone(),
+                        };
+                        let draft = self
+                            .outbox
+                            .fail(&state.refused_id)
+                            .map(|(_, draft)| draft)
+                            .unwrap_or_default();
+                        // The retry is actually sent now: the clear's close
+                        // follows only this new start's answer.
+                        if !self.retry_clear_start(&state.refused_id, sent.id.0.clone()) {
+                            self.phase = Phase::Pending {
+                                command_id: sent.id.0.clone(),
+                            };
+                        }
+                        match self.outbox.send(
+                            sent.id.0.clone(),
+                            Kind::Start,
+                            draft,
+                            sent.line.clone(),
+                        ) {
+                            // The retry cruises the fold with its id paired,
+                            // like every resent start.
+                            Some(_) => {
+                                self.outbox.note_hub_sent(&sent.id, &sent.line);
+                                vec![sent.line]
+                            }
+                            None => Vec::new(),
+                        }
                     }
-                    None => Vec::new(),
+                    Target::Resume {
+                        session,
+                        credential,
+                        held,
+                    } => {
+                        self.outbox.settled(&state.refused_id);
+                        self.home.opening_retry = None;
+                        self.open_session(session, None, credential, held)
+                    }
                 }
             }
             Err(error) => {

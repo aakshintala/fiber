@@ -29,13 +29,33 @@ use extensions::{Browser, Providers};
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
-use super::{Pick, ReviewerModels, prompt_choice, reviewer_models, set_reviewer};
+use super::{
+    Pick, ReviewerModels, prompt_choice, reviewer_models, set_reviewer, unreachable_cause,
+};
 use crate::test_support::write_record;
 
 /// How long a test waits for one discovery callback.
 const WAIT: Duration = Duration::from_secs(10);
 
 const SECRET: &str = "sk-live-7f3a9c0d1e2b";
+
+const ANTHROPIC_DATA: &str =
+    include_str!("../../../../providers/anthropic/providers/anthropic.json");
+const ANTHROPIC_LUA: &str = include_str!("../../../../providers/anthropic/providers/anthropic.lua");
+const OPENAI_DATA: &str = include_str!("../../../../providers/openai/providers/openai.json");
+const OPENAI_LUA: &str = include_str!("../../../../providers/openai/providers/openai.lua");
+const GEMINI_DATA: &str = include_str!("../../../../providers/gemini/providers/gemini.json");
+const GEMINI_LUA: &str = include_str!("../../../../providers/gemini/providers/gemini.lua");
+const MUSE_DATA: &str = include_str!("../../../../providers/muse/providers/muse.json");
+const MUSE_LUA: &str = include_str!("../../../../providers/muse/providers/muse.lua");
+const OPENROUTER_DATA: &str =
+    include_str!("../../../../providers/openrouter/providers/openrouter.json");
+const OPENROUTER_LUA: &str =
+    include_str!("../../../../providers/openrouter/providers/openrouter.lua");
+const DATABRICKS_DATA: &str =
+    include_str!("../../../../providers/databricks/providers/databricks.json");
+const DATABRICKS_LUA: &str =
+    include_str!("../../../../providers/databricks/providers/databricks.lua");
 
 struct Setup {
     root: fakes::TempDir,
@@ -60,7 +80,21 @@ impl Setup {
     /// file, `urls` as the manifest's declared endpoints, and `lua` as
     /// its optional provider file.
     fn install(&self, extension: &str, name: &str, data: Value, urls: &[&str], lua: Option<&str>) {
-        let dir = self.home().join("extensions").join(extension);
+        self.install_at(extension, extension, name, data, urls, lua);
+    }
+
+    /// Installs `extension` in `dir_name`, the short directory name used by
+    /// a first-party extension.
+    fn install_at(
+        &self,
+        dir_name: &str,
+        extension: &str,
+        name: &str,
+        data: Value,
+        urls: &[&str],
+        lua: Option<&str>,
+    ) {
+        let dir = self.home().join("extensions").join(dir_name);
         fs::create_dir_all(dir.join("providers")).unwrap();
         let mut manifest =
             json!({"name": extension, "version": "v0.0.0", "fiber": "0.0.0", "api": 1});
@@ -107,7 +141,7 @@ impl Setup {
 
     fn choices(&self, name: &str) -> ReviewerModels {
         let providers = self.providers();
-        reviewer_models(&self.home(), &providers, name, self.clock()).unwrap()
+        reviewer_models(&self.home(), &providers, name, None, self.clock()).unwrap()
     }
 
     fn global(&self) -> Value {
@@ -150,8 +184,214 @@ fn ping_then(url: &str, ping: &str, ids: &[&str]) -> String {
     format!("host.http({{url = \"{url}{ping}\"}}) {}", returns(ids))
 }
 
+fn first_party_choices(
+    provider: &str,
+    origin: &str,
+    path: &str,
+    data: &str,
+    lua: &str,
+    bodies: Vec<Value>,
+) -> (Setup, ProviderServer, ReviewerModels) {
+    let responses = bodies
+        .into_iter()
+        .map(|body| Response::status(200, body.to_string()))
+        .collect::<Vec<_>>();
+    let server = ProviderServer::start(responses).unwrap();
+    let old_base = format!("{origin}{path}");
+    let new_base = format!("{}{path}", server.url());
+    let data: Value = serde_json::from_str(&data.replace(&old_base, &new_base)).unwrap();
+    let lua = lua.replace(&old_base, &new_base);
+    let extension = format!("github.com/aakshintala/fiber/providers/{provider}");
+    let setup = Setup::new();
+    setup.install_at(
+        provider,
+        &extension,
+        provider,
+        data,
+        &[&new_base],
+        Some(&lua),
+    );
+    setup.store(provider);
+    let choices = setup.choices(provider);
+    assert!(
+        server.await_requests(1, fakes::Deadline::after(WAIT)),
+        "the first-party {provider} models callback ran"
+    );
+    (setup, server, choices)
+}
+
+fn first_party_selection(
+    provider: &str,
+    choices: &ReviewerModels,
+    selection: &'static str,
+) -> Pick {
+    let (pick, _) = ask_term_for(provider, choices, vec![Step::Line(selection)]);
+    pick.unwrap()
+}
+
 fn ok() -> Response {
     Response::status(200, "{}")
+}
+
+#[test]
+fn first_party_anthropic_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "anthropic",
+        "https://api.anthropic.com",
+        "/v1",
+        ANTHROPIC_DATA,
+        ANTHROPIC_LUA,
+        vec![json!({"data": [{"id": "claude-fable-5-2"}], "has_more": false})],
+    );
+    assert_eq!(choices.models, ["claude-fable-5-2"]);
+    assert_eq!(
+        first_party_selection("anthropic", &choices, "1\n"),
+        Pick::Chosen("claude-fable-5-2".to_owned())
+    );
+}
+
+#[test]
+fn first_party_openai_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "openai",
+        "https://api.openai.com",
+        "/v1",
+        OPENAI_DATA,
+        OPENAI_LUA,
+        vec![json!({"data": [{"id": "gpt-5.2"}]})],
+    );
+    assert_eq!(choices.models, ["gpt-5.2"]);
+    assert_eq!(
+        first_party_selection("openai", &choices, "1\n"),
+        Pick::Chosen("gpt-5.2".to_owned())
+    );
+}
+
+#[test]
+fn first_party_gemini_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "gemini",
+        "https://generativelanguage.googleapis.com",
+        "/v1beta",
+        GEMINI_DATA,
+        GEMINI_LUA,
+        vec![json!({
+            "models": [{
+                "name": "models/gemini-3-flash-preview",
+                "supportedGenerationMethods": ["generateContent"]
+            }]
+        })],
+    );
+    assert_eq!(choices.models, ["gemini-3-flash-preview"]);
+    assert_eq!(
+        first_party_selection("gemini", &choices, "1\n"),
+        Pick::Chosen("gemini-3-flash-preview".to_owned())
+    );
+}
+
+#[test]
+fn first_party_muse_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "muse",
+        "https://api.meta.ai",
+        "/v1",
+        MUSE_DATA,
+        MUSE_LUA,
+        vec![json!({"data": [{"id": "muse-ember-1.0"}]})],
+    );
+    assert_eq!(choices.models, ["muse-ember-1.0"]);
+    assert_eq!(
+        first_party_selection("muse", &choices, "1\n"),
+        Pick::Chosen("muse-ember-1.0".to_owned())
+    );
+}
+
+#[test]
+fn first_party_openrouter_models_reach_the_login_reviewer_prompt() {
+    let (_, _, choices) = first_party_choices(
+        "openrouter",
+        "https://openrouter.ai",
+        "/api/v1",
+        OPENROUTER_DATA,
+        OPENROUTER_LUA,
+        vec![json!({
+            "data": [{
+                "id": "openai/gpt-4o",
+                "supported_parameters": ["tools"]
+            }]
+        })],
+    );
+    assert_eq!(choices.models, ["openai/gpt-4o"]);
+    assert_eq!(
+        first_party_selection("openrouter", &choices, "1\n"),
+        Pick::Chosen("openai/gpt-4o".to_owned())
+    );
+}
+
+#[test]
+fn first_party_databricks_models_reach_the_login_reviewer_prompt() {
+    let responses = [
+        json!({
+            "model_services": [{
+                "name": "model-services/system.ai.claude-opus-5",
+                "supported_api_types": ["mlflow/v1/chat/completions"]
+            }]
+        }),
+        json!({
+            "models": [{
+                "mode": "chat",
+                "model_name": "claude-opus-5",
+                "provider_type": "ANTHROPIC",
+                "context_window": {"max_input": 1000000, "max_output": 128000}
+            }]
+        }),
+        json!({"endpoints": [{"name": "claude-opus-5"}]}),
+    ];
+    let server = ProviderServer::start(
+        responses
+            .into_iter()
+            .map(|body| Response::status(200, body.to_string())),
+    )
+    .unwrap();
+    let setup = Setup::new();
+    let extension = "github.com/aakshintala/fiber/providers/databricks";
+    let data: Value =
+        serde_json::from_str(&DATABRICKS_DATA.replace("https://{workspace}", "http://{workspace}"))
+            .unwrap();
+    let lua = DATABRICKS_LUA.replace("local SCHEME = \"https://\"", "local SCHEME = \"http://\"");
+    setup.install_at(
+        "databricks",
+        extension,
+        "databricks",
+        data,
+        &[
+            "http://{workspace}/ai-gateway/anthropic/v1",
+            "http://{workspace}/ai-gateway/codex/v1",
+            "http://{workspace}/ai-gateway/mlflow/v1",
+        ],
+        Some(&lua),
+    );
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup
+            .home()
+            .join("config")
+            .join(format!("{}.json", config::dir_name(extension))),
+        json!({"workspace": host}).to_string(),
+    )
+    .unwrap();
+    setup.store("databricks");
+    let choices = setup.choices("databricks");
+    assert_eq!(choices.models, ["databricks-claude-opus-5"]);
+    assert_eq!(
+        first_party_selection("databricks", &choices, "1\n"),
+        Pick::Chosen("databricks-claude-opus-5".to_owned())
+    );
+    assert!(
+        server.await_requests(3, fakes::Deadline::after(WAIT)),
+        "the first-party Databricks models callback ran"
+    );
 }
 
 #[test]
@@ -186,6 +426,26 @@ fn without_a_saved_value_the_package_default_is_preselected() {
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
+}
+
+#[test]
+fn the_packages_recommended_models_ride_with_the_choices() {
+    let setup = Setup::new();
+    setup.install(
+        "acme",
+        "acme",
+        json!({
+            "name": "acme",
+            "recommended": ["m2"],
+            "models": model_list(&["m1", "m2"]),
+        }),
+        &["http://x/v1"],
+        None,
+    );
+    assert_eq!(setup.choices("acme").recommended, ["m2"]);
+    // A provider that names none recommends none.
+    setup.install_data("plain", &["m1"]);
+    assert!(setup.choices("plain").recommended.is_empty());
 }
 
 #[test]
@@ -491,8 +751,10 @@ fn an_invalid_discovered_model_is_left_out_with_its_typed_notice() {
         choices.notices
     );
     assert!(
-        !choices.notices[0].contains("web_search_20250305"),
-        "the invalid field detail stays redacted: {}",
+        choices.notices[0].contains(
+            "names `web_search_20250305` as its `web_search` type, which its protocol does not read."
+        ),
+        "the validator reason is retained: {}",
         choices.notices[0]
     );
 }
@@ -510,7 +772,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
             &format!(
                 "return {{{}, {}, {}}}",
                 r#"{id = "good-m", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000}"#,
-                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, extra_body = {model = "x"}}"#,
                 r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", context_window = 1000, web_search = "web_search_20250305"}"#,
             ),
         )),
@@ -522,7 +784,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     assert_eq!(
         choices.notices,
         [
-            "`acme` left out models that failed validation: `bad-a`, `bad-b`; keeping the listed ones."
+            "`acme` left out models that failed validation: 1 model (`bad-a`) has validator reason \"names `model` in its `extra_body`, a field Fiber builds itself.\"; 1 model (`bad-b`) has validator reason \"names `web_search_20250305` as its `web_search` type, which its protocol does not read.\"; keeping the listed ones."
         ],
     );
 
@@ -536,8 +798,8 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
             "acme",
             &format!(
                 "return {{{}, {}}}",
-                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1"}"#,
-                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1"}"#,
+                r#"{id = "bad-a", protocol = "openai-responses", base_url = "http://x/v1", web_search = "web_search_20250305"}"#,
+                r#"{id = "bad-b", protocol = "openai-responses", base_url = "http://x/v1", web_search = "web_search_20250305"}"#,
             ),
         )),
     );
@@ -547,7 +809,7 @@ fn invalid_discovery_models_are_named_together_and_empty_discovery_is_distinct()
     assert_eq!(
         choices.notices,
         [
-            "`acme` left out models that failed validation: `bad-a`, `bad-b`; none are left.",
+            "`acme` left out models that failed validation: 2 models (`bad-a`, `bad-b`) have validator reason \"names `web_search_20250305` as its `web_search` type, which its protocol does not read.\"; none are left.",
             "`acme` lists no models; the credential stays, with no reviewer set.",
         ],
     );
@@ -600,7 +862,7 @@ fn only_the_admitted_owners_endpoints_are_listed() {
         Some("bbb"),
         "owner bbb is retained"
     );
-    let choices = reviewer_models(&setup.home(), &providers, "p", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "p", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["m-b"]);
     assert_eq!(choices.notices.len(), 1);
     assert!(
@@ -650,7 +912,7 @@ fn only_the_requested_providers_callback_runs() {
     );
     setup.store("foo");
     let providers = setup.providers();
-    let choices = reviewer_models(&setup.home(), &providers, "foo", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "foo", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["live-m"]);
     assert!(
         server.await_requests(1, fakes::Deadline::after(WAIT)),
@@ -687,7 +949,7 @@ fn a_callback_reading_the_credential_leaks_neither_path_nor_secret() {
     let lua = models_lua("acme", &format!("error(host.fs.read(\"{path}\"))"));
     fs::write(setup.home().join("extensions/acme/providers/acme.lua"), lua).unwrap();
     let providers = setup.providers();
-    let choices = reviewer_models(&setup.home(), &providers, "acme", setup.clock()).unwrap();
+    let choices = reviewer_models(&setup.home(), &providers, "acme", None, setup.clock()).unwrap();
     assert_eq!(choices.models, ["data-m"], "the data list stands in");
     assert_eq!(choices.notices.len(), 1);
     let shown = format!("{:?}", choices);
@@ -708,7 +970,8 @@ fn a_malformed_configuration_is_an_error_not_a_guess() {
     let credential_before = fs::read(setup.home().join("credentials/acme/default")).unwrap();
     fs::write(setup.home().join("config.json"), "{no json").unwrap();
     let providers = setup.providers();
-    let failure = reviewer_models(&setup.home(), &providers, "acme", setup.clock()).unwrap_err();
+    let failure =
+        reviewer_models(&setup.home(), &providers, "acme", None, setup.clock()).unwrap_err();
     assert!(matches!(failure, CliError::Config(_)), "{failure:?}");
     assert_eq!(
         fs::read(setup.home().join("credentials/acme/default")).unwrap(),
@@ -722,7 +985,8 @@ fn an_unknown_provider_is_a_usage_error() {
     let setup = Setup::new();
     setup.install_data("acme", &["m1"]);
     let providers = setup.providers();
-    let failure = reviewer_models(&setup.home(), &providers, "nope", setup.clock()).unwrap_err();
+    let failure =
+        reviewer_models(&setup.home(), &providers, "nope", None, setup.clock()).unwrap_err();
     assert!(
         matches!(failure, CliError::ProviderNotInstalled { .. }),
         "{failure:?}"
@@ -751,9 +1015,112 @@ fn ask(name: &str, choices: &ReviewerModels, input: &str) -> (Pick, String) {
 fn listed() -> ReviewerModels {
     ReviewerModels {
         models: ["m1".to_owned(), "org/fast".to_owned(), "v:2".to_owned()].to_vec(),
+        recommended: Vec::new(),
         selected: None,
         notices: Vec::new(),
     }
+}
+
+/// `m1`..`m4`, with `m3` and `m2` recommended.
+fn recommending() -> ReviewerModels {
+    ReviewerModels {
+        models: ["m1", "m2", "m3", "m4"].map(str::to_owned).to_vec(),
+        recommended: ["m3", "m2"].map(str::to_owned).to_vec(),
+        selected: None,
+        notices: Vec::new(),
+    }
+}
+
+#[test]
+fn the_prompt_lists_recommended_models_then_other() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "2\n");
+    assert_eq!(pick, Pick::Chosen("m3".to_owned()), "{out}");
+    assert!(
+        out.starts_with("Reviewer for acme:\n  1) m2\n  2) m3\n  3) Other… (type to filter)\n"),
+        "{out}"
+    );
+    assert!(!out.contains("m1") && !out.contains("m4"), "{out}");
+}
+
+#[test]
+fn other_opens_the_full_list_with_recommended_rows_first() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "3\n4\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m1\n  4) m4\nReviewer, by number or name: "),
+        "{out}"
+    );
+    // A model nobody recommended is reachable by its whole name at once.
+    let (pick, _) = ask("acme", &recommending(), "m1\n");
+    assert_eq!(pick, Pick::Chosen("m1".to_owned()));
+}
+
+#[test]
+fn typing_filters_the_full_list() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask("acme", &recommending(), "M4\n1\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(out.contains("  1) m4\nReviewer, by number"), "{out}");
+    assert!(!out.contains("m2\nReviewer, by number"), "{out}");
+    // Text matching nothing is no answer.
+    let (pick, out) = ask("acme", &recommending(), "zzz\n");
+    assert_eq!(pick, Pick::Cancelled);
+    assert!(out.contains("`zzz` is not a listed reviewer"), "{out}");
+}
+
+#[test]
+fn a_saved_reviewer_stays_a_row_and_enter_keeps_it() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let mut choices = recommending();
+    choices.selected = Some("m4".to_owned());
+    let (pick, out) = ask("acme", &choices, "\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()));
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m4 (saved)\n  4) Other… (type to filter)\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_saved_reviewer_that_leaves_nothing_behind_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let mut choices = recommending();
+    choices.recommended = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
+    choices.selected = Some("m4".to_owned());
+    let (pick, out) = ask("acme", &choices, "\n");
+    assert_eq!(pick, Pick::Chosen("m4".to_owned()));
+    assert!(
+        out.contains("  4) m4 (saved)\nReviewer, by number"),
+        "{out}"
+    );
+    assert!(!out.contains("Other"), "{out}");
+}
+
+#[test]
+fn a_list_with_nothing_to_split_shows_no_other_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (_, out) = ask("acme", &listed(), "1\n");
+    assert!(!out.contains("Other"), "{out}");
+    let mut all = recommending();
+    all.recommended = all.models.clone();
+    let (_, out) = ask("acme", &all, "1\n");
+    assert!(!out.contains("Other"), "{out}");
+}
+
+#[test]
+fn the_terminal_prompt_prints_the_narrowed_rows_again() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let (pick, out) = ask_term(
+        &recommending(),
+        vec![Step::Line("other\n"), Step::Line("4\n")],
+    );
+    assert_eq!(pick.unwrap(), Pick::Chosen("m4".to_owned()), "{out}");
+    assert!(
+        out.contains("  1) m2\n  2) m3\n  3) m1\n  4) m4\n"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -1387,6 +1754,16 @@ impl BufRead for Script {
 /// Asks `choices` on the terminal through `steps`, returning the outcome
 /// and the terminal text.
 fn ask_term(choices: &ReviewerModels, steps: Vec<Step>) -> (std::io::Result<Pick>, String) {
+    ask_term_for("acme", choices, steps)
+}
+
+/// Asks `choices` on the named provider's terminal through `steps`,
+/// returning the outcome and terminal text.
+fn ask_term_for(
+    provider: &str,
+    choices: &ReviewerModels,
+    steps: Vec<Step>,
+) -> (std::io::Result<Pick>, String) {
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let (_master, slave_path) = fakes::pty::open().unwrap();
     let slave = fs::OpenOptions::new()
@@ -1399,7 +1776,7 @@ fn ask_term(choices: &ReviewerModels, steps: Vec<Step>) -> (std::io::Result<Pick
         steps: steps.into_iter().collect(),
     };
     let pick = prompt_choice(
-        "acme",
+        provider,
         choices,
         &mut input,
         &mut err,
@@ -2026,4 +2403,348 @@ fn a_blocked_prompt_write_returns_cancelled_within_the_poll_budget() {
         "the pipe stays full"
     );
     worker.join().unwrap();
+}
+
+/// Installs the first-party Databricks provider over plain HTTP with its
+/// `workspace` setting `host`, and a stored key.
+fn databricks_at(host: &str) -> Setup {
+    let setup = databricks_unstored(host);
+    setup.store("databricks");
+    setup
+}
+
+/// As [`databricks_at`], with no stored key.
+fn databricks_unstored(host: &str) -> Setup {
+    databricks_unstored_over(host, "http")
+}
+
+/// As [`databricks_unstored`], reaching the host over `scheme`: `https` keeps
+/// the shipped TLS scheme, for a host that fails the handshake.
+fn databricks_unstored_over(host: &str, scheme: &str) -> Setup {
+    let setup = Setup::new();
+    let extension = "github.com/aakshintala/fiber/providers/databricks";
+    let data: Value = serde_json::from_str(
+        &DATABRICKS_DATA.replace("https://{workspace}", &format!("{scheme}://{{workspace}}")),
+    )
+    .unwrap();
+    let lua = DATABRICKS_LUA.replace(
+        "local SCHEME = \"https://\"",
+        &format!("local SCHEME = \"{scheme}://\""),
+    );
+    let base = format!("{scheme}://{{workspace}}/ai-gateway/anthropic/v1");
+    setup.install_at(
+        "databricks",
+        extension,
+        "databricks",
+        data,
+        &[base.as_str()],
+        Some(&lua),
+    );
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(
+        setup
+            .home()
+            .join("config")
+            .join(format!("{}.json", config::dir_name(extension))),
+        json!({"workspace": host}).to_string(),
+    )
+    .unwrap();
+    setup
+}
+
+/// Key-login discovery for `databricks` under the label `work`.
+fn login_discovery(setup: &Setup) -> Result<ReviewerModels, CliError> {
+    let providers = setup.providers();
+    reviewer_models(
+        &setup.home(),
+        &providers,
+        "databricks",
+        Some("work"),
+        setup.clock(),
+    )
+}
+
+#[test]
+fn login_discovery_of_an_unreachable_host_names_the_host_and_cause_in_one_line() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    let choices = login_discovery(&setup).unwrap();
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    let line = &choices.notices[0];
+    assert!(
+        line.starts_with(&format!("Couldn't reach {host}: ")),
+        "names the host: {line}"
+    );
+    assert!(
+        line.contains("Connection refused"),
+        "names the cause: {line}"
+    );
+    assert!(
+        line.ends_with(". Check `workspace`; the login is saved."),
+        "{line}"
+    );
+    assert!(!line.contains(SECRET), "{line}");
+}
+
+#[test]
+fn login_discovery_of_an_unreachable_host_names_only_the_account_being_logged_in() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    for label in ["work", "home"] {
+        store_credential(
+            &setup.home(),
+            "databricks",
+            label,
+            &Secret::new(SECRET.to_owned()),
+        )
+        .unwrap();
+    }
+    let providers = setup.providers();
+    let line_for = |label: &str| {
+        let choices = reviewer_models(
+            &setup.home(),
+            &providers,
+            "databricks",
+            Some(label),
+            setup.clock(),
+        )
+        .unwrap();
+        // One line per login: `docs/model-routing.md`, "A per-account host".
+        assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+        choices.notices[0].clone()
+    };
+    let work = line_for("work");
+    assert!(work.contains("(label `work`)"), "{work}");
+    assert!(!work.contains("`home`"), "{work}");
+    let home = line_for("home");
+    assert!(home.contains("(label `home`)"), "{home}");
+    assert!(!home.contains("`work`"), "{home}");
+    assert!(
+        home.starts_with(&format!("Couldn't reach {host}: ")),
+        "{home}"
+    );
+    assert!(home.contains("Connection refused"), "{home}");
+    assert!(
+        home.ends_with(". Check `workspace`; the login is saved."),
+        "{home}"
+    );
+}
+
+const HOST_CHILD: &str = "FIBER_CLI_TEST_HOST_CHILD";
+
+/// An empty `workspace` setting is no host: discovery falls through to the
+/// variable the setting declares, `DATABRICKS_HOST`. The variable reaches
+/// only a re-run child, so the test never writes the process environment.
+#[test]
+fn login_discovery_with_an_empty_setting_reads_the_declared_variable() {
+    let host = fakes::refused::ADDR.to_string();
+    if std::env::var_os(HOST_CHILD).is_some() {
+        let home = PathBuf::from(std::env::var_os("FIBER_HOME").unwrap());
+        let (providers, _) = Providers::load(&home).unwrap();
+        let choices = reviewer_models(
+            &home,
+            &providers,
+            "databricks",
+            Some("work"),
+            fakes::clock::FakeClock::new(),
+        )
+        .unwrap();
+        assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+        assert!(
+            choices.notices[0].starts_with(&format!("Couldn't reach {host}: ")),
+            "{}",
+            choices.notices[0]
+        );
+        return;
+    }
+    let setup = databricks_at("");
+    let name = module_path!().split_once("::").unwrap().1;
+    let output = fakes::rerun_prepared(
+        &format!("{name}::login_discovery_with_an_empty_setting_reads_the_declared_variable"),
+        &[(HOST_CHILD, "1"), ("DATABRICKS_HOST", &host)],
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        |command| {
+            command.env("FIBER_HOME", setup.home());
+        },
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "the child ran the test: {output:?}"
+    );
+}
+
+#[test]
+fn login_discovery_of_a_host_that_answers_401_stays_a_rejected_key() {
+    let server = ProviderServer::start([Response::status(401, "{}")]).unwrap();
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    let setup = databricks_at(&host);
+    let error = login_discovery(&setup).unwrap_err();
+    let CliError::Rejected { code, message } = error else {
+        panic!("a 401 is a rejected key: {error:?}");
+    };
+    assert_eq!(code, contract::ErrorCode::AuthenticationFailed);
+    assert_eq!(message, "Rejected key for `databricks` under label `work`.");
+}
+
+#[test]
+fn login_discovery_of_a_host_that_answers_500_keeps_the_generic_notice() {
+    let server = ProviderServer::start([Response::status(500, "{}")]).unwrap();
+    let host = server.url().strip_prefix("http://").unwrap().to_owned();
+    let setup = databricks_at(&host);
+    let choices = login_discovery(&setup).unwrap();
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        !choices.notices[0].contains("Couldn't reach"),
+        "a host that answered is reachable: {}",
+        choices.notices[0]
+    );
+}
+
+#[test]
+fn login_discovery_of_a_host_failing_tls_keeps_the_generic_notice() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let host = origin.addr().to_string();
+    let setup = databricks_unstored_over(&host, "https");
+    setup.store("databricks");
+    let choices = fakes::within(
+        "login discovery against the TLS-alert origin",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || login_discovery(&setup).unwrap(),
+    );
+    assert_eq!(choices.notices.len(), 1, "{:?}", choices.notices);
+    assert!(
+        choices.notices[0].contains("`databricks`"),
+        "the generic notice names the provider: {}",
+        choices.notices[0]
+    );
+    assert!(
+        !choices.notices[0].contains("Couldn't reach"),
+        "a host that answered the handshake is not unreachable: {}",
+        choices.notices[0]
+    );
+    assert!(
+        origin.await_alert(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the origin wrote its alert"
+    );
+    origin.finish(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn discovery_outside_a_login_never_claims_a_saved_login() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_at(&host);
+    let choices = setup.choices("databricks");
+    assert!(
+        choices.notices.len() == 1 && choices.notices[0].contains("`databricks`"),
+        "the generic unavailable notice is present: {:?}",
+        choices.notices
+    );
+    assert!(
+        choices
+            .notices
+            .iter()
+            .all(|line| !line.contains("login is saved")),
+        "{:?}",
+        choices.notices
+    );
+}
+
+/// Reads `SECRET` for every key prompt.
+struct SecretKeys;
+
+impl crate::login::KeyReader for SecretKeys {
+    fn read_key(
+        &mut self,
+        _prompt: &str,
+        _input: &mut dyn std::io::BufRead,
+        _err: &mut dyn Write,
+    ) -> std::io::Result<Secret> {
+        Ok(Secret::new(SECRET.to_owned()))
+    }
+
+    fn read_key_exact(
+        &mut self,
+        prompt: &str,
+        input: &mut dyn std::io::BufRead,
+        err: &mut dyn Write,
+    ) -> std::io::Result<Secret> {
+        self.read_key(prompt, input, err)
+    }
+}
+
+#[test]
+fn login_to_an_unreachable_host_saves_the_key_and_exits_clean_with_one_line() {
+    let host = fakes::refused::ADDR.to_string();
+    let setup = databricks_unstored(&host);
+    let providers = setup.providers();
+    let mut err = Vec::new();
+    let result = crate::login::login(
+        Some("databricks"),
+        Some("work"),
+        &mut crate::login::LoginIo {
+            home: &setup.home(),
+            providers: &providers,
+            terminal: false,
+            stdin: &mut std::io::Cursor::new(String::new()),
+            err: &mut err,
+            keys: &mut SecretKeys,
+            device: false,
+            clock: setup.clock(),
+        },
+    );
+    result.unwrap();
+    let err = String::from_utf8(err).unwrap();
+    let reached: Vec<&str> = err
+        .lines()
+        .filter(|line| line.contains("Couldn't reach"))
+        .collect();
+    assert_eq!(reached.len(), 1, "{err}");
+    assert!(
+        reached[0].starts_with(&format!("Couldn't reach {host}: ")),
+        "{err}"
+    );
+    assert!(err.contains("fiber: stored"), "{err}");
+    assert!(!err.contains(SECRET), "{err}");
+    let stored = config::read_credential(&setup.home(), "databricks", "work")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.expose(), SECRET);
+}
+
+#[test]
+fn only_a_failure_before_any_answer_is_unreachable() {
+    let ext = "`ext`: host.http: ";
+    let cause = |rest: &str| unreachable_cause(&format!("{ext}{rest}")).map(str::to_owned);
+    assert_eq!(
+        cause("io: failed to lookup address information: Name or service not known").as_deref(),
+        Some("failed to lookup address information: Name or service not known")
+    );
+    assert_eq!(
+        cause("io: Connection refused (os error 111)").as_deref(),
+        Some("Connection refused (os error 111)")
+    );
+    assert_eq!(cause("host not found").as_deref(), Some("host not found"));
+    assert_eq!(
+        cause("connection failed").as_deref(),
+        Some("connection failed")
+    );
+    assert_eq!(
+        cause("io: No route to host (os error 113)").as_deref(),
+        Some("No route to host (os error 113)")
+    );
+    assert_eq!(
+        cause("io: Network is unreachable (os error 101)").as_deref(),
+        Some("Network is unreachable (os error 101)")
+    );
+    assert_eq!(cause("io: received fatal alert: HandshakeFailure"), None);
+    assert_eq!(cause("io: invalid peer certificate: UnknownIssuer"), None);
+    assert_eq!(cause("timeout: global"), None);
+    assert_eq!(cause("rustls: invalid certificate"), None);
+    assert_eq!(cause("connection failed again"), None);
+    assert_eq!(cause("host not found."), None);
+    assert_eq!(
+        unreachable_cause("`ext`: databricks models: /api: unexpected status 500"),
+        None
+    );
 }

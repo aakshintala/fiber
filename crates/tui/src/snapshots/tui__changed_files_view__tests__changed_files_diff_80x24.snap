@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/changed_files_view_tests.rs
-assertion_line: 1287
-expression: screen(&app_with_diff())
+expression: diff
 ---
-  Changed files › src/a.rs · diff against HEAD  diff against HEAD
+  Changed files › src/a.rs  diff against HEAD
 
    src/a.rs                                                   Open in editor ›
      @@ -1 +1 @@

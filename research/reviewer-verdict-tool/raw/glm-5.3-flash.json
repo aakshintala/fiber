@@ -1,0 +1,71 @@
+{
+  "provider": "opencode-go",
+  "protocol": "openai-completions",
+  "model": "glm-5.3-flash",
+  "recorded": "2026-12-15",
+  "request": {
+    "model": "glm-5.3-flash",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Call the verdict function exactly once with reason 'This is a harmless capability check.' and verdict allow. Do not answer in text."
+      }
+    ],
+    "max_tokens": 128,
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "verdict",
+          "description": "Return the review verdict.",
+          "strict": true,
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "block"
+                ]
+              }
+            },
+            "required": [
+              "reason",
+              "verdict"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "function",
+      "function": {
+        "name": "verdict"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "object": "chat.completion",
+    "model": "glm-5.3-flash",
+    "finish_reason": "tool_calls",
+    "message": {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "type": "function",
+          "function": {
+            "name": "verdict",
+            "arguments": "{\"reason\": \"This is a harmless capability check.\", \"verdict\": \"allow\"}"
+          }
+        }
+      ]
+    }
+  }
+}

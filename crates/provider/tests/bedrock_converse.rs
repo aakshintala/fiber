@@ -16,6 +16,7 @@
 mod harness;
 
 use contract::events::ToolCallRequested;
+use contract::provider::ToolChoiceSupport;
 use contract::provider::{
     CallError, Delta, Finish, ImageRef, Input, ModelRequest, PdfRef, Provider, Reply, ReplyAction,
     ToolDefinition,
@@ -1170,4 +1171,31 @@ fn a_non_object_call_replays_under_its_provider_id_with_its_paired_result() {
     assert_eq!(tool_use["toolUse"]["toolUseId"], "tooluse_Ab12Cd34Ef");
     assert_eq!(tool_use["toolUse"]["input"], json!({}));
     assert_eq!(tool_result["toolResult"]["toolUseId"], "tooluse_Ab12Cd34Ef");
+}
+
+/// What `Converse` reports for a model that declares `declared`, at `thinking`.
+fn support(
+    declared: Option<ToolChoiceSupport>,
+    thinking: Option<contract::ThinkingLevel>,
+) -> ToolChoiceSupport {
+    harness::reported_support(Converse::new, endpoint, declared, thinking)
+}
+
+#[test]
+fn tool_choice_support_reads_none_as_auto_because_converse_has_no_none() {
+    for level in [None, Some(contract::ThinkingLevel::Max)] {
+        assert_eq!(support(None, level), ToolChoiceSupport::AutoOnly);
+        assert_eq!(
+            support(Some(ToolChoiceSupport::AutoOrNone), level),
+            ToolChoiceSupport::AutoOnly
+        );
+        assert_eq!(
+            support(Some(ToolChoiceSupport::Forced), level),
+            ToolChoiceSupport::Forced
+        );
+        assert_eq!(
+            support(Some(ToolChoiceSupport::Ignored), level),
+            ToolChoiceSupport::Ignored
+        );
+    }
 }

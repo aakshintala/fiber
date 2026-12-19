@@ -851,6 +851,8 @@ fn without_a_reviewer_a_compaction_writes_no_selection() {
         None,
         Vec::new(),
     );
+    let reviewer = session.reviewer(vec![Scripted::text("1")]);
+    session = session.reviewer_enabled(false);
     prompt_turn(&mut session, "hello");
     let mut lines = compaction_turn(&mut session, "c_h");
     assert!(kept_lines(&lines).is_empty());
@@ -883,6 +885,10 @@ fn without_a_reviewer_a_compaction_writes_no_selection() {
         fakes::event_kinds::COUNT_DOC,
     );
     assert!(kept_lines(&lines).is_empty());
+    assert!(
+        reviewer.requests().is_empty(),
+        "reviewer-off skips compaction selection"
+    );
 }
 
 #[test]

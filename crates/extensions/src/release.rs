@@ -121,18 +121,18 @@ pub fn install_docs_if_missing_observed(
     if fs::symlink_metadata(config::docs_dir(home)).is_ok() {
         return Ok(());
     }
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release-docs", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release-docs")?;
     let archive = fetch_verified_observed(release, DOCS, observe)?;
     let fresh = stage_docs_from(home, &archive, scratch.path())?;
     swap_docs_in(home, &fresh)
 }
 
 /// The newest stable release tag: the tag `releases/latest` redirects
-/// to. Returns `None` when that redirect ends at `/releases`, with no
-/// version component. A fetch failure is [`Error::Download`] naming the URL.
-/// The redirect target is read, never the body. The observed entry carries
-/// one line per actual request, including each redirect; [`latest_stable_tag`]
-/// stays silent.
+/// to. Returns `None` when that redirect path matches the configured
+/// `web_base` path joined to `/releases`, with no tag. A fetch failure is
+/// [`Error::Download`] naming the URL. The redirect target is read, never
+/// the body. The observed entry carries one line per actual request,
+/// including each redirect; [`latest_stable_tag`] stays silent.
 pub fn latest_stable_tag(web_base: &str) -> Result<Option<String>, Error> {
     latest_stable_tag_observed(
         web_base,
@@ -160,10 +160,45 @@ pub fn latest_stable_tag_observed(
         true,
     );
     let path = observed.url.path();
-    if path.trim_end_matches('/') == "/releases" {
+    let no_release_path = web_base
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .map(|base| format!("{}/releases", base.path().trim_end_matches('/')));
+    if no_release_path.as_deref() == Some(path.trim_end_matches('/')) {
         return Ok(None);
     }
     Ok(Some(path.rsplit('/').next().unwrap_or_default().to_owned()))
+}
+
+/// The exact commit behind the release tag `tag`, fetched from GitHub's
+/// repository API. The endpoint and response failures are
+/// [`Error::Download`]s named by their URL; `observe` records the GET.
+pub fn fetch_tag_commit_observed(
+    api_base: &str,
+    tag: &str,
+    observe: &Observe<'_>,
+) -> Result<String, Error> {
+    let url = format!("{}/commits/{tag}", api_base.trim_end_matches('/'));
+    let invalid = |why: String| Error::Download {
+        name: "release commit".into(),
+        why: format!("{url}: {why}"),
+    };
+    let bytes = download_observed("release commit", &url, observe)?;
+    let response: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|error| invalid(error.to_string()))?;
+    let Some(commit) = response.get("sha").and_then(serde_json::Value::as_str) else {
+        return Err(invalid("the response has no string `sha`".into()));
+    };
+    if ![40, 64].contains(&commit.len()) {
+        return Err(invalid("the `sha` is not 40 or 64 characters".into()));
+    }
+    if !commit
+        .bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(invalid("the `sha` is not lowercase hexadecimal".into()));
+    }
+    Ok(commit.to_owned())
 }
 
 /// The newest nightly release tag the release list names: the maximum
@@ -270,11 +305,61 @@ pub(crate) fn install_release_with(
     rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
     observe: &Observe<'_>,
 ) -> Result<Vec<String>, Error> {
+    let missing = missing_dirs(&config::fetch_scratch_dir(home));
+    let mut reached_home = false;
+    let result = install_release_checked(home, release, clock, rename, observe, &mut reached_home);
+    if !reached_home {
+        // `docs/releasing.md`, "Updating": a failure before the first
+        // rename changes nothing, so the empty directories the fetch scratch
+        // made go too. The scratch itself was dropped when the checked
+        // install returned.
+        remove_empty_dirs(&missing);
+    }
+    result
+}
+
+/// The directories from `dir` up to the topmost one that does not exist,
+/// deepest first. An existing directory, or a path that cannot be read, ends
+/// the list.
+fn missing_dirs(dir: &Path) -> Vec<PathBuf> {
+    dir.ancestors()
+        .take_while(|path| {
+            matches!(
+                fs::symlink_metadata(path),
+                Err(e) if e.kind() == ErrorKind::NotFound
+            )
+        })
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Removes each of `dirs` in order with `remove_dir`, never recursively. A
+/// directory already gone is skipped; a directory that is not empty, or any
+/// other failure, ends the walk: a concurrent first install owns what is
+/// left, and the caller's own error is the one to report.
+fn remove_empty_dirs(dirs: &[PathBuf]) {
+    for dir in dirs {
+        match fs::remove_dir(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => return,
+        }
+    }
+}
+
+fn install_release_checked(
+    home: &Path,
+    release: &Release,
+    clock: &dyn Clock,
+    rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    observe: &Observe<'_>,
+    reached_home: &mut bool,
+) -> Result<Vec<String>, Error> {
     let docs = fetch_observed(release, DOCS, observe)?;
     let extensions = fetch_observed(release, EXTENSIONS, observe)?;
     verify(release, DOCS, &docs)?;
     verify(release, EXTENSIONS, &extensions)?;
-    let scratch = Scratch::create(&std::env::temp_dir(), "fiber-release", 0o700)?;
+    let scratch = Scratch::in_fetch_dir(home, "fiber-release")?;
     let docs_dir = unpack_into(&scratch, &docs.bytes, DOCS, "docs")?;
     if fs::read_dir(&docs_dir)
         .map_err(io(&docs_dir))?
@@ -286,6 +371,7 @@ pub(crate) fn install_release_with(
     let extensions_dir = unpack_into(&scratch, &extensions.bytes, EXTENSIONS, "extensions")?;
     let members = layout(&extensions_dir, &release.version)?;
 
+    *reached_home = true;
     config::create_fiber_home(home)?;
     let _lock = lock(home, clock)?;
     let mut staging = Staging(Vec::new());
@@ -314,7 +400,7 @@ pub(crate) fn install_release_with(
     staging.0.push(fresh.clone());
     copy(&docs_dir, &fresh)?;
     commit_all(&staged, rename, |_, _| Ok(()))?;
-    swap_docs(&fresh, &home.join("docs"), &old, rename)?;
+    swap_docs(&fresh, &config::docs_dir(home), &old, rename)?;
     // A newly named member commits under its short, so the slugged
     // directory an older install used is stale. A stale directory that
     // cannot be removed fails the install, so success leaves one

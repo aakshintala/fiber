@@ -45,6 +45,8 @@ pub(crate) struct Parts {
     /// Who judges step 7's calls; `Err` leaves every reviewed call to a
     /// person (`docs/permissions.md`, "How it runs").
     pub(crate) reviewer: Result<r#loop::Reviewer, Failure>,
+    /// Whether reviewer fallback is disabled for this session.
+    pub(crate) reviewer_enabled: bool,
     /// When a reviewer block hands the call to a person.
     pub(crate) limits: r#loop::BlockLimits,
     /// The person's `reviewer.context` notes, rendered once from the
@@ -361,12 +363,14 @@ fn protected_paths_notice(
 ) -> Option<contract::events::Notice> {
     let report = report.filter(|report| !report.is_empty())?;
     let mut parts = Vec::new();
-    if !report.restored.is_empty() {
-        parts.push(format!(
-            "restored protected paths: {}",
-            report.restored.join(", ")
-        ));
+    let restored = report.restored_paths();
+    if !restored.is_empty() {
+        parts.push(format!("restored protected paths: {}", restored.join(", ")));
     }
+    // A registration moved to quarantine was not restored: the notice says
+    // where it went and how to put it back, in the words a call's own
+    // warning line uses.
+    parts.extend(report.moved_text());
     if !report.failed.is_empty() {
         let failed: Vec<String> = report
             .failed
@@ -601,6 +605,9 @@ fn parts_inner(
     let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
     // Lua discovery and catalog admission precede the one shared
     // placeholder fill, so templated manifest URLs survive composition.
+    // Grouped: a model whose host setting has no value is left out without a
+    // notice, and the model picker counts it instead; only a value that is
+    // not a host raises `model_unconfigured` (`docs/errors.md`, "Registry").
     let ((naming, notices), composition) = settle(
         lua_providers::add_lua_with(
             &extensions,
@@ -611,7 +618,7 @@ fn parts_inner(
                 max_age: Some(config::refresh_after(&config)),
                 now: clock.wall(),
                 lookup: &lookup,
-                fill: extensions::models_dev::PlaceholderFill::Individual,
+                fill: extensions::models_dev::PlaceholderFill::Grouped,
             },
             &run,
             &mut |stage, providers, stage_notices| {
@@ -787,6 +794,22 @@ fn parts_inner(
         &extensions,
         &launch,
     )?;
+    // The provider crate knows no account, so the session names the
+    // credential label on a call that could not connect
+    // (`docs/errors.md`, "A failed model call").
+    let provider = Arc::new(Labelled {
+        inner: provider,
+        label: label.clone(),
+    }) as Arc<dyn Provider>;
+    let observe = observe.map(|observe| {
+        let label = label.clone();
+        Arc::new(move |request: &contract::provider::ModelRequest, attempt| {
+            Box::new(LabelledCall {
+                inner: observe(request, attempt),
+                label: label.clone(),
+            }) as Box<dyn contract::provider::ModelCall>
+        }) as Observe
+    });
     // The credentials read at startup, seeding `Switching`'s keys: the
     // session's entry first, so a reviewer on its provider reuses them.
     let mut credentials: switch::Credentials = BTreeMap::new();
@@ -975,6 +998,7 @@ fn parts_inner(
             model.model.subscription,
         ),
         reviewer,
+        reviewer_enabled: config.flag("reviewer.enabled", None).unwrap_or(true),
         limits,
         reviewer_notes,
         budget,
@@ -1206,6 +1230,8 @@ pub(crate) fn diagnostics(diag: &Arc<log::diag::Diag>) -> routing::Diagnostics {
 /// loop gets it, and every reviewed call escalates it
 /// (`docs/permissions.md`, "How it runs"). There is no automatic fallback
 /// to the session's own model: only an explicit pick may name it.
+/// A provider or package default that resolves to the session's own model
+/// yields no reviewer.
 /// `credential` reads the startup map first, then the
 /// provider's configured label, so a reviewer on the session's own provider
 /// reuses the session's key and signer, and a `command` credential runs once
@@ -1242,6 +1268,95 @@ pub(crate) fn choose_reviewer(
         },
         chosen.observe,
     ))
+}
+
+/// The session's provider, naming the credential `label` on a model call
+/// that could not connect.
+///
+/// debt: wraps the startup route only; the route `switch.rs` builds after a
+/// model or credential switch stays unlabelled, upgrade when a switch needs
+/// the label (wrap its provider and observe with `got.label`).
+struct Labelled {
+    inner: Arc<dyn Provider>,
+    label: String,
+}
+
+impl Provider for Labelled {
+    fn call(
+        &self,
+        request: &contract::provider::ModelRequest,
+    ) -> Box<dyn contract::provider::ModelCall> {
+        Box::new(LabelledCall {
+            inner: self.inner.call(request),
+            label: self.label.clone(),
+        })
+    }
+
+    fn wire_tools(
+        &self,
+        tools: &[contract::provider::ToolDefinition],
+    ) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        self.inner.wire_tools(tools)
+    }
+
+    fn cost_lookup(&self) -> Option<Arc<dyn contract::provider::CostLookup>> {
+        self.inner.cost_lookup()
+    }
+
+    fn defers(&self) -> bool {
+        self.inner.defers()
+    }
+
+    fn warms(&self, request: &contract::provider::ModelRequest) -> bool {
+        self.inner.warms(request)
+    }
+}
+
+/// One model call of [`Labelled`].
+struct LabelledCall {
+    inner: Box<dyn contract::provider::ModelCall>,
+    label: String,
+}
+
+impl contract::provider::ModelCall for LabelledCall {
+    #[allow(
+        clippy::result_large_err,
+        reason = "the seam returns the call's error by value"
+    )]
+    fn run(
+        &self,
+        sink: &mut dyn FnMut(contract::provider::Delta),
+    ) -> Result<contract::provider::Reply, contract::provider::CallError> {
+        self.inner.run(sink).map_err(|error| match error {
+            contract::provider::CallError::Failed {
+                failure,
+                should_retry,
+                usage,
+            } => contract::provider::CallError::Failed {
+                failure: name_account(failure, &self.label),
+                should_retry,
+                usage,
+            },
+            cancelled @ contract::provider::CallError::Cancelled { .. } => cancelled,
+        })
+    }
+
+    fn cancel(&self) {
+        self.inner.cancel();
+    }
+}
+
+/// `failure` with ` (label `<label>`)` before its closing full stop when it
+/// is a model call that could not reach its host
+/// (`docs/errors.md`, "A failed model call"); any other failure unchanged.
+fn name_account(mut failure: Failure, label: &str) -> Failure {
+    if failure.code == ErrorCode::ConnectionFailed
+        && failure.message.contains(" could not be reached: ")
+        && let Some(said) = failure.message.strip_suffix('.')
+    {
+        failure.message = format!("{said} (label `{label}`).");
+    }
+    failure
 }
 
 #[cfg(test)]

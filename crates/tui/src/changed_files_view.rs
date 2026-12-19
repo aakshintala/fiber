@@ -7,9 +7,16 @@ use contract::events::CommandResult;
 
 use crate::diff::{DiffLine, diff_lines, gutter_prefix, gutter_width, ink_spans, safe_line};
 use crate::format;
-use crate::swapped::{Chrome, Frame, Ink, List, Span, Spot};
+use crate::swapped::{Chrome, ChromeTopPlacement, Frame, Ink, List, Span, Spot};
 use crate::theme::Role;
 use ratatui::style::{Modifier, Style};
+
+pub(crate) const NEEDS_GIT: &str = "Git and a repository are needed to show Changed files.";
+
+const FILE_INDENT: &str = "    ";
+const FILE_LETTER_PADDING: &str = "  ";
+const FILE_FIGURES_GAP: &str = "  ";
+const TOTAL_FIGURES_GAP: &str = "    ";
 
 /// Every changed path, most lines changed first, ties by path ascending.
 pub(crate) fn ranked(changes: &BTreeMap<String, (u64, u64)>) -> Vec<(&str, u64, u64)> {
@@ -383,6 +390,9 @@ pub(crate) fn answer(result: Option<&CommandResult>) -> Diff {
     else {
         return failed();
     };
+    if process.signal.is_some() || process.timed_out || !matches!(process.exit_code, Some(0 | 1)) {
+        return failed();
+    }
     let body = numstat_body(output, process.exit_code);
     if !body.is_empty() {
         return Diff::Lines {
@@ -536,13 +546,22 @@ fn letter(
     root: Option<&std::path::Path>,
 ) -> (String, Ink) {
     if untracked.contains(path) || added.contains(path) {
-        ("A  ".to_owned(), Ink::Role(crate::theme::Role::Added))
+        (
+            format!("A{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Added),
+        )
     } else if deleted.contains(path) || root.is_some_and(|root| !root.join(path).exists()) {
         // A query-reported deletion and a frame-time absence draw the
         // same D; each side has its own test.
-        ("D  ".to_owned(), Ink::Role(crate::theme::Role::Removed))
+        (
+            format!("D{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Removed),
+        )
     } else {
-        ("M  ".to_owned(), Ink::Role(crate::theme::Role::Attention))
+        (
+            format!("M{FILE_LETTER_PADDING}"),
+            Ink::Role(crate::theme::Role::Attention),
+        )
     }
 }
 
@@ -582,7 +601,7 @@ pub(crate) fn frame(
     width: u16,
 ) -> Frame {
     if let Some((path, diff)) = chosen {
-        return diff_frame(path, diff, list, width);
+        return diff_frame(display_path(path, root, viewed), diff, list, width);
     }
     // Until the figures answer arrives the rows show the card's figures
     // with M: the presence read stays off, so nothing draws D early.
@@ -629,6 +648,27 @@ pub(crate) fn frame(
         added_w = added_w.max(crate::text::width(&format!("+{added}")));
         removed_w = removed_w.max(crate::text::width(&format!("−{removed}")));
     }
+    let (files, added, removed) = totals(&figures.figures);
+    let file_count = format::count(files, "file", "files");
+    let figures_column = figures_column(name_w);
+    let count_end = figures_column.saturating_sub(crate::text::width(TOTAL_FIGURES_GAP));
+    let count_padding = " ".repeat(count_end.saturating_sub(crate::text::width(&file_count)));
+    let total_row = vec![
+        (count_padding, None, Ink::Plain),
+        (file_count.clone(), None, Ink::Muted),
+        (TOTAL_FIGURES_GAP.to_owned(), None, Ink::Plain),
+        (
+            format!("{:>added_w$}", format!("+{added}")),
+            None,
+            Ink::Role(Role::Added),
+        ),
+        (" ".to_owned(), None, Ink::Plain),
+        (
+            format!("{:>removed_w$}", format!("−{removed}")),
+            None,
+            Ink::Role(Role::Removed),
+        ),
+    ];
     // The content's width so far: the rule spans it, since the frame
     // knows no terminal width to span instead.
     let mut content_w = 0;
@@ -641,6 +681,7 @@ pub(crate) fn frame(
                 rows.push(vec![(folder, None, Ink::Muted)]);
             }
             ListRow::Rule => {
+                content_w = content_w.max(row_width(&total_row));
                 rows.push(vec![(
                     "─".repeat(content_w),
                     None,
@@ -669,13 +710,17 @@ pub(crate) fn frame(
             }
         }
     }
-    let (files, added, removed) = totals(&figures.figures);
-    let below = format!(
-        "{}  {:>added_w$} {:>removed_w$}",
-        format::count(files, "file", "files"),
-        format!("+{added}"),
-        format!("−{removed}"),
-    );
+    let below = if changes.is_empty() {
+        vec![format!(
+            "{file_count}  {:>added_w$} {:>removed_w$}",
+            format!("+{added}"),
+            format!("−{removed}"),
+        )]
+    } else {
+        // The totals row follows the rule, with figures aligned to each file row.
+        rows.push(total_row);
+        Vec::new()
+    };
     // The Changed-files frame opts into the accent mark only for its
     // accent list; a plain gutter list keeps the uncoloured mark
     // (`docs/tui.md`, "Swapped views").
@@ -690,16 +735,20 @@ pub(crate) fn frame(
         split_body: None,
         title_accessory: None,
         chrome: Some(Chrome {
-            top: Vec::new(),
+            top: vec![vec![(
+                format!("{file_count} · diff against HEAD"),
+                Ink::Muted.style(),
+            )]],
+            top_placement: ChromeTopPlacement::UnderTitle,
             draft: None,
             footer: footer_spans(),
         }),
         title: "Changed files".to_owned(),
-        command: "diff against HEAD".to_owned(),
+        command: "/diff".to_owned(),
         rows,
         list,
         gutter_mark,
-        below: vec![below],
+        below,
         field: None,
         footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
             .to_owned(),
@@ -738,10 +787,10 @@ fn file_row(
     };
     if no_diff.contains(path) {
         return vec![
-            ("    ".to_owned(), None, Ink::Muted),
-            ("·  ".to_owned(), None, Ink::Muted),
+            (FILE_INDENT.to_owned(), None, Ink::Muted),
+            (format!("·{FILE_LETTER_PADDING}"), None, Ink::Muted),
             (padded_name, None, Ink::Muted),
-            ("  ".to_owned(), None, Ink::Muted),
+            (FILE_FIGURES_GAP.to_owned(), None, Ink::Muted),
             ("no changes".to_owned(), None, Ink::Muted),
         ];
     }
@@ -759,10 +808,10 @@ fn file_row(
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
-        ("    ".to_owned(), None, Ink::Plain),
+        (FILE_INDENT.to_owned(), None, Ink::Plain),
         (letter, None, letter_ink),
         (padded_name, None, name_ink),
-        ("  ".to_owned(), None, Ink::Plain),
+        (FILE_FIGURES_GAP.to_owned(), None, Ink::Plain),
         (
             format!("{:>added_w$}", format!("+{added}")),
             None,
@@ -775,6 +824,14 @@ fn file_row(
             Ink::Role(crate::theme::Role::Removed),
         ),
     ]
+}
+
+fn figures_column(name_w: usize) -> usize {
+    crate::text::width(FILE_INDENT)
+        .saturating_add(crate::text::width("M"))
+        .saturating_add(crate::text::width(FILE_LETTER_PADDING))
+        .saturating_add(name_w)
+        .saturating_add(crate::text::width(FILE_FIGURES_GAP))
 }
 
 /// A row's drawn width: its cells' display widths joined.
@@ -865,7 +922,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         split_body: None,
         title_accessory: None,
         chrome: None,
-        title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
+        title: format!("Changed files › {}", safe_line(path)),
         command: "diff against HEAD".to_owned(),
         rows: framed,
         list,

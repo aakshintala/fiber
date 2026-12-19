@@ -109,11 +109,11 @@ groups, then the flags and examples.
 
 | Command | What it does |
 |---|---|
-| `fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
-| `ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
+| `fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...` | Opens the terminal ("Two doors"). |
+| `ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]` | Runs one session of one turn; its events go to stdout. `--resume` sends the prompt to an existing session ("Lifecycle"). `--worktree` runs it in a new worktree ("Isolation"); with `--resume` it is a usage error, because a resumed session keeps its workspace. |
 | `resume [<id>] [--credential <label>]` | Opens a session in the terminal, resuming it if it has exited. With no id, opens home at the session list (`docs/tui.md`, "The session list"). |
 | `continue [--hub <name>]` | Opens the most recent session in this project, the launch directory's own outside a git repository, live or exited, never an archived one ("Archiving"), in the terminal. With `--hub`, it asks for `active: true` and opens the entry with the greatest (`active`, `id`) among entries whose `active` is not `null` across every project, since a client has no launch directory there; with no eligible entry it is the same usage error as an empty hub. With none, it is a usage error naming `fiber`. |
-| `sessions [--all] [--archived] [--json]` | Lists sessions: id, state, the name or first prompt, what it waits on, and spend. Archived sessions are left out; `--archived` lists only them ("Archiving"). |
+| `sessions [--all] [--archived] [--json]` | Lists sessions: id, state, the cleaned name or first prompt, what it waits on, and spend (`docs/tools.md`, "Naming the session"). Archived sessions are left out; `--archived` lists only them ("Archiving"). |
 | `sessions search [--all] [--json] <text>` | Searches the logs of past and running sessions for the text, as the `session_search` tool does (`docs/tools.md`, "Searching past sessions"). `--all` searches every project. |
 | `sessions archive [--hub <name>] <id>` | Archives an exited session, asking nothing ("Archiving"). |
 | `sessions delete [--hub <name>] [--cascade] [--yes] <id>` | Deletes a session ("Deleting and pruning"). |
@@ -149,6 +149,19 @@ refresh; logout hides their models without deleting their caches.
 `--model`, and it may be given more than once. The terminal passes it to each
 session it asks the hub to start, in `start`'s `overrides` ("The hub").
 
+`--yolo` on either session door sets `reviewer.enabled=false` for a new
+session. It does not change a resumed session's saved mode. Fiber applies the
+setting before explicit `-c` values, so a later `-c reviewer.enabled=true`
+wins. It disables only the reviewer step; earlier permission checks stay in
+force (`docs/permissions.md`, "The order a call is judged in").
+
+The terminal's new-session screen offers Auto or Yolo, defaulting to the
+effective `reviewer.enabled` setting. It sends the selected value explicitly
+in `start.overrides`, so inherited configuration cannot change the choice.
+The session log records the starting mode. A resume restores that mode and
+ignores resume-time configuration and flags; `reviewer_disabled` means Yolo,
+and its absence means Auto (`docs/events.md`).
+
 `--credential <label>` on a resume switches the session to another credential
 label, and the log records the switch (`docs/model-routing.md`, "Which
 credential a session uses"). A new session takes its label from
@@ -165,7 +178,7 @@ credential a session uses"). A new session takes its label from
 | `logout <provider> [--as <label> \| --all]` | Deletes a provider's stored key. Removing its last label switches it off unless another source still supplies credential presence; the extension and model cache remain installed. With several labels it needs `--as` or `--all`. A key from an environment variable, a file outside Fiber home or a command is named, not removed, and the exit is non-zero. |
 | `import <claude-code \| codex>` | Copies another harness's configuration into Fiber home, once (`docs/configuration.md`, "Importing"). |
 | `doctor` | Says whether a session can start, and how to fix it when it cannot. |
-| `stop [--hub <name>]` | Shuts down every running session and keeper on this machine, then the hub. It needs no hub: it finds sessions and keepers by their sockets under `run/` (`docs/state.md`, "What each part holds"). Each session gets `close` with `now`; each keeper gets a stop that ends every job and delegate as a shutdown does, then exits (`docs/tools.md`, "The keeper"). The opening exchange on a session's or keeper's socket and the stop message are frozen across versions, so any newer Fiber stops any older session or keeper, straight after a breaking update. It never signals a recorded process id. It waits for the sockets to close, then prints what it stopped. With nothing running it prints `Nothing running.`. With `--hub`, it stops the sessions and the hub process: a login service on that machine may start the hub again, and the output does not say so. |
+| `stop [--hub <name>]` | Shuts down every running session and keeper on this machine, then the hub. It needs no hub: it finds sessions and keepers by their sockets under `run/` (`docs/state.md`, "What each part holds"). Each session gets `close` with `now`; each keeper gets a stop that ends every job and delegate as a shutdown does, then exits (`docs/tools.md`, "The keeper"). The opening exchange on a session's or keeper's socket and the stop message are frozen across versions, so any newer Fiber stops any older session or keeper, straight after a breaking update. It never signals a recorded process id. It waits for the sockets to close, then prints what it stopped. With nothing running it prints `Nothing running.`. With `--hub`, it stops the sessions and the hub process. It prints `The hub starts again at the next login or on fiber hub install.` |
 | `feedback [<prompt>] [-] [--session <id>]` | Writes a feedback report with the description, version, platform, `fiber doctor` output and diagnostics, and prints the issue link. |
 | `completion <shell>` | Prints a completion script for `bash`, `zsh` or `fish`, such as `source <(fiber completion zsh)`. The script completes visible commands and flags, installed names after `extension remove`, and unique cached model ids from switched-on providers after visible `--model` flags. Dynamic registration is the default; each Tab runs Fiber again. If Fiber cannot embed its executable path, it prints the static script, which completes commands and flags but not values. The dynamic script embeds the current executable path, so source it again after moving or upgrading Fiber. |
 | `help [<command>]` | Prints the menu, or a command's help. |
@@ -213,16 +226,21 @@ never in the issue link, in either of its forms. It also holds the shapes of the
 **Setting up.** `fiber setup` asks, in this order, and each answer runs the
 command that already does that job:
 
-1. which providers to sign in to: the installed providers that log in, with
-   any that already have a stored credential marked and not selected. Each
-   one picked runs that provider's login, as `fiber login <name>` does,
-   reviewer pick included (`docs/model-routing.md`, "Logging in").
+1. which providers to sign in to: installed providers eligible for
+   `fiber login`, including those that declare a browser login. Function-credential
+   providers are omitted. A provider with a stored credential is marked and
+   not selected. Each selected provider runs its login, as `fiber login
+   <name>` does, including the reviewer pick (`docs/model-routing.md`,
+   "Logging in").
 2. whether to import Claude Code's or Codex's configuration, offered for each
    source whose directory exists and has no completed receipt. Yes runs
    `fiber import` for it (`docs/configuration.md`, "Importing").
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.
+   Each provider lists its recommended models, then one
+   `Other… (type to filter)` row that opens the full list
+   (`docs/model-routing.md`, "Recommended models").
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
@@ -300,15 +318,15 @@ pairing code, list devices and revoke one, through the hub commands
 
 | Command | What it does |
 |---|---|
-| `hub install [--port <port>]` | Registers the hub as a login service. Without `--port` it listens on its local socket only. With `--port` it also listens on `127.0.0.1:<port>`, where every connection presents a device token, and writes `hub.port`. |
-| `hub uninstall` | Removes the login service. Running sessions carry on. |
-| `hub status [--json]` | Prints whether the hub is running, its version, its port, the connected clients, the paired devices and whether the login service is installed. |
+| `hub install [--port <port>]` | Registers the hub as a login service. Without `--port` it listens on its local socket only. With `--port` it also listens on `127.0.0.1:<port>`, where every connection presents a device token, and writes `hub.port`. On Linux it checks linger with `loginctl show-user $USER -p Linger`; when linger is off, it still installs and warns that the hub and its sessions stop when the user's last login session ends. Run `loginctl enable-linger` to keep them running. Fiber does not enable linger. |
+| `hub uninstall` | Removes the login service and unsets `hub.port`. Running sessions carry on. A later local client starts an on-demand hub if none is running. |
+| `hub status [--hub <name>] [--json]` | Without `--hub`, reports the local hub's running state, version, commit and connected clients. It reports the local port only while the hub listens, plus paired devices, login service and (on Linux) linger when known. With `--hub`, it reports the selected hub's running state, version, commit and clients. The status request and response share one deadline. If the hub cannot connect or answer in time, Fiber reports the reason and exits successfully. Text and JSON include the `local_only` explanation. JSON includes `reason` when the selected hub is unavailable. Port, paired devices, login service and linger are available only from `fiber hub status` on the hub's own machine. |
 | `hub pair <device> [--address <url>]` | Prints a pairing code for a device of that name, and in a terminal draws a QR code that carries the pairing code, plus the address given with `--address`. The optional address must be a `ws://` or `wss://` URL; without it, the QR code carries the code alone. Pairing needs no `hub.port` setting. The code works once, within 10 minutes. |
 | `hub token list` | Lists paired devices: name, when paired, last connection. |
 | `hub token revoke <device>` | Revokes a device's token and closes its live connections. |
-| `hub refresh` | Rebuilds the hub's environment for the sessions it starts from now on ("A session's environment"), then prints whether the login-shell capture succeeded. |
-| `hub add [--default] <name> <address>` | Adds a hub to this client's list, asks for its pairing code, and stores the device token it gets. The address is `ws://`, `wss://` or `unix:` followed by a socket path. `--default` makes it the hub this client uses without `--hub`. |
-| `hub remove <name>` | Removes a hub from this client's list, deletes its device token, and clears `hub.default` when it names that hub. |
+| `hub refresh` | Rebuilds the selected hub's environment for future sessions and reports whether the login-shell capture succeeded. When it targets the local hub, it starts one if none is running. |
+| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
+| `hub remove <name>` | Removes a hub from this client's list, deletes its local device token, and clears `hub.default` when it names that hub. It does not revoke the paired device on the hub. |
 
 Every command that talks to the hub takes `--hub <name>` to use a hub from
 the client's list instead of the default.
@@ -503,7 +521,7 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 
 | Command | What it does |
 |---|---|
-| `subscribe` | The first command on every connection to a session, and on a connection to the hub the first command for each session. `full` receives the session's whole stream, folded from the log first; `summary` receives only the latest `session_status` and `extensions_loaded` (`docs/events.md`) and reads no log. Only a `full` connection counts in `clients`. Any other command for that session before it is rejected `not_subscribed`. A later `subscribe` at the other level changes the connection's level: raising it to `full` folds the stream from the log as a first `full` subscribe does; lowering it to `summary` ends the connection's count in `clients`, sends every durable line written before the change, then stops the stream and sends the latest `session_status` and `extensions_loaded`. Its acknowledgement is the first line at the new level. At `full`, its `command_accepted` carries `result.last_seq`, the `seq` of the last line the fold sends before the stream goes live; `result` is absent on an empty log. A rejected change leaves the level as it was. A `subscribe` at the level the connection already holds is rejected `invalid_arguments`. Through the hub, a session that resumes is subscribed at the level the connection last held. At `full`, the client then receives `stream_reopened` (`docs/events.md`) before the new fold. Through the hub, a `full` subscribe naming a delegate whose run has finished replays that run's log instead of opening the session: `command_accepted` carries `last_seq`, then the fold follows, with no live tail after it; the kept subscription follows the delegate into its resumed run on a later `delegate_message` (`docs/delegates.md`, "Talking to a delegate"). A log that vanished is refused `session_not_found`; one that cannot be read or serialised `log_corrupt`. A `summary` subscribe, and one whose parent still runs the job, are refused as a delegate that is not running ("Lifecycle"). When the session cannot read its log to serve a connection, a line that does not parse or a failed read, it closes that connection: the client receives every line before the one that failed, then end of file. The session keeps running. Through the hub, the client receives `stream_closed` (`docs/events.md`) where a direct client receives end of file, and its next command for that session is rejected `not_subscribed` until it subscribes again. With `credential`, a subscribe that resumes an exited session starts it on that label, as `--credential` on a resume does (`docs/model-routing.md`, "Which credential a session uses"). On a running session it switches the label as the `credential` command does. A credential switch accepted while a model switch is queued applies to the queued model's provider, else the session model's provider. It applies to that subscribe only. A later subscribe, or a reconnect, carries no label unless it names one. A subscribe on a running session is accepted with one `command_accepted`, carrying only `last_seq` at `full`, even when its requested switch fails; the failure follows as an ephemeral `notice` (`docs/events.md`, "Usage and notices") carrying the switch rejection's code and message, and the session keeps its old label. |
+| `subscribe` | The first command on every connection to a session, and on a connection to the hub the first command for each session. `full` receives the session's whole stream, folded from the log first; `summary` receives only the latest `session_status` and `extensions_loaded` (`docs/events.md`) and reads no log. Only a `full` connection counts in `clients`. Any other command for that session before it is rejected `not_subscribed`. A later `subscribe` at the other level changes the connection's level: raising it to `full` folds the stream from the log as a first `full` subscribe does; lowering it to `summary` ends the connection's count in `clients`, sends every durable line written before the change, then stops the stream and sends the latest `session_status` and `extensions_loaded`. Its acknowledgement is the first line at the new level. At `full`, its `command_accepted` carries `result.last_seq`, the `seq` of the last line the fold sends before the stream goes live; `result` is absent on an empty log. A rejected change leaves the level as it was. A `subscribe` at the level the connection already holds is rejected `invalid_arguments`. Through the hub, a session that resumes is subscribed at the level the connection last held. At `full`, the client then receives `stream_reopened` (`docs/events.md`) before the new fold. Through the hub, a `full` subscribe naming a delegate whose run has finished replays that run's log instead of opening the session: `command_accepted` carries `last_seq`, then the fold follows, with no live tail after it; the kept subscription follows the delegate into its resumed run on a later `delegate_message` (`docs/delegates.md`, "Talking to a delegate"). A log that vanished is refused `session_not_found`; one that cannot be read or serialised `log_corrupt`. A `summary` subscribe, and one whose parent still runs the job, are refused as a delegate that is not running ("Lifecycle"). When the session cannot read its log to serve a connection, a line that does not parse or a failed read, it closes that connection: the client receives every line before the one that failed, then end of file. The session keeps running. Through the hub, the client receives `stream_closed` (`docs/events.md`) where a direct client receives end of file, and its next command for that session is rejected `not_subscribed` until it subscribes again. With `credential`, a subscribe that resumes an exited session starts it on that label, as `--credential` on a resume does (`docs/model-routing.md`, "Which credential a session uses"). On a running session it switches the label as the `credential` command does. A credential switch accepted while a model switch is queued applies to the queued model's provider, else the session model's provider. It applies to that subscribe only. A later subscribe, or a reconnect, carries no label unless it names one. A subscribe on a running session is accepted with one `command_accepted`, carrying only `last_seq` at `full`, even when its requested switch fails; the failure follows as an ephemeral `notice` (`docs/events.md`, "Usage and notices") carrying the switch rejection's code and message, and the session keeps its old label. When a session exits while a connection's `start` answer or `full` `subscribe` for it is pending, and the last line of its log is `fiber_exited`, the hub sends that line on the connection before any rejection. |
 | `prompt` | Starts a turn. Rejected `busy` if a turn is running. Rejected `invalid_arguments` or `mcp_prompt_failed` when its `/name` runs an MCP server's prompt Fiber cannot get (`docs/mcp.md`, "Prompts and resources"). |
 | `steer` | Sends a steering message, which joins the running turn at its next step boundary. |
 | `steer_drop` | Removes a queued steering message, so nothing is applied. Names the message by the id of the `steer` command that sent it, as `steering_queue` lists it (`docs/events.md`). |
@@ -617,8 +635,9 @@ Settled by
 **`rewind` starts a new session process.** The session being rewound closes
 with `rewound` while it still holds its lock, and the hub starts the new one,
 whose `session_started` names, in `forked_from`, the old session or the ancestor whose log the point is in. Each client
-connected to the old session is sent the new session's id and subscribes to
-it. When the new session's start is refused, the rewind is rejected with the start's code, and no client is moved to the new id. The hub starts it again when the old session's process exits, as it does for a rewind no client relays. Until a start succeeds, a command for that id is rejected `session_not_found` while the new session has no log; once it has one, the command resumes it as for any session ("Lifecycle"). For a session no process holds, the hub starts a session process for it, and
+connected to the old session is sent the new session's id and is subscribed to
+it by the hub at the level it held, with no `stream_reopened`; a client's own
+`subscribe` at that level is then rejected `invalid_arguments` like any other. When the new session's start is refused, the rewind is rejected with the start's code, and no client is moved to the new id. The hub starts it again when the old session's process exits, as it does for a rewind no client relays. Until a start succeeds, a command for that id is rejected `session_not_found` while the new session has no log; once it has one, the command resumes it as for any session ("Lifecycle"). For a session no process holds, the hub starts a session process for it, and
 that process rewinds it.
 
 **`change_workspace` moves the session as a rewind from its tip.** It is a
@@ -711,7 +730,9 @@ sessions. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect when the resume starts
 the session's process. A session still running keeps the configuration it
-started with, and they are ignored.
+started with, and they are ignored. The reviewer mode is the exception: Fiber
+restores the mode recorded when the session started, whatever the current
+configuration or resume flags say.
 
 **A session exits when it has been idle for `session.idle_exit_ms`**, 30 minutes
 by default (`docs/configuration.md`), whoever is connected. Idle means no turn
@@ -767,7 +788,12 @@ bound has passed. Commands keep their order across that resume ("What the hub
 speaks"). A command read after `close` still gets `closing`, except a `close`
 with `now`, which is accepted and upgrades the close. A line that arrives
 after the session stopped reading is re-routed after the clean exit, as the
-relayed-command table says, and a direct client reads end of file.
+relayed-command table says, and a direct client reads end of file. Once a
+session has accepted a `close` the hub relayed, with or without `now`, the hub
+resumes it after its `fiber_exited` only for a `prompt`, a `full`
+`subscribe`, `rewind` or `change_workspace` and rejects any other command for it
+`closing`; the hub keeps that mark in memory only and forgets it when the session
+resumes.
 
 What the client receives for a command the session left unanswered depends
 only on how the session ended, as the tables under "What the hub speaks" say;
@@ -1017,7 +1043,7 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   reads in their own process group; shutdown does not signal them, so they may
   finish or fail after Fiber exits. The separate group also means terminal
   Ctrl-C does not reach a running Git command.
-- A Fiber delegate is a session process, and SIGTERM starts its own shutdown.
+- A delegate is a session process, and SIGTERM starts its own shutdown.
   Its parent waits for it to exit, up to the bound, rather than sending
   SIGKILL at 800 ms, so the delegate stops its own commands and writes its
   own `fiber_exited`. Depth is capped at 2 (`docs/delegates.md`) and every
@@ -1085,7 +1111,7 @@ bound fires may outlive Fiber.
 **What a crash leaves.** A crash, a SIGKILL, or a supervisor that gives up
 before the bound leaves the session's keeper running (`docs/tools.md`, "The
 keeper"). The keeper stops each command that was still a tool call, keeps
-every job and Fiber delegate running, and writes each one's end into the
+every job and delegate running, and writes each one's end into the
 session's log. A resumed session takes the log back from the keeper and gets
 every job's real result. Fiber never signals a process by a recorded process
 group or start time, because neither can prove the process is still the one
@@ -1146,20 +1172,28 @@ Every client reaches sessions through the hub, the local terminal included.
   the hub sends `session_deleted` or `session_archived` with its
   `session_id` and `project` (`docs/events.md`, "The envelope"), so every
   subscribed client drops its row and re-asks that project's counts.
+- **Only its start scan records a refusing socket as a crash.** At start,
+  an eligible non-keeper session whose socket refuses connections is
+  recorded as crashed and its stale socket is removed. Later scans leave a
+  refusing socket in place and retry it, because a resumed session may not
+  have bound its socket yet.
 - **It starts sessions with the internal session command**, in the workspace
   the client names. Whoever starts a session generates its id and passes it
   on that command's line, so the starter knows the id before the process
   runs and nothing is read back.
 - **A client starts it** when none is running. That hub listens on its local
-  socket only, and exits once no client has been connected for
-  `hub.idle_exit_ms` (`docs/configuration.md`).
+  socket only and exits once no client has been connected for
+  `hub.idle_exit_ms` (`docs/configuration.md`). A second on-demand
+  `fiber hub serve` for the same home exits successfully while the first
+  holds the run lock; it leaves the owner's socket and sessions alone.
 - **At start it raises its open-file soft limit to the hard limit** (capped at
   `kern.maxfilesperproc` on macOS), so sessions and tool commands inherit more
   than a login service's 256.
 - **`fiber hub install` registers it as a login service** (launchd on macOS,
-  systemd on Linux) that never exits for being idle. With `--port`, it also
-  listens on that port of `127.0.0.1`, and on no other address. `fiber update`
-  restarts it through the service manager (`docs/releasing.md`).
+  systemd on Linux) that never exits for being idle. If a client-started hub
+  holds the run lock, the installed hub waits for it to exit before binding.
+  With `--port`, it also listens on that port of `127.0.0.1`, and on no other
+  address. `fiber update` restarts it through the service manager (`docs/releasing.md`).
   Each `launchctl` or `systemctl` command that install, uninstall and
   restart run is given 10 s; past that its process group is killed and the
   command fails, naming the manager program.
@@ -1167,6 +1201,11 @@ Every client reaches sessions through the hub, the local terminal included.
   `~/Library/LaunchAgents/<name>.plist` on macOS and
   `~/.config/systemd/user/<name>.service` on Linux, so each Fiber home has
   its own.
+  On Linux, install checks linger with `loginctl show-user $USER -p Linger`.
+  When linger is off, it still installs and warns that the hub and its sessions
+  stop when this user's last login session ends. Run `loginctl enable-linger`
+  to keep them running. Fiber does not enable linger because that changes a
+  system setting outside Fiber.
 - **The hub runs as the account that owns Fiber home** and is trusted as a
   session is. On its local socket, being that account is the authentication.
   Every connection to its port presents a device token, because any process
@@ -1185,7 +1224,14 @@ authenticated. The 33rd receives `hub_hello`, a `command_rejected` with code
 at most 4,096 unanswered commands; when another command would exceed that
 limit, the hub refuses it with `busy`, closes the connection (websockets use
 code 1008, `busy`), and logs `client_rate_limited`. This bounds queued work
-while allowing self-clocked commands to continue regardless of hub speed.
+while allowing self-clocked commands to continue regardless of hub speed. A
+command starts counting when the hub reads it and stops once its answer has been
+written to the client: an acknowledgement, a rejection, a relayed answer from
+the session, or `indeterminate`. An accepted `subscribe` or `feed` is the
+exception: it keeps one slot as that subscription until it is replaced, so a
+later accepted `subscribe` for the same session, or a later accepted `feed` on
+the connection, replaces it and the pair counts once. A `stream_closed` written
+for the session also releases a `subscribe` slot.
 
 Settled by
 [Remote access: what the hub speaks](https://github.com/aakshintala/fiber/issues/86).
@@ -1355,6 +1401,10 @@ session's commands are. A client offers the workspaces of recent sessions
 first when it asks where to start one, and lists directories with
 `directories`.
 
+For terminal-created sessions, the Home screen's Auto or Yolo choice is sent
+explicitly in `start.overrides` as `reviewer.enabled=true` or `false`. A `fork`
+uses the source session's recorded reviewer mode.
+
 `search_files` runs both file-panel modes (`docs/tui.md`, "Keys") on
 the hub's machine. `~/` starts at the hub's home; `../` starts at `workspace`.
 The connection's search worker lists git's tracked files on its first
@@ -1459,7 +1509,7 @@ to session artifacts.
   after the device. The code then stops working. A wrong, used or old code is
   rejected `pairing_failed`.
   A device name is 1 to 64 ASCII letters, digits, dots, hyphens or underscores,
-  does not start with a dot, and is not `local`.
+  does not start with a dot, and is not `local` in any capitalization.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
   A listener allows 60 failed `pair` attempts in any sliding 60-second window.
@@ -1515,7 +1565,28 @@ to session artifacts.
 - **The first device is paired on the hub's machine.** Where the hub is
   deployed, `fiber hub pair` mints the first code: by hand, or from a deploy
   script or a cloud console. The same local door is the way back in after a
-  stolen token revokes a person's devices.
+  stolen token revokes a person's devices. On Linux, systemd linger must be on
+  or the hub and its sessions stop when the user's last login session ends.
+  Run `loginctl enable-linger` on the hub's machine; Fiber does not enable it.
+
+After reconnecting, a client must subscribe again to each session. A `full`
+subscription replays the session's durable log before live events. Ephemeral
+text deltas are not stored, so a client that reconnects mid-response misses
+earlier deltas and receives the completed reply when `text_completed` lines
+are written.
+
+A client that stops reading blocks its own output relay. The hub disconnects
+it when backpressure fills instead of queueing output without bound. The
+4,096-command limit is separate: it counts requests still waiting for answers
+and the slots that accepted `subscribe` and `feed` commands keep, not replies
+a client has not read. A slow reader fills the bounded output queue and is
+disconnected, not refused as `busy`.
+
+Unauthenticated clients count toward the port's 32-connection limit. The
+33rd receives `hub_hello`, a `command_rejected` with code `busy`, then
+websocket close code 1008 (`busy`). The first unauthenticated WebSocket text
+message is limited to 65,536 payload bytes across fragments; a larger message
+closes the connection with code 1009.
 
 ### Several hubs
 
@@ -1646,7 +1717,7 @@ delegate's `isolation: worktree` (`docs/delegates.md`), by the terminal's
 All three use the same rules (`docs/delegates.md`, "Worktrees"): a new branch
 from the workspace's HEAD in a worktree under
 `~/.fiber/projects/<key>/worktrees/<id>`, removed at the end when it holds
-nothing uncommitted and no commits beyond its base, kept otherwise. A session that ends `rewound` keeps its worktree whatever it holds: the session that continues it runs there, records the same `worktree`, and never removes it either; `fiber sessions prune` removes it later. A session that ends `moved` keeps its worktree whatever it holds too: the session that continues it runs in the new workspace, and `fiber sessions prune` removes the old worktree later. The session a `start` `continues` names keeps its worktree the same way: the new session runs in that worktree, records the same `worktree`, and never removes it either. A resume whose worktree was removed makes it again at the same path and branch from the repository's current HEAD, before `fiber_started`, and ends it by the same rules. When the repository is gone, the resume is rejected the same way. A worktree's lock file, `~/.fiber/projects/<key>/worktrees/<id>.lock`, is held shared by every process that runs in a worktree it did not just create and by a delegate's parent from before it makes the worktree until the child's `session_started` proves it holds its own share. If startup fails before that event, the parent keeps its share through child exit. The file is held exclusively while a resume checks for the worktree and makes it again, and taken exclusively without waiting by an end-of-run removal, which keeps the worktree when another process holds it; the file stays whenever its worktree stays, and goes only when a whole removal succeeds, so a dirty, never-shared worktree keeps one too, and `fiber sessions prune` leaves lock files alone. Prune takes the same exclusive non-waiting hold before inspection and removal, skipping a worktree whose lock is held, even with `--force`. Outside a
+nothing uncommitted and no commits beyond its base, kept otherwise. A session that ends `rewound` keeps its worktree whatever it holds: the session that continues it runs there, records the same `worktree`, and never removes it either; `fiber sessions prune` removes it later. A session that ends `moved` keeps its worktree whatever it holds too: the session that continues it runs in the new workspace, and `fiber sessions prune` removes the old worktree later. The session a `start` `continues` names keeps its worktree the same way: the new session runs in that worktree, records the same `worktree`, and never removes it either. A resume whose worktree was removed makes it again at the same path and branch before `fiber_started`: on the branch at its tip when the branch survives, or as a new branch from the repository's current HEAD when it is gone too. It ends the worktree by the same rules. When the repository is gone, the resume is rejected the same way. A worktree's lock file, `~/.fiber/projects/<key>/worktrees/<id>.lock`, is held shared by every process that runs in a worktree it did not just create and by a delegate's parent from before it makes the worktree until the child's `session_started` proves it holds its own share. If startup fails before that event, the parent keeps its share through child exit. The file is held exclusively while a resume checks for the worktree and makes it again, and taken exclusively without waiting by an end-of-run removal, which keeps the worktree when another process holds it; the file stays whenever its worktree stays, and goes only when a whole removal succeeds, so a dirty, never-shared worktree keeps one too, and `fiber sessions prune` leaves lock files alone. Prune takes the same exclusive non-waiting hold before inspection and removal, skipping a worktree whose lock is held, even with `--force`. Outside a
 git repository a delegate's `isolation: worktree` fails with
 `invalid_arguments`, and `fiber ask --worktree` is a usage error. The session
 records the worktree on `session_started` (`docs/events.md`). The `worktree`
@@ -1729,6 +1800,10 @@ session:
 - **A running session is refused** with `session_held`, as is any session
   whose lock another process holds; the refusal lists every held session in
   `held` (`docs/errors.md`).
+  A session whose log ends in `fiber_exited` is the exception while its process
+  is still shutting down: the real delete tries its lock again every 100 ms,
+  for up to the 5-second shutdown bound for the whole set, and refuses
+  `session_held` only once the bound has passed. A dry run never waits.
 - The terminal's `/delete` asks before stopping. After confirmation, it sends
   each live session in the confirmed set `close` with `now` (`Shutdown`). It
   then waits for fresh `session_left` `exited` evidence only for held sessions

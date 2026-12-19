@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/app/session_views_tests.rs
-assertion_line: 1709
 expression: shown
 ---
   Running delegates  /delegates
@@ -19,9 +18,9 @@ expression: shown
 ⋮
  ↑↓/PgUp/PgDn move · Enter/Space open · Esc close
  ● task j_1
-   fiber · test/model
+   test/model
  ● task j_2
-   fiber · test/model
+   test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

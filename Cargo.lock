@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "main"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -3448,6 +3448,7 @@ dependencies = [
  "contract",
  "encoding_rs",
  "fakes-contract",
+ "flate2",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",

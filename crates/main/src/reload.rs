@@ -605,6 +605,9 @@ impl State {
                 }
             }
         }
+        // Grouped, as at session start: a model whose host setting has no value
+        // raises no notice (the picker counts it); a value that is not a host
+        // still does.
         let composition = match extensions::models_dev::compose(
             providers,
             extensions::models_dev::ComposeInputs {
@@ -613,7 +616,7 @@ impl State {
                 max_age: Some(config::refresh_after(config)),
                 now: clock.wall(),
                 lookup: &lookup,
-                fill: extensions::models_dev::PlaceholderFill::Individual,
+                fill: extensions::models_dev::PlaceholderFill::Grouped,
             },
             refreshed,
             |_, _| Vec::new(),

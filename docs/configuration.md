@@ -118,20 +118,21 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `model_lists.models_dev` | `true` | no | Whether Fiber fetches models.dev's catalog to fill in model details, under the same age rule as `model_lists.refresh_after`; `false` keeps the details Fiber shipped with (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them"). |
 | `scoped_models` | none | yes | A list of model references the model picker shows; none means every installed model (`docs/tui.md`, "Swapped views"). |
 | `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
-| `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it (`docs/invocation.md`, "The hub"). |
+| `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it, `fiber config set hub.port null` removes it, and `fiber hub uninstall` clears it (`docs/invocation.md`, "The hub"). |
 | `hub.allowed_origins` | `[]` | no | The web page origins, such as `"https://fiber.example.ts.net"`, whose websockets the hub accepts (`docs/invocation.md`, "Remote clients"). |
 | `hub.idle_exit_ms` | 1800000 (30 minutes) | no | How long a hub a client started stays running with no client connected, the same default as `session.idle_exit_ms`; an installed hub never exits for being idle (`docs/invocation.md`, "The hub"). |
-| `hub.default` | none | no | On a client, the name of the hub in `hubs` it uses without `--hub`; unset, it uses the local hub. |
+| `hub.default` | none | no | On a client, the name of the hub in `hubs` it uses without `--hub`; Fiber refuses a name that is not in the global `hubs` map. Unset, it uses the local hub. |
 | `hubs."<name>".address` | none | no | On a client, a hub's address: `ws://`, `wss://`, or `unix:` and a socket path (`docs/invocation.md`, "Several hubs"). The device token is in `credentials/hubs/<name>`, never here. |
 | `session.idle_exit_ms` | 1800000 (30 minutes) | no | How long a session stays running with no turn, no jobs and no cache warming, whoever is connected (`docs/invocation.md`, "Lifecycle"). |
 | `session.keep_exited` | 10 | no | How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all (`docs/invocation.md`, "Archiving"). |
+| `reviewer.enabled` | `true` | no | Whether the reviewer judges calls that reach step 7. When false, those calls are allowed without a model request after the earlier permission checks (`docs/permissions.md`, "The order a call is judged in"). The person can set it in global configuration or with `-c reviewer.enabled=false`; repositories cannot set it. |
 | `reviewer.model` | none | no | The reviewer's model: when set it wins, else the provider's saved pick, else the package default (`docs/permissions.md`, "The reviewer"). |
 | `reviewer.context` | none | no | The person's notes about their environment, in prose, which the reviewer reads after its fixed instructions; the global and per-project values are both read, the project's winning where they conflict (`docs/permissions.md`, "What the person tells it"). Only Fiber home's global and per-project files set it; `-c` is ignored with a `notice`. |
 | `reviewer.block_limits.consecutive` | 3 | no | Consecutive blocks before a person is asked. |
-| `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked. |
+| `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked; 0 is no limit, and only `reviewer.block_limits.consecutive` then sends a block to a person (`docs/permissions.md`, "What happens on a block"). |
 | `compaction.enabled` | true | yes | Whether automatic compaction runs (`docs/compaction.md`). |
 | `compaction.tokens` | 400000 | yes | The token trigger. |
-| `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window. |
+| `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window; it must be a number in (0, 1]. |
 | `compaction.nudge` | true | yes | Whether the nudge is given. |
 | `cache.lifetime` | `"1h"` | yes | The prompt-cache lifetime, `"5m"` or `"1h"` (`docs/prompt-cache.md`). |
 | `cache.warm_idle` | false | yes | Whether an idle session keeps its prompt cache warm (`docs/prompt-cache.md`, "Warming while idle"). |
@@ -179,6 +180,8 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `tui.inline_images` | true | no | Whether images show inline where the terminal speaks kitty's graphics protocol (`docs/tui.md`, "Images"). |
 | `tui.logo_glyph` | `"⌇"` | no | The glyph before the name in the logo, `"⌇"` or `"≈"`, for a font without ⌇ (`docs/tui.md`, "The logo"). |
 | `tui.slots."<slot>"` | none | no | The extension that fills a slot two extensions replace, such as `tui.slots."ledger_row:shell"`; the same for a key two extensions bind, as `tui.slots."key:ctrl+k"`, where the suffix canonicalizes as a key name and an unmatched setting wins nothing (`docs/tui.md`, "When two extensions want one slot"). |
+
+`fiber config get hubs` prints the global hub map, or `{}` when no hub is configured.
 
 Hook order and hook timeouts are person-only so that the person keeps the
 final say over the hooks they run. Order is precedence, not a security
@@ -263,11 +266,15 @@ holds"). The layers merge exactly as Fiber's own keys do.
   repository declares there, hook or watcher, may set `required`, default
   false, read only from the repository's file: a required entry nobody
   approved fails a run that has nobody to ask, with `hook_unapproved`.
-- `fiber extension remove` deletes the extension's file in the global and every
-  per-project layer, asking first in a terminal, as it does for its data
-  directories.
+- `fiber extension remove` deletes the extension's settings file in the global
+  and every per-project layer, and deletes `extensions."<name>".enabled` from
+  each layer's `config.json`. It also removes the extension's data directories.
+  In a terminal it asks first; without a terminal it refuses unless `--yes`
+  is given.
 
-A separate file means an extension never rewrites the person's `config.json`.
+A separate file means an extension's settings writes do not rewrite the
+person's `config.json`; `fiber extension remove` updates that file only to
+clear the extension's `enabled` key.
 
 The first-party `bedrock` extension has one setting, `region`: the AWS region
 its models' base URL names, read from `AWS_REGION` when it is unset
@@ -348,8 +355,8 @@ that provider reads, so `fiber login opencode-go` and
 
 At a terminal, `fiber login <provider>` asks which model reviews that
 provider's calls once the credential is stored, listing the provider's
-models with the saved pick preselected, else the package default; Enter
-keeps it. The answer is written to `providers."<name>".reviewer_model`
+recommended models, then `Other… (type to filter)`, with the saved pick
+preselected, else the package default; Enter keeps it. The answer is written to `providers."<name>".reviewer_model`
 in the global file, one pick per provider, so logging in to a second
 provider never overwrites the first. Without a terminal nothing is asked
 and nothing is written. A blank answer keeps a preselected pick and asks
@@ -409,8 +416,9 @@ A problem in a file is reported by file and key:
   for a newer Fiber must not break an older one. A command that runs no
   session, such as `fiber config`, `fiber login` or `fiber models`, prints
   each notice as one line on stderr.
-- Invalid JSON, or a value of the wrong type, is a startup error. A headless
-  run fails with `config_invalid`. The one exception is
+- Invalid JSON, a value of the wrong type, or a value outside a stated range
+  is a startup error. A headless run fails with `config_invalid`. The one
+  exception is
   `providers.databricks.request_tags`: a merged value that is not an object of
   string values is ignored with one `config_invalid` notice that names the key,
   and the default header is sent.
@@ -468,9 +476,10 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. `fiber config set` never touches the network, for any key; it checks
-the value's type. `fiber config set --repo` refuses a key a repository may not
-set ("What a repository may set"), before it writes anything.
+came from. The `fiber config set` command never touches the network. It checks
+the value's type and any stated range for its key. `fiber config set --repo`
+refuses a key a repository may not set ("What a repository may set"), before
+it writes anything.
 
 `fiber config set model <ref>` also checks the reference against the cached
 model list, by the rules in `docs/model-routing.md`, "Naming a model". A
@@ -642,6 +651,13 @@ declares") lists:
   entry, is ignored whole with one `config_invalid` notice naming the key
   ("When Fiber reads configuration"), and the default header is sent. Model
   discovery requests always send the default header.
+- `recommended` is an optional list of 2 to 4 model ids from `models`: the
+  setup model question, the login reviewer question and the model picker
+  list these first, then one `Other… (type to filter)` row that opens the
+  rest (`docs/model-routing.md`, "Recommended models"). Absent or empty, they
+  list every model flat. `cargo xtask models-dev` writes it into a first-party
+  provider's file from the package's table and fails on an id it does not
+  generate.
 - `login` is `browser` for a provider whose `fiber login` runs its
   `credential()` login instead of reading a key. Absent means a key.
 - `credential_label` is for a provider whose `credential()` reads nothing
@@ -684,6 +700,7 @@ declares") lists:
   | `vertex_raw_predict` | boolean | `anthropic-messages` | the model is Claude on Google Vertex: the request goes to `<base_url>/models/<id>:streamRawPredict` with `anthropic_version` in the body and no `model`, and an error body that is a list of one object is read as that object (`docs/model-routing.md`, "Google Vertex wire facts") |
   | `cache_point` | boolean | `bedrock-converse` | the model takes `cachePoint` blocks: requests carry them where Anthropic's cache markers go, each after a text block (`docs/prompt-cache.md`, "Cache markers and keys"); absent, no marker is sent |
   | `reasoning_field` | string | `bedrock-converse` | the `additionalModelRequestFields` field that carries the thinking level, `reasoning_effort` or `reasoningConfig` (`docs/model-routing.md`, "Thinking"); absent or any other value, no level is sent |
+| `tool_choice` | string | `anthropic-messages`, `openai-completions`, `openai-responses`, `google-generative-ai`, `bedrock-converse` | what the route takes as `tool_choice`, which the provider reports to a caller that asks for a tool call's answer: `ignored` (the route ignores a declared tool), `auto` (`auto` only), `none` (`auto` or `none`) or `forced` (also a choice that names the tool). Absent or any other value, `auto`. On `bedrock-converse` `none` is read as `auto`, which has no `none`; on `anthropic-messages` `forced` is read as `none` when the request sets a thinking level other than `off`, which refuses a forced choice (`docs/model-routing.md`, "Anthropic messages wire facts"). Declare `forced` only for a model with a probe that shows the forced choice returns a call (`research/reviewer-verdict-tool`) |
 
   `openai-completions` sends `stream_options.include_usage: true`, because
   OpenAI sends no usage without it (`docs/model-routing.md`,
@@ -770,7 +787,14 @@ existing file stands and the item goes to left-behind with the occupied
 target as its reason. Identical bytes are skipped without error for servers
 and instructions.
 
-A skill Fiber already reads from another source, such as a Claude Code skill whose directory is a link into `~/.agents/skills/` or one whose name is already in `~/.agents/skills/`, is not copied: it goes to left-behind with "already read from <path>", whatever other reason would also leave it behind. Here "already read" means that discovery would load it.
+A skill Fiber already reads from another source, such as a Claude Code skill
+whose directory is a link into `~/.agents/skills/` or one whose name is
+already in `~/.agents/skills/`, is not copied: it goes to left-behind with
+"already read from <path>", whatever other reason would also leave it behind.
+Here "already read" means that discovery would load it.
+
+A skill whose header does not parse goes to left-behind with the reason
+"has an invalid skill header" (`docs/system-prompt.md`, "Skills").
 
 One receipt file per source sits at the top of Fiber home,
 `import-claude-code.json` and `import-codex.json`, each holding its source,

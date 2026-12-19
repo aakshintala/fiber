@@ -360,6 +360,56 @@ fn c_subscribes_where_needed_and_closes_each_now() {
 }
 
 #[test]
+fn close_all_holds_the_question_until_each_close_is_answered() {
+    use crate::home::{QuitChoice, Spot};
+    use crate::mouse::TargetId;
+    let drawn = |app: &App| {
+        let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        crate::view::render(app, area, &mut buf, None);
+        crate::view::text(&buf)
+    };
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    assert_eq!(ctrl_c(&mut app), Effect::None);
+    assert!(
+        !drawn(&app).contains("closing…"),
+        "nothing closes before `c`: {}",
+        drawn(&app)
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let Effect::ExitTracked(sents) = app.on_key(Key::Char('c'), clock.now()) else {
+        panic!("`c` closes all");
+    };
+    let closes: Vec<String> = commands(sents.into_iter().map(|sent| sent.line).collect())
+        .into_iter()
+        .filter(|line| line["command"] == "close")
+        .map(|line| line["id"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    // `docs/tui.md`, "Quit": Close all sends one `close` to each working session.
+    assert_eq!(closes.len(), 2);
+    assert!(drawn(&app).contains("closing…"), "{}", drawn(&app));
+    // While closing, a key or a click does nothing and the question stays.
+    for key in [Key::Esc, Key::Enter, Key::Char('c')] {
+        assert_eq!(app.on_key(key, clock.now()), Effect::None);
+    }
+    for choice in [QuitChoice::Stay, QuitChoice::Leave, QuitChoice::CloseAll] {
+        assert_eq!(
+            app.on_click(TargetId::Home(Spot::Quit(choice))),
+            Effect::None
+        );
+    }
+    assert!(app.quit_question().is_some());
+    // One answer leaves the other waiting; the second settles them all.
+    app.on_line(accepted(&closes[0], json!({})));
+    assert!(drawn(&app).contains("closing…"), "{}", drawn(&app));
+    app.on_line(accepted(&closes[1], json!({})));
+    assert!(!drawn(&app).contains("closing…"), "{}", drawn(&app));
+}
+
+#[test]
 fn esc_stays_and_shows_no_hint() {
     let mut app = home_with(80, 24, launch());
     linked(&mut app);
@@ -382,10 +432,14 @@ fn other_keys_and_ctrl_c_do_nothing_while_it_is_open() {
     assert_eq!(ctrl_c(&mut app), Effect::None);
     assert_eq!(app.quit_question(), Some((1, 0)));
     let clock = fakes::clock::FakeClock::new();
+    let at = clock.now();
     let shown = foot(&app);
-    assert_eq!(app.on_key(Key::Char('x'), clock.now()), Effect::None);
-    assert_eq!(app.on_key(Key::CtrlC, clock.now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), at), Effect::None);
     assert_eq!(foot(&app), shown);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert!(app.hint());
+    assert_eq!(foot(&app), "Press Ctrl+C again to quit");
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
     assert!(app.input().expand().is_empty());
 }
 
@@ -1695,4 +1749,78 @@ fn unreadable_exited_row() -> App {
         .expect("unreadable exited row");
     app.focus = Some(crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)));
     app
+}
+
+/// Opens the stop question for the live row of `session`.
+fn stop_question_for(app: &mut App, session: &str) {
+    let key = app
+        .home
+        .sessions
+        .live()
+        .iter()
+        .find(|row| row.id.0 == session)
+        .map(|row| row.key)
+        .unwrap_or_else(|| panic!("{session} is live"));
+    assert_eq!(app.ask_stop(key), Effect::None);
+    assert!(app.stop_question().is_some(), "the stop question is open");
+}
+
+#[test]
+fn session_left_exited_closes_the_stop_question_for_the_attached_session() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert_eq!(
+        app.stop_question(),
+        None,
+        "the stopped view shows uncovered"
+    );
+    assert!(!app.quit_open());
+}
+
+#[test]
+fn session_left_exited_keeps_the_stop_question_for_a_session_not_attached() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert!(
+        app.stop_question().is_some(),
+        "Enter closes it, sending nothing"
+    );
+}
+
+#[test]
+fn session_left_for_another_session_keeps_the_stop_question() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    stop_question_for(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
+    assert!(
+        app.stop_question().is_some(),
+        "another session's exit keeps it"
+    );
+}
+
+#[test]
+fn session_left_keeps_an_open_close_all_question() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    working(&mut app, "s_aaaaaaaaaaaaaaaa");
+    working(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.attach(SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    assert_eq!(slash(&mut app, "/close all"), Effect::None);
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert_eq!(
+        app.close_all_question(),
+        Some((2, 2, 0, 0)),
+        "the close-all question never live-updates"
+    );
 }

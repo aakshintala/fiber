@@ -512,6 +512,49 @@ fn colon_ids_prefix_verbatim() {
 }
 
 #[test]
+fn default_reviewer_equal_to_session_is_none() {
+    let pair = pair("fiber-reviewer-self-default");
+    let providers = pair_providers(&pair);
+    let provider_config = pair_config(&pair, &["providers.alpha.reviewer_model=a-session"]);
+    let provider_session = providers.resolve("alpha/a-session").unwrap();
+    assert!(
+        super::model(&providers, &provider_config, &provider_session)
+            .unwrap()
+            .is_none(),
+        "a provider default equal to the session is not a reviewer"
+    );
+
+    let package_config = pair_config(&pair, &[]);
+    let package_session = providers.resolve("alpha/a-pkg").unwrap();
+    assert!(
+        super::model(&providers, &package_config, &package_session)
+            .unwrap()
+            .is_none(),
+        "a package default equal to the session is not a reviewer"
+    );
+}
+
+#[test]
+fn explicit_reviewer_equal_to_session_stands() {
+    let pair = pair("fiber-reviewer-self-explicit");
+    let providers = pair_providers(&pair);
+    let session = providers.resolve("alpha/a-session").unwrap();
+    let explicit = pair_config(&pair, &["reviewer.model=alpha/a-session"]);
+    let reviewer = super::model(&providers, &explicit, &session)
+        .unwrap()
+        .expect("an explicit self-reviewer stands");
+    assert_eq!(reviewer.reference(), "alpha/a-session");
+
+    let default = pair_config(&pair, &["providers.alpha.reviewer_model=a-session"]);
+    assert!(
+        super::model(&providers, &default, &session)
+            .unwrap()
+            .is_none(),
+        "the same reference is not a reviewer when it comes from a default"
+    );
+}
+
+#[test]
 fn an_invalid_saved_model_fails_instead_of_falling_back() {
     let pair = pair("fiber-reviewer-invalid");
     let config = pair_config(&pair, &["providers.alpha.reviewer_model=nope"]);
@@ -540,7 +583,10 @@ fn an_invalid_saved_model_fails_instead_of_falling_back() {
         None,
     ));
     assert_eq!(failure.code, expected.code());
-    assert_eq!(failure.message, expected.to_string());
+    assert_eq!(
+        failure.message,
+        format!("The reviewer model alpha/nope could not be used: {expected}")
+    );
 }
 
 #[test]
@@ -619,7 +665,7 @@ fn a_missing_or_zero_context_window_is_no_model_with_the_extensions_text() {
         assert_eq!(failure.code, contract::ErrorCode::NoModel);
         assert_eq!(
             failure.message,
-            "The model `p/m` declares no `context_window`."
+            "The reviewer model p/m could not be used: The model `p/m` declares no `context_window`."
         );
         assert_eq!(failure.retry_after_ms, None);
         assert_eq!(failure.provider, None);
@@ -692,4 +738,23 @@ fn a_native_debug_reviewer_keeps_its_factory_and_none_or_info_keeps_none() {
     );
     assert!(!factory(true, false), "no diagnostics, no factory");
     assert!(!factory(false, true), "info keeps no factory");
+}
+
+/// A named reviewer that does not resolve says which reference and why, in
+/// the registry's own words; the code stays `no_model`.
+#[test]
+fn a_named_reviewer_that_does_not_resolve_names_the_reference_and_the_error() {
+    let pair = pair("fiber-reviewer-named-unknown");
+    let config = pair_config(&pair, &["reviewer.model=alpha/missing"]);
+    let providers = pair_providers(&pair);
+    let session = providers.resolve("alpha/a-session").unwrap();
+    let failure = match super::model(&providers, &config, &session) {
+        Ok(_) => panic!("the reviewer resolved"),
+        Err(failure) => failure,
+    };
+    assert_eq!(failure.code, contract::ErrorCode::NoModel);
+    assert_eq!(
+        failure.message,
+        "The reviewer model alpha/missing could not be used: The provider `alpha` has no model `missing`. Run `fiber models` and name one it lists."
+    );
 }

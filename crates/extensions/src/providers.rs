@@ -61,6 +61,13 @@ struct LeftOut {
     missing: Option<Unconfigured>,
 }
 
+/// The per-call inputs that vary between ordinary admission and login
+/// discovery.
+struct LuaAdmission<'a> {
+    home: Option<&'a Path>,
+    http_status: Option<&'a mut Option<u16>>,
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -942,7 +949,7 @@ impl Providers {
     ) -> Vec<Notice> {
         combine_model_invalid(
             provider,
-            self.admit_detailed(provider, extension, models, catalog),
+            self.admit_detailed(provider, extension, models, catalog, None),
         )
     }
 
@@ -952,6 +959,7 @@ impl Providers {
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
+        metadata: Option<&crate::models_dev::ProviderMetadata>,
     ) -> Vec<ProviderDiscoveryNotice> {
         if let Some((home, extension_dir, enabled)) = catalog {
             *models = crate::models_dev::merge_admission(
@@ -961,6 +969,18 @@ impl Providers {
                 std::mem::take(models),
                 enabled,
             );
+        } else if let Some(metadata) = metadata {
+            // Login's temporary registry has no home for catalog admission.
+            // Its callbacks omit fields such as `context_window`, so restore
+            // package metadata before validating the returned models.
+            *models = crate::models_dev::merge_admission_prepared(
+                std::mem::take(models),
+                Some(metadata),
+                None,
+            );
+        } else {
+            // Cached rows have no package overlay; filter them without changing their fields.
+            *models = crate::models_dev::retain_by_name(std::mem::take(models));
         }
         let mut notices: Vec<_> = leave_out_omitted(provider, extension, models)
             .into_iter()
@@ -1042,7 +1062,10 @@ impl Providers {
                         config,
                         run,
                         env,
-                        Some(extensions.home()),
+                        LuaAdmission {
+                            home: Some(extensions.home()),
+                            http_status: None,
+                        },
                     )
                     .into_iter()
                     .map(|discovery| discovery.notice),
@@ -1165,7 +1188,44 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<ProviderDiscoveryNotice> {
-        self.add_lua_inner(extension, provider, config, run, env, None)
+        self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            LuaAdmission {
+                home: None,
+                http_status: None,
+            },
+        )
+    }
+
+    /// Adds a provider for key-login discovery, retaining the status of a
+    /// failed `models()` callback's last `host.http` response. Other callers
+    /// keep the existing [`Providers::add_lua_detailed`] result.
+    #[doc(hidden)]
+    pub fn add_lua_for_login(
+        &mut self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> (Vec<ProviderDiscoveryNotice>, Option<u16>) {
+        let mut status = None;
+        let notices = self.add_lua_inner(
+            extension,
+            provider,
+            config,
+            run,
+            env,
+            LuaAdmission {
+                home: None,
+                http_status: Some(&mut status),
+            },
+        );
+        (notices, status)
     }
 
     fn add_lua_inner(
@@ -1175,7 +1235,7 @@ impl Providers {
         config: &Config,
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
-        home: Option<&Path>,
+        admission: LuaAdmission<'_>,
     ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
         if provider_disabled(config, extension, &name) || self.clashed.contains(&name) {
@@ -1249,7 +1309,13 @@ impl Providers {
                 }
             }
         };
-        let mut models = match provider.models(&arg) {
+        let mut models = match if let Some(status) = admission.http_status {
+            let (models, captured_status) = provider.models_with_http_status(&arg);
+            *status = captured_status;
+            models
+        } else {
+            provider.models(&arg)
+        } {
             Ok(models) => models,
             Err(e) => {
                 // The programmatic record mirrors the notice below: the
@@ -1271,11 +1337,17 @@ impl Providers {
                 })];
             }
         };
-        let catalog = home.and_then(|home| {
+        let catalog = admission.home.and_then(|home| {
             self.extension_source_dir(extension)
                 .map(|dir| (home, dir, config::models_dev_enabled(config)))
         });
-        let admitted = self.admit_detailed(&name, extension, &mut models, catalog);
+        let metadata = if admission.home.is_none() {
+            crate::models_dev::provider_metadata(provider.dir(), &name)
+        } else {
+            None
+        };
+        let admitted =
+            self.admit_detailed(&name, extension, &mut models, catalog, metadata.as_ref());
         let combined = combine_model_invalid(&name, admitted.clone());
         let has_invalid = combined
             .iter()
@@ -1332,6 +1404,7 @@ impl Providers {
                 self.by_name.insert(
                     name.clone(),
                     ProviderData {
+                        recommended: Vec::new(),
                         name,
                         models,
                         credential_from: config::CredentialFrom::Stored {
@@ -1595,6 +1668,7 @@ impl Providers {
     /// the provider, as [`LuaProvider::has_credential`] reads it.
     pub fn data(&self, name: &str) -> ProviderData {
         self.by_name.get(name).cloned().unwrap_or(ProviderData {
+            recommended: Vec::new(),
             name: name.to_owned(),
             models: Vec::new(),
             credential_from: config::CredentialFrom::Stored {
@@ -1853,7 +1927,7 @@ impl Providers {
             .and_then(|(value, _)| value.as_str());
         let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
         let typed = per_run.or(resumed).or(fallback).ok_or(Error::NoModel)?;
-        self.resolve(typed)
+        self.resolve_named(&self.naming(), config, typed)
     }
 
     /// A model as a person types it: the exact `provider/model`, then the

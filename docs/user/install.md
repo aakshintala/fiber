@@ -1,7 +1,5 @@
 # Installing Fiber
 
-> **Draft.** The install and update flow is still being built ([#412](https://github.com/aakshintala/fiber/issues/412), [#408](https://github.com/aakshintala/fiber/issues/408), and the nightly ticket). This page describes what is true now; anything here can change before the friends release.
-
 Install with the script from the newest release:
 
 ```sh
@@ -21,18 +19,25 @@ The installer forwards everything after the second `--` unchanged.
 Pick a version by putting `FIBER_VERSION` in front of `sh`:
 
 ```sh
-curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | FIBER_VERSION=0.3.0 sh
+curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | FIBER_VERSION=1.0.0 sh
 ```
 
 Rolling back is installing an older version the same way. There is no Homebrew formula and no `cargo install`. `fiber setup` is re-runnable at any time: run it again to change any answer, and already-finished steps stay finished.
+
+`fiber setup` asks for your default model from the providers you are signed in to. It lists each provider's recommended models, then `Other… (type to filter)`. Answer with a number or a model name; answering `Other…` lists every model, and typing part of a name lists the models that match. A provider you are not signed in to adds nothing to the list. The login prompt that asks which model reviews a provider's calls works the same way (see [Logging in](../model-routing.md#logging-in)).
 
 The script follows a channel setting, stable by default: `--channel nightly`
 or `FIBER_CHANNEL=nightly` installs the newest nightly pre-release instead.
 An explicit `FIBER_VERSION` wins over the channel. What each channel reads
 is [Installing](../releasing.md).
 
+The nightly channel reads GitHub's release list, which allows 60 requests an hour
+for each address. If you set `GITHUB_TOKEN`, `install.sh` sends it as a Bearer
+token with that one request to raise the limit. No other request carries it,
+and the token is not placed on any command line.
+
 ## Updating
 
 `fiber update` updates the binary and every installed extension together, and nothing else: never configuration, credentials, sessions, rules, approvals, pinned copies or extension data. How it stages every download before the first rename, and what it does when the hub is running, is [Updating](../releasing.md).
 
-If the running version is already the newest, only the extensions are updated. `fiber update` never installs an older version. Nothing checks for a new version on its own.
+`fiber upgrade` runs the same command. If the running version is already the newest, `fiber update` still updates the extensions, installs `docs/` when Fiber home lacks it, and installs or replaces `fiber-keeper` when the release archive carries one ([Updating](../releasing.md)). It never installs an older version. Nothing checks for a new version on its own.

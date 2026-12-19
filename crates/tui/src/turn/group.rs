@@ -289,6 +289,7 @@ impl Group {
             | Target::Image(_)
             | Target::Note(_)
             | Target::Orphans(_)
+            | Target::Summary(_)
             | Target::CallView(_)
             | Target::Shell(_)
             | Target::Copy { .. } => None,

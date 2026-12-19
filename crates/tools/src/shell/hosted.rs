@@ -210,15 +210,19 @@ pub(super) fn execute(
     // Every check that can refuse the call has run: the person's command
     // starts only if its start is recorded (`Emit::starting`).
     if !emit.starting() {
-        drop(guard);
+        command::release_protection(guard);
         return Ok(Ran::Declined);
     }
     // Bounded like every handover queue: a drive that falls behind makes
     // the keeper wait instead of buffering the call in the session.
     let (sender, events) = std::sync::mpsc::sync_channel(contract::keeper::HOST_EVENT_QUEUE); // ruling: #4054
-    let started = host
-        .start(spec, sender)
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    let started = match host.start(spec, sender) {
+        Ok(started) => started,
+        Err(error) => {
+            command::release_protection(guard);
+            return Err(io::Error::other(error.to_string()));
+        }
+    };
     // The keeper enforces the timeout the spec carried, so the drive keeps
     // `timeout_at` as `None`; the receipt still names when it fires, from
     // the wall handed over here.

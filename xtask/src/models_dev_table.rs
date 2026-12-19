@@ -86,7 +86,6 @@ const LOW_MEDIUM_HIGH_MAX: &[&str] = &["low", "medium", "high", "max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX: &[&str] =
     &["off", "minimal", "low", "medium", "high", "max"];
 const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
-const HIGH_ONLY: &[&str] = &["high"];
 const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
@@ -101,7 +100,7 @@ const THINKING_BUDGET_DEFERRED: &str =
 const ANTHROPIC: Package = Package {
     path: "providers/anthropic/providers/anthropic.json",
     source: "anthropic",
-    provider: r#"{"credential":{"env":"ANTHROPIC_API_KEY"},"name":"anthropic","reviewer_model":"claude-sonnet-5-5"}"#,
+    provider: r#"{"credential":{"env":"ANTHROPIC_API_KEY"},"name":"anthropic","recommended":["claude-fable-5-2","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"],"reviewer_model":"claude-sonnet-5-5"}"#,
     protocol: ProtocolRule::Fixed("anthropic-messages"),
     base_url: "https://api.anthropic.com/v1",
     drop_deprecated: true,
@@ -132,6 +131,7 @@ const ANTHROPIC: Package = Package {
     thinking: &[
         ("claude-fable-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-fable-5-1", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-fable-5-2", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-4-6", OFF_LOW_MEDIUM_HIGH_MAX, None),
         ("claude-opus-4-7", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-4-8", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
@@ -164,7 +164,7 @@ const GOOGLE_SEARCH: &str = r#"{"web_search":"google_search"}"#;
 const GEMINI: Package = Package {
     path: "providers/gemini/providers/gemini.json",
     source: "google",
-    provider: r#"{"credential":{"env":"GEMINI_API_KEY"},"name":"gemini","reviewer_model":"gemini-3.8-flash"}"#,
+    provider: r#"{"credential":{"env":"GEMINI_API_KEY"},"name":"gemini","recommended":["gemini-3.8-flash","gemini-3.1-pro-preview","gemini-3.5-flash-lite"],"reviewer_model":"gemini-3.8-flash"}"#,
     protocol: ProtocolRule::Fixed("google-generative-ai"),
     base_url: "https://generativelanguage.googleapis.com/v1beta",
     drop_deprecated: true,
@@ -204,6 +204,12 @@ const GEMINI: Package = Package {
         ("gemini-3.6-flash", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemini-3.7-flash", LOW_MEDIUM_HIGH, None),
         ("gemini-3.8-flash", LOW_MEDIUM_HIGH, None),
+        // https://ai.google.dev/gemini-api/docs/thinking (Gemini API
+        // thinking-level table, fetched 2026-12-15): `low`, `medium`
+        // and `high` for carbon, which defaults to `medium`;
+        // `low` through `xhigh` for hydrogen, which defaults to `high`.
+        ("gemini-4-carbon", LOW_MEDIUM_HIGH, Some("medium")),
+        ("gemini-4-hydrogen", LOW_MEDIUM_HIGH_XHIGH, Some("high")),
         ("gemini-flash-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemini-flash-lite-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemma-4-26b-a4b-it", MINIMAL_HIGH, None),
@@ -222,7 +228,7 @@ const OPENAI_SEARCH_DEFERRED: &str = r#"{"web_search":"web_search","deferred_too
 const OPENAI: Package = Package {
     path: "providers/openai/providers/openai.json",
     source: "openai",
-    provider: r#"{"credential":{"env":"OPENAI_API_KEY"},"name":"openai","reviewer_model":"gpt-6-luna"}"#,
+    provider: r#"{"credential":{"env":"OPENAI_API_KEY"},"name":"openai","recommended":["gpt-6-luna","gpt-6-sol","gpt-6-astra","gpt-6.3-astra"],"reviewer_model":"gpt-6-luna"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://api.openai.com/v1",
     drop_deprecated: true,
@@ -238,10 +244,6 @@ const OPENAI: Package = Package {
         ("gpt-4o-2024-08-06", OPENAI_SEARCH),
         ("gpt-4o-2024-11-20", OPENAI_SEARCH),
         ("gpt-4o-mini", OPENAI_SEARCH),
-        ("gpt-5", OPENAI_SEARCH),
-        ("gpt-5-mini", OPENAI_SEARCH),
-        ("gpt-5-nano", OPENAI_SEARCH),
-        ("gpt-5-pro", OPENAI_SEARCH),
         ("gpt-5.1", OPENAI_SEARCH),
         ("gpt-5.2", OPENAI_SEARCH),
         ("gpt-5.2-pro", OPENAI_SEARCH),
@@ -259,13 +261,8 @@ const OPENAI: Package = Package {
         ("gpt-6-luna", OPENAI_SEARCH_DEFERRED),
         ("gpt-6-sol", OPENAI_SEARCH_DEFERRED),
         ("gpt-6.1-sol", OPENAI_SEARCH),
-        ("o3", OPENAI_SEARCH),
     ],
     thinking: &[
-        ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-mini", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-nano", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gpt-5-pro", HIGH_ONLY, None),
         ("gpt-5.1", OFF_LOW_MEDIUM_HIGH, None),
         ("gpt-5.2", OFF_LOW_MEDIUM_HIGH_XHIGH, None),
         ("gpt-5.2-pro", MEDIUM_HIGH_XHIGH, None),
@@ -283,6 +280,27 @@ const OPENAI: Package = Package {
         ("gpt-6-luna", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6-sol", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("gpt-6.1-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://developers.openai.com/api/docs/models/gpt-6.1-terra
+        // (fetched 2026-12-15): `reasoning.effort` supports `none`,
+        // `low`, `medium` (default), `high`, `xhigh` and `max`.
+        (
+            "gpt-6.1-terra",
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("medium"),
+        ),
+        ("gpt-6.2-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        (
+            "gpt-6.2-astra-healthcare",
+            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("low"),
+        ),
+        ("gpt-6.2-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        (
+            "gpt-6.2-sol-healthcare",
+            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            Some("low"),
+        ),
+        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         (
             "gpt-daybreak-blue-latest",
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
@@ -293,8 +311,6 @@ const OPENAI: Package = Package {
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        ("o3", LOW_MEDIUM_HIGH, None),
-        ("o3-pro", LOW_MEDIUM_HIGH, None),
     ],
 };
 
@@ -305,7 +321,7 @@ const OPENAI: Package = Package {
 const CODEX: Package = Package {
     path: "providers/codex/providers/codex.json",
     source: "openai",
-    provider: r#"{"headers":{"originator":"fiber"},"login":"browser","name":"codex","reviewer_model":"gpt-6-luna"}"#,
+    provider: r#"{"headers":{"originator":"fiber"},"login":"browser","name":"codex","recommended":["gpt-6-luna","gpt-6-sol","gpt-6-astra","gpt-6.3-astra"],"reviewer_model":"gpt-6-luna"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://chatgpt.com/backend-api/codex",
     drop_deprecated: true,
@@ -316,6 +332,9 @@ const CODEX: Package = Package {
         "gpt-6-sol",
         "gpt-6.1-sol",
         "gpt-6.1-terra",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
     ],
 
     protocol_overrides: &[],
@@ -328,6 +347,9 @@ const CODEX: Package = Package {
         ("gpt-6-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         ("gpt-6-luna", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("medium")),
         ("gpt-6.1-terra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.2-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.2-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
     ],
 };
 
@@ -335,7 +357,7 @@ const CODEX: Package = Package {
 const MUSE: Package = Package {
     path: "providers/muse/providers/muse.json",
     source: "meta",
-    provider: r#"{"credential":{"env":"META_API_KEY"},"name":"muse","reviewer_model":"muse-spark-1.3"}"#,
+    provider: r#"{"credential":{"env":"META_API_KEY"},"name":"muse","recommended":["muse-spark-1.3","muse-ember-1.1","muse-wonder-1.0"],"reviewer_model":"muse-spark-1.3"}"#,
     protocol: ProtocolRule::Fixed("openai-responses"),
     base_url: "https://api.meta.ai/v1",
     drop_deprecated: true,
@@ -350,11 +372,6 @@ const MUSE: Package = Package {
     by_model: &[],
     thinking: &[
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        (
-            "muse-spark-1.3-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
         ("muse-ember-1.0", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("muse-wonder-1.0", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
     ],
@@ -384,7 +401,7 @@ const GATEWAY_THINKING_BUDGET: &str =
 const OPENCODE_GO: Package = Package {
     path: "providers/opencode/providers/opencode-go.json",
     source: "opencode-go",
-    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-go"}"#,
+    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-go","recommended":["gpt-6-luna","claude-haiku-5-5","deepseek-v4-pro","glm-5.4"]}"#,
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
@@ -518,12 +535,6 @@ const OPENCODE_GO: Package = Package {
             MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
             None,
         ),
-        // Same levels as the vendor muse package's row for this id.
-        (
-            "muse-spark-1.3-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
         // research/opencode-thinking/raw/go-qwen3.7-plus.json
         ("qwen3.7-plus", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-flash.json
@@ -548,7 +559,7 @@ const OPENCODE_GO: Package = Package {
 const OPENCODE_ZEN: Package = Package {
     path: "providers/opencode/providers/opencode-zen.json",
     source: "opencode",
-    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-zen","reviewer_model":"muse-spark-1.3"}"#,
+    provider: r#"{"credential":{"env":"OPENCODE_API_KEY"},"credential_name":"opencode","name":"opencode-zen","recommended":["muse-spark-1.3","claude-opus-5-5","gpt-6-luna","gemini-3.8-flash"],"reviewer_model":"muse-spark-1.3"}"#,
     protocol: ProtocolRule::ByNpm,
     base_url: "https://opencode.ai/zen/v1",
     drop_deprecated: true,
@@ -707,9 +718,14 @@ const OPENCODE_ZEN: Package = Package {
         // takes low, high and max; models.dev names the same three for
         // this id.
         ("glm-5.3-flash-free", LOW_HIGH_MAX, None),
+        // Minimal through high; OpenAI keeps no row for this id, so Zen's
+        // own row carries it.
+        ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-gpt-5-codex.json: the route
         // enumerates low, medium and high as the supported efforts.
         ("gpt-5-codex", LOW_MEDIUM_HIGH, None),
+        // Minimal through high, as for `gpt-5`.
+        ("gpt-5-nano", MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-gpt-5.1-codex.json: the route
         // enumerates low, medium and high as the supported efforts.
         ("gpt-5.1-codex", LOW_MEDIUM_HIGH, None),
@@ -822,7 +838,7 @@ const OPENCODE_ZEN: Package = Package {
 const VERTEX: Package = Package {
     path: "providers/vertex/providers/vertex.json",
     source: "google-vertex",
-    provider: r#"{"credential_label":{"credential_paths":[{"env":"CLOUDSDK_CONFIG","join":"access_tokens.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"application_default_credentials.json","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"credentials.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"legacy_credentials","path":"~/.config/gcloud"}],"default":"the active gcloud configuration, or Application Default Credentials","names":"gcloud configuration"},"name":"vertex","placeholders":{"project":{"env":"GOOGLE_CLOUD_PROJECT"}},"reviewer_model":"gemini-3.8-flash"}"#,
+    provider: r#"{"credential_label":{"credential_paths":[{"env":"CLOUDSDK_CONFIG","join":"access_tokens.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"application_default_credentials.json","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"credentials.db","path":"~/.config/gcloud"},{"env":"CLOUDSDK_CONFIG","join":"legacy_credentials","path":"~/.config/gcloud"}],"default":"the active gcloud configuration, or Application Default Credentials","names":"gcloud configuration"},"name":"vertex","placeholders":{"project":{"env":"GOOGLE_CLOUD_PROJECT"}},"recommended":["gemini-3.8-flash","gemini-3.1-pro-preview","gemini-3.5-flash"],"reviewer_model":"gemini-3.8-flash"}"#,
     protocol: ProtocolRule::Fixed("google-generative-ai"),
     base_url: "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google",
     drop_deprecated: true,

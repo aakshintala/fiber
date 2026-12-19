@@ -659,7 +659,7 @@ impl Loop {
             return Ok(Step::Ended(self.budget_end(completed)));
         }
         let window = self.prompt.context_window;
-        if self.compaction.settings.enabled && self.context_estimate() > window {
+        if self.context_estimate() > window {
             return self.overflowed(turn, None);
         }
         if let Some(completed) = self.model_call_allowed(turn)? {
@@ -767,6 +767,7 @@ impl Loop {
         ) {
             crate::permission::Verdict::Deny { why, .. } => Some(why),
             crate::permission::Verdict::Ask(_)
+            | crate::permission::Verdict::PersonApproval
             | crate::permission::Verdict::Allow(_)
             | crate::permission::Verdict::Review => None,
         }

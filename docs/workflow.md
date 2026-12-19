@@ -392,7 +392,7 @@ green, the full run passed on the exact head, and every review finding is
 resolved, the orchestrator squash-merges the pull request, deletes its
 branch and checks the ticket closed.
 
-A red nightly pauses merges, except for fix pull requests, until a nightly rerun passes (`docs/releasing.md`, "Nightly pre-releases"). A fix pull request is one that fixes the nightly failure; the orchestrator holds merges human-side through the pause — no script enforces it — and reads a fix pull request against the failure before merging it through the pause. Lanes keep planning and building during the pause. A red post-merge backstop does not pause merges (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
+A red nightly pauses no merges. Its red `main` bug is taken before any other ticket (below), and its fix pull request merges as soon as it is green and reviewed, like any other pull request. A red post-merge backstop pauses no merges either (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
 
 `main` is fixed forward. Pull request CI runs a subset of the backstop's jobs, so a merge can turn `main` red. Each failure a backstop or nightly shows is a red `main` bug: an open bug issue for that failure. An orchestrator choosing its next ticket takes a red `main` bug before any other ticket. A merged pull request is reverted only when a break-glass merge caused the failure ("Break-glass merge").
 

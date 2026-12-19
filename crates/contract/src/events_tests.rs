@@ -56,6 +56,18 @@ fn person_git_snapshots_round_trip_on_messages_steers_and_interaction_answers() 
 }
 
 #[test]
+fn session_named_serializes_fork_provenance() {
+    let named = SessionNamed {
+        name: Some("fork of root".to_owned()),
+        by: NamedBy::Fork,
+    };
+    assert_eq!(
+        serde_json::to_value(named).unwrap(),
+        json!({"name": "fork of root", "by": "fork"})
+    );
+}
+
+#[test]
 fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() {
     let quota: QuotaInfo = serde_json::from_value(json!({
         "provider": "codex",
@@ -253,6 +265,33 @@ fn line(kind: &str, payload: Value) -> Envelope {
         seq: None,
         payload: serde_json::from_value(payload).unwrap(),
     }
+}
+
+#[test]
+fn delegate_started() {
+    let event = Event::DelegateStarted(DelegateStarted {
+        job_id: crate::JobId("j".into()),
+        delegate_session_id: SessionId("s2".into()),
+        model: "p/m".into(),
+        workspace: "/w".into(),
+        worktree: None,
+        forked_from: None,
+    });
+    let payload = event.payload().unwrap();
+    assert_eq!(payload.get("harness"), None);
+    assert_eq!(payload.get("model"), Some(&json!("p/m")));
+
+    let old = Event::from_envelope(&line(
+        "delegate_started",
+        json!({"job_id":"j", "delegate_session_id":"s2", "harness":"fiber",
+            "model":"p/m", "workspace":"/w"}),
+    ))
+    .unwrap()
+    .unwrap();
+    let Event::DelegateStarted(old) = old else {
+        panic!("the historical delegate_started line remains readable");
+    };
+    assert_eq!(old.model, "p/m");
 }
 
 /// The lines under `docs/events.md`, "The envelope".
@@ -663,6 +702,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "worktree": {"path": "/w", "branch": "fiber/s", "repository": "/r/.git"},
             "supervised": true}),
         ),
+        ("reviewer_disabled", json!({})),
         (
             "workspace_identified",
             json!({"root_commits": [
@@ -1224,7 +1264,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "delegate_started",
             json!({"job_id": "j", "delegate_session_id": "s2",
-            "harness": "fiber", "model": "p/m", "workspace": "/w",
+            "model": "p/m", "workspace": "/w",
             "worktree": {"path": "/t", "branch": "b"},
             "forked_from": {"session_id": "s", "seq": 3}}),
         ),
@@ -1623,6 +1663,52 @@ fn an_empty_options_list_reads_as_a_free_text_question_and_writes_without_the_ke
 }
 
 #[test]
+fn decided_by_serializes_every_closed_value_and_rejects_unknowns() {
+    let cases = [
+        (DecidedBy::CredentialDeny, "credential_deny"),
+        (DecidedBy::Person, "person"),
+        (DecidedBy::StandingRule, "standing_rule"),
+        (DecidedBy::SessionGrant, "session_grant"),
+        (DecidedBy::Reviewer, "reviewer"),
+        (DecidedBy::Budget, "budget"),
+        (DecidedBy::NoReviewer, "no_reviewer"),
+        (DecidedBy::Hook, "hook"),
+        (DecidedBy::Cancel, "cancel"),
+        (DecidedBy::ReviewerDisabled, "reviewer_disabled"),
+    ];
+    for (value, name) in cases {
+        assert_eq!(serde_json::to_value(value).unwrap(), json!(name));
+        assert_eq!(
+            serde_json::from_value::<DecidedBy>(json!(name)).unwrap(),
+            value
+        );
+    }
+    assert!(serde_json::from_value::<DecidedBy>(json!("reviewer_off")).is_err());
+
+    let payload = json!({"decision": "allow", "decided_by": "reviewer_disabled"});
+    let Some(Event::PermissionResolved(resolved)) =
+        read("permission_resolved", payload.clone()).unwrap()
+    else {
+        panic!("permission_resolved is known");
+    };
+    assert_eq!(resolved.decided_by, DecidedBy::ReviewerDisabled);
+    assert_eq!(
+        Value::Object(Event::PermissionResolved(resolved).payload().unwrap()),
+        payload
+    );
+}
+
+#[test]
+fn reviewer_disabled_is_a_durable_event_with_an_empty_payload() {
+    let event = read("reviewer_disabled", json!({}))
+        .unwrap()
+        .expect("reviewer_disabled is a known event");
+    assert_eq!(event.kind(), "reviewer_disabled");
+    assert_eq!(event.class(), Class::Durable);
+    assert_eq!(Value::Object(event.payload().unwrap()), json!({}));
+}
+
+#[test]
 fn a_reviewer_kept_without_failure_must_not_carry_failed_false() {
     assert!(read("reviewer_kept", json!({"kept":[],"failed":false})).is_err());
 }
@@ -1739,6 +1825,27 @@ fn permission_requested_arguments_read_with_and_without_changed_by() {
 }
 
 #[test]
+fn person_approval_permission_requests_round_trip_without_reviewer_fields() {
+    let payload = json!({
+        "request_id": "r_approval",
+        "effects": ["executes"],
+        "reversible": false,
+        "always_reviewed": true,
+        "step": "approval"
+    });
+    let Some(Event::PermissionRequested(request)) =
+        read("permission_requested", payload.clone()).unwrap()
+    else {
+        panic!("not a permission_requested event");
+    };
+    assert_eq!(request.step, AskStep::Approval);
+    assert_eq!(
+        Value::Object(Event::PermissionRequested(request).payload().unwrap()),
+        payload
+    );
+}
+
+#[test]
 fn a_permission_request_carries_only_the_keys_its_step_defines() {
     let base = || json!({"request_id": "r", "effects": [], "reversible": true});
     let rule = json!({"subject": "npm test", "prefix": "npm"});
@@ -1757,6 +1864,9 @@ fn a_permission_request_carries_only_the_keys_its_step_defines() {
         ("readonly", vec![]),
         ("readonly", vec![("standing_rule", &standing)]),
         ("review", vec![("standing_rule", &standing)]),
+        ("approval", vec![("standing_rule", &standing)]),
+        ("approval", vec![("escalation", &escalation)]),
+        ("approval", vec![("rule", &rule)]),
     ];
     for (step, keys) in invalid {
         let mut payload = base();

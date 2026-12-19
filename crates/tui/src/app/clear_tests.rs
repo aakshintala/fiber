@@ -359,6 +359,7 @@ fn clear_sends_a_start_with_the_old_session_s_wire() {
             .is_some_and(|overrides| {
                 overrides.contains(&json!(r#"models."fake/mod.el".thinking=high"#))
                     && overrides.contains(&json!(r#"providers."fake".credential=L1"#))
+                    && overrides.contains(&json!("reviewer.enabled=true"))
             })
     );
     assert!(start["args"].get("continues").is_none());
@@ -392,6 +393,22 @@ fn clear_without_status_sends_nothing_and_keeps_draft() {
     );
 }
 
+#[test]
+fn clear_carries_the_effective_reviewer_setting() {
+    for (enabled, expected) in [
+        (true, "reviewer.enabled=true"),
+        (false, "reviewer.enabled=false"),
+    ] {
+        let mut app = homed();
+        app.home.launch.reviewer_enabled = enabled;
+        app.on_line(clear_status(SESSION, "/w", "fake/m", None));
+
+        let lines = sent(enter(&mut app, "/clear"));
+        let start = start_line(&lines);
+        assert_eq!(start["args"]["overrides"], json!([expected]));
+    }
+}
+
 /// A build or switch that names no credential overrides an earlier start
 /// label (`docs/tui.md`, "Clearing").
 #[test]
@@ -410,7 +427,7 @@ fn clear_does_not_restore_a_start_credential_after_explicit_absence() {
 
         let lines = sent(enter(&mut app, "/clear"));
         let start = start_line(&lines);
-        assert!(start["args"].get("overrides").is_none());
+        assert_eq!(start["args"]["overrides"], json!(["reviewer.enabled=true"]));
     }
 }
 
@@ -425,7 +442,7 @@ fn clear_omits_thinking_credential_and_continues_when_unset() {
     assert_eq!(start["args"]["workspace"], "/w");
     assert_eq!(start["args"]["model"], "fake/m");
     assert_eq!(start["args"]["worktree"], false);
-    assert!(start["args"].get("overrides").is_none());
+    assert_eq!(start["args"]["overrides"], json!(["reviewer.enabled=true"]));
     assert!(start["args"].get("continues").is_none());
 }
 

@@ -47,7 +47,8 @@ nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
 enforces it: the person merging the release pull request checks the smoke's
 result on that nightly's run first.
 
-When a push to `main` changes the version, the release workflow:
+On every push to `main`, stable preflight checks the head package version. If
+it is stable and its `v<version>` tag is absent, the release workflow:
 
 1. builds the three artifacts from that commit
 2. runs the release gate in `docs/ci.md`, "Releases", against those exact
@@ -59,8 +60,10 @@ When a push to `main` changes the version, the release workflow:
    section
 
 No step creates a tag before every earlier step has passed, so a failed
-release leaves no tag behind. A failed run is re-run from the Actions tab on
-the same commit. Nobody creates a version tag by hand.
+release leaves no tag behind. The next push to `main` releases that version
+again, because its tag still doesn't exist; push the fix for the failure, or
+re-run the failed run when nothing in the repository caused it. Nobody
+creates a version tag by hand.
 
 After a stable release, the release workflow reads the Linux x86_64
 benchmark report from its own run and writes a patch that lowers every
@@ -97,7 +100,9 @@ because they key off `CHANGELOG.md` sections and version bumps that nightlies
 never write. A pull request applies the patch outside the workflow. There is
 no fallback that publishes from the last green commit.
 
-A red nightly pauses merges until a rerun passes (`docs/workflow.md`, "Merging"). A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes never trigger the pause. The pause ends at the first passing nightly run that re-executes the failed scope: a same-commit rerun of the failed jobs from the Actions tab, or the next scheduled nightly on a main containing the fix. A green that skipped the failed scope does not end the pause: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. A failed install smoke is a red nightly of this kind: the nightly it checked stays published, and a same-commit rerun of the failed jobs ends the pause when the smoke passes. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
+A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes are never a red nightly. A red nightly pauses no merges: it is a red `main` bug, and its fix pull request merges as soon as it is green and reviewed (`docs/workflow.md`, "Merging"). A failed install smoke is a red nightly of this kind: the nightly it checked stays published. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
+
+A green rerun that skipped the failed scope proves nothing: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. To get a nightly that re-executes the failed scope on the same day, delete that day's nightly pre-release and its tag, then dispatch `release.yml` again from `main` (`gh workflow run release.yml --ref main`). Without the tag, preflight decides `publish`. A failure before the publish leaves no tag, so the same dispatch needs no deletion.
 
 ### Rehearsing the publish path
 
@@ -258,9 +263,10 @@ The binary unpacks the archives itself and refuses any entry that is not a
 file, a directory or a relative symlink inside its directory.
 
 The script is `install.sh` in the repository's `scripts/` directory. It reads only
-`FIBER_INSTALL_DIR`, `FIBER_VERSION` and `FIBER_CHANNEL`; the binary reads `FIBER_HOME`.
+`FIBER_INSTALL_DIR`, `FIBER_VERSION`, `FIBER_CHANNEL` and an optional `GITHUB_TOKEN`
+(see the nightly channel below); the binary reads `FIBER_HOME`.
 
-`FIBER_VERSION=0.3.0` installs that version instead of the newest, with that
+`FIBER_VERSION=1.0.0` installs that version instead of the newest, with that
 version's docs and first-party extensions. Rolling back is installing an older
 version this way.
 
@@ -278,9 +284,15 @@ release list instead, `https://api.github.com/repos/aakshintala/fiber/releases?p
 and picks the newest entry whose tag matches `v<N>-nightly.YYYYMMDD` with
 `"prerelease": true` and `"draft": false`, installing from that tag's
 `download/<tag>/` URLs. The list is a GitHub API call and so is held to the
-API's limit of 60 requests an hour for each address. A failed list fetch
-fails the install naming the URL, and no matching nightly fails naming the
-channel.
+API's limit of 60 requests an hour for each address. When `GITHUB_TOKEN` is set
+and nonempty, `install.sh` sends it with that one request as
+`Authorization: Bearer <token>`, which raises the limit. The header goes to curl
+on stdin, so the token is in no process's argv. No other `install.sh` request
+carries it, and neither does the test-only `--base-url` list. Unset or empty,
+the request goes without the header. The `nightly-install-smoke` job in
+`release.yml` sets `GITHUB_TOKEN` to the workflow's token for its install step
+only. A failed list fetch fails the install naming the URL, and no matching
+nightly fails naming the channel.
 
 Running `install.sh` again reinstalls the first-party extensions, including
 one a person removed. `fiber update` never does: it updates only what is
@@ -296,6 +308,9 @@ There is no Homebrew formula and no `cargo install`.
 credentials, sessions, rules, approvals, pinned copies or extension data
 (`docs/state.md`).
 
+If the stable channel has no release yet, `fiber update` reports: "The stable
+channel has no release yet. Run `fiber update --channel nightly`."
+
 It:
 
 1. finds the newest version on its channel: on stable by requesting
@@ -304,7 +319,7 @@ It:
    API's limit of 60 requests an hour for each address; on nightly from the
    release list instead, whose match rule and limit are the channel's own,
    shared with `install.sh` ("Installing" above)
-2. if that version is newer than the running one, picks the archive for the running binary's operating system and architecture from the table in "What a release publishes": a Linux build takes that architecture's musl archive, whatever libc it was built against. A platform the table does not list stops before any download, with an error naming the platform and the published targets. It downloads that archive and its checksum file into the directory that holds the binary, checks the SHA-256 and extracts the binary there, and downloads and checks the same release's docs and extensions archives
+2. An update happens when the selected release's tag differs from the running one's, or when the tags match but the release was built from a different commit. It picks the archive for the running binary's operating system and architecture from the table in "What a release publishes": a Linux build takes that architecture's musl archive, whatever libc it was built against. A platform the table does not list stops before any download, with an error naming the platform and the published targets. It downloads that archive and its checksum file into the directory that holds the binary, checks the SHA-256 and extracts the binary there, and downloads and checks the same release's docs and extensions archives
 3. stages each installed extension in a fresh directory (`docs/state.md`,
    "What each part holds"): a first-party one from the extensions archive,
    and any other at its newest version whose manifest accepts the Fiber

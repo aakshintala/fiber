@@ -277,8 +277,6 @@ pub struct Delegate<'a> {
     pub job_id: &'a str,
     /// The job's description.
     pub description: &'a str,
-    /// The harness, such as `fiber`.
-    pub harness: &'a str,
     /// The model reference, with any role resolved.
     pub model: &'a str,
     /// Tool calls the delegate has made so far; none known read as
@@ -620,7 +618,6 @@ impl Delegate<'_> {
     fn hash_key(&self, key: &mut DefaultHasher) {
         self.job_id.hash(key);
         self.description.hash(key);
-        self.harness.hash(key);
         self.model.hash(key);
         self.calls.hash(key);
         self.step.hash(key);

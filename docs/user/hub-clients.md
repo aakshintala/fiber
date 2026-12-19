@@ -8,6 +8,15 @@ On the hub's own machine, open the local socket `run/hub` in Fiber home ([What e
 
 From another machine, either forward that socket over SSH and add it as a `unix:` address, or connect to the hub's port over a websocket and authenticate with a device token or pair with a code ([Remote clients](../invocation.md#remote-clients)).
 
+Run `fiber hub status --hub <name>` to see a listed hub's running state,
+version, commit and connected-client count. Port, paired devices, login service
+and linger are available only from `fiber hub status` on that hub's machine.
+For [reconnect replay, lost text deltas, slow-reader backpressure, and WebSocket
+limits](../invocation.md#remote-clients), see the remote-client behavior
+reference.
+
+For a deployed Linux hub, enable systemd linger for the account that runs it. Otherwise, systemd stops the hub and its sessions when that user's last login session ends. Run `loginctl enable-linger` on the hub's machine. Fiber does not enable linger because it changes a system setting outside Fiber.
+
 ## The first exchange
 
 Every connection opens with a [`hub_hello`](../events.md#the-envelope) line carrying the hub's [`schema_version`](../events.md#the-envelope), its Fiber version and, when the build knows it, its commit ([The envelope](../events.md#the-envelope)). On the port, the connection's first command is [`authenticate`](../invocation.md#remote-clients) with its device token, or [`pair`](../invocation.md#remote-clients) with a pairing code ([Remote clients](../invocation.md#remote-clients)). Anything else there is answered [`unauthenticated`](../invocation.md#remote-clients) and the connection closes; a wrong, used, or old pairing code is rejected [`pairing_failed`](../invocation.md#remote-clients).
@@ -53,8 +62,14 @@ for raw in stream:
         break
 ```
 
-Against a running hub the script prints one kind per line, in this order, exactly as the hub sent them: [`hub_hello`](../events.md#the-envelope), [`command_accepted`](../events.md#command-acknowledgements), [`command_accepted`](../events.md#command-acknowledgements), …, [`turn_completed`](../events.md#turn_completed).
+Run it from the workspace directory that holds `hello.json`, passing the hub socket and that directory as an absolute path. Fiber home is `~/.fiber` unless `FIBER_HOME` names another directory, so set `FIBER_HOME` first if it is not exported:
 
-The second [`command_accepted`](../events.md#command-acknowledgements) opens the replay: the lines up to its [`last_seq`](../events.md#command-acknowledgements) follow it, then the live stream runs to [`turn_completed`](../events.md#turn_completed).
+```sh
+python3 hello.py "$FIBER_HOME/run/hub" "$PWD"
+```
+
+Against a running hub the script prints one kind per line, in this order, exactly as the hub sent them: [`hub_hello`](../events.md#the-envelope), [`command_accepted`](../events.md#command-acknowledgements), …, [`turn_completed`](../events.md#turn_completed).
+
+The script reads the [`start`](../invocation.md#what-the-hub-speaks) acknowledgement without printing it, so the [`command_accepted`](../events.md#command-acknowledgements) it prints is the [`subscribe`](../invocation.md#driver-commands) one. That [`command_accepted`](../events.md#command-acknowledgements) opens the replay: the lines up to its [`last_seq`](../events.md#command-acknowledgements) follow it, then the live stream runs to [`turn_completed`](../events.md#turn_completed).
 
 Every line but the hub's own carries its session, with the envelope of [The envelope](../events.md#the-envelope).

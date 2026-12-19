@@ -90,6 +90,7 @@ impl ReleaseBases {
 pub fn update(
     home: &Path,
     fiber_version: &str,
+    running_commit: Option<&str>,
     target: &str,
     channel: Channel,
     bases: &ReleaseBases,
@@ -109,6 +110,7 @@ pub fn update(
     crate::finish_code(run(
         home,
         fiber_version,
+        running_commit,
         target,
         channel,
         bases,
@@ -129,6 +131,60 @@ fn target_key(tag: &str) -> Result<TargetKey, extensions::Error> {
     let key = extensions::version_key(tag)?;
     let bare = tag.strip_prefix('v').unwrap_or(tag);
     Ok((key, bare.to_owned()))
+}
+
+/// The channel-selected release identity, or the running release identity
+/// when the selected tag is older. The same resolved commit drives the binary
+/// decision and extension provenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SelectedRelease {
+    pub(crate) version: String,
+    pub(crate) commit: Option<String>,
+}
+
+/// The channel-selected release, or the running release when the selected
+/// tag is not newer. `fiber update` and `fiber extension update` share this
+/// choice so both stage members from the same release.
+pub(crate) fn release_version(
+    fiber_version: &str,
+    running_commit: Option<&str>,
+    channel: Channel,
+    bases: &ReleaseBases,
+    observe: &extensions::Observe<'_>,
+) -> Result<(SelectedRelease, bool), CliError> {
+    let tag = match channel {
+        Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, observe)?,
+        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(&bases.api, observe)?),
+    };
+    let Some(tag) = tag else {
+        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
+    };
+    let (target, bare) = target_key(&tag)?;
+    let running = extensions::version_key(fiber_version)?;
+    match target.cmp(&running) {
+        std::cmp::Ordering::Less => Ok((
+            SelectedRelease {
+                version: fiber_version
+                    .strip_prefix('v')
+                    .unwrap_or(fiber_version)
+                    .to_owned(),
+                commit: running_commit.map(str::to_owned),
+            },
+            true,
+        )),
+        ordering @ (std::cmp::Ordering::Equal | std::cmp::Ordering::Greater) => {
+            let commit = extensions::fetch_tag_commit_observed(&bases.api, &tag, observe)?;
+            let already =
+                ordering == std::cmp::Ordering::Equal && running_commit == Some(commit.as_str());
+            Ok((
+                SelectedRelease {
+                    version: bare,
+                    commit: Some(commit),
+                },
+                already,
+            ))
+        }
+    }
 }
 
 /// Proves the binary directory takes a write before the commit renames
@@ -168,6 +224,7 @@ fn check_writable(directory: &Path) -> Result<(), CliError> {
 fn run(
     home: &Path,
     fiber_version: &str,
+    running_commit: Option<&str>,
     triple: &str,
     channel: Channel,
     bases: &ReleaseBases,
@@ -192,23 +249,9 @@ fn run(
         debug: writer,
         clock,
     };
-    let tag = match channel {
-        Channel::Stable => extensions::latest_stable_tag_observed(&bases.web, &observe)?,
-        Channel::Nightly => Some(extensions::fetch_nightly_tag_observed(
-            &bases.api, &observe,
-        )?),
-    };
-    let Some(tag) = tag else {
-        return Err(CliError::Extensions(extensions::Error::StableNoRelease));
-    };
-    let (target, bare) = target_key(&tag)?;
-    let running = extensions::version_key(fiber_version)?;
-    let already = target <= running;
-    let version = if already {
-        fiber_version.strip_prefix('v').unwrap_or(fiber_version)
-    } else {
-        &bare
-    };
+    let (selected, already) =
+        release_version(fiber_version, running_commit, channel, bases, &observe)?;
+    let SelectedRelease { version, commit } = selected;
     let base = format!("{}/releases", bases.web.trim_end_matches('/'));
     // An already-newest run whose docs are present stages no docs: with
     // the binary replacement skipped, the docs stage only when missing.
@@ -216,11 +259,12 @@ fn run(
     // so a failure up to that point changes nothing.
     let stage_docs = !already || fs::symlink_metadata(config::docs_dir(home)).is_err();
     let keeper = binary.with_file_name("fiber-keeper");
-    let staged = extensions::stage_update_observed(
+    let staged = extensions::stage_update_observed_with_commit(
         home,
         &extensions::Target {
             base,
-            version: version.to_owned(),
+            api: bases.api.clone(),
+            version,
             triple: triple.to_owned(),
         },
         origin,
@@ -230,6 +274,7 @@ fn run(
             fiber: (!already).then_some(binary),
             keeper: Some(&keeper),
         },
+        commit.as_deref(),
         &observe,
     )?;
     // The plan's damaged directories are named before approval, so a

@@ -629,6 +629,7 @@ fn bedrock_server(setup: &Setup, responses: Vec<Response>) -> (ProviderServer, S
         "https://bedrock-runtime.{region}.amazonaws.com",
         "http://{region}",
     );
+    support::package::add_bedrock_ministral(&to, "http://{region}");
     let installed = support::run_to_exit(
         setup.deadline,
         "fiber extension install",

@@ -463,6 +463,36 @@
       },
       "context_window": 1050000,
       "cost": {
+        "cache_read": 0.01,
+        "cache_write": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "tiers": [
+          {
+            "cache_read": 0.02,
+            "cache_write": 0.25,
+            "input": 0.2,
+            "input_tokens_above": 272000,
+            "output": 0.75
+          }
+        ]
+      },
+      "id": "gpt-6-luna-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6 Luna Healthcare",
+      "protocol": "openai-responses"
+    },
+    {
+      "base_url": "https://api.openai.com/v1",
+      "compat": {
+        "store": false
+      },
+      "context_window": 1050000,
+      "cost": {
         "cache_read": 0.2,
         "cache_write": 2.5,
         "input": 2,
@@ -591,6 +621,45 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.1 Terra",
+      "protocol": "openai-responses",
+      "thinking_default": "medium",
+      "thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://api.openai.com/v1",
+      "compat": {
+        "store": false
+      },
+      "context_window": 1050000,
+      "cost": {
+        "cache_read": 0.05,
+        "cache_write": 1.25,
+        "input": 1,
+        "output": 5,
+        "tiers": [
+          {
+            "cache_read": 0.1,
+            "cache_write": 2.5,
+            "input": 2,
+            "input_tokens_above": 272000,
+            "output": 7.5
+          }
+        ]
+      },
+      "id": "gpt-6.1-terra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.1 Terra Healthcare",
       "protocol": "openai-responses"
     },
     {
@@ -621,7 +690,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Astra",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -651,7 +728,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Astra Healthcare",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -681,7 +766,15 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Sol",
-      "protocol": "openai-responses"
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://api.openai.com/v1",
@@ -711,6 +804,82 @@
       ],
       "max_output_tokens": 128000,
       "name": "GPT-6.2 Sol Healthcare",
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://api.openai.com/v1",
+      "compat": {
+        "store": false
+      },
+      "context_window": 1050000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "protocol": "openai-responses",
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://api.openai.com/v1",
+      "compat": {
+        "store": false
+      },
+      "context_window": 1050000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.3 Astra Healthcare",
       "protocol": "openai-responses"
     }
   ],
@@ -774,6 +943,9 @@
         "deferred_tools",
         "web_search"
       ],
+      "gpt-6-luna-healthcare": [
+        "compat"
+      ],
       "gpt-6-sol": [
         "compat",
         "deferred_tools",
@@ -789,6 +961,9 @@
       "gpt-6.1-terra": [
         "compat"
       ],
+      "gpt-6.1-terra-healthcare": [
+        "compat"
+      ],
       "gpt-6.2-astra": [
         "compat"
       ],
@@ -800,10 +975,22 @@
       ],
       "gpt-6.2-sol-healthcare": [
         "compat"
+      ],
+      "gpt-6.3-astra": [
+        "compat"
+      ],
+      "gpt-6.3-astra-healthcare": [
+        "compat"
       ]
     },
     "source": "openai"
   },
   "name": "openai",
+  "recommended": [
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.3-astra"
+  ],
   "reviewer_model": "gpt-6-luna"
 }

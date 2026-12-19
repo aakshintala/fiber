@@ -12,6 +12,7 @@ use crate::keys::{Mouse, MouseKind};
 use crate::link::Line;
 use crate::local_time::{new_york, turn_started_at};
 use contract::ErrorCode;
+use contract::SessionId;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
 use serde_json::{Value, json};
@@ -634,6 +635,31 @@ fn home_screen_header_counts_follow_the_state_order() {
         ]
     );
     assert_eq!(screen.header.spend.as_deref(), Some("$0.00 live"));
+}
+
+#[test]
+fn a_recent_crashed_row_counts_in_the_header() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [crashed("s_aaaaaaaaaaaaaaaa", "dead work")]}),
+    ));
+
+    let screen = app.home_screen().unwrap();
+    assert_eq!(
+        screen
+            .header
+            .counts
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["1 crashed"]
+    );
+    assert!(screen.list.iter().any(|line| matches!(
+        line,
+        ListLine::Exited { id, .. } if id == "s_aaaaaaaaaaaaaaaa"
+    )));
 }
 
 #[test]
@@ -2971,6 +2997,7 @@ fn the_chip_defaults_to_the_launch_directory() {
             "[w]",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3003,6 +3030,7 @@ fn the_model_chip_marks_a_pending_session_only_choice() {
             "[w]",
             "[ⓢ acme/m1]",
             "[thinking: high]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3066,6 +3094,7 @@ fn a_saved_model_pick_clears_the_pending_session_only_mark() {
             "[w]",
             "[acme/m2]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3086,6 +3115,7 @@ fn a_pending_choice_level_follows_the_thinking_chip() {
             "[w]",
             "[ⓢ acme/m1]",
             "[thinking: low]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -3107,6 +3137,7 @@ fn the_thinking_chip_names_the_configured_level_with_no_launch_model() {
             "[w]",
             "[no model]",
             "[thinking: high]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5163,6 +5194,7 @@ fn the_switch_is_hidden_outside_git() {
             "[w]",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5188,6 +5220,7 @@ fn a_chosen_row_workspace_takes_its_git_flag() {
             "[ ] new worktree",
             "[test/model]",
             "[thinking: default]",
+            "[reviewer: auto]",
             "Enter starts a session",
         ]
     );
@@ -5312,6 +5345,41 @@ fn enter_on_the_focused_switch_toggles_it() {
 }
 
 #[test]
+fn session_start_uses_the_selected_reviewer_mode() {
+    for (effective, selected, expected) in [
+        (true, "yolo", "reviewer.enabled=false"),
+        (false, "auto", "reviewer.enabled=true"),
+    ] {
+        let mut launch = launch();
+        launch.reviewer_enabled = effective;
+        let mut app = home_with(80, 24, launch);
+        app.on_line(hello());
+        let initial = if effective { "auto" } else { "yolo" };
+        assert!(chips(&app).contains(&format!("[reviewer: {initial}]")));
+
+        assert_eq!(app.home_click(Spot::Reviewer), Effect::None);
+        assert!(chips(&app).contains(&format!("[reviewer: {selected}]")));
+
+        let inherited = format!("reviewer.enabled={effective}");
+        app.set_launch_overrides(vec![inherited.clone()]);
+
+        let now = fakes::clock::FakeClock::new().now();
+        for ch in "hi".chars() {
+            app.on_key(Key::Char(ch), now);
+        }
+        let Effect::SendTracked(lines) = app.on_key(Key::Enter, now) else {
+            panic!("Enter sends the start");
+        };
+        let line: Value = serde_json::from_str(&lines[0].line).unwrap();
+        assert_eq!(line["command"], "start");
+        assert_eq!(
+            line["args"]["overrides"].as_array().unwrap(),
+            &[json!(inherited), json!(expected)]
+        );
+    }
+}
+
+#[test]
 fn start_sends_worktree_only_when_the_switch_is_on_and_shown() {
     // Shown and on: the key goes out with the picked workspace.
     let mut app = git_home();
@@ -5342,11 +5410,14 @@ fn start_sends_worktree_only_when_the_switch_is_on_and_shown() {
 
 #[test]
 fn start_carries_the_terminal_layer_in_overrides() {
-    // No layer, no key: the shape every existing start keeps.
+    // No inherited layer, but the selected mode is still explicit.
     let mut app = home_with(80, 24, launch());
     let bare = app.start_args().unwrap();
     assert_eq!(bare.workspace, "/w");
-    assert_eq!(bare.overrides, None);
+    assert_eq!(
+        bare.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
     // The layer rides in order, beside the workspace.
     app.set_launch_overrides(vec![
         "model=acme/m".to_owned(),
@@ -5358,7 +5429,8 @@ fn start_carries_the_terminal_layer_in_overrides() {
         args.overrides,
         Some(vec![
             "model=acme/m".to_owned(),
-            "retry.attempts=2".to_owned()
+            "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
         ])
     );
     assert_eq!(args.worktree, None);
@@ -5367,7 +5439,13 @@ fn start_carries_the_terminal_layer_in_overrides() {
     app.launch_overrides = vec!["model=acme/m".to_owned()];
     assert_eq!(app.home_click(Spot::Worktree), Effect::None);
     let args = app.start_args().unwrap();
-    assert_eq!(args.overrides, Some(vec!["model=acme/m".to_owned()]));
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "model=acme/m".to_owned(),
+            "reviewer.enabled=true".to_owned(),
+        ])
+    );
     assert_eq!(args.worktree, Some(true));
 }
 
@@ -8316,6 +8394,21 @@ fn forgot_archived_drops_the_exited_row_and_reasks_its_project() {
 }
 
 #[test]
+fn forgot_archived_drops_an_exited_row_with_empty_project() {
+    let mut app = home_with(80, 24, launch());
+    load_exited(&mut app, "s_aaaaaaaaaaaaaaaa", "fix the parser");
+    assert_eq!(rows(&app), ["○  fix the parser"]);
+    let sent = commands(app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "")));
+    assert!(sent.is_empty(), "{sent:?}");
+    assert!(rows(&app).is_empty(), "{:?}", rows(&app));
+    let drawn = rendered(&app);
+    assert!(
+        drawn.iter().all(|row| !row.contains("fix the parser")),
+        "{drawn:?}"
+    );
+}
+
+#[test]
 fn forgot_for_an_unknown_session_still_reasks_its_project() {
     let mut app = home_with(80, 24, launch());
     let lines = commands(app.on_line(hello()));
@@ -8340,10 +8433,8 @@ fn forgot_without_a_project_changes_nothing_and_sends_nothing() {
     let mut app = home_with(80, 24, launch());
     load_exited(&mut app, "s_aaaaaaaaaaaaaaaa", "fix the parser");
     assert_eq!(rows(&app), ["○  fix the parser"]);
-    for text in [
-        r#"{"kind":"session_deleted","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa"}}"#,
-        r#"{"kind":"session_archived","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa","project":""}}"#,
-    ] {
+    {
+        let text = r#"{"kind":"session_deleted","ts":0,"schema_version":1,"payload":{"session_id":"s_aaaaaaaaaaaaaaaa"}}"#;
         let line = crate::link::parse_line(text).unwrap_or_else(|| panic!("parses"));
         assert!(app.on_line(line).is_empty());
     }
@@ -8930,4 +9021,173 @@ fn read_only_archived_row_stays_archived_out_of_the_feed() {
         !text.contains("filed work"),
         "the archived row draws nowhere: {text}"
     );
+}
+
+/// A linked home attached to `s_aaaaaaaaaaaaaaaa` with `/delete`'s question
+/// open over it; `s_bbbbbbbbbbbbbbbb` is live beside it.
+fn attached_delete_question() -> App {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(status("s_bbbbbbbbbbbbbbbb"));
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "/delete".chars() {
+        assert_eq!(app.on_key(Key::Char(ch), now), Effect::None);
+    }
+    let lines = crate::app::testkit::sent(app.on_key(Key::Enter, now));
+    assert_eq!(lines.len(), 1, "`/delete` asks the hub for its set");
+    let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
+    app.on_line(accepted(
+        &id,
+        json!({"sessions": ["s_aaaaaaaaaaaaaaaa"], "held": ["s_aaaaaaaaaaaaaaaa"]}),
+    ));
+    assert!(app.home_question_open(), "the delete question is open");
+    app
+}
+
+#[test]
+fn session_left_exit_closes_the_attached_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
+    assert!(
+        !app.home_question_open(),
+        "the gone session's question closes"
+    );
+}
+
+#[test]
+fn session_left_exit_of_another_session_keeps_the_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
+    assert!(app.home_question_open(), "another session's exit keeps it");
+}
+
+#[test]
+fn session_left_exit_by_the_attached_fiber_exited_closes_the_delete_question() {
+    let mut app = attached_delete_question();
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "fiber_exited",
+        json!({"exit_code": 0, "usage": contract::shapes::Usage::default()}),
+    )));
+    assert!(
+        !app.home_question_open(),
+        "the attached session's own exit closes its question"
+    );
+}
+
+const OLD: &str = "s_aaaaaaaaaaaaaaaa";
+const REWOUND: &str = "s_bbbbbbbbbbbbbbbb";
+
+/// An app attached to `OLD` through the ordinary open, with this connection
+/// holding `full` there when `full` is set and `summary` otherwise.
+fn attached_at(full: bool) -> App {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    app.on_line(live(
+        OLD,
+        "fix the parser",
+        "/w",
+        "-w",
+        json!({"state": "idle"}),
+    ));
+    let first = open_first(&mut app);
+    let ack = first[0]["id"].as_str().unwrap_or_else(|| panic!("ack id"));
+    accept_summary(&mut app, OLD, ack);
+    if full {
+        let raise: Value =
+            serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+                .unwrap_or_else(|err| panic!("{err}"));
+        app.on_line(session_accepted(
+            OLD,
+            raise["id"].as_str().unwrap_or_default(),
+        ));
+    }
+    app
+}
+
+/// Rewinds `app`'s attachment onto `REWOUND` and runs its open up to the
+/// `full` raise, which it returns with `REWOUND`'s first stage answered.
+fn rewound_raise(app: &mut App) -> Value {
+    let lines = app.open_rewound_session(SessionId(REWOUND.to_owned()));
+    // Held at `summary`, the first stage is skipped: `commands` goes out.
+    let first: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    if first["command"] == "subscribe" {
+        assert_eq!(first["args"]["level"], "summary");
+        accept_summary(app, REWOUND, first["id"].as_str().unwrap_or_default());
+    } else {
+        assert_eq!(first["command"], "commands");
+    }
+    let raise: Value = serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(raise["args"]["level"], "full");
+    raise
+}
+
+fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
+    app.on_line(session_refused(
+        REWOUND,
+        id.as_str().unwrap_or_default(),
+        "invalid_arguments",
+        "This connection is already subscribed at this level.",
+    ))
+}
+
+#[test]
+fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert_eq!(app.notice(), None);
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Full)
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the refusal ended the gate"
+    );
+}
+
+#[test]
+fn a_rewind_held_at_summary_goes_home_on_the_refused_raise() {
+    let mut app = attached_at(false);
+    let raise = rewound_raise(&mut app);
+    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    assert!(app.session().is_none());
+    assert!(app.notice().is_some());
+}
+
+#[test]
+fn a_rewind_held_at_full_goes_home_when_its_first_stage_is_refused() {
+    let mut app = attached_at(true);
+    let lines = app.open_rewound_session(SessionId(REWOUND.to_owned()));
+    let summary: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    app.on_line(session_refused(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+        "invalid_arguments",
+        "refused",
+    ));
+    assert!(app.session().is_none());
+}
+
+#[test]
+fn a_later_open_of_the_rewound_session_goes_home_on_the_refused_raise() {
+    let mut app = attached_at(true);
+    let first = rewound_raise(&mut app);
+    refuse_as_held(&mut app, &first["id"]);
+    let lines = app.open_session(SessionId(REWOUND.to_owned()), None, None, false);
+    let summary: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    accept_summary(
+        &mut app,
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    );
+    let raise: Value = serde_json::from_str(&app.take_raise().unwrap_or_else(|| panic!("a raise")))
+        .unwrap_or_else(|err| panic!("{err}"));
+    refuse_as_held(&mut app, &raise["id"]);
+    assert!(app.session().is_none());
 }

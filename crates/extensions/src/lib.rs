@@ -128,6 +128,7 @@ pub use providers::{
 };
 pub use providers::{closest_refs, distance, roles_line};
 pub use release::fetch_nightly_tag;
+pub use release::fetch_tag_commit_observed;
 pub use release::install_docs_if_missing;
 pub use release::latest_stable_tag;
 pub use release::{Release, install_release};
@@ -148,7 +149,11 @@ pub use tui_vm::{
     RenderOut, Span, TuiCommand, TuiVm,
 };
 pub use update::release_triple;
-pub use update::{BinaryDestinations, StagedUpdate, Target, stage_update, stage_update_observed};
+pub use update::{
+    BinaryDestinations, StagedExtensionsUpdate, StagedUpdate, Target,
+    stage_extensions_update_observed, stage_extensions_update_observed_with_commit, stage_update,
+    stage_update_observed, stage_update_observed_with_commit,
+};
 
 /// The extension API's major version this Fiber speaks
 /// (`docs/extensions.md`, "The extension API version").
@@ -215,6 +220,12 @@ pub enum Error {
     /// `git` is not on the `PATH`.
     #[error("`git` is not installed. Install git, then run the command again.")]
     GitMissing,
+    /// An installed member needs `git` to update.
+    #[error("`{name}` needs git to update. Install git, then run the command again.")]
+    GitMissingMember {
+        /// The installed member.
+        name: String,
+    },
     /// A `git` command failed.
     #[error("`git {command}` failed: {why}")]
     Git {
@@ -633,7 +644,10 @@ impl Error {
                 ErrorCode::IoFailed
             }
             Self::BadRepositoryPath { .. } => ErrorCode::ConfigInvalid,
-            Self::Overlaps { .. } | Self::GitMissing | Self::SlugTaken { .. } => ErrorCode::Usage,
+            Self::Overlaps { .. }
+            | Self::GitMissing
+            | Self::GitMissingMember { .. }
+            | Self::SlugTaken { .. } => ErrorCode::Usage,
             Self::UnsupportedPlatform { .. } => ErrorCode::Usage,
             Self::Git { .. } | Self::Download { .. } => ErrorCode::FetchFailed,
             Self::Busy

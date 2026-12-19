@@ -2,7 +2,7 @@
 //! elapsed times read, and the glue between the app and the rail
 //! (`docs/tui.md`, "The rail"). Drawing lives in `crate::view::rail`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use contract::ErrorCode;
@@ -191,18 +191,17 @@ impl App {
     }
 
     /// The cards and the launch project, or None without home. The cards
-    /// are every card except a CANNOT ATTACH card the person hid and that
-    /// has not crashed, and never a session whose card moved to a new
-    /// session, plus the on-screen session's card when it exits: it stays
-    /// in its project group, in feed order, until the screen shows
-    /// another session (`docs/tui.md`, "The rail").
+    /// are every card except a CANNOT ATTACH card the person hid
+    /// and that has not crashed, and never a session whose card moved to a
+    /// new session, plus the on-screen session's exited row until the screen
+    /// shows another session. Cards keep row-key order, which is session-start
+    /// order (`docs/tui.md`, "The rail").
     pub(crate) fn rail_cards(&self) -> Option<(Vec<&Row>, Option<&str>)> {
         let home = &self.home;
         let hidden = &self.rail_state.hidden;
-        // Row keys are unique and never reused, so the drawn set is the
-        // filtered cards plus the attached exited feed row, in the feed
-        // order `all` already carries.
-        let cards: BTreeSet<u64> = home
+        // Cards are already in row-key order. Merge the attached exited
+        // row by key too, rather than taking `all()`'s feed-first order.
+        let mut cards: BTreeMap<u64, &Row> = home
             .sessions
             .cards()
             .into_iter()
@@ -210,21 +209,16 @@ impl App {
                 !(crate::view::rail::cannot_attach(row) && hidden.contains(&row.id))
                     && !self.rail_state.is_cardless(&row.id)
             })
-            .map(|row| row.key)
+            .map(|row| (row.key, row))
             .collect();
-        let attached = self
+        if let Some(row) = self
             .session()
             .and_then(|id| home.sessions.feed_row(id))
             .filter(|row| row.left == Some(Left::Exited))
-            .map(|row| row.key);
-        Some((
-            home.sessions
-                .all()
-                .into_iter()
-                .filter(|row| cards.contains(&row.key) || Some(row.key) == attached)
-                .collect(),
-            home.launch_project(),
-        ))
+        {
+            cards.entry(row.key).or_insert(row);
+        }
+        Some((cards.into_values().collect(), home.launch_project()))
     }
 
     /// Each project's exited sessions, in display order: the count

@@ -662,6 +662,8 @@ fn resumed_session(
         &log::history(dir.path()).map_err(|error| failed(error.code(), error))?,
     )
     .map_err(|error| failed(error.code(), error))?;
+    let overrides = reviewer_mode_overrides(dir.path(), overrides)
+        .map_err(|error| failed(error.code(), error))?;
     let mut parts = crate::parts_with_session(
         overrides,
         folded.model.as_deref(),
@@ -716,6 +718,42 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
     }
+}
+
+/// Appends the session's initial reviewer mode as the last per-run setting,
+/// so neither resume flags nor the fresh process configuration can change it.
+/// Its presence is read only through the session's first `preamble_built`:
+/// later markers are not part of the initial mode. Later resumed-process
+/// markers are outside the initial segment and do not rewrite the choice.
+pub(crate) fn reviewer_mode_overrides(
+    dir: &Path,
+    mut overrides: Vec<String>,
+) -> Result<Vec<String>, log::Error> {
+    let mut enabled = true;
+    for line in log::lines(dir)? {
+        let line = line?;
+        let kind = line.kind();
+        if kind == EventKind::PreambleBuilt {
+            break;
+        }
+        if kind == EventKind::FiberStarted
+            && line
+                .payload
+                .get("resumed")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        {
+            break;
+        }
+        if kind == EventKind::ReviewerDisabled {
+            enabled = false;
+        }
+        if kind == EventKind::FiberExited {
+            break;
+        }
+    }
+    overrides.push(format!("reviewer.enabled={enabled}"));
+    Ok(overrides)
 }
 
 /// The first line's client environment, when it records one. Old logs and

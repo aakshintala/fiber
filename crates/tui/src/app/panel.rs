@@ -15,8 +15,9 @@ use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
     CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FileChange,
-    JobCompleted, JobStarted, McpServerFailed, McpServerReady, ModelChanged, PreambleBuilt,
-    SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui, UsageRecorded,
+    JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
+    PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
+    UsageRecorded,
 };
 
 use super::{App, Effect, Kind};
@@ -112,6 +113,17 @@ enum ThinkingState {
     Closed,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ReviewerState {
+    /// No process start has established this session's reviewer setting.
+    #[default]
+    BeforeStart,
+    /// The current process uses the reviewer.
+    Enabled,
+    /// The current process has disabled the reviewer.
+    Disabled,
+}
+
 /// The session figures one fold keeps: the attached session's or one
 /// open delegate's. The attached fold and the delegate fold share one
 /// fold over these, fed the selected session, so the two never drift
@@ -122,6 +134,8 @@ struct SessionFigures {
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
+    /// The reviewer state: fresh starts reset it, resumed starts preserve it.
+    reviewer: ReviewerState,
     /// The credential label the latest `preamble_built` or
     /// `model_changed` names: `None` before either, `Some(None)` when
     /// the provider takes no credential.
@@ -132,22 +146,44 @@ struct SessionFigures {
     turns: u64,
     started_at: Option<u64>,
     speed: Option<u64>,
+    /// The delegate's durable usage lines, folded by generation.
+    usage: crate::format::Spend,
+    /// The aggregate usage computed from those lines.
+    usage_total: Option<contract::shapes::Usage>,
+    /// Context size from the latest session-model usage line.
+    context_tokens: Option<u64>,
+    /// Whether usage arrived after the latest `session_status`.
+    usage_is_latest: bool,
+    /// Whether context usage arrived after the latest `session_status`.
+    context_is_latest: bool,
     down: BTreeSet<String>,
 }
 
-/// Folds one session-figure envelope into `figures`: `session_status`,
-/// `preamble_built`, `model_changed`, `turn_started`,
-/// `turn_completed`, `assistant_message_started`, the thinking latches,
-/// `usage_recorded`, and the MCP down/ready lines. Any other envelope
-/// leaves `figures` alone, so each caller routes only its own
-/// session's lines here (`docs/tui.md`, "Swapped views").
+/// Folds one session-figure envelope into `figures`: `fiber_started`,
+/// `reviewer_disabled`, `session_status`, `preamble_built`,
+/// `model_changed`, `turn_started`, `turn_completed`,
+/// `assistant_message_started`, the thinking latches, `usage_recorded`,
+/// and the MCP down/ready lines. Any other envelope leaves `figures`
+/// alone, so each caller routes only its own session's lines here
+/// (`docs/tui.md`, "Swapped views").
 fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
-        contract::events::Section::ProcessBoundary(_) => {}
+        contract::events::Section::ProcessBoundary(kind) => match kind {
+            contract::events::ProcessBoundaryKind::FiberStarted => {
+                if !super::read!(envelope, contract::events::FiberStarted)
+                    .is_some_and(|started| started.resumed)
+                {
+                    figures.reviewer = ReviewerState::Enabled;
+                }
+            }
+            contract::events::ProcessBoundaryKind::FiberExited => {}
+        },
         contract::events::Section::SessionAndTurn(kind) => match kind {
             contract::events::SessionAndTurnKind::SessionStatus => {
                 if let Some(status) = super::read!(envelope, SessionStatus) {
                     figures.status = Some(status);
+                    figures.usage_is_latest = false;
+                    figures.context_is_latest = false;
                 }
             }
             contract::events::SessionAndTurnKind::TurnStarted => {
@@ -165,6 +201,12 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
                 // thinking-only turn never draws a stale `∴`.
                 figures.thinking_state = ThinkingState::Closed;
             }
+            contract::events::SessionAndTurnKind::ReviewerDisabled => match figures.reviewer {
+                ReviewerState::BeforeStart => {}
+                ReviewerState::Enabled | ReviewerState::Disabled => {
+                    figures.reviewer = ReviewerState::Disabled;
+                }
+            },
             contract::events::SessionAndTurnKind::SessionStarted
             | contract::events::SessionAndTurnKind::WorkspaceIdentified
             | contract::events::SessionAndTurnKind::Rewound
@@ -218,20 +260,46 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
         contract::events::Section::RepositoryCode(_) => {}
         contract::events::Section::UsageAndNotices(kind) => match kind {
             contract::events::UsageAndNoticeKind::UsageRecorded => {
-                if let Some(usage) = super::read!(envelope, UsageRecorded)
-                    && usage.origin_session_id.is_none()
-                    && usage.extension.is_none()
-                {
-                    figures.speed = figures
-                        .started_at
-                        .and_then(|started| envelope.ts.checked_sub(started))
-                        .and_then(|span| {
-                            usage
-                                .tokens
-                                .output
-                                .checked_mul(1000)
-                                .and_then(|scaled| scaled.checked_div(span))
-                        });
+                if let Some(usage) = super::read!(envelope, UsageRecorded) {
+                    let corrected = figures.usage.holds(&usage.generation_id);
+                    if usage.origin_session_id.is_none() && usage.extension.is_none() {
+                        figures.speed = figures
+                            .started_at
+                            .and_then(|started| envelope.ts.checked_sub(started))
+                            .and_then(|span| {
+                                usage
+                                    .tokens
+                                    .output
+                                    .checked_mul(1000)
+                                    .and_then(|scaled| scaled.checked_div(span))
+                            });
+                    }
+                    let context_tokens = if !corrected
+                        && envelope.action_id.is_some()
+                        && usage.origin_session_id.is_none()
+                        && usage.extension.is_none()
+                    {
+                        let written = usage
+                            .tokens
+                            .cache_write
+                            .values()
+                            .fold(0u64, |sum, tokens| sum.saturating_add(*tokens));
+                        let prompt = usage
+                            .tokens
+                            .input
+                            .saturating_add(usage.tokens.cache_read)
+                            .saturating_add(written);
+                        (prompt > 0).then(|| prompt.saturating_add(usage.tokens.output))
+                    } else {
+                        None
+                    };
+                    figures.usage.record(envelope.turn_id.clone(), usage);
+                    figures.usage_total = Some(figures.usage.usage());
+                    figures.usage_is_latest = true;
+                    if let Some(context_tokens) = context_tokens {
+                        figures.context_tokens = Some(context_tokens);
+                        figures.context_is_latest = true;
+                    }
                 }
             }
             contract::events::UsageAndNoticeKind::QuotaNoticed
@@ -304,6 +372,16 @@ pub(crate) struct FinishedFigures {
     pub(crate) spend: Option<(Option<f64>, f64)>,
 }
 
+/// The delegate's usage and context figures, named to keep their provenance
+/// and recency distinct at the rendering boundary.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DelegateUsage<'a> {
+    pub(crate) usage: &'a contract::shapes::Usage,
+    pub(crate) context_tokens: Option<u64>,
+    pub(crate) usage_is_latest: bool,
+    pub(crate) context_is_latest: bool,
+}
+
 /// The attached session's folded panel data.
 #[derive(Debug, Default)]
 pub(crate) struct PanelState {
@@ -324,6 +402,8 @@ pub(crate) struct PanelState {
     workspace: Option<String>,
     changes: BTreeMap<String, (u64, u64)>,
     jobs: Vec<(JobId, String)>,
+    /// IDs of detached job starts without a matching `job_completed` event.
+    detached: BTreeSet<JobId>,
     delegates: BTreeMap<JobId, DelegateStarted>,
     /// How each finished delegate ended, by job: a `job_completed` for a
     /// delegate keeps its `jobs` entry and records its `status` here, so
@@ -353,7 +433,9 @@ impl PanelState {
     /// Folds one envelope of the attached session into the panel's data.
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::ProcessBoundary(_) => {
+                fold_session_figures(&mut self.figures, envelope);
+            }
             contract::events::Section::SessionAndTurn(kind) => match kind {
                 contract::events::SessionAndTurnKind::SessionStatus => {
                     if let Some(status) = super::read!(envelope, SessionStatus) {
@@ -377,6 +459,9 @@ impl PanelState {
                     }
                 }
                 contract::events::SessionAndTurnKind::WorkspaceIdentified => {}
+                contract::events::SessionAndTurnKind::ReviewerDisabled => {
+                    fold_session_figures(&mut self.figures, envelope);
+                }
                 contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
                 | contract::events::SessionAndTurnKind::StepStarted
@@ -468,6 +553,11 @@ impl PanelState {
                         self.finished.remove(&started.job_id);
                         self.ended.remove(&started.job_id);
                         self.last.remove(&started.job_id);
+                        if started.kind == Some(JobKind::Detached) {
+                            self.detached.insert(started.job_id.clone());
+                        } else {
+                            self.detached.remove(&started.job_id);
+                        }
                         self.jobs.push((started.job_id, started.description));
                     }
                 }
@@ -483,6 +573,7 @@ impl PanelState {
                 }
                 contract::events::section_kinds::JobKind::JobCompleted => {
                     if let Some(done) = super::read!(envelope, JobCompleted) {
+                        self.detached.remove(&done.job_id);
                         // A finished delegate stays on its card as done; a
                         // plain job leaves the fold.
                         if self.delegates.contains_key(&done.job_id) {
@@ -546,13 +637,14 @@ impl PanelState {
         }
         self.delegate.session = Some(envelope.session_id.clone());
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {}
+            contract::events::Section::ProcessBoundary(_) => {
+                fold_session_figures(&mut self.delegate.figures, envelope);
+            }
             contract::events::Section::SessionAndTurn(kind) => match kind {
                 contract::events::SessionAndTurnKind::SessionStatus
                 | contract::events::SessionAndTurnKind::TurnStarted
-                | contract::events::SessionAndTurnKind::TurnCompleted => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
+                | contract::events::SessionAndTurnKind::TurnCompleted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled => {
                     fold_session_figures(&mut self.delegate.figures, envelope);
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
@@ -641,11 +733,23 @@ impl PanelState {
         (self.delegate.session.as_ref() == Some(session)).then_some(&self.delegate)
     }
 
-    /// The delegate's cached `session_status`, only when it belongs to
+    /// The delegate's latest `session_status`, only when it belongs to
     /// `session`.
     pub(crate) fn delegate_status_for(&self, session: &SessionId) -> Option<&SessionStatus> {
         self.delegate_for(session)
             .and_then(|delegate| delegate.figures.status.as_ref())
+    }
+
+    /// The delegate's folded usage and context, with whether each arrived
+    /// after its latest status snapshot.
+    pub(crate) fn delegate_usage_for(&self, session: &SessionId) -> Option<DelegateUsage<'_>> {
+        let figures = &self.delegate_for(session)?.figures;
+        Some(DelegateUsage {
+            usage: figures.usage_total.as_ref()?,
+            context_tokens: figures.context_tokens,
+            usage_is_latest: figures.usage_is_latest,
+            context_is_latest: figures.context_is_latest,
+        })
     }
 
     /// The model the delegate runs on: its latest `session_status`
@@ -747,6 +851,18 @@ impl PanelState {
     /// The attached session's widgets, in arrival order.
     pub(crate) fn widgets(&self) -> &[Widget] {
         &self.widgets
+    }
+
+    /// Whether the attached session's current reviewer state is disabled.
+    /// Fresh starts reset it to enabled; resumed starts preserve it.
+    pub(crate) fn reviewer_disabled(&self) -> bool {
+        self.figures.reviewer == ReviewerState::Disabled
+    }
+
+    /// The open delegate's latest reviewer state, if its view has folded it.
+    pub(crate) fn delegate_reviewer_disabled_for(&self, session: &SessionId) -> bool {
+        self.delegate_for(session)
+            .is_some_and(|delegate| delegate.figures.reviewer == ReviewerState::Disabled)
     }
 
     /// The latest `session_status` of the attached session, if any.
@@ -982,6 +1098,25 @@ impl PanelState {
             .collect()
     }
 
+    /// The jobs Rewind stops and the detached jobs it does not stop.
+    pub(crate) fn rewind_jobs(&self) -> (Vec<String>, Vec<String>) {
+        let mut stopping = Vec::new();
+        let mut detached = Vec::new();
+        for (id, description) in self.running_jobs() {
+            if self.detached.contains(id) {
+                detached.push(description.to_owned());
+            } else {
+                stopping.push(description.to_owned());
+            }
+        }
+        stopping.extend(
+            self.running_delegates()
+                .into_iter()
+                .map(|(_, description)| description.to_owned()),
+        );
+        (stopping, detached)
+    }
+
     /// Whether the Jobs card lists its jobs.
     pub(crate) fn jobs_open(&self) -> bool {
         self.jobs_open
@@ -1111,6 +1246,13 @@ impl PanelState {
         self.branch = Some(Branch::Absent);
         self.asked = None;
         std::mem::replace(&mut self.again, false)
+    }
+
+    /// The branch query got `closing`, no answer: it clears with the row
+    /// as it was, and a turn end held while it flew sends nothing.
+    fn unanswer_branch(&mut self) {
+        self.asked = None;
+        self.again = false;
     }
 
     /// Folds a `session_status` into the turn baseline: the first status
@@ -1264,6 +1406,7 @@ impl App {
                     }
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
@@ -1307,9 +1450,14 @@ impl App {
                         && rejected.command_id.as_ref().is_some_and(|id| {
                             self.panel_state.asked.as_deref() == Some(id.0.as_str())
                         })
-                        && self.panel_state.refuse_branch()
                     {
-                        send.extend(self.branch_query());
+                        // A session closed through the hub answers
+                        // `closing`: no answer, and no query goes again.
+                        if rejected.code == contract::ErrorCode::Closing {
+                            self.panel_state.unanswer_branch();
+                        } else if self.panel_state.refuse_branch() {
+                            send.extend(self.branch_query());
+                        }
                     }
                 }
             },
@@ -1351,7 +1499,16 @@ impl App {
 
     /// A hub `command_rejected` for the branch query leaves the row out,
     /// with no notice, and clears the query so the next turn end sends.
-    pub(super) fn panel_refused(&mut self, id: &str) -> Vec<String> {
+    /// A `closing` one is no answer: the queries clear and nothing is
+    /// sent again.
+    pub(super) fn panel_refused(&mut self, id: &str, closing: bool) -> Vec<String> {
+        if closing {
+            self.panel_state.quota.unanswered(id);
+            if self.panel_state.asked.as_deref() == Some(id) {
+                self.panel_state.unanswer_branch();
+            }
+            return Vec::new();
+        }
         self.panel_state.quota.refuse(id);
         if self.panel_state.asked.as_deref() == Some(id) && self.panel_state.refuse_branch() {
             return self.branch_query().into_iter().collect();

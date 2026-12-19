@@ -98,7 +98,7 @@ use std::time::Duration;
 
 use config::{Config, Layer, Sources};
 use contract::diag::DebugLog as _;
-use contract::events::{Event, EventKind};
+use contract::events::{Empty, Event, EventKind};
 use contract::inbox::Delivery;
 use contract::shapes::Failure;
 use contract::{ErrorCode, SessionId};
@@ -307,11 +307,25 @@ fn run() -> i32 {
                 env!("CARGO_PKG_VERSION"),
                 clock.as_ref(),
             ),
-            cli::ExtensionCommands::Update { name } => {
-                ::cli::extension_update(name.as_deref(), env!("CARGO_PKG_VERSION"), clock.as_ref())
+            cli::ExtensionCommands::Update {
+                name,
+                test_base_url,
+            } => {
+                let mut bases = ::cli::ReleaseBases::production();
+                if let Some(base) = test_base_url.base_url {
+                    bases.web = base.clone();
+                    bases.api = base;
+                }
+                ::cli::extension_update_with_bases(
+                    name.as_deref(),
+                    env!("CARGO_PKG_VERSION"),
+                    option_env!("FIBER_COMMIT"),
+                    &bases,
+                    clock.as_ref(),
+                )
             }
-            cli::ExtensionCommands::Remove { name } => {
-                ::cli::extension_remove(&name, clock.as_ref())
+            cli::ExtensionCommands::Remove { name, yes } => {
+                ::cli::extension_remove(&name, yes, clock.as_ref())
             }
             cli::ExtensionCommands::Reinstall { name } => {
                 ::cli::extension_reinstall(&name, env!("CARGO_PKG_VERSION"), clock.as_ref())
@@ -320,6 +334,7 @@ fn run() -> i32 {
             cli::ExtensionCommands::Test { path } => ::cli::extension_test(
                 path.as_deref(),
                 process.exe.clone().map_err(|failure| failure.message),
+                env!("CARGO_PKG_VERSION"),
                 Arc::clone(&clock),
             ),
         },
@@ -430,6 +445,7 @@ fn run() -> i32 {
             ::cli::update(
                 &home,
                 env!("CARGO_PKG_VERSION"),
+                option_env!("FIBER_COMMIT"),
                 env!("FIBER_TARGET"),
                 channel,
                 &bases,
@@ -896,6 +912,9 @@ fn ask_permissions(
 )]
 fn finish(
     looped: Result<Loop, r#loop::Error>,
+    log: &Log,
+    reviewer_enabled: bool,
+    write_reviewer_disabled: bool,
     budget: Option<f64>,
     idle: Option<Duration>,
     warm: Option<u32>,
@@ -907,10 +926,16 @@ fn finish(
     cancel: Arc<r#loop::TurnCancel>,
     slot: &mut Option<r#loop::Summary>,
 ) -> Result<(), Failure> {
+    if write_reviewer_disabled && !reviewer_enabled {
+        let event = Event::ReviewerDisabled(Empty {});
+        log.append(&event, None, None)
+            .map_err(|error| failed(ErrorCode::IoFailed, error))?;
+    }
     let answerable = crate::session_command::effective_answerable(answerable, supervised);
     looped
         .map(|looped| {
             looped
+                .reviewer_enabled(reviewer_enabled)
                 .budget(budget)
                 .idle_exit(idle)
                 // Only one-turn `fiber ask` is not answerable, and it exits

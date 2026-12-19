@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{Mode, ModelPicker, RowAt, filter, shown_in};
+use super::{Mode, ModelPicker, RowAt, filter};
 use crate::catalogue::Refresh;
 use crate::configure::{Configure, ConfigureError, LoginNeed, ProviderInstall};
 use crate::text::controls_to_space;
@@ -61,7 +61,8 @@ pub(crate) enum Landed {
 }
 
 /// One place the focus can sit: a model by catalogue index, a logged-out
-/// provider or a not-installed row by provider name.
+/// provider, a not-installed row or a provider's "Other…" line by provider
+/// name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Stop {
     /// A model row.
@@ -70,6 +71,8 @@ pub(crate) enum Stop {
     LoggedOut(String),
     /// A not-installed provider row.
     Install(String),
+    /// A provider's "Other…" line, which holds its other models back.
+    Other(String),
 }
 
 /// The install state of every provider, by name, with the row focus.
@@ -270,6 +273,11 @@ impl ModelPicker {
         {
             return Some(Stop::Install(name.clone()));
         }
+        if let Some(name) = &self.installs.focus
+            && self.shown_split(open).1.contains(name)
+        {
+            return Some(Stop::Other(name.clone()));
+        }
         if open.unselected {
             return None;
         }
@@ -286,7 +294,7 @@ impl ModelPicker {
     pub(crate) fn install_target(&self) -> Option<String> {
         match self.focus()? {
             Stop::Install(name) => Some(name),
-            Stop::Model(_) | Stop::LoggedOut(_) => None,
+            Stop::Model(_) | Stop::LoggedOut(_) | Stop::Other(_) => None,
         }
     }
 
@@ -373,15 +381,40 @@ impl ModelPicker {
                 .logged_out
                 .iter()
                 .any(|provider| provider.provider == *name)
+            && !self
+                .open
+                .as_ref()
+                .is_some_and(|open| self.shown_split(open).1.contains(name))
         {
             self.installs.focus = None;
         }
     }
 
-    /// The places the focus walks, in order: the shown models, logged-out
+    /// The places the focus walks, in order: the shown models, each
+    /// provider's "Other…" line after its last model, logged-out
     /// providers, then the not-installed rows.
     pub(super) fn stops(&self) -> Vec<Stop> {
-        let mut stops: Vec<Stop> = self.shown_models().into_iter().map(Stop::Model).collect();
+        let behind = self
+            .open
+            .as_ref()
+            .map(|open| self.shown_split(open).1)
+            .unwrap_or_default();
+        let rows = self.shown_models();
+        let provider = |at: usize| {
+            rows.get(at)
+                .and_then(|index| self.catalogue.models.get(*index))
+                .map(|entry| entry.provider.as_str())
+        };
+        let mut stops = Vec::new();
+        for (at, index) in rows.iter().enumerate() {
+            stops.push(Stop::Model(*index));
+            if let Some(name) = provider(at)
+                && provider(at + 1) != Some(name)
+                && behind.iter().any(|held| held == name)
+            {
+                stops.push(Stop::Other(name.to_owned()));
+            }
+        }
         stops.extend(self.shown_logged_out().into_iter().map(Stop::LoggedOut));
         stops.extend(self.shown_installs().into_iter().map(Stop::Install));
         stops
@@ -397,23 +430,19 @@ impl ModelPicker {
                 }
                 self.installs.focus = None;
             }
-            Stop::LoggedOut(name) | Stop::Install(name) => self.installs.focus = Some(name),
+            Stop::LoggedOut(name) | Stop::Install(name) | Stop::Other(name) => {
+                self.installs.focus = Some(name);
+            }
         }
     }
 
-    /// The shown models by catalogue index; none while closed.
+    /// The shown models by catalogue index, in the order the list draws
+    /// them; none while closed.
     fn shown_models(&self) -> Vec<usize> {
-        let Some(open) = self.open.as_ref() else {
-            return Vec::new();
-        };
-        shown_in(
-            &self.catalogue.models,
-            &self.scoped,
-            open.show_all,
-            open.mode,
-            open.target.as_ref(),
-            &open.query,
-        )
+        self.open
+            .as_ref()
+            .map(|open| self.shown(open))
+            .unwrap_or_default()
     }
 }
 

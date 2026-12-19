@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, release_triple, stage_update,
-    stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, release_triple,
+    stage_extensions_update_observed, stage_update, stage_update_observed,
 };
 use crate::Error;
 use crate::manage::{Request, plan};
@@ -32,6 +32,30 @@ const RELEASE: &str = "0.2.0";
 const TRIPLE: &str = "x86_64-unknown-linux-musl";
 /// The nightly release the fixture serves above [`RELEASE`].
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
+const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_stage_update() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let fetch = config::fetch_scratch_dir(&setup.home());
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let err = setup.stage_err(&server);
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &fetch);
+}
 
 #[test]
 fn published_archives_match_the_releasing_table() {
@@ -49,6 +73,70 @@ fn published_archives_match_the_releasing_table() {
         .collect();
     // `docs/releasing.md`, "What a release publishes": one archive per target.
     assert_eq!(documented, PUBLISHED_ARCHIVES);
+}
+
+#[test]
+fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    let setup = Setup::new();
+    setup.tag_release();
+    let server = serve(
+        b"new",
+        b"docs",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+    let pid = std::process::id();
+    let listing = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(config::fetch_scratch_dir(&setup.home()))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let update_prefix = format!("fiber-update-{pid}-");
+    let fetch_prefix = format!("fiber-fetch-{pid}-");
+    let names = listing();
+    // `docs/state.md`, "What each part holds": the cache directory holds a
+    // fetch in progress. The doc promises no count of scratches, so the test
+    // asks only that this update's scratch is there.
+    assert!(
+        names.iter().any(|name| name.starts_with(&update_prefix)),
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .all(|name| name.starts_with(&update_prefix) || name.starts_with(&fetch_prefix)),
+        "{names:?}"
+    );
+    let in_temp = fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&update_prefix)
+        });
+    assert!(!in_temp, "no update scratch in the system temp directory");
+    drop(staged);
+    // `docs/state.md`, "Fiber home": the scratch is "removed when it ends",
+    // so nothing of this update's two scratches is left.
+    assert_eq!(listing(), Vec::<String>::new());
 }
 
 /// A fixture release served over HTTP: a binary archive holding `marker`
@@ -70,6 +158,24 @@ fn serve_binary(
     docs: &[u8],
     shorts: &[(&str, &str)],
     nightlies: &str,
+) -> fakes::ProviderServer {
+    serve_binary_with_commit(
+        marker,
+        keeper,
+        docs,
+        shorts,
+        nightlies,
+        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
+    )
+}
+
+fn serve_binary_with_commit(
+    marker: &[u8],
+    keeper: Option<&[u8]>,
+    docs: &[u8],
+    shorts: &[(&str, &str)],
+    nightlies: &str,
+    commit_response: fakes::Response,
 ) -> fakes::ProviderServer {
     let mut binary_members = vec![(
         header("fiber", b'0', marker.len() as u64, 0o755, ""),
@@ -110,6 +216,7 @@ fn serve_binary(
         format!("/download/v{RELEASE}/fiber-docs.tar.gz.sha256"),
         format!("/download/v{RELEASE}/fiber-extensions.tar.gz"),
         format!("/download/v{RELEASE}/fiber-extensions.tar.gz.sha256"),
+        format!("/commits/v{RELEASE}"),
         "/releases".into(),
     ];
     let ok = |body: Vec<u8>| fakes::Response::status(200, body);
@@ -120,6 +227,7 @@ fn serve_binary(
         ok(sha(&docs_archive).into_bytes()),
         ok(extensions.clone()),
         ok(sha(&extensions).into_bytes()),
+        commit_response,
         ok(nightlies.as_bytes().to_vec()),
     ];
     fakes::ProviderServer::start_routed(
@@ -192,6 +300,8 @@ fn serve_nightly(marker: &[u8], docs: &[u8], shorts: &[(&str, &str)]) -> fakes::
     }
     paths.push("/releases".into());
     bodies.push(ok("[]".as_bytes().to_vec()));
+    paths.push(format!("/commits/v{NIGHTLY}"));
+    bodies.push(ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()));
     fakes::ProviderServer::start_routed(
         paths.iter().map(String::as_str).zip(bodies),
         fakes::Response::status(404, "not found"),
@@ -207,6 +317,31 @@ fn manifest(name: &str, version: &str) -> String {
         "api": 1,
     })
     .to_string()
+}
+
+const MEMORY: &str = "github.com/aakshintala/fiber/extensions/memory";
+const NEEDS_MEMORY: &str = "github.com/aakshintala/fiber/extensions/needs-memory";
+
+fn install_archive_dependency_pair(setup: &mut Setup) {
+    setup.member(MEMORY, "0.1.0");
+    let root = setup.fiber.join("extensions/needs-memory");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("extension.json"),
+        serde_json::json!({
+            "name": NEEDS_MEMORY,
+            "version": "0.1.1",
+            "fiber": "0.0.0",
+            "api": 1,
+            "depends": { MEMORY: "0.1.0" },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fakes::git::git(&setup.fiber, &["add", "."]);
+    fakes::git::git(&setup.fiber, &["commit", "--quiet", "-m", "needs-memory"]);
+    fakes::git::git(&setup.fiber, &["tag", "v0.1.1"]);
+    setup.install(NEEDS_MEMORY);
 }
 
 fn commit_of(repo: &Path, tag: &str) -> String {
@@ -327,6 +462,10 @@ impl Setup {
         })
     }
 
+    fn no_git_origin(&self) -> crate::Origin {
+        crate::Origin::new("fiber-no-such-git-program", |repo| repo.to_owned())
+    }
+
     /// Installs `name` from its repository, as asked for.
     fn install(&self, name: &str) {
         let clock = fakes::clock::FakeClock::new();
@@ -345,6 +484,7 @@ impl Setup {
     fn target(&self, server: &fakes::ProviderServer) -> Target {
         Target {
             base: server.url(),
+            api: server.url(),
             version: RELEASE.into(),
             triple: TRIPLE.into(),
         }
@@ -416,7 +556,7 @@ fn cross_device_commit_falls_back_to_copy() {
         "`/dev/shm` is absent: the cross-device commit test needs it"
     );
     let shm = fakes::TempDir::under(Path::new("/dev/shm"), "fiber-update");
-    // The scratch directory lives under the system temporary directory,
+    // The scratch directory lives under Fiber home inside the test root,
     // so a probe rename from the test root to `/dev/shm` takes the same
     // cross-filesystem path the commit's rename takes.
     let probe_src = setup.root.path().join("probe");
@@ -626,6 +766,7 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
         &setup.home(),
         &Target {
             base: server.url(),
+            api: server.url(),
             version: NIGHTLY.into(),
             triple: TRIPLE.into(),
         },
@@ -735,10 +876,357 @@ fn an_archive_member_keeps_its_requested_and_floor() {
     assert_eq!(record["version"], "0.2.0");
     assert_eq!(record["requested"], true);
     assert_eq!(record["floor"], "v0.1.0");
-    assert_eq!(
-        record["source"]["commit"],
-        commit_of(&setup.fiber, &format!("v{RELEASE}")).as_str()
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stage_update_uses_the_release_archive_for_first_party_without_git() {
+    let mut setup = Setup::new();
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    setup.tag_release();
+    let server = serve(
+        b"marker",
+        b"new",
+        &[("memory", &manifest(memory, RELEASE))],
+        "[]",
     );
+    let clock = fakes::clock::FakeClock::new();
+    let staged = stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+    staged.commit().unwrap();
+
+    let record = setup.record("memory");
+    assert_eq!(record["version"], RELEASE);
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn archive_extension_update_removes_a_stale_directory_for_its_matching_member() {
+    let mut setup = Setup::new();
+    setup.member(MEMORY, "0.1.0");
+    setup.install(MEMORY);
+    setup.tag_release();
+
+    let home = setup.home();
+    let stale = config::extensions_dir(&home).join("legacy-memory-copy");
+    fs::create_dir_all(&stale).unwrap();
+    fs::write(stale.join("extension.json"), manifest(MEMORY, "0.1.0")).unwrap();
+    assert!(stale.exists());
+
+    let release_manifest = manifest(MEMORY, RELEASE);
+    let server = serve(
+        b"marker",
+        b"new docs",
+        &[("memory", &release_manifest)],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let staged = stage_extensions_update_observed(
+        &home,
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        Some(MEMORY),
+        &observe,
+    )
+    .unwrap();
+
+    assert_eq!(staged.commit().unwrap(), vec![MEMORY.to_owned()]);
+    assert_eq!(setup.record("memory")["version"], RELEASE);
+    assert!(
+        !stale.exists(),
+        "the old directory for this member is removed"
+    );
+}
+
+#[test]
+fn archive_extension_update_all_stages_two_installed_first_party_members_without_git() {
+    let mut setup = Setup::new();
+    install_archive_dependency_pair(&mut setup);
+    setup.tag_release();
+    let memory_manifest = manifest(MEMORY, RELEASE);
+    let needs_manifest = serde_json::json!({
+        "name": NEEDS_MEMORY,
+        "version": "1.1.0",
+        "fiber": "0.0.0",
+        "api": 1,
+        "depends": { MEMORY: RELEASE },
+    })
+    .to_string();
+    let server = serve(
+        b"marker",
+        b"new docs",
+        &[
+            ("memory", &memory_manifest),
+            ("needs-memory", &needs_manifest),
+        ],
+        "[]",
+    );
+    let home = setup.home();
+    let binary = setup.root.path().join("fiber-copy");
+    let docs = home.join("docs/README.md");
+    fs::create_dir_all(docs.parent().unwrap()).unwrap();
+    fs::write(&binary, b"fiber remains here").unwrap();
+    fs::write(&docs, b"docs remain here").unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let target = setup.target(&server);
+    let origin = setup.no_git_origin();
+    let staged =
+        stage_extensions_update_observed(&home, &target, &origin, clock.as_ref(), None, &observe)
+            .unwrap();
+    let mut names: Vec<_> = staged
+        .plan()
+        .items()
+        .map(|item| item.name.as_str())
+        .collect();
+    names.sort();
+    assert_eq!(names, [MEMORY, NEEDS_MEMORY]);
+    let paths: Vec<String> = server
+        .requests()
+        .iter()
+        .map(|request| request.path.clone())
+        .collect();
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.contains("fiber-extensions.tar.gz")),
+        "the extension archive was fetched: {paths:?}"
+    );
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.contains("fiber-docs") && !path.contains("fiber-x86")),
+        "the extension-only stage fetches neither docs nor binaries: {paths:?}"
+    );
+    assert_eq!(staged.commit().unwrap().len(), 2);
+    assert_eq!(fs::read(&binary).unwrap(), b"fiber remains here");
+    assert_eq!(fs::read(&docs).unwrap(), b"docs remain here");
+    assert_eq!(setup.record("memory")["version"], RELEASE);
+    assert_eq!(setup.record("memory")["requested"], false);
+    assert_eq!(setup.record("memory")["floor"], format!("v{RELEASE}"));
+    assert_eq!(setup.record("needs-memory")["version"], RELEASE);
+}
+
+#[test]
+fn archive_extension_update_named_resolves_only_its_archived_dependency() {
+    let mut setup = Setup::new();
+    install_archive_dependency_pair(&mut setup);
+    let unrelated = "github.com/acme/unrelated";
+    setup.member(unrelated, "0.9.0");
+    setup.install(unrelated);
+    setup.tag_release();
+    let memory_manifest = manifest(MEMORY, RELEASE);
+    let needs_manifest = serde_json::json!({
+        "name": NEEDS_MEMORY,
+        "version": "1.1.0",
+        "fiber": "0.0.0",
+        "api": 1,
+        "depends": { MEMORY: RELEASE },
+    })
+    .to_string();
+    let server = serve(
+        b"marker",
+        b"new docs",
+        &[
+            ("memory", &memory_manifest),
+            ("needs-memory", &needs_manifest),
+        ],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let target = setup.target(&server);
+    let origin = setup.no_git_origin();
+    let staged = stage_extensions_update_observed(
+        &setup.home(),
+        &target,
+        &origin,
+        clock.as_ref(),
+        Some(NEEDS_MEMORY),
+        &observe,
+    )
+    .unwrap();
+    let mut names: Vec<_> = staged
+        .plan()
+        .items()
+        .map(|item| item.name.as_str())
+        .collect();
+    names.sort();
+    assert_eq!(names, [MEMORY, NEEDS_MEMORY]);
+    assert_eq!(staged.commit().unwrap().len(), 2);
+    assert_eq!(setup.record("needs-memory")["version"], RELEASE);
+    assert_eq!(setup.record("memory")["version"], RELEASE);
+    assert_eq!(
+        setup.record(&config::dir_name(unrelated))["version"],
+        "v0.9.0"
+    );
+}
+
+#[test]
+fn archive_extension_update_drop_removes_staged_members_and_scratch() {
+    let mut setup = Setup::new();
+    install_archive_dependency_pair(&mut setup);
+    setup.tag_release();
+    let memory_manifest = manifest(MEMORY, RELEASE);
+    let needs_manifest = serde_json::json!({
+        "name": NEEDS_MEMORY,
+        "version": "1.1.0",
+        "fiber": "0.0.0",
+        "api": 1,
+        "depends": { MEMORY: RELEASE },
+    })
+    .to_string();
+    let server = serve(
+        b"marker",
+        b"new docs",
+        &[
+            ("memory", &memory_manifest),
+            ("needs-memory", &needs_manifest),
+        ],
+        "[]",
+    );
+    let home = setup.home();
+    let before_memory = setup.record("memory");
+    let needs_dir = config::dir_name(NEEDS_MEMORY);
+    let before_needs = setup.record(&needs_dir);
+    let binary = setup.root.path().join("fiber-copy");
+    let docs = home.join("docs/README.md");
+    fs::create_dir_all(docs.parent().unwrap()).unwrap();
+    fs::write(&binary, b"fiber remains here").unwrap();
+    fs::write(&docs, b"docs remain here").unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let observe = Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let target = setup.target(&server);
+    let origin = setup.no_git_origin();
+    let staged = stage_extensions_update_observed(
+        &home,
+        &target,
+        &origin,
+        clock.as_ref(),
+        Some(NEEDS_MEMORY),
+        &observe,
+    )
+    .unwrap();
+    let staged_paths: Vec<_> = staged
+        .plan()
+        .items()
+        .map(|item| item.staged().to_owned())
+        .collect();
+    assert!(!staged_paths.is_empty());
+    assert!(staged_paths.iter().all(|path| path.exists()));
+    let fetch = config::fetch_scratch_dir(&home);
+    assert!(fs::read_dir(&fetch).unwrap().next().is_some());
+    drop(staged);
+    assert!(staged_paths.iter().all(|path| !path.exists()));
+    assert!(fs::read_dir(&fetch).unwrap().next().is_none());
+    assert_eq!(setup.record("memory"), before_memory);
+    assert_eq!(setup.record(&needs_dir), before_needs);
+    assert_eq!(fs::read(&binary).unwrap(), b"fiber remains here");
+    assert_eq!(fs::read(&docs).unwrap(), b"docs remain here");
+}
+
+#[test]
+fn stage_update_names_non_first_party_missing_git_without_git() {
+    let mut setup = Setup::new();
+    let widget = "github.com/acme/widget";
+    setup.member(widget, "1.0.0");
+    setup.install(widget);
+    setup.tag_release();
+    let server = serve(
+        b"marker",
+        b"new",
+        &[(
+            "memory",
+            &manifest("github.com/aakshintala/fiber/extensions/memory", RELEASE),
+        )],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let error = match stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.no_git_origin(),
+        clock.as_ref(),
+        true,
+        None,
+    ) {
+        Ok(_) => panic!("a non-first-party git member needs git"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains(widget), "{message}");
+    assert!(message.contains("Install git"), "{message}");
+}
+
+#[test]
+fn an_archive_member_conflicts_with_a_higher_dependency_minimum() {
+    let mut setup = Setup::new();
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    setup.tag_release();
+    fakes::git::git(&setup.fiber, &["tag", "v0.3.0"]);
+
+    let widget = "github.com/acme/widget";
+    setup.member(widget, "1.0.0");
+    setup.install(widget);
+    setup.release_manifest(
+        widget,
+        "1.1.0",
+        &serde_json::json!({
+            "name": widget,
+            "version": "1.1.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "depends": { "github.com/aakshintala/fiber/extensions/memory": "0.3.0" },
+        })
+        .to_string(),
+    );
+    let server = serve(
+        b"marker",
+        b"new",
+        &[("memory", &manifest(memory, RELEASE))],
+        "[]",
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let error = match stage_update(
+        &setup.home(),
+        &setup.target(&server),
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    ) {
+        Ok(_) => panic!("a minimum above the archive version conflicts"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), ErrorCode::VersionConflict);
+    assert!(error.to_string().contains(memory), "{error}");
+    assert!(error.to_string().contains("0.3.0"), "{error}");
 }
 
 #[test]
@@ -953,26 +1441,30 @@ fn a_tampered_binary_archive_errors_before_any_rename() {
 }
 
 #[test]
-fn a_missing_release_tag_errors_before_any_rename() {
+fn a_missing_release_commit_api_response_errors_before_any_rename() {
     let mut setup = Setup::new();
-    setup.member("github.com/acme/widget", "1.0.0");
-    setup.install("github.com/acme/widget");
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    setup.tag_release();
     let before = setup.installed_state();
-    let server = serve(
+    let server = serve_binary_with_commit(
         b"marker",
+        None,
         b"new",
-        &[(
-            "memory",
-            &manifest("github.com/aakshintala/fiber/extensions/memory", "0.2.0"),
-        )],
+        &[("memory", &manifest(memory, RELEASE))],
         "[]",
+        fakes::Response::status(404, "missing commit"),
     );
     let err = setup.stage_err(&server);
-    let Error::MissingTag { repo, tag } = &err else {
-        panic!("a missing release tag names itself: {err}");
+    let Error::Download { name, why } = &err else {
+        panic!("a missing release commit response fails as a download: {err}");
     };
-    assert_eq!(repo, "github.com/aakshintala/fiber");
-    assert_eq!(tag, &format!("v{RELEASE}"));
+    assert_eq!(name, "release commit");
+    assert!(
+        why.contains(&format!("{}/commits/v{RELEASE}", server.url())),
+        "{err}"
+    );
     assert_eq!(setup.installed_state(), before);
 }
 
@@ -1366,6 +1858,7 @@ fn a_gnu_linux_build_stages_the_musl_archive() {
         &setup.home(),
         &Target {
             base: server.url(),
+            api: server.url(),
             version: RELEASE.into(),
             triple: "x86_64-unknown-linux-gnu".into(),
         },
@@ -1421,6 +1914,7 @@ fn an_unlisted_platform_fails_before_any_download() {
         &setup.home(),
         &Target {
             base: server.url(),
+            api: server.url(),
             version: RELEASE.into(),
             triple: "x86_64-apple-darwin".into(),
         },
@@ -1629,6 +2123,7 @@ fn an_unlisted_platform_stage_writes_no_line() {
         &setup.home(),
         &Target {
             base: server.url(),
+            api: server.url(),
             version: RELEASE.into(),
             triple: "x86_64-apple-darwin".into(),
         },
@@ -1724,6 +2219,14 @@ fn stage_update_leaves_an_unknown_first_party_extension_absent_when_not_installe
     let names: Vec<String> = staged.plan().items().map(|i| i.name.clone()).collect();
     assert_eq!(names, ["github.com/acme/widget"]);
     staged.commit().unwrap();
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|request| request.path != format!("/commits/v{RELEASE}")),
+        "no commit lookup for an uninstalled archive member: {:?}",
+        server.requests()
+    );
     assert!(
         !setup.home().join("extensions/futuristic").exists(),
         "an extension that is not installed is not adopted"

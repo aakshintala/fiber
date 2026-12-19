@@ -54,12 +54,28 @@ fn summary_input() -> Value {
 
 /// A `session_started` payload, forked from `parent` at `seq` when given.
 fn started(parent: Option<(&str, u64)>) -> Value {
-    match parent {
-        Some((session, seq)) => {
-            json!({"forked_from": {"session_id": session, "seq": seq}})
-        }
-        None => json!({}),
+    let mut started = json!({
+        "workspace": "/w",
+        "variables": {
+            "path": "/usr/bin:/bin",
+            "names": [],
+            "source": "inherited",
+        },
+    });
+    if let Some((session, seq)) = parent {
+        started["forked_from"] = json!({"session_id": session, "seq": seq});
     }
+    started
+}
+
+/// A rewind's `session_started` payload, continuing `parent` at `seq`.
+fn rewound_started(parent: &str, seq: u64) -> Value {
+    let mut started = started(Some((parent, seq)));
+    started["rewind"] = json!({
+        "note": "None of it is undone.\n\nJobs that were running when this conversation was rewound were stopped:\n- j_2: beta task\n- j_1: alpha task",
+        "summary": null,
+    });
+    started
 }
 
 /// The attached session's first history answer: A is a rewind of B at
@@ -173,6 +189,19 @@ fn accept(app: &mut crate::app::App, id: &Value, lines: Vec<Envelope>) -> Vec<St
     ))
 }
 
+fn accept_in(
+    app: &mut crate::app::App,
+    session: &str,
+    id: &Value,
+    lines: Vec<Envelope>,
+) -> Vec<String> {
+    app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        session,
+        "command_accepted",
+        json!({"command_id": id, "result": {"lines": lines}}),
+    )))
+}
+
 /// Opens `/rewind` at the fake clock's now, returning the command lines.
 fn open(app: &mut crate::app::App, clock: &Arc<fakes::clock::FakeClock>) -> Vec<Value> {
     app.set_now(clock.now(), contract::clock::wall_ms(clock.wall()));
@@ -190,6 +219,8 @@ const CHECKED: &str = "[x] Summarise the path after the point";
 const ACTION: &str = "Rewind";
 /// The session an accepted `rewind` names.
 const NEW: &str = "s_cccccccccccccccc";
+/// The session a second consecutive accepted rewind names.
+const NEWER: &str = "s_eeeeeeeeeeeeeeee";
 /// A `summary_failed` refusal's first choice: try the summary again.
 const RETRY: &str = "Retry with summary";
 /// A `summary_failed` refusal's second choice: rewind with no summary.
@@ -231,6 +262,16 @@ fn point(app: &crate::app::App) -> Option<(String, u64)> {
     let frame = app.session_view_screen(80)?;
     let at = frame.list.selected();
     app.rewind.turn_bounds(at).first().cloned()
+}
+
+/// The rendered row containing `content`.
+fn rendered_row(app: &crate::app::App, content: &str) -> usize {
+    app.session_view_screen(80)
+        .expect("the view is open")
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text.contains(content)))
+        .unwrap_or_else(|| panic!("no rendered row contains {content:?}"))
 }
 
 #[test]
@@ -380,8 +421,8 @@ fn two_segments_fold_with_the_default_on_the_latest_turn() {
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 2);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 3)));
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 3, "summarise": false}));
     let bounds = app.rewind.turn_bounds(2);
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(
@@ -470,8 +511,8 @@ fn a_summary_turn_lists_but_does_not_take_the_default() {
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 2);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 5)));
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 5, "summarise": false}));
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(
         app.rewind.turn_bounds(1),
@@ -582,14 +623,11 @@ fn the_point_itself_belongs_to_the_parent() {
             ACTION
         ]
     );
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
+    // Only points before lines that start a turn or step are offered
+    // in an ancestor history (`docs/events.md`, "Rewind").
     assert_eq!(
         app.rewind.turn_bounds(0),
-        vec![
-            (OTHER.to_owned(), 0),
-            (OTHER.to_owned(), 1),
-            (OTHER.to_owned(), 3),
-        ]
+        vec![(OTHER.to_owned(), 0), (OTHER.to_owned(), 1)]
     );
 }
 
@@ -1053,6 +1091,84 @@ fn send_rewind(app: &mut crate::app::App, clock: &Arc<fakes::clock::FakeClock>) 
     sent(app.on_key(crate::keys::Key::Enter, clock.now()))
 }
 
+fn finish_rewind_attach(
+    app: &mut crate::app::App,
+    new: &str,
+    commands: Vec<String>,
+    parent: &str,
+    point: u64,
+    ancestors: Vec<Vec<Envelope>>,
+) -> Value {
+    use std::collections::VecDeque;
+
+    let child_started = rewound_started(parent, point);
+    let mut pending = VecDeque::from(commands);
+    for _ in 0..8 {
+        let Some(line) = pending.pop_front() else {
+            break;
+        };
+        let command: Value = serde_json::from_str(&line).unwrap_or_default();
+        let Some(id) = command["id"].as_str() else {
+            continue;
+        };
+        let result = match command["command"].as_str() {
+            Some("subscribe") => json!({}),
+            Some("commands") => json!({"commands": []}),
+            _ => continue,
+        };
+        let accepted = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            new,
+            "command_accepted",
+            json!({"command_id": id, "result": result}),
+        )));
+        pending.extend(accepted);
+    }
+    assert!(pending.is_empty(), "the standard open settled its commands");
+
+    if app.tail_due().is_some() {
+        assert!(
+            app.tail_next().is_some(),
+            "the opening starts its history read"
+        );
+        app.tail_lines(vec![history_line(
+            new,
+            "session_started",
+            0,
+            None,
+            None,
+            child_started.clone(),
+        )]);
+        let mut ancestors = VecDeque::from(ancestors);
+        while app.tail_next().is_some() {
+            app.tail_lines(
+                ancestors
+                    .pop_front()
+                    .expect("the history chain has a parent"),
+            );
+        }
+        assert!(ancestors.is_empty(), "the history chain reaches its root");
+        assert!(app.tail_next().is_none(), "the history chain is complete");
+        app.install_tail();
+        if let Some(line) = app.take_raise() {
+            let raise: Value = serde_json::from_str(&line).unwrap_or_default();
+            app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+                new,
+                "command_accepted",
+                json!({"command_id": raise["id"]}),
+            )));
+        }
+    }
+    child_started
+}
+
+fn rendered_screen(app: &crate::app::App) -> String {
+    crate::app::testkit::rendered_rows(app)
+        .into_iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Refuses the sent rewind with `code`, returning the view's rows.
 fn refuse(app: &mut crate::app::App, id: &Value, code: &str) {
     app.on_line(session_line(
@@ -1165,6 +1281,71 @@ fn below(app: &crate::app::App) -> Vec<String> {
 }
 
 #[test]
+fn rewind_lists_detached_jobs_separately_from_jobs_that_stop() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_job", "description": "build docs", "output_path": "/tmp/out",
+            "kind": "job"}),
+    ));
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_legacy", "description": "inspect tests", "output_path": "/tmp/out"}),
+    ));
+    app.on_line(session_line(
+        "job_started",
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    ));
+
+    let history = open(&mut app, &clock);
+    let _ = accept(&mut app, &history[0]["id"], segment_a());
+    let frame = app
+        .session_view_screen(80)
+        .expect("the rewind view is open");
+
+    // `/rewind` lists only jobs it stops and labels detached job starts that
+    // it does not stop (`docs/tui.md`, "Rewind").
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Jobs that stop: build docs, inspect tests"),
+        "{}",
+        frame.below.join("\n")
+    );
+    assert!(
+        frame
+            .below
+            .iter()
+            .any(|line| line == "Not stopped by rewind (detached): sleep 300"),
+        "{}",
+        frame.below.join("\n")
+    );
+}
+
+#[test]
+fn a_rewind_start_note_omits_an_empty_stopped_jobs_segment() {
+    let mut app = attached();
+    let mut started = rewound_started(OTHER, 3);
+    started["rewind"]["note"] = json!("None of it is undone.");
+    app.on_line(session_line("session_started", started));
+    let lines: Vec<String> = app.lines().iter().map(ToString::to_string).collect();
+
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("⟲ {SESSION} · nothing restored"))),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("jobs stopped:")),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn enter_opens_the_selected_turn_into_its_boundaries() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
@@ -1180,7 +1361,7 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
             "before: second",
             "  start of turn",
             "  after input",
-            "  end of turn",
+            "  end of log",
             CHECK,
             ACTION,
         ]
@@ -1196,10 +1377,10 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
         rows(&app),
         ["before: first", "before: second", CHECK, ACTION]
     );
-    // Enter on a boundary row sends from that point at once.
+    // Space on a boundary chooses and sends that point.
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 3);
-    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    let out = sent(app.on_key(crate::keys::Key::Char(' '), clock.now()));
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
     assert_eq!(out.len(), 1);
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
@@ -1208,6 +1389,30 @@ fn enter_opens_the_selected_turn_into_its_boundaries() {
     assert_eq!(out[0]["session_id"], SESSION);
     // The point names the holding session and seq (`docs/tui.md`, "Rewind").
     assert_eq!(out[0]["args"], json!({"seq": 4, "summarise": false}));
+}
+
+/// Space follows Enter on a turn, choosing its first boundary
+/// (`docs/tui.md`, "Rewind").
+#[test]
+fn space_on_a_turn_keeps_its_point_when_focus_moves_to_rewind() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let next = accept(&mut app, &lines[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let first = rows(&app)
+        .iter()
+        .position(|row| row == "before: first")
+        .expect("the first turn is listed");
+    goto(&mut app, &clock, first);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert!(rows(&app).iter().any(|row| row == "  start of turn"));
+
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 #[test]
@@ -1220,8 +1425,8 @@ fn the_send_names_an_ancestor_holding_session() {
     accept(&mut app, &asked["id"], segment_b());
     // The default point is the latest turn's start on the attached
     // session: open the ancestor's turn and send from its start
-    // boundary. Enter on the boundary sends at once, since reaching the
-    // Rewind row would cross content rows and move the point.
+    // Enter on the boundary sends the chosen point immediately. Focus
+    // could also move to the Rewind row without changing that point.
     goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 1);
@@ -1239,33 +1444,57 @@ fn the_send_names_an_ancestor_holding_session() {
     );
 }
 
+/// Moving focus across step boundaries does not move the detail point.
 #[test]
-fn the_point_past_the_calls_details_nothing() {
+fn moving_focus_across_boundaries_keeps_details_at_the_chosen_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
     accept(&mut app, &lines[0]["id"], calls_segment());
     app.on_key(crate::keys::Key::Enter, clock.now());
-    // The turn's end sits past every call: the detail empties.
-    goto(&mut app, &clock, 4);
+    let detail = below(&app);
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
+    assert_eq!(
+        detail,
+        [
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
+            "None of it is undone.",
+            "Jobs that stop: none",
+        ]
+    );
+    goto(&mut app, &clock, 4);
+    assert_eq!(rows(&app)[4], "  end of log");
+    assert_eq!(below(&app), detail);
+    goto(&mut app, &clock, 1);
+    assert_eq!(rows(&app)[1], "  start of turn");
+    assert_eq!(below(&app), detail);
+}
+
+/// A cursor point at the end boundary still details nothing past every call.
+#[test]
+fn a_cursor_point_past_every_call_details_nothing() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], calls_segment());
+    app.on_key(crate::keys::Key::Enter, clock.now());
+
+    let (session, seq) = app
+        .rewind
+        .turn_bounds(0)
+        .last()
+        .cloned()
+        .expect("the turn has an end boundary");
+    app.rewind
+        .cursor
+        .choose_point(Some((SessionId(session), seq)));
+
     assert_eq!(
         below(&app),
         [
             "Files written since the point: none",
             "Calls that may have changed files: none",
-            "None of it is undone.",
-            "Jobs that stop: none",
-        ]
-    );
-    // The start sits before every call: everything lists.
-    goto(&mut app, &clock, 1);
-    // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
-    assert_eq!(
-        below(&app),
-        [
-            "Files written since the point: /w/a.rs",
-            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: none",
         ]
@@ -1289,7 +1518,7 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
             "  start of turn",
             "  after input",
             "  after step 1 · did things",
-            "  end of turn",
+            "  end of log",
             CHECK,
             ACTION,
         ]
@@ -1304,15 +1533,15 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
             "Jobs that stop: task one, delegate work",
         ]
     );
-    // Past the calls the detail empties, while the delegate still lists
-    // with no marker of its own.
+    // The detail stays at the chosen start point when focus moves past
+    // the calls; the delegate still lists with no marker of its own.
     goto(&mut app, &clock, 4);
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
     assert_eq!(
         below(&app),
         [
-            "Files written since the point: none",
-            "Calls that may have changed files: none",
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: task one, delegate work",
         ]
@@ -1320,7 +1549,7 @@ fn the_detail_names_files_calls_jobs_and_no_restore() {
 }
 
 #[test]
-fn the_final_steps_summary_shows_at_the_end_of_turn() {
+fn the_final_steps_summary_shows_at_the_end_of_log() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
@@ -1366,7 +1595,7 @@ fn the_final_steps_summary_shows_at_the_end_of_turn() {
             "before: first",
             "  start of turn",
             "  after input",
-            "  end of turn · final words",
+            "  end of log · final words",
             CHECK,
             ACTION,
         ]
@@ -1374,7 +1603,7 @@ fn the_final_steps_summary_shows_at_the_end_of_turn() {
 }
 
 #[test]
-fn space_matches_enter_on_the_selected_row() {
+fn space_on_the_end_of_log_checkbox_is_inert() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
@@ -1391,11 +1620,79 @@ fn space_matches_enter_on_the_selected_row() {
     assert!(rows(&app).contains(&CHECK.to_owned()));
     assert!(!rows(&app).contains(&CHECKED.to_owned()));
 
-    // Space on the checkbox row also performs its Enter action.
+    // The end boundary is attached-session EOF. Focus movement keeps the
+    // chosen point fixed, so set it explicitly before checking the summary
+    // control (`docs/tui.md`, "Rewind").
+    let end = app
+        .rewind
+        .turn_bounds(1)
+        .last()
+        .cloned()
+        .expect("the latest turn has an end-of-log boundary");
+    assert!(rows(&app).iter().any(|row| row.contains("end of log")));
+    app.rewind
+        .cursor
+        .choose_point(Some((SessionId(end.0.clone()), end.1)));
+    assert_eq!(
+        app.rewind
+            .cursor
+            .point()
+            .map(|(session, seq)| (session.0, seq)),
+        Some(end)
+    );
+
+    // The selected point is the attached log's end, so its disabled
+    // checkbox does not toggle with Space.
     let check = app.rewind.row_count() - 2;
     goto(&mut app, &clock, check);
     app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert!(rows(&app).contains(&CHECK.to_owned()));
+    assert!(!rows(&app).contains(&CHECKED.to_owned()));
+}
+
+#[test]
+fn selecting_the_attached_end_of_log_clears_summary() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], segment_a());
+
+    let latest_turn = rendered_row(&app, "before: second");
+    goto(&mut app, &clock, latest_turn);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    let checkbox = rendered_row(&app, "Summarise the path after the point");
+    goto(&mut app, &clock, checkbox);
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    assert!(app.rewind.send.summarise(), "the checkbox starts enabled");
     assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+    let end_row = rendered_row(&app, "end of log");
+    let end = app
+        .rewind
+        .turn_bounds(1)
+        .last()
+        .cloned()
+        .expect("the latest turn has an end-of-log boundary");
+    assert_eq!(
+        app.rewind.fold.bound_kind(&SessionId(end.0.clone()), end.1),
+        Some(super::fold::BoundKind::AtEnd)
+    );
+    assert_eq!(app.rewind.enter(end_row), super::EnterAction::Send);
+    assert_eq!(
+        app.rewind
+            .cursor
+            .point()
+            .map(|(session, seq)| (session.0, seq)),
+        Some(end.clone())
+    );
+    assert!(app.rewind.send.summarise());
+
+    // Moving focus follows the normal selection path after the end point
+    // is chosen, which must clear the now-disabled summary option.
+    goto(&mut app, &clock, end_row);
+    assert!(!app.rewind.send.summarise());
+    assert!(rows(&app).contains(&CHECK.to_owned()));
+    assert!(!rows(&app).contains(&CHECKED.to_owned()));
 }
 
 #[test]
@@ -1731,7 +2028,7 @@ fn the_opened_view_snapshot() {
         .flat_map(|row| row.iter())
         .find(|(text, _, _)| text == "[ ]")
         .expect("summary checkbox control");
-    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(checkbox.1, Some(crate::swapped::Spot::Cell(5, 0)));
     assert_eq!(
         checkbox.2,
         crate::swapped::Ink::Bold(crate::theme::Role::Accent)
@@ -1742,7 +2039,7 @@ fn the_opened_view_snapshot() {
         .flat_map(|row| row.iter())
         .find(|(text, _, _)| text == "Rewind")
         .expect("Rewind button control");
-    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(7, 0)));
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(6, 0)));
     assert_eq!(
         action.2,
         crate::swapped::Ink::Bold(crate::theme::Role::Accent)
@@ -1806,6 +2103,251 @@ fn the_send_line_names_the_point_exactly() {
 }
 
 #[test]
+fn rewind_with_summary_keeps_transferred_level_and_avoids_repeated_summary_subscribe() {
+    use contract::commands::SubscribeLevel;
+
+    const ALREADY: &str = "This connection is already subscribed at this level.";
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let old_subscribe = app.subscribe(&old, SubscribeLevel::Summary);
+    let old_subscribe: Value = serde_json::from_str(&old_subscribe).unwrap_or_default();
+    assert_eq!(old_subscribe["command"], "subscribe");
+    assert_eq!(old_subscribe["args"]["level"], "summary");
+    assert!(
+        app.on_line(session_line(
+            "command_accepted",
+            json!({"command_id": old_subscribe["id"]}),
+        ))
+        .is_empty()
+    );
+    assert!(
+        !app.subscribe_pending(&old),
+        "the hub accepted the old level"
+    );
+    assert_eq!(app.subscribed_level(&old), Some(SubscribeLevel::Summary));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let checkbox = app.rewind.row_count() - 2;
+    goto(&mut app, &clock, checkbox);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+    let rewind = send_rewind(&mut app, &clock);
+    assert_eq!(rewind[0]["command"], "rewind");
+    assert_eq!(rewind[0]["args"]["summarise"], true);
+
+    // `hub::rewind::follow` transfers the accepted subscription before it
+    // forwards the rewind acknowledgement. The TUI sees no transfer event,
+    // so keep the old accepted level until folding that acknowledgement.
+    assert_eq!(
+        app.subscribed_level(&old),
+        Some(SubscribeLevel::Summary),
+        "the old accepted level supplied to the transfer is summary"
+    );
+
+    // The rewind acknowledgement now opens the child with the transferred level.
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(
+        child_open.len(),
+        1,
+        "the child open starts with one request"
+    );
+    let first = &child_open[0];
+    assert_eq!(first["command"], "commands");
+    app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({
+            "command_id": first["id"],
+            "result": {"commands": []},
+        }),
+    )));
+
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(NEW),
+        "the accepted rewind stays on the child when its open completes"
+    );
+
+    let summary = "The path through the earlier work was summarized.";
+    let point = 3;
+    assert_eq!(rewind[0]["args"]["seq"], json!(point));
+    let mut child_started = rewound_started(SESSION, point);
+    child_started["rewind"]["summary"] = json!(summary);
+    assert_eq!(child_started["rewind"]["summary"], summary);
+    assert!(
+        app.tail_due().is_some(),
+        "commands start the child history read"
+    );
+    assert!(
+        app.tail_next().is_some(),
+        "the open reads the child history"
+    );
+    let child_history = vec![history_line(
+        NEW,
+        "session_started",
+        0,
+        None,
+        None,
+        child_started,
+    )];
+    assert_eq!(
+        child_history.len(),
+        1,
+        "the child begins with no turn_started line"
+    );
+    assert!(
+        child_history
+            .iter()
+            .all(|line| { line.kind != EventKind::from_name("turn_started") })
+    );
+    app.tail_lines(child_history);
+
+    let mut ancestors =
+        std::collections::VecDeque::from([segment_a().into_iter().take(4).collect(), segment_b()]);
+    while app.tail_next().is_some() {
+        app.tail_lines(
+            ancestors
+                .pop_front()
+                .expect("the child history follows its parent chain"),
+        );
+    }
+    assert!(ancestors.is_empty(), "the parent history reaches its root");
+    app.install_tail();
+
+    let raise = app
+        .take_raise()
+        .expect("history installs before the full raise");
+    let raise: Value = serde_json::from_str(&raise).unwrap_or_default();
+    assert_eq!(raise["command"], "subscribe");
+    assert_eq!(raise["session_id"], NEW);
+    assert_eq!(raise["args"]["level"], "full");
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": raise["id"]}),
+    ));
+    assert_eq!(
+        app.subscribed_level(&SessionId(NEW.to_owned())),
+        Some(SubscribeLevel::Full)
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the continued history is rendered:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the child remains visible:\n{screen}"
+    );
+    assert!(
+        !screen.contains(ALREADY),
+        "the internal refusal is not shown:\n{screen}"
+    );
+}
+
+#[test]
+fn rewind_with_inherited_full_still_downgrades_to_summary_before_raising() {
+    use contract::commands::SubscribeLevel;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let full = app.subscribe(&old, SubscribeLevel::Full);
+    let full: Value = serde_json::from_str(&full).unwrap_or_default();
+    assert_eq!(full["args"]["level"], "full");
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": full["id"]}),
+    ));
+    assert!(!app.subscribe_pending(&old));
+    assert_eq!(app.subscribed_level(&old), Some(SubscribeLevel::Full));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let rewind = send_rewind(&mut app, &clock);
+    let point = rewind[0]["args"]["seq"].as_u64().unwrap_or_default();
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(child_open.len(), 1);
+    assert_eq!(child_open[0]["command"], "subscribe");
+    assert_eq!(child_open[0]["args"]["level"], "summary");
+
+    let commands = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({"command_id": child_open[0]["id"]}),
+    )));
+    let commands: Vec<Value> = commands
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(commands[0]["command"], "commands");
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        commands.iter().map(Value::to_string).collect(),
+        SESSION,
+        point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+    assert_eq!(
+        app.subscribed_level(&SessionId(NEW.to_owned())),
+        Some(SubscribeLevel::Full)
+    );
+}
+
+#[test]
+fn rewind_does_not_inherit_a_pending_summary_subscription() {
+    use contract::commands::SubscribeLevel;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let old = SessionId(SESSION.to_owned());
+    let pending = app.subscribe(&old, SubscribeLevel::Summary);
+    let pending: Value = serde_json::from_str(&pending).unwrap_or_default();
+    assert_eq!(pending["args"]["level"], "summary");
+    assert!(app.subscribe_pending(&old));
+
+    let history = open(&mut app, &clock);
+    let next = accept(&mut app, &history[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+    let rewind = send_rewind(&mut app, &clock);
+    let child_open = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let child_open: Vec<Value> = child_open
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(child_open.len(), 1);
+    assert_eq!(child_open[0]["command"], "subscribe");
+    assert_eq!(child_open[0]["args"]["level"], "summary");
+}
+
+#[test]
 fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
@@ -1820,19 +2362,240 @@ fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_default())
         .collect();
-    // The new session is subscribed full and asked its commands.
-    assert_eq!(answered.len(), 2);
-    assert!(answered.iter().any(|line| line["command"] == "subscribe"
-        && line["session_id"] == NEW
-        && line["args"] == json!({"level": "full"})));
-    assert!(
-        answered
-            .iter()
-            .any(|line| line["command"] == "commands" && line["session_id"] == NEW)
-    );
+    // The ordinary open starts with a summary subscribe; its acceptance
+    // releases the commands request before the tail read and full raise.
+    assert_eq!(answered.len(), 1);
+    let subscribe = &answered[0];
+    assert_eq!(subscribe["command"], "subscribe");
+    assert_eq!(subscribe["session_id"], NEW);
+    assert_eq!(subscribe["args"], json!({"level": "summary"}));
+    let commands: Vec<Value> = app
+        .on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+            NEW,
+            "command_accepted",
+            json!({"command_id": subscribe["id"]}),
+        )))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["command"], "commands");
+    assert_eq!(commands[0]["session_id"], NEW);
     // The terminal attaches to the new session; the view closes.
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
     assert!(app.session_view_screen(80).is_none());
+}
+
+#[test]
+fn accepted_rewind_replaces_the_rendered_conversation_at_the_fork_point() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 24);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], segment_a());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept(&mut app, &next["id"], segment_b());
+    let request = send_rewind(&mut app, &clock);
+    let point = request[0]["args"]["seq"].as_u64().unwrap_or_default();
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": request[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the turn at the fork point is visible:\n{screen}"
+    );
+    assert!(
+        !screen.contains("second"),
+        "the exact extra row from the cut turn is absent:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the rewind line is visible:\n{screen}"
+    );
+    assert_eq!(screen.matches('⟲').count(), 1, "one rewind has one marker");
+    assert!(
+        screen.contains(&format!(
+            "⟲ {NEW} · nothing restored · jobs stopped: alpha task, beta task"
+        )),
+        "the child start note preserves the stopped-job text from the parent fold:\n{screen}"
+    );
+    insta::assert_snapshot!("rewind_cut_turns_at_fork_point", screen);
+}
+
+#[test]
+fn two_consecutive_rewinds_keep_the_forked_history_and_both_markers() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 48);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], segment_a());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept(&mut app, &next["id"], segment_b());
+    let first = send_rewind(&mut app, &clock);
+    let first_point = first[0]["args"]["seq"].as_u64().unwrap_or_default();
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": first_point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": first[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        first_point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+
+    let new_history = vec![
+        history_line(
+            NEW,
+            "session_started",
+            0,
+            None,
+            None,
+            rewound_started(SESSION, first_point),
+        ),
+        history_line(
+            NEW,
+            "turn_started",
+            1,
+            Some("t_new_1"),
+            None,
+            message_input("continued"),
+        ),
+        history_line(NEW, "step_started", 2, Some("t_new_1"), None, json!({})),
+        history_line(
+            NEW,
+            "turn_completed",
+            3,
+            Some("t_new_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            NEW,
+            "turn_started",
+            4,
+            Some("t_new_2"),
+            None,
+            message_input("cut after second rewind"),
+        ),
+        history_line(NEW, "step_started", 5, Some("t_new_2"), None, json!({})),
+        history_line(
+            NEW,
+            "turn_completed",
+            6,
+            Some("t_new_2"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    for line in new_history.iter().skip(1) {
+        app.on_line(crate::link::Line::Session(line.clone()));
+    }
+    let opened = open(&mut app, &clock);
+    let next = accept_in(&mut app, NEW, &opened[0]["id"], new_history.clone());
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    let next = accept_in(
+        &mut app,
+        NEW,
+        &next["id"],
+        segment_a().into_iter().take(4).collect(),
+    );
+    let next: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    accept_in(&mut app, NEW, &next["id"], segment_b());
+    let second = send_rewind(&mut app, &clock);
+    let second_point = second[0]["args"]["seq"].as_u64().unwrap_or_default();
+    assert_eq!(second_point, 3, "the continued turn is the fork point");
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEWER, "seq": second_point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(crate::link::Line::Session(crate::app::testkit::envelope(
+        NEW,
+        "command_accepted",
+        json!({"command_id": second[0]["id"], "result": {"new_session_id": NEWER}}),
+    )));
+    finish_rewind_attach(
+        &mut app,
+        NEWER,
+        accepted,
+        NEW,
+        second_point,
+        vec![
+            new_history.into_iter().take(4).collect(),
+            segment_a().into_iter().take(4).collect(),
+            segment_b(),
+        ],
+    );
+
+    let screen = rendered_screen(&app);
+    assert!(
+        screen.contains("first"),
+        "the ancestor turn remains:\n{screen}"
+    );
+    assert!(
+        screen.contains("continued"),
+        "the turn at the second point remains:\n{screen}"
+    );
+    assert!(
+        !screen.contains("cut after second rewind"),
+        "the exact extra row after the second fork point is absent:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEW}")),
+        "the first rewind line remains:\n{screen}"
+    );
+    assert!(
+        screen.contains(&format!("⟲ {NEWER}")),
+        "the second rewind line appears:\n{screen}"
+    );
+    assert_eq!(
+        screen.matches('⟲').count(),
+        2,
+        "two consecutive rewinds have two markers"
+    );
+    insta::assert_snapshot!("two_consecutive_rewinds_cut_turns", screen);
 }
 
 #[test]
@@ -2123,12 +2886,11 @@ fn the_default_skips_a_newest_summary_turn() {
     ];
     let done = accept(&mut app, &lines[0]["id"], held);
     assert!(done.is_empty());
-    // The latest non-summary turn with a boundary takes the default.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 0);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// The default skips a newest turn left with no boundaries: an
@@ -2184,13 +2946,11 @@ fn the_default_skips_a_newest_turn_with_no_boundaries() {
     ];
     let done = accept(&mut app, &lines[0]["id"], held);
     assert!(done.is_empty());
-    // The unanswered call drops the newest turn's every boundary, so
-    // the first turn takes the default.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
     let frame = app.session_view_screen(80).expect("the view is open");
     // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 0);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// The cursor stays on the checkbox while the next page folds: a kept
@@ -2243,7 +3003,10 @@ fn a_selected_end_boundary_survives_the_next_page() {
     // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
     goto(&mut app, &clock, 0);
     app.on_key(crate::keys::Key::Enter, clock.now());
-    goto(&mut app, &clock, 3);
+    let at = 3;
+    goto(&mut app, &clock, at);
+    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(out[0]["args"], json!({"seq": 3, "summarise": false}));
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], segment_b());
     assert!(done.is_empty());
@@ -2273,7 +3036,13 @@ fn a_selected_parent_boundary_keeps_its_session_when_the_root_reuses_its_seq() {
     goto(&mut app, &clock, older);
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, older + 2);
-
+    // The selected after-input boundary is explicitly chosen, so its
+    // holding session remains part of the outgoing point at the fork seam.
+    let out = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(
+        out[0]["args"],
+        json!({"from_session_id": OTHER, "seq": 1, "summarise": false})
+    );
     let asked: Value = serde_json::from_str(&root_request[0]).unwrap_or_default();
     let root = vec![
         history_line(ROOT, "session_started", 0, None, None, started(None)),
@@ -2316,16 +3085,17 @@ fn reselecting_a_turn_row_survives_the_next_page() {
     let mut app = attached();
     let lines = open(&mut app, &clock);
     let next = accept(&mut app, &lines[0]["id"], segment_a());
-    // Back onto the first turn: its session and start name it.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    app.on_key(crate::keys::Key::Up, clock.now());
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 0)));
+    // Choose the first turn before paging, then keep it focused as the
+    // older turn is inserted above it.
+    goto(&mut app, &clock, 0);
+    app.on_key(crate::keys::Key::Enter, clock.now());
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], segment_b());
     assert!(done.is_empty());
     let frame = app.session_view_screen(80).expect("the view is open");
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 1);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 /// Entering the second turn keeps the cursor on its row: the row's
@@ -2473,11 +3243,9 @@ fn a_dropped_boundary_resets_the_point_to_the_default() {
     // The chain pages as one history, one request on the wire (`docs/tui.md`, "History and paging").
     let asked_o: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     assert_eq!(asked_o["args"], json!({"session_id": OTHER, "to_seq": 6}),);
-    // Back onto the newest turn, open it, then sit on its end boundary.
-    // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
+    // Choose the newest turn before its boundary disappears from the
+    // later page; the point must fall back to the surviving default.
     goto(&mut app, &clock, 0);
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((OTHER.to_owned(), 7)));
     app.on_key(crate::keys::Key::Enter, clock.now());
     goto(&mut app, &clock, 3);
     let held_o_old = vec![
@@ -2520,13 +3288,10 @@ fn a_dropped_boundary_resets_the_point_to_the_default() {
     let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
     let done = accept(&mut app, &asked["id"], held_o_old);
     assert!(done.is_empty());
-    // The unanswered call drops the newest turn's every boundary, so
-    // the point falls back to the latest turn that holds one.
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
-    assert_eq!(point(&app), Some((SESSION.to_owned(), 7)));
     let frame = app.session_view_screen(80).expect("the view is open");
-    // Step boundaries and the default point (`docs/tui.md`, "Rewind").
     assert_eq!(frame.list.selected(), 3);
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 7, "summarise": false}));
 }
 
 /// A call completed after its boundary drops that boundary: only calls
@@ -2807,9 +3572,10 @@ fn the_detail_includes_descendant_calls_after_an_ancestor_fork_point() {
         .expect("the ancestor turn is listed");
     goto(&mut app, &clock, ancestor_row);
     app.on_key(crate::keys::Key::Enter, clock.now());
-    // Boundaries: start, after input, after step, end.
-    goto(&mut app, &clock, ancestor_row + 3);
-    assert_eq!(rows(&app)[ancestor_row + 3], "  end of turn");
+    // The final turn's end is not a step boundary when no turn or step
+    // starts next, so choose the preceding after-input boundary instead.
+    goto(&mut app, &clock, ancestor_row + 2);
+    assert_eq!(rows(&app)[ancestor_row + 2], "  after input");
     assert_eq!(
         below(&app),
         [
@@ -3189,11 +3955,10 @@ fn wheel_over_rewind_moves_the_list_not_the_conversation() {
     );
 }
 
-/// The wheel that carries focus offscreen moves the selection and follows
-/// it to the new row's rewind target, never the conversation
-/// (`docs/tui.md`, "Swapped views").
+/// The wheel that carries focus offscreen moves the selection while the
+/// chosen rewind point remains fixed (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_carrying_focus_offscreen_follows_the_new_target() {
+fn wheel_carrying_focus_offscreen_keeps_the_chosen_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     app.set_size(80, 24);
@@ -3256,7 +4021,7 @@ fn wheel_carrying_focus_offscreen_follows_the_new_target() {
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(frame.list.selected(), 0, "page-ups reach the first row");
     assert_eq!(frame.list.top(), 0);
-    let before = point(&app);
+    app.on_key(crate::keys::Key::Enter, clock.now());
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
     let frame = app.session_view_screen(80).expect("the view is open");
@@ -3266,23 +4031,15 @@ fn wheel_carrying_focus_offscreen_follows_the_new_target() {
         3,
         "the focus follows into the window"
     );
-    assert_ne!(
-        point(&app),
-        before,
-        "the rewind target follows the selection"
-    );
-    assert_eq!(
-        point(&app),
-        app.rewind.turn_bounds(3).first().cloned(),
-        "the target is the new row's first boundary"
-    );
+    let out = send_rewind(&mut app, &clock);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
-/// A wheel-down that clamps the selection into the window also moves the
-/// detail's point: the lines under the rows name the new row's turn, never
-/// the conversation (`docs/tui.md`, "Swapped views").
+/// A wheel-down that clamps focus into the window keeps the chosen
+/// point's detail; the lines still describe that point rather than the
+/// conversation (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
+fn wheel_down_clamping_into_the_window_keeps_the_detail_point() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     app.set_size(80, 24);
@@ -3322,8 +4079,9 @@ fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
     }
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(frame.list.selected(), 0, "page-ups reach the first row");
-    // The cursor sits on the first turn's start, past its writing call:
-    // everything after it lists.
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    // Choosing the first turn's start keeps the detail on its calls even
+    // after the wheel moves focus to another turn.
     assert_eq!(
         below(&app),
         [
@@ -3343,13 +4101,13 @@ fn wheel_down_clamping_into_the_window_moves_the_detail_point() {
         3,
         "the clamped selection follows into the window"
     );
-    // The new row's turn wrote nothing: without the follow the detail
-    // would still name the first turn's files.
+    // The chosen point still includes the first turn's calls after focus
+    // clamps into a later row.
     assert_eq!(
         below(&app),
         [
-            "Files written since the point: none",
-            "Calls that may have changed files: none",
+            "Files written since the point: /w/a.rs",
+            "Calls that may have changed files: shell",
             "None of it is undone.",
             "Jobs that stop: none",
         ]
@@ -3565,5 +4323,787 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
             .map(|x| buffer[(action.x + x, action.y)].symbol())
             .collect::<String>(),
         "Rewin"
+    );
+}
+
+const QA_PARENT: &str = SESSION;
+const QA_CHILD: &str = OTHER;
+const QA_PERMISSION: &str = "r_permission_wait";
+const QA_PARENT_KINDS: &str = "fiber_started extensions_loaded workspace_identified preamble_built opening_message turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed turn_started step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed";
+const QA_CHILD_KINDS: &str = "fiber_started extensions_loaded preamble_built turn_started step_started assistant_message_started reasoning_started reasoning_completed tool_call_requested usage_recorded assistant_message_completed permission_requested fiber_exited fiber_started extensions_loaded preamble_built permission_requested permission_resolved tool_call_completed step_started assistant_message_started reasoning_started reasoning_completed text_completed usage_recorded assistant_message_completed turn_completed fiber_exited";
+
+/// The sanitized parent segment through the fork point at sequence 23.
+fn qa_parent_history() -> Vec<Envelope> {
+    let mut lines = vec![history_line(
+        QA_PARENT,
+        "session_started",
+        0,
+        None,
+        None,
+        started(None),
+    )];
+    for (index, kind) in QA_PARENT_KINDS.split_whitespace().enumerate() {
+        let seq = u64::try_from(index).expect("fixture index fits") + 1;
+        let turn = match seq {
+            6..=14 => Some("t_parent_1"),
+            15..=23 => Some("t_parent_2"),
+            _ => None,
+        };
+        let action = match seq {
+            8..=13 => Some("a_parent_reply_1"),
+            17..=22 => Some("a_parent_reply_2"),
+            _ => None,
+        };
+        let payload = match kind {
+            "fiber_started" => json!({"version": "test", "resumed": false}),
+            "turn_started" if seq == 6 => message_input("parent first"),
+            "turn_started" => message_input("parent continued"),
+            "turn_completed" => json!({"outcome": "completed"}),
+            _ => json!({}),
+        };
+        lines.push(history_line(QA_PARENT, kind, seq, turn, action, payload));
+    }
+    lines
+}
+
+/// The sanitized continued-child segment, optionally ending at turn completion.
+fn qa_child_history(process_tail: bool) -> Vec<Envelope> {
+    let mut lines = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 23))),
+        ),
+        history_line(QA_CHILD, "preamble_built", 1, None, None, json!({})),
+    ];
+    for (index, kind) in QA_CHILD_KINDS.split_whitespace().enumerate() {
+        let seq = u64::try_from(index).expect("fixture index fits") + 2;
+        let turn = matches!(seq, 5..=13 | 18..=28).then_some("t_child");
+        let action = match seq {
+            7..=9 | 12 => Some("a_model_1"),
+            10 | 13 | 18..=20 => Some("a_permission_wait"),
+            22..=25 | 27 => Some("a_model_2"),
+            _ => None,
+        };
+        let payload = match kind {
+            "fiber_started" => json!({"version": "test", "resumed": seq == 15}),
+            "permission_requested" | "permission_resolved" => {
+                json!({"request_id": QA_PERMISSION})
+            }
+            "fiber_exited" if seq == 14 => json!({"suspended_on": QA_PERMISSION}),
+            "turn_started" => message_input("continued child"),
+            "turn_completed" => json!({"outcome": "completed"}),
+            "text_completed" => json!({"text": "continued after permission"}),
+            _ => json!({}),
+        };
+        lines.push(history_line(QA_CHILD, kind, seq, turn, action, payload));
+    }
+    if !process_tail {
+        lines.pop();
+    }
+    lines
+}
+
+/// Opens the mounted view on the continued child and folds its parent page.
+fn qa_view(
+    clock: &Arc<fakes::clock::FakeClock>,
+    process_tail: bool,
+) -> (crate::app::App, Vec<Envelope>) {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    assert_eq!(request[0]["session_id"], QA_CHILD);
+    let child = qa_child_history(process_tail);
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child.clone());
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(next["args"], json!({"session_id": QA_PARENT, "to_seq": 23}));
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], qa_parent_history()).is_empty());
+    (app, child)
+}
+
+/// Mounts a child history and its parent segment at the child's fork point.
+fn qa_view_with_segments(
+    clock: &Arc<fakes::clock::FakeClock>,
+    child: Vec<Envelope>,
+    parent: Vec<Envelope>,
+    parent_to_seq: u64,
+) -> crate::app::App {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child);
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(
+        next["args"],
+        json!({"session_id": QA_PARENT, "to_seq": parent_to_seq})
+    );
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], parent).is_empty());
+    app
+}
+
+/// Opens the mounted view with a later turn beginning after a process-only gap.
+fn qa_view_with_later_start(
+    clock: &Arc<fakes::clock::FakeClock>,
+) -> (crate::app::App, Vec<Envelope>) {
+    let mut app = attached();
+    app.attach(SessionId(QA_CHILD.to_owned()));
+    let request = open(&mut app, clock);
+    assert_eq!(request.len(), 1);
+    assert_eq!(request[0]["session_id"], QA_CHILD);
+    let mut child = qa_child_history(true);
+    child.push(history_line(
+        QA_CHILD,
+        "fiber_started",
+        30,
+        None,
+        None,
+        json!({"version": "test", "resumed": true}),
+    ));
+    child.push(history_line(
+        QA_CHILD,
+        "turn_started",
+        31,
+        Some("t_child_later"),
+        None,
+        message_input("after process restart"),
+    ));
+    let next = accept_in(&mut app, QA_CHILD, &request[0]["id"], child.clone());
+    assert_eq!(next.len(), 1);
+    let next: Value = serde_json::from_str(&next[0]).expect("the parent history request is JSON");
+    assert_eq!(next["args"], json!({"session_id": QA_PARENT, "to_seq": 23}));
+    assert!(accept_in(&mut app, QA_CHILD, &next["id"], qa_parent_history()).is_empty());
+    (app, child)
+}
+
+#[test]
+fn mounted_rewind_keeps_later_turn_start_after_process_gap() {
+    let clock = fakes::clock::FakeClock::new();
+    let (mut app, child) = qa_view_with_later_start(&clock);
+    let kinds: Vec<_> = child.iter().map(|line| line.kind.name()).collect();
+    let gap = kinds
+        .windows(4)
+        .find(|window| {
+            *window
+                == [
+                    "turn_completed",
+                    "fiber_exited",
+                    "fiber_started",
+                    "turn_started",
+                ]
+        })
+        .expect("the later turn follows the process-only gap");
+    assert_eq!(gap[3], "turn_started");
+
+    let earlier_turn = app.rewind.turn_bounds(2);
+    assert_eq!(
+        earlier_turn,
+        vec![
+            (QA_CHILD.to_owned(), 4),
+            (QA_CHILD.to_owned(), 5),
+            (QA_CHILD.to_owned(), 20),
+        ],
+        "the completed turn has no selectable End before process-only lines"
+    );
+
+    let later_turn = app.rewind.turn_bounds(3);
+    assert_eq!(
+        later_turn,
+        vec![(QA_CHILD.to_owned(), 30), (QA_CHILD.to_owned(), 31)],
+        "the new turn's selectable start is immediately before turn_started"
+    );
+    let later_row = rows(&app)
+        .iter()
+        .position(|row| row.contains("after process restart"))
+        .expect("the later turn is mounted as a row");
+    goto(&mut app, &clock, later_row);
+    // Space on a turn explicitly chooses its first boundary. Later focus
+    // movement leaves this rewind point fixed.
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert_eq!(point(&app), Some((QA_CHILD.to_owned(), 30)));
+    let sent = send_rewind(&mut app, &clock);
+    assert_eq!(sent[0]["session_id"], QA_CHILD);
+    assert_eq!(sent[0]["args"], json!({"seq": 30, "summarise": false}));
+}
+
+#[test]
+fn attached_child_at_end_ignores_larger_parent_sequences() {
+    let clock = fakes::clock::FakeClock::new();
+    let child = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 23))),
+        ),
+        history_line(
+            QA_CHILD,
+            "fiber_started",
+            1,
+            None,
+            None,
+            json!({"version": "test", "resumed": false}),
+        ),
+        history_line(
+            QA_CHILD,
+            "turn_started",
+            2,
+            Some("t_child_compact"),
+            None,
+            message_input("compact child"),
+        ),
+        history_line(
+            QA_CHILD,
+            "step_started",
+            3,
+            Some("t_child_compact"),
+            None,
+            json!({}),
+        ),
+        history_line(
+            QA_CHILD,
+            "turn_completed",
+            4,
+            Some("t_child_compact"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    assert_eq!(
+        child
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>(),
+        [
+            "session_started",
+            "fiber_started",
+            "turn_started",
+            "step_started",
+            "turn_completed",
+        ]
+    );
+    let parent = qa_parent_history();
+    assert!(
+        parent.iter().any(|line| {
+            line.kind == EventKind::TurnStarted && line.seq == Some(contract::Seq(6))
+        })
+    );
+    assert_eq!(
+        parent.last().map(|line| line.kind.name()),
+        Some("turn_completed")
+    );
+    assert_eq!(
+        parent.last().and_then(|line| line.seq),
+        Some(contract::Seq(23))
+    );
+    let app = qa_view_with_segments(&clock, child, parent, 23);
+    let slot = app.rewind.slot_value(&[], false);
+    let child_turn = slot["turns"]
+        .as_array()
+        .expect("folded turns")
+        .iter()
+        .find(|turn| turn["session"] == QA_CHILD)
+        .expect("the attached child turn is folded");
+    let at_end = child_turn["bounds"]
+        .as_array()
+        .expect("child boundaries")
+        .last()
+        .expect("the attached end-of-log point");
+    assert_eq!(at_end["kind"], json!({"kind": "at_end"}));
+    assert_eq!(at_end["seq"], 4);
+    assert_eq!(at_end["session"], QA_CHILD);
+}
+
+#[test]
+fn ancestor_process_tail_does_not_become_attached_at_end() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut parent = qa_parent_history();
+    parent.extend([
+        history_line(
+            QA_PARENT,
+            "fiber_exited",
+            24,
+            None,
+            None,
+            json!({"exit_code": 0, "usage": {}}),
+        ),
+        history_line(
+            QA_PARENT,
+            "fiber_started",
+            25,
+            None,
+            None,
+            json!({"version": "test", "resumed": true}),
+        ),
+    ]);
+    let tail = &parent[parent.len() - 3..];
+    assert_eq!(
+        tail.iter().map(|line| line.kind.name()).collect::<Vec<_>>(),
+        ["turn_completed", "fiber_exited", "fiber_started"]
+    );
+    assert_eq!(
+        tail.iter()
+            .map(|line| line.seq.unwrap().0)
+            .collect::<Vec<_>>(),
+        [23, 24, 25]
+    );
+    let child = vec![
+        history_line(
+            QA_CHILD,
+            "session_started",
+            0,
+            None,
+            None,
+            started(Some((QA_PARENT, 25))),
+        ),
+        history_line(
+            QA_CHILD,
+            "fiber_started",
+            1,
+            None,
+            None,
+            json!({"version": "test", "resumed": false}),
+        ),
+    ];
+    assert_eq!(
+        child
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>(),
+        ["session_started", "fiber_started"]
+    );
+    let app = qa_view_with_segments(&clock, child, parent, 25);
+    let slot = app.rewind.slot_value(&[], false);
+    assert_eq!(
+        app.rewind.turn_bounds(1),
+        vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)]
+    );
+    assert!(slot["turns"].as_array().unwrap().iter().all(|turn| {
+        turn["bounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|bound| bound["kind"]["kind"] != "at_end")
+    }));
+}
+
+#[test]
+fn continued_fork_child_offers_only_accepted_boundaries() {
+    let clock = fakes::clock::FakeClock::new();
+    let (mut app, child) = qa_view(&clock, true);
+
+    let child_kinds: Vec<_> = child.iter().map(|line| line.kind.name()).collect();
+    assert_eq!(
+        child_kinds,
+        std::iter::once("session_started")
+            .chain(std::iter::once("preamble_built"))
+            .chain(QA_CHILD_KINDS.split_whitespace())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        child
+            .iter()
+            .filter(|line| line.kind == EventKind::FiberExited)
+            .count(),
+        2
+    );
+    let exit = child
+        .iter()
+        .find(|line| line.seq == Some(contract::Seq(14)))
+        .expect("the permission-wait process exit is in the child history");
+    assert_eq!(exit.payload["suspended_on"], QA_PERMISSION);
+    let resume = child
+        .iter()
+        .find(|line| line.seq == Some(contract::Seq(15)))
+        .expect("the resumed process follows the exit");
+    assert_eq!(resume.payload["resumed"], true);
+    let requests: Vec<_> = child
+        .iter()
+        .filter(|line| line.kind == EventKind::PermissionRequested)
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests[0].payload["request_id"],
+        requests[1].payload["request_id"]
+    );
+    let request = child
+        .iter()
+        .find(|line| line.kind == EventKind::ToolCallRequested)
+        .expect("the permission wait follows a tool request");
+    let completed = child
+        .iter()
+        .find(|line| line.kind == EventKind::ToolCallCompleted)
+        .expect("the resumed permission wait has a result");
+    assert_eq!(request.action_id, completed.action_id);
+
+    let points: Vec<_> = (0..3).map(|at| app.rewind.turn_bounds(at)).collect();
+    assert_eq!(
+        points,
+        vec![
+            vec![
+                (QA_PARENT.to_owned(), 5),
+                (QA_PARENT.to_owned(), 6),
+                (QA_PARENT.to_owned(), 14),
+            ],
+            vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)],
+            vec![
+                (QA_CHILD.to_owned(), 4),
+                (QA_CHILD.to_owned(), 5),
+                (QA_CHILD.to_owned(), 20),
+                (QA_CHILD.to_owned(), 29),
+            ],
+        ],
+        "each offered point must be a boundary the loop accepts or the attached session's EOF"
+    );
+    assert_eq!(point(&app), Some((QA_CHILD.to_owned(), 4)));
+    let start = send_rewind(&mut app, &clock);
+    assert_eq!(start[0]["session_id"], QA_CHILD);
+    assert_eq!(start[0]["args"], json!({"seq": 4, "summarise": false}));
+
+    for process_tail in [false, true] {
+        let (mut app, _) = qa_view(&clock, process_tail);
+        let child_row = rendered_row(&app, "continued child");
+        goto(&mut app, &clock, child_row);
+        app.on_key(crate::keys::Key::Char(' '), clock.now());
+
+        let after_input = rendered_row(&app, "after input");
+        goto(&mut app, &clock, after_input);
+        assert_eq!(
+            app.rewind
+                .cursor
+                .point()
+                .map(|(session, seq)| (session.0, seq)),
+            Some((QA_CHILD.to_owned(), 4)),
+            "moving focus onto a boundary keeps the explicitly chosen turn start"
+        );
+        let point_before_click = app.rewind.cursor.point();
+        let checkbox_row = rendered_row(&app, "Summarise the path after the point");
+        assert_eq!(
+            app.session_view_click(crate::swapped::Spot::Cell(checkbox_row, 0)),
+            Effect::None
+        );
+        assert_eq!(app.rewind.cursor.point(), point_before_click);
+        assert!(app.rewind.send.summarise());
+        assert!(rows(&app).contains(&CHECKED.to_owned()));
+
+        let end_row = rendered_row(&app, "end of log");
+        goto(&mut app, &clock, end_row);
+        let slot = app.rewind.slot_value(&[], false);
+        let child_turn = slot["turns"]
+            .as_array()
+            .expect("folded turns")
+            .iter()
+            .find(|turn| turn["session"] == QA_CHILD)
+            .expect("the attached child turn is folded");
+        let at_end = child_turn["bounds"]
+            .as_array()
+            .expect("child boundaries")
+            .iter()
+            .find(|bound| bound["kind"]["kind"] == "at_end")
+            .expect("the attached end-of-log boundary is exposed through the test slot");
+        let at_end_seq = if process_tail { 29 } else { 28 };
+        assert_eq!(at_end["seq"], at_end_seq);
+        // Choosing an end boundary sends immediately. Set the point through
+        // the cursor seam so this mounted-view regression can inspect the
+        // disabled checkbox before sending.
+        app.rewind
+            .cursor
+            .choose_point(Some((SessionId(QA_CHILD.to_owned()), at_end_seq)));
+        app.rewind.send.set_summarise(false);
+        assert!(!app.rewind.send.summarise());
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+        assert_eq!(
+            app.rewind
+                .cursor
+                .point()
+                .map(|(session, seq)| (session.0, seq)),
+            Some((QA_CHILD.to_owned(), at_end_seq))
+        );
+        let frame = app.session_view_screen(80).expect("the view is open");
+        let checkbox = frame
+            .rows
+            .iter()
+            .flatten()
+            .find(|(text, _, _)| text == "[ ]")
+            .expect("the summary checkbox is visible");
+        assert_eq!(checkbox.1, None, "AtEnd has no clickable checkbox target");
+        assert_eq!(checkbox.2, crate::swapped::Ink::Muted);
+
+        let checkbox_row = rendered_row(&app, "Summarise the path after the point");
+        goto(&mut app, &clock, checkbox_row);
+        app.on_key(crate::keys::Key::Enter, clock.now());
+        assert!(
+            !app.rewind.send.summarise(),
+            "Enter cannot enable it at AtEnd"
+        );
+        app.on_key(crate::keys::Key::Char(' '), clock.now());
+        assert!(
+            !app.rewind.send.summarise(),
+            "Space cannot enable it at AtEnd"
+        );
+        assert_eq!(
+            app.session_view_click(crate::swapped::Spot::Cell(checkbox_row, 0)),
+            Effect::None
+        );
+        assert!(
+            !app.rewind.send.summarise(),
+            "click cannot enable it at AtEnd"
+        );
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+
+        let after_input = rendered_row(&app, "after input");
+        goto(&mut app, &clock, after_input);
+        assert!(!app.rewind.send.summarise());
+        assert!(rows(&app).contains(&CHECK.to_owned()));
+        assert!(!rows(&app).contains(&CHECKED.to_owned()));
+
+        let end_row = rendered_row(&app, "end of log");
+        goto(&mut app, &clock, end_row);
+        let end_send = send_rewind(&mut app, &clock);
+        assert_eq!(end_send[0]["session_id"], QA_CHILD);
+        assert_eq!(end_send[0]["args"], json!({"at_end": true}));
+    }
+}
+
+fn assert_attached_eof_has_no_ending_point(history: Vec<Envelope>, kinds: &[&str]) {
+    assert_eq!(
+        history
+            .iter()
+            .map(|line| line.kind.name())
+            .collect::<Vec<_>>()
+            .as_slice(),
+        kinds
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let request = open(&mut app, &clock);
+    assert_eq!(request.len(), 1);
+    assert!(accept(&mut app, &request[0]["id"], history).is_empty());
+    assert_eq!(
+        app.rewind.turn_bounds(0),
+        vec![(SESSION.to_owned(), 0), (SESSION.to_owned(), 1)]
+    );
+}
+
+#[test]
+fn an_attached_eof_with_a_running_turn_has_no_at_end() {
+    assert_attached_eof_has_no_ending_point(
+        vec![
+            history_line(SESSION, "session_started", 0, None, None, started(None)),
+            history_line(
+                SESSION,
+                "turn_started",
+                1,
+                Some("t_1"),
+                None,
+                message_input("unfinished"),
+            ),
+            history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        ],
+        &["session_started", "turn_started", "step_started"],
+    );
+}
+
+#[test]
+fn an_attached_eof_with_an_unanswered_call_has_no_at_end() {
+    let history = vec![
+        history_line(SESSION, "session_started", 0, None, None, started(None)),
+        history_line(
+            SESSION,
+            "turn_started",
+            1,
+            Some("t_1"),
+            None,
+            message_input("unfinished"),
+        ),
+        history_line(SESSION, "step_started", 2, Some("t_1"), None, json!({})),
+        history_line(
+            SESSION,
+            "tool_call_requested",
+            3,
+            Some("t_1"),
+            Some("a_unanswered"),
+            json!({}),
+        ),
+        history_line(
+            SESSION,
+            "turn_completed",
+            4,
+            Some("t_1"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ];
+    assert_eq!(
+        history[3].action_id.as_ref().map(|id| id.0.as_str()),
+        Some("a_unanswered")
+    );
+    assert_attached_eof_has_no_ending_point(
+        history,
+        &[
+            "session_started",
+            "turn_started",
+            "step_started",
+            "tool_call_requested",
+            "turn_completed",
+        ],
+    );
+}
+
+/// Choosing a turn fixes the point while focus moves through later turns
+/// and onto the summary and Rewind controls (`docs/tui.md`, "Rewind").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn rewinding_from_turn_two_survives_moving_to_the_button() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    app.set_size(80, 24);
+
+    let mut history = segment_a();
+    history.extend([
+        history_line(
+            SESSION,
+            "turn_started",
+            7,
+            Some("t_3"),
+            None,
+            message_input("third"),
+        ),
+        history_line(SESSION, "step_started", 8, Some("t_3"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            9,
+            Some("t_3"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+        history_line(
+            SESSION,
+            "turn_started",
+            10,
+            Some("t_4"),
+            None,
+            message_input("fourth"),
+        ),
+        history_line(SESSION, "step_started", 11, Some("t_4"), None, json!({})),
+        history_line(
+            SESSION,
+            "turn_completed",
+            12,
+            Some("t_4"),
+            None,
+            json!({"outcome": "completed"}),
+        ),
+    ]);
+
+    let opened = open(&mut app, &clock);
+    let next = accept(&mut app, &opened[0]["id"], history.clone());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert_eq!(asked["command"], "history");
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let turn_two = rows(&app)
+        .iter()
+        .position(|row| row == "before: second")
+        .expect("turn two is listed");
+    goto(&mut app, &clock, turn_two);
+    app.on_key(crate::keys::Key::Enter, clock.now());
+    let checkbox = app.rewind.row_count() - 2;
+    goto(&mut app, &clock, checkbox);
+    assert_eq!(rows(&app)[checkbox], CHECK);
+    app.on_key(crate::keys::Key::Char(' '), clock.now());
+    assert_eq!(rows(&app)[checkbox], CHECKED);
+    app.on_key(crate::keys::Key::Down, clock.now());
+    let action = app.rewind.row_count() - 1;
+    assert_eq!(
+        app.session_view_screen(80)
+            .expect("the view is open")
+            .list
+            .selected(),
+        action
+    );
+    let rewind = sent(app.on_key(crate::keys::Key::Enter, clock.now()));
+    assert_eq!(rewind.len(), 1);
+    let point = rewind[0]["args"]["seq"]
+        .as_u64()
+        .expect("the rewind sends a point");
+
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        13,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": point,
+            "from_session_id": null, "summary": null}),
+    )));
+    let accepted = app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": rewind[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let parent_history_len = usize::try_from(point)
+        .expect("the fixture seq fits usize")
+        .checked_add(1)
+        .expect("the fixture includes the point");
+    let child_started = finish_rewind_attach(
+        &mut app,
+        NEW,
+        accepted,
+        SESSION,
+        point,
+        vec![
+            history.iter().take(parent_history_len).cloned().collect(),
+            segment_b(),
+        ],
+    );
+
+    let screen = rendered_screen(&app);
+    let rendered_rows = screen.lines().collect::<Vec<_>>();
+    let turn_one_row = rendered_rows
+        .iter()
+        .position(|row| row.contains("first"))
+        .expect("turn one is rendered");
+    let rewind_row = rendered_rows
+        .iter()
+        .position(|row| row.contains('⟲'))
+        .expect("the rewind marker is rendered");
+    assert!(
+        turn_one_row < rewind_row,
+        "turn one must render above the rewind marker: {rendered_rows:#?}"
+    );
+    let observed = json!({
+        "command": rewind[0]["command"],
+        "args": rewind[0]["args"],
+        "forked_from_seq": child_started["forked_from"]["seq"],
+        "turn_one_visible": screen.contains("first"),
+        "rewind_markers": screen.matches('⟲').count(),
+        "cut_turns_visible": [
+            screen.contains("second"),
+            screen.contains("third"),
+            screen.contains("fourth"),
+        ],
+    });
+    assert_eq!(
+        observed,
+        json!({
+            "command": "rewind",
+            "args": {"seq": 3, "summarise": true},
+            "forked_from_seq": 3,
+            "turn_one_visible": true,
+            "rewind_markers": 1,
+            "cut_turns_visible": [false, false, false],
+        })
     );
 }

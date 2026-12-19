@@ -208,7 +208,7 @@ pub(crate) fn login_with(
     // as in key login.
     if io.terminal {
         super::host::hosts(io, name)?;
-        super::post_store_reviewer(io, name, &format!("fiber: stored {path}"))?;
+        super::post_store_reviewer(io, name, None, &format!("fiber: stored {path}"))?;
     } else {
         super::host::hosts(io, name)?;
         std::io::Write::write_fmt(io.err, format_args!("fiber: stored {path}\n"))

@@ -610,95 +610,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
-}
-
-/// A parent log holding `events` in order, and the rewound child loop
-/// continuing it from `point_seq`: the child's directory and loop. Copies
-/// the `Loop::rewound` setup above: the session-started preamble the fold
-/// needs, the injected fake clock, and the standing rules that allow
-/// nothing.
-fn rewound_from_parent(
-    home: &Path,
-    parent_id: &str,
-    child_id: &str,
-    events: Vec<(&str, Event)>,
-    point_seq: u64,
-) -> (std::path::PathBuf, Loop) {
-    let parent_id = crate::test_world::fixture_id(parent_id);
-    let child_id = crate::test_world::fixture_id(child_id);
-    let parent = home.join(parent_id.as_str());
-    std::fs::create_dir_all(&parent).unwrap();
-    let mut text = String::new();
-    for (index, (kind, event)) in events.iter().enumerate() {
-        let seq = u64::try_from(index).unwrap();
-        let line = Envelope {
-            kind: EventKind::from_name(kind),
-            session_id: parent_id.clone(),
-            ts: 1_759_150_000_000 + seq,
-            schema_version: SCHEMA_VERSION,
-            turn_id: None,
-            action_id: None,
-            seq: Some(Seq(seq)),
-            payload: event.payload().unwrap(),
-        };
-        text.push_str(&serde_json::to_string(&line).unwrap());
-        text.push('\n');
-    }
-    std::fs::write(parent.join("events.jsonl"), text).unwrap();
-    // The copy under test: the parent's latest name rides the start.
-    let name = latest_name(&parent);
-    let clock = fakes::clock::FakeClock::new();
-    let log = std::sync::Arc::new(log::Log::create(home, child_id, clock.clone()).unwrap());
-    let dir = log.dir().to_path_buf();
-    let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
-    let mut prompt = crate::PromptInputs::new(
-        home.to_path_buf(),
-        "/bin/sh".to_owned(),
-        dir.join("events.jsonl").display().to_string(),
-        clock,
-        100_000,
-    );
-    prompt.credential = Some("work".to_owned());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _tx = tx;
-    let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
-    let looped = Loop::rewound(
-        crate::Session {
-            log,
-            provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
-            model: crate::Model {
-                reference: "fake/model-1".to_owned(),
-                cost: None,
-                subscription: false,
-            },
-            prompt,
-            inbox: rx,
-            tools: Vec::new(),
-            permissions: crate::Permissions {
-                workspace: home.display().to_string(),
-                credentials: home.to_path_buf(),
-                credential_files: Vec::new(),
-                rules,
-            },
-        },
-        Rewound {
-            factory: None,
-            from: contract::shapes::Point {
-                session_id: parent_id,
-                seq: Seq(point_seq),
-                project: None,
-            },
-            worktree: None,
-            how: Continuation::Rewind {
-                note: String::new(),
-                summary: None,
-                name,
-            },
-        },
-    )
-    .unwrap();
-    (dir, looped)
+    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::PreambleBuilt]);
 }
 
 fn parent_started() -> Event {
@@ -745,106 +657,263 @@ fn parent_built() -> Event {
     })
 }
 
-fn pinned(looped_dir: &Path) -> bool {
-    use contract::events::{CallStatus, Control};
-    let folded = crate::resume::resumed(looped_dir).unwrap();
-    let control = Control {
-        compact: None,
-        questions: None,
-        skill: None,
-        name: Some("a later name".to_owned()),
-    };
-    matches!(
-        folded.naming.judge(CallStatus::Completed, Some(&control)),
-        crate::naming::Named::Pinned(_)
+fn assert_rewound_child_settings_round_trip(
+    how: Continuation,
+    is_fork: bool,
+    expected_summary: Option<&str>,
+) {
+    use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
+
+    let root = fakes::TempDir::new("loop-rewound-child-settings");
+    let home = root.path().to_path_buf();
+    let parent_id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
+    let child_id = SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID");
+    let parent_dir = home.join(parent_id.as_str());
+    let built = Event::PreambleBuilt(PreambleBuilt {
+        reason: PreambleReason::Start,
+        model: "fake/model-1".to_owned(),
+        context_window: 200_000,
+        trigger_at: None,
+        budget: None,
+        thinking: Some("high".to_owned()),
+        tool_choice: "auto".to_owned(),
+        cache_lifetime: CacheLifetime::OneHour,
+        credential: Some("work".to_owned()),
+        system_prompt: String::new(),
+        tools: Vec::new(),
+        replaced: Vec::new(),
+    });
+    write_log(
+        &parent_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &built),
+        ],
+    );
+
+    let clock = fakes::clock::FakeClock::new();
+    let child_log =
+        std::sync::Arc::new(log::Log::create(&home, child_id.clone(), clock.clone()).unwrap());
+    let child_dir = child_log.dir().to_path_buf();
+    let clock: std::sync::Arc<dyn contract::clock::Clock> = clock;
+    let mut prompt = crate::PromptInputs::new(
+        home.clone(),
+        "/bin/sh".to_owned(),
+        child_dir.join("events.jsonl").display().to_string(),
+        clock.clone(),
+        100_000,
+    );
+    prompt.credential = Some("work".to_owned());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _tx = tx;
+    let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
+    let child = Loop::rewound(
+        crate::Session {
+            log: child_log,
+            provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: "fake/model-1".to_owned(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: crate::Permissions {
+                workspace: home.display().to_string(),
+                credentials: home.clone(),
+                credential_files: Vec::new(),
+                rules,
+            },
+        },
+        Rewound {
+            factory: None,
+            from: contract::shapes::Point {
+                session_id: parent_id,
+                seq: Seq(1),
+                project: None,
+            },
+            worktree: None,
+            how,
+        },
     )
-}
+    .unwrap();
 
-#[test]
-fn a_rewound_loop_copies_the_parents_person_name_and_pins() {
-    // The name goes with the conversation: the new log holds the parent's
-    // `session_named` verbatim after its `session_started`, and the pin
-    // holds, so a later `name_session` call is refused.
-    use contract::events::NamedBy;
-    let root = fakes::TempDir::new("loop-rewound-name");
-    let home = root.path().to_path_buf();
-    let (dir, _looped) = rewound_from_parent(
-        &home,
-        "s_parent00000001",
-        "s_child00000001",
-        vec![
-            ("session_started", parent_started()),
-            ("session_named", parent_named("Mine", NamedBy::Person)),
-        ],
-        1,
-    );
-    let lines = log::read(&dir).unwrap();
-    let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::SessionNamed]);
-    let Some(Event::SessionNamed(named)) = Event::from_envelope(&lines[1]).unwrap() else {
-        panic!("the second line is the copied session_named");
+    let child_lines = log::read(&child_dir).unwrap();
+    let Some(Event::SessionStarted(started)) =
+        Event::from_envelope(child_lines.first().unwrap()).unwrap()
+    else {
+        panic!("the child starts with session_started");
     };
-    assert_eq!(named.name.as_deref(), Some("Mine"));
-    assert_eq!(named.by, NamedBy::Person);
-    assert!(pinned(&dir));
-}
+    if is_fork {
+        assert!(started.rewind.is_none());
+    } else {
+        let rewind = started.rewind.as_ref().unwrap();
+        assert_eq!(rewind.summary.as_deref(), expected_summary);
+    }
 
-#[test]
-fn a_rewound_loop_copies_the_latest_session_named_past_other_lines() {
-    // Reading from the end backwards, past a non-name line: the latest
-    // `session_named` wins, `by` included, so the model's later name
-    // replaces the person's earlier one.
-    use contract::events::NamedBy;
-    let root = fakes::TempDir::new("loop-rewound-latest-name");
-    let home = root.path().to_path_buf();
-    let (dir, _looped) = rewound_from_parent(
-        &home,
-        "s_parent00000001",
-        "s_child00000001",
-        vec![
-            ("session_started", parent_started()),
-            ("session_named", parent_named("Mine", NamedBy::Person)),
-            ("preamble_built", parent_built()),
-            ("session_named", parent_named("Later", NamedBy::Model)),
-        ],
-        3,
-    );
-    let lines = log::read(&dir).unwrap();
-    let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted, EventKind::SessionNamed]);
-    let Some(Event::SessionNamed(named)) = Event::from_envelope(&lines[1]).unwrap() else {
-        panic!("the second line is the copied session_named");
-    };
-    assert_eq!(named.name.as_deref(), Some("Later"));
-    assert_eq!(named.by, NamedBy::Model);
-    assert!(!pinned(&dir));
-}
-
-#[test]
-fn a_rewound_loop_with_an_unnamed_parent_writes_no_session_named() {
-    // No `session_named` in the parent: the new log holds only its
-    // `session_started`, and nothing pins the session.
-    let root = fakes::TempDir::new("loop-rewound-no-name");
-    let home = root.path().to_path_buf();
-    let (dir, _looped) = rewound_from_parent(
-        &home,
-        "s_parent00000001",
-        "s_child00000001",
-        vec![
-            ("session_started", parent_started()),
-            ("preamble_built", parent_built()),
-        ],
+    let preambles: Vec<_> = child_lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PreambleBuilt)
+        .collect();
+    assert_eq!(
+        preambles.len(),
         1,
+        "the child log must hold exactly one inherited preamble"
     );
-    let lines = log::read(&dir).unwrap();
-    let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    assert_eq!(kinds, [EventKind::SessionStarted]);
-    assert!(!pinned(&dir));
+    let Some(Event::PreambleBuilt(recorded)) = Event::from_envelope(preambles[0]).unwrap() else {
+        panic!("the child's inherited preamble is readable");
+    };
+    assert_eq!(recorded.model, "fake/model-1");
+    assert_eq!(recorded.thinking.as_deref(), Some("high"));
+    assert_eq!(recorded.credential.as_deref(), Some("work"));
+
+    drop(child);
+    let segments = log::history(&child_dir).unwrap();
+    let folded = crate::history::fold(&segments).unwrap();
+    assert_eq!(folded.model.as_deref(), Some("fake/model-1"));
+    assert_eq!(folded.thinking.as_deref(), Some("high"));
+    assert_eq!(folded.credential.as_deref(), Some("work"));
+
+    let reopened_log = std::sync::Arc::new(log::Log::open(&home, child_id, clock.clone()).unwrap());
+    let mut prompt = crate::PromptInputs::new(
+        home.clone(),
+        "/bin/sh".to_owned(),
+        reopened_log
+            .dir()
+            .join("events.jsonl")
+            .display()
+            .to_string(),
+        clock,
+        100_000,
+    );
+    prompt.credential.clone_from(&folded.credential);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _tx = tx;
+    let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
+    let reopened = Loop::resume(
+        crate::Session {
+            log: reopened_log,
+            provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: folded.model.clone().unwrap(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: crate::Permissions {
+                workspace: home.display().to_string(),
+                credentials: home,
+                credential_files: Vec::new(),
+                rules,
+            },
+        },
+        folded,
+    )
+    .unwrap();
+    assert_eq!(reopened.chosen, Some(contract::ThinkingLevel::High));
+    assert_eq!(reopened.prompt.credential.as_deref(), Some("work"));
 }
 
-/// `latest_name` reads the latest `session_named` in the log in `dir`,
-/// past any other line: the last line here names nothing, but the latest
-/// name still wins, `by` included.
+#[test]
+fn rewound_child_fork_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        true,
+        None,
+    );
+}
+
+#[test]
+fn rewound_child_without_summary_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(
+        Continuation::Rewind {
+            note: String::new(),
+            summary: None,
+            name: None,
+        },
+        false,
+        None,
+    );
+}
+
+#[test]
+fn rewound_child_with_summary_records_parent_model_thinking_and_credential() {
+    assert_rewound_child_settings_round_trip(
+        Continuation::Rewind {
+            note: String::new(),
+            summary: Some("summary before the point".to_owned()),
+            name: None,
+        },
+        false,
+        Some("summary before the point"),
+    );
+}
+
+#[test]
+fn name_at_point_ignores_session_names_after_the_point() {
+    use contract::events::NamedBy;
+    let root = fakes::TempDir::new("loop-name-at-point-later");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("At fork", NamedBy::Person)),
+            envelope(2, "a_2", &parent_built()),
+            envelope(3, "a_3", &parent_named("Later", NamedBy::Model)),
+        ],
+    );
+    assert_eq!(
+        name_at_point(&dir, Seq(2)),
+        Some(contract::events::SessionNamed {
+            name: Some("At fork".to_owned()),
+            by: NamedBy::Person,
+        }),
+        "the later name is not part of the fork-point history"
+    );
+}
+
+#[test]
+fn name_at_point_returns_the_latest_name_at_or_before_the_point() {
+    use contract::events::NamedBy;
+    let root = fakes::TempDir::new("loop-name-at-point-inclusive");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("At point", NamedBy::Person)),
+            envelope(2, "a_2", &parent_built()),
+        ],
+    );
+    let expected = Some(contract::events::SessionNamed {
+        name: Some("At point".to_owned()),
+        by: NamedBy::Person,
+    });
+    assert_eq!(name_at_point(&dir, Seq(1)), expected);
+    assert_eq!(name_at_point(&dir, Seq(2)), expected);
+}
+
+#[test]
+fn name_at_point_is_none_when_the_point_has_no_name() {
+    let root = fakes::TempDir::new("loop-name-at-point-absent");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+        ],
+    );
+    assert_eq!(name_at_point(&dir, Seq(1)), None);
+}
+
 #[test]
 fn latest_name_reads_the_latest_session_named_past_other_lines() {
     use contract::events::NamedBy;
@@ -887,6 +956,105 @@ fn latest_name_is_none_without_a_session_named() {
     std::fs::create_dir_all(&empty).unwrap();
     std::fs::write(empty.join("events.jsonl"), "").unwrap();
     assert!(latest_name(&empty).is_none());
+}
+
+#[test]
+fn effective_name_prefers_the_selected_point_name() {
+    use contract::events::NamedBy;
+    let root = fakes::TempDir::new("loop-effective-name-point");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("At point", NamedBy::Person)),
+            envelope(2, "a_2", &parent_built()),
+            envelope(3, "a_3", &parent_named("Later", NamedBy::Model)),
+            envelope(4, "a_4", &compaction_turn("first prompt")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&dir, Seq(2), &dir),
+        Some(contract::events::SessionNamed {
+            name: Some("At point".to_owned()),
+            by: NamedBy::Person,
+        })
+    );
+}
+
+#[test]
+fn effective_name_uses_the_latest_non_null_name_after_an_unnamed_point() {
+    use contract::events::{NamedBy, SessionNamed};
+    let root = fakes::TempDir::new("loop-effective-name-latest");
+    let point_dir = root.path().join("s_point");
+    let continuation_dir = root.path().join("s_continuation");
+    write_log(
+        &point_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+        ],
+    );
+    write_log(
+        &continuation_dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_named("Latest", NamedBy::Model)),
+            envelope(
+                2,
+                "a_2",
+                &Event::SessionNamed(SessionNamed {
+                    name: None,
+                    by: NamedBy::Person,
+                }),
+            ),
+            envelope(3, "a_3", &compaction_turn("first prompt")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&point_dir, Seq(1), &continuation_dir),
+        Some(SessionNamed {
+            name: Some("Latest".to_owned()),
+            by: NamedBy::Model,
+        })
+    );
+}
+
+#[test]
+fn effective_name_uses_the_cleaned_first_prompt_when_no_name_exists() {
+    use contract::events::{NamedBy, SessionNamed};
+    let root = fakes::TempDir::new("loop-effective-name-prompt");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+            envelope(2, "a_2", &compaction_turn("first\n\tprompt\u{202e}")),
+        ],
+    );
+    assert_eq!(
+        Rewound::effective_name(&dir, Seq(1), &dir),
+        Some(SessionNamed {
+            name: Some("first  prompt".to_owned()),
+            by: NamedBy::Model,
+        })
+    );
+}
+
+#[test]
+fn effective_name_ignores_an_empty_first_prompt() {
+    let root = fakes::TempDir::new("loop-effective-name-empty-prompt");
+    let dir = root.path().join("s_77ceec1a9c3f6d4a");
+    write_log(
+        &dir,
+        &[
+            envelope(0, "a_0", &parent_started()),
+            envelope(1, "a_1", &parent_built()),
+            envelope(2, "a_2", &compaction_turn("")),
+        ],
+    );
+    assert_eq!(Rewound::effective_name(&dir, Seq(1), &dir), None);
 }
 
 /// `latest_name` is `None` when the log cannot be read: no directory, or
@@ -1834,6 +2002,10 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
                         .expect("canonical session ID"),
                     delegate_id: contract::JobId("j_fork".into()),
                 }),
+                name: Some(contract::events::SessionNamed {
+                    name: Some("fork of fork of root".to_owned()),
+                    by: contract::events::NamedBy::Fork,
+                }),
             },
         },
     )
@@ -1845,10 +2017,28 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         .collect();
     // The fold ends on the switch's `after`, but the session continues
     // the build at the point, whose label is unchanged: no `model_changed`.
-    assert_eq!(kinds, [EventKind::SessionStarted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds,
+        &[
+            EventKind::SessionStarted,
+            EventKind::SessionNamed,
+            EventKind::PreambleBuilt,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "session_named"),
+        fakes::event_kinds::Relation::After,
+        "The child's first lines after `session_started` include the source name with a provisional `fork of ` prefix when there is one.",
+    );
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines[0].payload["parent"]["delegate_id"], "j_fork");
     assert!(lines[0].payload.get("rewind").is_none());
+    assert_eq!(lines[1].payload["name"], "fork of root");
+    assert_eq!(lines[1].payload["by"], "fork");
 }
 
 /// The old log's last line for a rewound session: its kind with a payload.

@@ -145,6 +145,10 @@ fn refused_pairing_or_failed_entry_write_leaves_no_token() {
                 .unwrap()
                 .is_none()
         );
+        assert!(
+            !dir.path().join("credentials/hubs/box.lock").exists(),
+            "a refused add leaves no sidecar with credentials"
+        );
         if !broken {
             assert!(entry(dir.path(), "box").is_none());
         }
@@ -200,6 +204,38 @@ fn unix_add_never_reads_or_connects_and_default_is_optional() {
     assert!(
         error.to_string().contains("fiber hub remove fwd"),
         "{error}"
+    );
+}
+
+#[test]
+fn add_and_remove_do_not_leave_lock_sidecars_with_hub_credentials() {
+    let dir = fakes::TempDir::new("fiber-hub-list-lock");
+    let lock_sidecar = dir.path().join("credentials/hubs/box.lock");
+
+    add_run(
+        dir.path(),
+        "box",
+        "unix:/tmp/hub",
+        false,
+        &mut NeverKeys,
+        &mut Cursor::new([]),
+        &mut Vec::new(),
+        &mut |_| panic!("unix add must not connect"),
+    )
+    .unwrap();
+    assert!(
+        !lock_sidecar.exists(),
+        "the lock is separate from credentials"
+    );
+
+    remove_run(dir.path(), "box").unwrap();
+    assert!(
+        dir.path().join("locks/hub-list/box.lock").exists(),
+        "the stable lock remains outside the credential directory"
+    );
+    assert!(
+        !lock_sidecar.exists(),
+        "removal leaves no credential sidecar"
     );
 }
 
@@ -292,6 +328,10 @@ fn add_and_remove_refuse_a_held_name_lock_without_touching_its_token() {
             .expose(),
         "holder-token"
     );
+    assert!(
+        !dir.path().join("credentials/hubs/box.lock").exists(),
+        "the list lock does not live beside device credentials"
+    );
 }
 
 #[test]
@@ -373,6 +413,13 @@ fn remove_deletes_the_entry_token_and_only_a_matching_default() {
                 Some(json!("other"))
             }
         );
+        if default == "box" {
+            let root: Value = serde_json::from_str(
+                &std::fs::read_to_string(dir.path().join("config.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(root, json!({}));
+        }
         let error = remove_run(dir.path(), "box").unwrap_err();
         assert!(
             matches!(

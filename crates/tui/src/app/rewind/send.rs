@@ -82,7 +82,7 @@ impl Send {
     }
 
     /// Sets the summarise checkbox.
-    fn set_summarise(&mut self, summarise: bool) {
+    pub(super) fn set_summarise(&mut self, summarise: bool) {
         self.summarise = summarise;
     }
 
@@ -285,12 +285,12 @@ impl App {
     }
 
     /// A `command_accepted` answering the waiting `rewind` or `/fork`
-    /// with its new session subscribes full to it, asks its commands,
-    /// attaches, and closes the view. The reset attachment settles the
-    /// send. Another command's shape falls through to the history path.
-    /// A `/fork` attaches the same way: its id lives beside the rewind
-    /// view's state, so it still matches after opening another view
-    /// reset that state.
+    /// with its new session subscribes and closes the view. A rewind uses
+    /// the home open path so it reads and installs the new history before
+    /// raising to full; `/fork` keeps its direct attach. Another command's
+    /// shape falls through to the history path. A `/fork` id lives beside
+    /// the rewind view's state, so it still matches after opening another
+    /// view reset that state.
     pub(in crate::app) fn rewind_send_accepted(
         &mut self,
         accepted: &CommandAccepted,
@@ -352,14 +352,63 @@ impl App {
             return None;
         };
         let new = new_session_id.clone();
-        // A new attachment asks the new session's commands, as a clear
-        // `start` accept does for its session.
-        let lines = vec![
-            self.subscribe(&new, SubscribeLevel::Full),
-            self.ask_commands(&new),
-        ];
-        self.attach(new);
-        self.close_session_view();
+        let lines = match waiting {
+            Waiting::RewindSend => self.open_rewound_session(new),
+            Waiting::Fork => {
+                // A new fork attachment asks commands directly; unlike a
+                // rewind, it does not replace the current conversation.
+                let lines = vec![
+                    self.subscribe(&new, SubscribeLevel::Full),
+                    self.ask_commands(&new),
+                ];
+                self.attach(new);
+                self.close_session_view();
+                lines
+            }
+            Waiting::Dismiss(_)
+            | Waiting::RewindHistory
+            | Waiting::ChangeWorkspace(_)
+            | Waiting::ClearStart
+            | Waiting::ClearClose
+            | Waiting::History
+            | Waiting::ImageFetch { .. }
+            | Waiting::ImageDisplay { .. }
+            | Waiting::Sessions
+            | Waiting::Abandoned
+            | Waiting::Directories(_)
+            | Waiting::Subscribe { .. }
+            | Waiting::Stop
+            | Waiting::Delete
+            | Waiting::Archive
+            | Waiting::OfferImport
+            | Waiting::DeleteDiscovery(_)
+            | Waiting::DeleteStop { .. }
+            | Waiting::DeleteFinal(_)
+            | Waiting::ArchiveDiscovery(_)
+            | Waiting::ArchiveStop { .. }
+            | Waiting::ArchiveFinal(_)
+            | Waiting::Feed
+            | Waiting::Recent(_)
+            | Waiting::Close
+            | Waiting::Figures
+            | Waiting::Diff
+            | Waiting::Hooks
+            | Waiting::Branch
+            | Waiting::Quota
+            | Waiting::ArtifactPage
+            | Waiting::ConfigAsk
+            | Waiting::Credentials
+            | Waiting::CredentialSwitch
+            | Waiting::JobStop
+            | Waiting::JobInput
+            | Waiting::Find
+            | Waiting::Commands
+            | Waiting::Model
+            | Waiting::Reply
+            | Waiting::OfferFile
+            | Waiting::Steer
+            | Waiting::Shell => return None,
+        };
         self.outbox.settled(&accepted.command_id.0);
         Some(lines)
     }
@@ -454,22 +503,16 @@ impl App {
         ))
     }
 
-    /// Every job that stops with the rewind: the running jobs beside
-    /// the running delegates, a delegate listed like other jobs.
+    /// Every non-detached job that stops with the rewind, plus the running
+    /// delegates, which are listed like other jobs.
     pub(in crate::app) fn rewind_stopping(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .panel_state
-            .running_jobs()
-            .into_iter()
-            .map(|(_, description)| description.to_owned())
-            .collect();
-        out.extend(
-            self.panel_state
-                .running_delegates()
-                .into_iter()
-                .map(|(_, description)| description.to_owned()),
-        );
-        out
+        self.panel_state.rewind_jobs().0
+    }
+
+    /// Detached jobs started in the session that Rewind does not stop,
+    /// for the screen only.
+    pub(in crate::app) fn rewind_detached(&self) -> Vec<String> {
+        self.panel_state.rewind_jobs().1
     }
 
     /// Handles the open rewind view's keys: moving, opening turns,
@@ -543,7 +586,7 @@ impl App {
                 return self.rewind_enter();
             }
             Spot::Cell(at, _) => match self.rewind.visible_row(at) {
-                Some(Vis::Check) => self.rewind.send.toggle_summarise(),
+                Some(Vis::Check) => self.rewind.toggle_summarise(),
                 Some(Vis::Action) => return self.send_rewind(),
                 Some(Vis::Retry) => return self.send_rewind_as(true),
                 Some(Vis::NoSummary) => return self.send_rewind_as(false),
@@ -591,16 +634,24 @@ impl App {
         let Some(serving) = self.session().cloned() else {
             return Effect::None;
         };
-        let from = if session == serving {
-            None
-        } else {
-            Some(session)
-        };
-        let args = RewindArgs::Rewind {
-            from_session_id: from,
-            seq: Some(Seq(seq)),
-            summarise: self.rewind.send.summarise(),
-        };
+        let args =
+            if self.rewind.fold.bound_kind(&session, seq) == Some(super::fold::BoundKind::AtEnd) {
+                if session != serving {
+                    return Effect::None;
+                }
+                RewindArgs::AtEnd
+            } else {
+                let from = if session == serving {
+                    None
+                } else {
+                    Some(session)
+                };
+                RewindArgs::Rewind {
+                    from_session_id: from,
+                    seq: Some(Seq(seq)),
+                    summarise: self.rewind.send.summarise(),
+                }
+            };
         let id = support::mint("c_");
         let line = session_line(
             &contract::CommandId(id.clone()),

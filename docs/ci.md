@@ -735,8 +735,8 @@ comments on the open one. The selector considers at most 20 prior runs, newest f
 journey, the comment appends `Streak: <n> consecutive failures since
 <first-sha>.`, counting this run and using the full SHA of the first failing
 commit; incomplete history keeps the plain sighting. It never blocks a merge,
-and it is not part of the gate. In the nightly, a failure reports and does
-not stop the publish. The nightly's report also runs when the run failed, such
+and it is not part of the gate. In the nightly, a failure stops the publish
+and reports. The nightly's report also runs when the run failed, such
 as on a failed install smoke after the publish (`docs/ci.md`, "The nightly
 install smoke"), so that failure does not hide the night's journey issues.
 
@@ -771,20 +771,23 @@ step's output tail.
 
 ## Releases
 
-`.github/workflows/release.yml` runs on a push to `main` that changes the
-version in the `main` package (`crates/main/Cargo.toml`). A nightly schedule,
-or a manual dispatch of the workflow from main, builds a pre-release once a
-day, only when main changed since the last nightly: its skip-when-unchanged
+`.github/workflows/release.yml` runs on every push to `main`. It also builds
+a nightly pre-release on a daily schedule or a manual dispatch from `main`,
+but only when `main` changed since the last nightly: its skip-when-unchanged
 preflight computes the next nightly version, skips when that version's tag
 already exists (a scheduled nightly after a manual one the same day), and
 every later nightly job runs only when it publishes, reusing the same gate. A
 nightly build first sets the `main` package's version in
 `crates/main/Cargo.toml` and `Cargo.lock` together, so the binary it builds
-reports that version. A `preflight`
-job compares the version at the push's base and head, and every release job runs only when
-it changed: any other push runs no release. A version decrease, a missing
-`CHANGELOG.md` section or an existing `v<version>` fails the run before
-anything builds. Before the release workflow publishes anything, it:
+reports that version. Stable preflight validates the head package version
+and selects a release only when the version is stable and its `v<version>`
+tag is absent at origin; it does not require a version change from the push's
+parent. For an otherwise valid stable version, an existing tag lets preflight
+succeed and skips every later stable job. A failed tag listing, malformed or
+pre-release version, a version decrease, or a missing `CHANGELOG.md` section
+fails before a release builds. If the tag is absent but a published Release
+already exists, preflight refuses to build over it. Before the release
+workflow publishes anything, it:
 
 - builds the release artifacts from the release commit, with `--locked`,
   one target per runner
@@ -837,6 +840,10 @@ The `nightly-update-check` job in `.github/workflows/release.yml` proves the
 nightly a person on the previous nightly installs: it carries the same publish
 gate as the nightly build, installs the previous nightly into a fresh home,
 updates to the new nightly, and fails the run on the update's own failure.
+A job-local fixture serves the nightly release list and tag commit; release
+assets still redirect to their published GitHub URLs. This keeps the
+check off the shared GitHub API quota instead of waiting and retrying after a
+rate limit.
 The previous nightly comes from the job's own tags: the just-published version
 picks its predecessor through `cargo xtask nightly-pair`, and an empty listing
 fails the lookup instead of reading as a skip. Fewer than two nightlies fail
@@ -893,8 +900,9 @@ from `/dev/null`:
   reviewer.model` is the fixture.
 - `shell`: one `fiber ask` turn runs the fixture's shell call and its output
   reaches the event stream, which proves `fiber-keeper` is in place. The
-  session runs in `auto`, where the reviewer would judge a shell call
-  (`docs/permissions.md`, "Headless"), and the reviewer here is the same
+  session runs in `auto`, with `reviewer.enabled` at its default `true`, where
+  the reviewer would judge a shell call (`docs/permissions.md`, "Headless"),
+  and the reviewer here is the same
   script; the check writes a standing rule that allows exactly the fixture's
   command first (`docs/configuration.md`, "Standing rules"), so the call never
   reaches it.
@@ -912,7 +920,7 @@ deletes or rolls back a release. The next scheduled nightly that runs the smoke
 and passes closes the issue, as does a same-commit rerun of the failed jobs.
 A manually dispatched run fails red and reports nothing, like any other manual
 nightly failure: manual runs are for experiments. A failed smoke is a red
-nightly, so merges pause (`docs/workflow.md`, "Merging"). The stable release is
+nightly. The stable release is
 protected apart from CI: its go/no-go requires a passing smoke on the nightly
 it is cut from (`docs/releasing.md`, "Cutting a release").
 

@@ -12,6 +12,7 @@ mod extension_harness;
 #[path = "../support/mod.rs"]
 mod support;
 
+mod anthropic;
 mod bedrock;
 mod cache_countdown;
 mod codex;
@@ -36,5 +37,6 @@ mod provider_request_builtin_tools;
 mod quota;
 mod quota_fetch_session;
 mod scripted;
+mod unconfigured_notices;
 mod vertex;
 mod web_search;

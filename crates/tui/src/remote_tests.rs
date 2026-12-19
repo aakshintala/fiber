@@ -1378,7 +1378,7 @@ fn catalogue_answers_decode_field_for_field() {
                     {"reference": "acme/m1", "provider": "acme", "id": "m1",
                      "name": "Acme One", "levels": ["low", "high"],
                      "default_level": "low", "configured": "high", "roles": ["main"],
-                     "is_new": true,
+                     "is_new": true, "recommended": true,
                      "price": {"micros_per_mtok": 3000000, "input": 3000000,
                                "output": 15000000, "tiers": [
                                 {"input_tokens_above": 500000, "micros_per_mtok": 9000000,
@@ -1410,6 +1410,7 @@ fn catalogue_answers_decode_field_for_field() {
             installable: Vec::new(),
             models: vec![
                 ModelEntry {
+                    recommended: true,
                     reference: "acme/m1".to_owned(),
                     provider: "acme".to_owned(),
                     id: "m1".to_owned(),
@@ -1440,6 +1441,7 @@ fn catalogue_answers_decode_field_for_field() {
                     }),
                 },
                 ModelEntry {
+                    recommended: false,
                     reference: "acme/m2".to_owned(),
                     provider: "acme".to_owned(),
                     id: "m2".to_owned(),
@@ -1568,6 +1570,10 @@ fn catalogue_answers_decode_their_edges_and_reject_the_rest() {
     assert_eq!(catalogue.models.len(), 1);
     assert_eq!(catalogue.models[0].levels, vec!["low".to_owned()]);
     assert!(!catalogue.models[0].is_new, "an older hub omits the marker");
+    assert!(
+        !catalogue.models[0].recommended,
+        "an older hub recommends nothing"
+    );
     // Each malformed answer is an io_failed naming models, with no partial catalogue.
     for (what, answer) in [
         (
@@ -1601,6 +1607,12 @@ fn catalogue_answers_decode_their_edges_and_reject_the_rest() {
             "is_new not boolean",
             json!({"models": [{"reference": "a/m", "provider": "a", "id": "m",
                                "levels": [], "roles": [], "is_new": "yes"}],
+                   "notices": [], "lists": []}),
+        ),
+        (
+            "recommended not boolean",
+            json!({"models": [{"reference": "a/m", "provider": "a", "id": "m",
+                               "levels": [], "roles": [], "recommended": "yes"}],
                    "notices": [], "lists": []}),
         ),
         (
@@ -2075,6 +2087,60 @@ fn remote_seams_drop_the_blocker_reader_and_keep_it_locally() {
     assert!(Arc::ptr_eq(kept.doctor_blocker.as_ref().unwrap(), &client));
 }
 
+fn chip_global_with_settings(hub: &Hub, answer: Value) -> Result<Chip, ConfigureError> {
+    let (tx, rx) = mpsc::channel();
+    let remote = Arc::clone(&hub.remote);
+    thread::spawn(move || {
+        tx.send(remote.chip_global()).unwrap_or(());
+    });
+    let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
+    assert_eq!(line["args"], json!({"operation":"global_file"}));
+    hub.reply(&line, json!({"file":"/hub/config.json"}));
+    let line = Deadline::start().recv_or_fail(&hub.lines, "settings");
+    assert_eq!(
+        line["args"],
+        json!({"operation":"settings","workspace":"/hub"})
+    );
+    hub.reply(&line, answer);
+    Deadline::start().recv_or_fail(&rx, "chip")
+}
+
+#[test]
+fn chip_read_decodes_the_effective_reviewer_mode_from_the_hub() {
+    for (value, expected) in [("true", true), ("false", false)] {
+        let hub = Hub::new(Arc::new(Fake::new(vec![])));
+        let answer = json!({"rows": [{
+            "key":"reviewer.enabled", "shown":"value", "value":value,
+            "layer":"default", "scope":"global_only", "label":"L",
+            "description":"D", "control":{"kind":"boolean"}
+        }]});
+        assert_eq!(
+            chip_global_with_settings(&hub, answer)
+                .unwrap()
+                .reviewer_enabled,
+            expected
+        );
+    }
+}
+
+#[test]
+fn chip_read_rejects_a_missing_or_malformed_reviewer_mode() {
+    for answer in [
+        json!({"rows": []}),
+        json!({"rows": [{
+            "key":"reviewer.enabled", "shown":"value", "value":"not a boolean",
+            "layer":"default", "scope":"global_only", "label":"L",
+            "description":"D", "control":{"kind":"boolean"}
+        }]}),
+    ] {
+        let hub = Hub::new(Arc::new(Fake::new(vec![])));
+        assert_eq!(
+            chip_global_with_settings(&hub, answer).unwrap_err(),
+            decode::io_error("settings")
+        );
+    }
+}
+
 #[test]
 fn chip_read_takes_the_hub_model_thinking_and_scope() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
@@ -2102,6 +2168,8 @@ fn chip_read_takes_the_hub_model_thinking_and_scope() {
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
             {"key":"scoped_models","shown":"value","value":"[\"hub/m\"]",
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
+            {"key":"reviewer.enabled","shown":"value","value":"true",
+             "layer":"default","scope":"global_only","label":"L","description":"D","control":{"kind":"boolean"}},
         ]}),
     );
     assert_eq!(
@@ -2110,6 +2178,7 @@ fn chip_read_takes_the_hub_model_thinking_and_scope() {
             model: Some("hub/m".to_owned()),
             thinking: Some("high".to_owned()),
             scoped: vec!["hub/m".to_owned()],
+            reviewer_enabled: true,
         }
     );
 }
@@ -2142,6 +2211,8 @@ fn chip_read_quotes_a_dotted_model_in_the_thinking_key() {
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
             {"key":"scoped_models","shown":"value","value":"[\"acme/m.1\"]",
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
+            {"key":"reviewer.enabled","shown":"value","value":"false",
+             "layer":"default","scope":"global_only","label":"L","description":"D","control":{"kind":"boolean"}},
         ]}),
     );
     assert_eq!(
@@ -2150,6 +2221,7 @@ fn chip_read_quotes_a_dotted_model_in_the_thinking_key() {
             model: Some("acme/m.1".to_owned()),
             thinking: Some("low".to_owned()),
             scoped: vec!["acme/m.1".to_owned()],
+            reviewer_enabled: false,
         }
     );
 }
@@ -2174,6 +2246,8 @@ fn chip_read_unsets_what_is_not_a_value() {
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
             {"key":"scoped_models","shown":"value","value":"not json",
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
+            {"key":"reviewer.enabled","shown":"value","value":"true",
+             "layer":"default","scope":"global_only","label":"L","description":"D","control":{"kind":"boolean"}},
         ]}),
     );
     assert_eq!(
@@ -2182,6 +2256,7 @@ fn chip_read_unsets_what_is_not_a_value() {
             model: Some("hub/m".to_owned()),
             thinking: None,
             scoped: Vec::new(),
+            reviewer_enabled: true,
         }
     );
 }
@@ -2209,6 +2284,8 @@ fn chip_read_ignores_non_value_rows_and_other_keys() {
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
             {"key":"other","shown":"value","value":"\"x\"",
              "layer":"global","file":"/hub/config.json","scope":"global_only","label":"L","description":"D","control":{"kind":"text"}},
+            {"key":"reviewer.enabled","shown":"value","value":"true",
+             "layer":"default","scope":"global_only","label":"L","description":"D","control":{"kind":"boolean"}},
         ]}),
     );
     assert_eq!(
@@ -2217,6 +2294,7 @@ fn chip_read_ignores_non_value_rows_and_other_keys() {
             model: None,
             thinking: None,
             scoped: Vec::new(),
+            reviewer_enabled: true,
         }
     );
     // The local seam never answers the chip: no `settings` read lands.

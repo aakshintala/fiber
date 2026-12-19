@@ -912,6 +912,107 @@ fn a_declined_hosted_start_never_reaches_the_host() {
     assert!(probe.recorder.events().is_empty());
 }
 
+/// Runs `super::execute` against a protected repository and the host `host`,
+/// asking `emit` to start; returns the result and the call-open marks left.
+#[cfg(target_os = "linux")]
+fn hosted_with_protection(
+    host: Arc<dyn CommandHost>,
+    emit: &Probe,
+) -> (std::io::Result<super::Ran>, Vec<std::path::PathBuf>) {
+    let repo = fakes::git::repo("fiber-hosted-protected");
+    let home = repo.path().join("fiber-home");
+    let (handle, _) = crate::shell::sandbox::protected::ProtectedPaths::open(
+        &home,
+        repo.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("protection opens");
+    let settings = super::super::sandbox::Settings {
+        enabled: true,
+        allow_write: Vec::new(),
+        deny_read: Vec::new(),
+        fiber_home: home.clone(),
+    };
+    let ran = super::execute(
+        host,
+        Path::new("/bin/sh"),
+        "held",
+        repo.path(),
+        None,
+        &fakes::clock::SystemClock,
+        &CancelToken::default(),
+        emit,
+        super::command::MovePolicy::Stay,
+        None,
+        None,
+        None,
+        &settings,
+        repo.path(),
+        Some(&handle),
+        None,
+        &[],
+    );
+    let marks = std::fs::read_dir(home.join("projects"))
+        .expect("projects lists")
+        .map(|project| {
+            project
+                .expect("project entry reads")
+                .path()
+                .join("protected-paths/call-open")
+        })
+        .filter(|mark| mark.exists())
+        .collect();
+    (ran, marks)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_hosted_start_leaves_no_open_mark() {
+    let order: Order = Arc::new(Mutex::new(Vec::new()));
+    let (calls, _started) = mpsc::channel();
+    let host = Arc::new(Noting {
+        order: Arc::clone(&order),
+        refusal: None,
+        calls,
+    });
+    let probe = Probe {
+        order,
+        answer: false,
+        paced: false,
+        recorder: Recorder::default(),
+    };
+
+    let (ran, marks) = hosted_with_protection(host, &probe);
+
+    assert!(matches!(ran, Ok(super::Ran::Declined)));
+    assert!(marks.is_empty(), "the decline released the mark: {marks:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_hosted_start_leaves_no_open_mark() {
+    let order: Order = Arc::new(Mutex::new(Vec::new()));
+    let (calls, _started) = mpsc::channel();
+    let host = Arc::new(Noting {
+        order: Arc::clone(&order),
+        refusal: Some("the keeper refused to start it".into()),
+        calls,
+    });
+    let probe = Probe {
+        order,
+        answer: true,
+        paced: false,
+        recorder: Recorder::default(),
+    };
+
+    let (ran, marks) = hosted_with_protection(host, &probe);
+
+    assert!(ran.is_err(), "a refused start is an error");
+    assert!(marks.is_empty(), "the refusal released the mark: {marks:?}");
+}
+
 #[test]
 fn a_refused_host_start_after_starting_reports_the_error() {
     let Noted {

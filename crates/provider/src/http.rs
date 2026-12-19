@@ -262,10 +262,25 @@ fn send(
         } else if net::tls_failed(&error) {
             Error::Tls(message)
         } else {
-            Error::Connection(message)
+            Error::Connection(with_host(url, message))
         }
     });
     (response, start)
+}
+
+/// `message` led by the host of `url`, so a connection failure names the
+/// server it could not reach. Only the host is named: the URL's credentials,
+/// port and path stay out of the message. A URL with no host leaves
+/// `message` as it was.
+fn with_host(url: &str, message: String) -> String {
+    match url
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .and_then(|uri| uri.host().map(str::to_owned))
+    {
+        Some(host) => format!("{host}: {message}"),
+        None => message,
+    }
 }
 
 /// What one observed send stamps and times: the clock with the optional

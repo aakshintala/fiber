@@ -326,6 +326,7 @@ impl Rendered {
             | Event::KeeperStarted(_)
             | Event::KeeperBound(_)
             | Event::WorkspaceIdentified(_)
+            | Event::ReviewerDisabled(_)
             | Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -490,6 +491,24 @@ impl Rendered {
     }
 }
 
+/// Drops provider state whose signatures were bound to a superseded system
+/// prompt or tool list. Tool calls and results remain paired in the conversation.
+pub(crate) fn prune_for_preamble_change(conversation: &mut Vec<Input>, changed: bool) {
+    if changed {
+        conversation.retain_mut(|input| match input {
+            Input::Reasoning { .. } => false,
+            Input::Assistant { provider_item, .. } => {
+                *provider_item = None;
+                true
+            }
+            Input::User { .. }
+            | Input::ToolCall { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => true,
+        });
+    }
+}
+
 /// Adds what `event`, about `action`, puts in the conversation. `model` is
 /// the model reference in force, which produced any reasoning, text part or
 /// tool call.
@@ -518,6 +537,12 @@ pub(crate) fn render(
         crate::changes::apply(had, event);
         return;
     }
+    let preamble_changed = if let Event::PreambleBuilt(built) = event {
+        carry.preamble_changed(built)
+    } else {
+        false
+    };
+    prune_for_preamble_change(conversation, preamble_changed);
     match event {
         Event::TurnStarted(started) => {
             if crate::reviewer::summary_turn(started) {
@@ -841,6 +866,7 @@ pub(crate) fn render(
         | Event::KeeperStarted(_)
         | Event::KeeperBound(_)
         | Event::WorkspaceIdentified(_)
+        | Event::ReviewerDisabled(_)
         | Event::CommandAccepted(_)
         | Event::CommandRejected(_) => {}
     }

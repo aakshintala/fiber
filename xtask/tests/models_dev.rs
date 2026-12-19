@@ -233,6 +233,10 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     // or the table's unmatched-row check after its row is added.
     catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
         serde_json::Value::from("deprecated");
+    // The generator leaves out a deprecated model; the max-only row is
+    // tested with tinsel-alpha-free active.
+    catalog["opencode"]["models"]["tinsel-alpha-free"]["status"] =
+        serde_json::Value::from("active");
     let snapshot = dir.path().join("models-dev.json");
     std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
 
@@ -341,17 +345,18 @@ fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
 }
 
 #[test]
-fn muse_ember_1_1_free_accepts_its_full_thinking_row() {
+fn muse_spark_1_3_accepts_its_full_thinking_row() {
     assert_zen_thinking_levels(
-        "muse-ember-1.1-free",
+        "muse-spark-1.3",
         serde_json::json!({
-            "cost": {"cache_read": 0, "input": 0, "output": 0},
-            "limit": {"context": 1048576, "output": 270000},
+            "cost": {"cache_read": 0.15, "input": 1.25, "output": 4.25},
+            "limit": {"context": 1048576, "output": 131072},
             "modalities": {
-                "input": ["text", "image", "video", "pdf"],
+                "input": ["text", "image", "video", "pdf", "audio"],
                 "output": ["text"]
             },
-            "name": "Muse Ember 1.1 Free",
+            "name": "Muse Spark 1.3",
+            "provider": {"npm": "@ai-sdk/openai"},
             "tool_call": true
         }),
         &["minimal", "low", "medium", "high", "xhigh", "max"],
@@ -382,6 +387,12 @@ fn codex_is_generated_from_the_snapshot() {
         .map(|model| model["id"].as_str().unwrap())
         .collect();
     ids.sort();
+    let added = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
+    for id in added {
+        assert!(ids.contains(&id), "codex includes new model {id}");
+    }
+    ids.retain(|id| !added.contains(id));
+    // Keep the exact assertion for the original five entries below.
     // `docs/model-routing.md`, "What a provider extension declares": codex
     // keeps five of models.dev's `openai` models.
     assert_eq!(
@@ -444,14 +455,6 @@ fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
 #[test]
 fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
     assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
-}
-
-#[test]
-fn opencode_go_muse_ember_1_1_free_accepts_its_full_thinking_row() {
-    assert_opencode_go_thinking_levels(
-        "muse-ember-1.1-free",
-        &["minimal", "low", "medium", "high", "xhigh", "max"],
-    );
 }
 
 #[test]

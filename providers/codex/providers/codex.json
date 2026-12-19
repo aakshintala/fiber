@@ -203,6 +203,126 @@
         "xhigh",
         "max"
       ]
+    },
+    {
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "compat": {
+        "cache_key_header": "session_id",
+        "store": false
+      },
+      "context_window": 272000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.2-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.2 Astra",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "compat": {
+        "cache_key_header": "session_id",
+        "store": false
+      },
+      "context_window": 272000,
+      "cost": {
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "input": 2,
+        "output": 10,
+        "tiers": [
+          {
+            "cache_read": 0.2,
+            "cache_write": 5,
+            "input": 4,
+            "input_tokens_above": 272000,
+            "output": 15
+          }
+        ]
+      },
+      "id": "gpt-6.2-sol",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.2 Sol",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "compat": {
+        "cache_key_header": "session_id",
+        "store": false
+      },
+      "context_window": 272000,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cache_read": 0.8,
+            "cache_write": 20,
+            "input": 16,
+            "input_tokens_above": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "gpt-6.3-astra",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "GPT-6.3 Astra",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_default": "low",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -231,10 +351,31 @@
         "compat",
         "context_window",
         "subscription"
+      ],
+      "gpt-6.2-astra": [
+        "compat",
+        "context_window",
+        "subscription"
+      ],
+      "gpt-6.2-sol": [
+        "compat",
+        "context_window",
+        "subscription"
+      ],
+      "gpt-6.3-astra": [
+        "compat",
+        "context_window",
+        "subscription"
       ]
     },
     "source": "openai"
   },
   "name": "codex",
+  "recommended": [
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.3-astra"
+  ],
   "reviewer_model": "gpt-6-luna"
 }

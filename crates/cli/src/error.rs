@@ -664,6 +664,14 @@ pub enum Refusal {
     /// No value was given; nothing was stored.
     #[error("No value was given; nothing was stored.")]
     NoValueGiven,
+    /// The provider's credential comes from its own ambient authentication.
+    #[error("`{name}` authenticates with {guidance}; `fiber login` cannot store a key for it.")]
+    FunctionCredential {
+        /// The provider being logged in to.
+        name: String,
+        /// The package-declared authentication guidance.
+        guidance: String,
+    },
     /// `--as` was given for a declared secret.
     #[error("--as applies only to a provider, and `{name}` is a declared secret.")]
     AsOnlyForProvider {

@@ -96,6 +96,7 @@ impl Pages {
             | EventKind::KeeperBound
             | EventKind::CommandAccepted
             | EventKind::CommandRejected
+            | EventKind::ReviewerDisabled
             | EventKind::Unknown(_) => return,
         }
         let parts: Vec<image::Part> = match Event::from_envelope(envelope) {

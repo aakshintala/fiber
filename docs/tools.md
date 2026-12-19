@@ -1051,7 +1051,7 @@ The kinds are `docs/events.md`.
   launch interval before that row is written remains outside resume recovery.
 - The call that starts a job completes in its own turn with a receipt naming
   the `job_id` and the path of the job's output file in the session's
-  `artifacts/`. A Fiber delegate's output file is its own `events.jsonl`
+  `artifacts/`. A delegate's output file is its own `events.jsonl`
   (`docs/delegates.md`, "The tools"). There is no pending status. Every provider needs a tool result
   before the model's next step, so a call held open across turns would stall
   the turn.
@@ -1128,7 +1128,7 @@ The kinds are `docs/events.md`.
 - A job whose output file passes 5 GB is stopped as `failed` with code
   `output_cap`.
 - Stopping one job uses the same mechanism as cancelling a tool call
-  ("Shell", "Stopping a command"), except a Fiber delegate, which shuts down
+  ("Shell", "Stopping a command"), except a delegate, which shuts down
   as `docs/delegates.md`, "Lifetime", says. If a descendant that escaped the process
   group still holds the output pipe open past the bound, the job ends
   `failed` with code `indeterminate`, never `completed`. A detached process
@@ -1201,7 +1201,7 @@ hub.
   present and runnable once at session start, and fails the start if it is not.
   A signal to the session's
   process group does not reach it. It is the parent of every command's
-  process group and every Fiber delegate, and it reaps them. Each Fiber
+  process group and every delegate, and it reaps them. Each
   delegate gets a keeper-created Unix socketpair as stdin. The keeper holds
   its peer as a lifeline. It answers only the fixed peer query, using the
   kernel credential of its live session-control connection. It sends no
@@ -1228,7 +1228,7 @@ hub.
 - **While the session lives, the session decides.** The session asks its
   keeper to start, stop or write to a job, and the keeper reports each exit.
   The session writes every event, as it does without a keeper. The session
-  holds the keeper's stdin open as its lifeline, as a parent does a Fiber
+  holds the keeper's stdin open as its lifeline, as a parent does a
   delegate's (`docs/delegates.md`, "Lifetime"). End of file on it means the
   session is gone.
 - **A crash hands the log to the keeper.** When its session dies without a
@@ -1447,7 +1447,10 @@ backend.
   size.
 - The cap is the 16 KiB default ("Bounded results"). A cut keeps the start of
   the page, and the whole markdown is in the artifact.
-- A download larger than 10 MiB fails with `too_large`.
+- Fiber decodes `gzip` and `deflate` response bodies before it handles the
+  content type. Other encodings, such as `br`, pass through undecoded. The
+  10 MiB download limit applies to decoded bytes; a larger response fails with
+  `too_large`.
 - Each request times out after 60 seconds, and the whole fetch, redirects
   included, after 5 minutes. Both fail with `timeout`.
 - An address that does not accept a connection within 15 seconds is skipped
@@ -1646,24 +1649,40 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
 
 The model names the session with `name_session`, so the session list, the
 terminal's header and its title show what the work is about rather than the
-first prompt.
+first prompt. Fiber stores one canonical name for each session; status,
+listings and JSON use that same value.
 
-- Argument: `name`, 1 to 60 characters. An empty name fails with
-  `invalid_arguments`; only the person clears a name, with the `name` command
-  and empty text (`docs/invocation.md`, "What each command does").
-- The description tells the model to name the session after the first
-  prompt, and to rename it when the work's topic changes, a compaction included.
-- A name the person set with the `name` command pins it. While pinned, the
-  call fails with `name_pinned` and the message "the person named this
-  session". Clearing the person's name unpins it. A rewind carries the name and its pin (`docs/events.md`, "Rewind"); a fork starts unnamed.
+- The input schema accepts `name` from 1 to 60 characters. An empty model
+  name fails with `invalid_arguments`. The stored-name limit is 80 Unicode
+  scalar values. The stricter input limit stays in place.
+- Before Fiber writes a model or person name as `session_named`, it replaces
+  newlines and tabs with spaces and removes other control characters,
+  bidirectional marks and overrides, and zero-width formatting characters.
+  It applies the same cleaning to the first-prompt fallback in
+  `session_status`.
+- When cleaning exceeds 80 scalar values, Fiber keeps a whitespace boundary
+  when one is available and adds `…` within the limit. A single long word is
+  cut to fit.
+- A fork, rewind or moved child starts with `fork of <source name>`. Fiber uses
+  the selected-point name when it is non-null, or the continuation's latest
+  non-null name when the point has none. If neither exists, it uses the
+  continuation's cleaned first-prompt name. It strips repeated `fork of `
+  prefixes and cleans the complete child name.
+- A person name pins the session. While it is pinned, `name_session` fails
+  with `name_pinned` and the message "the person named this session". Clearing
+  the person's name unpins it. A model name can replace the fork name.
+- Only the person clears a name, with the `name` command and empty text
+  (`docs/invocation.md`, "What each command does").
+- The description tells the model to name the session after the first prompt
+  and rename it when the work's topic changes, including after compaction.
 - The tool declares no effect and never reaches a reviewer.
 - It is declared in every session, so the tool set never differs between
   sessions. Its definition counts toward the built-in budget ("Size budget in
   CI").
-- Each name is written as `session_named` (`docs/events.md`).
-- The limits are `minLength` and `maxLength` in the schema, so the tool is
-  sent with `strict: false`. The call returns `control.name`, and the loop
-  writes `session_named` and applies the pin.
+- Each name is written as `session_named` (`docs/events.md`). The tool's
+  `minLength` and `maxLength` schema limits mean it is sent with
+  `strict: false`. The call returns `control.name`; the loop writes
+  `session_named`, with person names pinning the session.
 
 ## Messaging other sessions
 
@@ -1788,7 +1807,9 @@ flags").
   decoded text could match.
 - It searches messages from the person and the model, the inputs of tool
   calls, and their outputs, including the full outputs in `artifacts/`. A
-  search never returns `session_search`'s own calls or their results.
+  search never returns `session_search`'s own calls or their results. It also
+  excludes the codemode action that launched the active search, including its
+  input and output.
 - Each hit is labelled `message`, `tool_input` or `tool_output`. `message` is
   the text of `turn_started` message items, `steering_applied`,
   `text_completed`, and the answers in `interaction_resolved`. `tool_input` is

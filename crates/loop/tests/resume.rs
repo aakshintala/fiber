@@ -6333,7 +6333,6 @@ fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.into()),
         delegate_session_id: support::fixture_id(session),
-        harness: "fiber".into(),
         model: MODEL.into(),
         workspace: "/w".into(),
         worktree: None,

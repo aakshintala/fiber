@@ -323,6 +323,52 @@ fn install_fake_provider_extension(setup: &Setup, server: &ProviderServer) {
     );
 }
 
+fn install_login_rejected_key_provider_extension(setup: &Setup, server: &ProviderServer) {
+    let source = setup.root.path().join("login-rejected-key-provider");
+    let provider_url = format!("{}/v1", server.url());
+    support::write_json(
+        &source.join("extension.json"),
+        &json!({
+            "name": "login-rejected-key",
+            "version": "v0.0.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "providers": {"fake": [provider_url]}
+        }),
+    );
+    support::write_json(
+        &source.join("providers/fake.json"),
+        &json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+            "models": [{
+                "id": "m",
+                "protocol": "openai-responses",
+                "base_url": provider_url,
+                "context_window": 100000
+            }]
+        }),
+    );
+    let models_url = format!("{provider_url}/models");
+    std::fs::write(
+        source.join("providers/fake.lua"),
+        format!(
+            "fiber.provider(\"fake\", {{ models = {{ timeout = 5000, run = function()\n\
+             local response = host.http({{ url = \"{models_url}\", method = \"GET\" }})\n\
+             error(\"models callback failed with \" .. tostring(response.status))\n\
+             end }} }})"
+        ),
+    )
+    .unwrap();
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(source),
+        "0.0.0",
+        None,
+    );
+}
+
 /// Setup from an installed home with a provider picked, then a first
 /// turn: the person-visible grids of `fiber setup` answering the provider
 /// pick, the key and the model, then one `fiber ask` turn answered by the
@@ -416,21 +462,63 @@ fn setup_from_installed_home_with_provider_pick_then_first_turn() {
     );
 }
 
-/// The nightly the journey's stub feed serves when the binary under test
-/// reports no nightly of its own: a `0.0.0` dev build or a stable release
-/// has no nightly date to count forward from, so the feed serves this
-/// fixed pair, which is newer than either.
-const JOURNEY_NIGHTLY_FALLBACK: &str = "0.0.1-nightly.20240101";
+/// A terminal key login reports an HTTP 401 as a rejected key and exits 1:
+/// the credential remains stored under the selected label, and no reviewer
+/// prompt follows the rejection. The provider's response is local and fake.
+#[test]
+fn login_rejected_key_terminal() {
+    run_journey(
+        "login_rejected_key_terminal",
+        std::panic::AssertUnwindSafe(|| {
+            let setup = Setup::without_provider();
+            let server = ProviderServer::start([Response::status(401, "{}")]).unwrap();
+            install_login_rejected_key_provider_extension(&setup, &server);
+            let bin = journey_bin();
+            let mut run = Run::spawn_journey(
+                &setup,
+                120,
+                32,
+                &bin,
+                &["login", "fake", "--as", "work"],
+                &[],
+            );
+            run.wait_bytes_any(b"Key for fake: ", "the fake key prompt");
+            run.wait_screen_any("the fake key prompt", |grid| shows(grid, "Key for fake:"));
+            let mark = run.write(b"sk-journey\n");
+            run.wait_bytes(mark, b"Rejected key", "the rejected-key line");
+            let exited = run.wait();
+            assert_eq!(exited.status.code(), Some(1), "login exits 1");
+            let output = String::from_utf8_lossy(&exited.terminal);
+            assert!(output.contains("`fake`"), "names the provider: {output}");
+            assert!(output.contains("`work`"), "names the label: {output}");
+            assert!(
+                !output.contains("Reviewer, by number"),
+                "no reviewer prompt: {output}"
+            );
+            assert!(!output.contains("sk-journey"), "no key leakage: {output}");
+            assert_eq!(
+                fs::read_to_string(setup.home().join("credentials/fake/work")).unwrap(),
+                "sk-journey"
+            );
+            let requests = server.requests();
+            assert_eq!(
+                requests.len(),
+                1,
+                "the models callback calls the fake server"
+            );
+            assert_eq!(requests[0].path, "/v1/models");
+        }),
+    );
+}
 
-/// The newer nightly the stub feed also serves in the fallback case: a
-/// nightly-floored install moves onto it.
-const JOURNEY_NIGHTLY_NEXT_FALLBACK: &str = "0.0.1-nightly.20240102";
+/// Stable binaries have no nightly date to shift; this deterministic date
+/// anchor is immaterial to ordering because their pair uses the next minor.
+const JOURNEY_STABLE_NIGHTLY_DATE: &str = "20240101";
 
 /// The two nightlies the stub feed serves for one run, derived from the
 /// binary under test: on a nightly binary the floor is the running
-/// nightly's date plus one day and the next plus two, so the feed stays
-/// newer than the binary and the update reaches its approval prompt; on
-/// any other binary the fallback pair stands in.
+/// nightly's date plus one day and the next plus two; on a stable binary
+/// the next minor version is the base.
 struct JourneyNightlies {
     floor: String,
     next: String,
@@ -475,20 +563,20 @@ fn shift_nightly_date(date: &str, days: u32) -> String {
     format!("{:08}", date.parse::<u32>().unwrap() + days)
 }
 
-/// The two nightlies the stub feed serves for this run: the running
-/// binary's base with its date moved one day forward for the floor and
-/// two for the next, keeping floor below next and both above the binary.
-/// A binary whose version is not a nightly keeps the fallback pair.
-fn journey_nightlies() -> JourneyNightlies {
-    let bin = journey_bin();
-    let version = journey_version(&bin);
-    let (base, date) = match extensions::nightly_parts(&version) {
+/// The two nightlies the stub feed serves for this run: a nightly binary
+/// keeps its base and moves its date forward for the floor and next; a
+/// stable binary uses the next minor version as its base.
+fn journey_nightlies_for(version: &str) -> JourneyNightlies {
+    let (base, date) = match extensions::nightly_parts(version) {
         Ok(parts) => parts,
         Err(_) => {
-            return JourneyNightlies {
-                floor: JOURNEY_NIGHTLY_FALLBACK.to_owned(),
-                next: JOURNEY_NIGHTLY_NEXT_FALLBACK.to_owned(),
-            };
+            let stable = extensions::version(version).unwrap_or_else(|_| {
+                panic!("FIBER_JOURNEY_BIN --version printed an invalid version: {version}")
+            });
+            (
+                [stable[0], stable[1] + 1, 0],
+                JOURNEY_STABLE_NIGHTLY_DATE.to_owned(),
+            )
         }
     };
     let floor = shift_nightly_date(&date, 1);
@@ -497,6 +585,58 @@ fn journey_nightlies() -> JourneyNightlies {
         floor: format!("{}.{}.{}-nightly.{floor}", base[0], base[1], base[2]),
         next: format!("{}.{}.{}-nightly.{next}", base[0], base[1], base[2]),
     }
+}
+
+/// The two nightlies the stub feed serves for the release binary under test.
+fn journey_nightlies() -> JourneyNightlies {
+    let bin = journey_bin();
+    let version = journey_version(&bin);
+    journey_nightlies_for(&version)
+}
+
+#[test]
+fn stable_journey_nightlies_use_next_minor() {
+    let stable = extensions::version_key("1.0.0").unwrap();
+    let pair = journey_nightlies_for("1.0.0");
+    let floor = extensions::version_key(&pair.floor).unwrap();
+    let next = extensions::version_key(&pair.next).unwrap();
+    let (_, floor_date) = extensions::nightly_parts(&pair.floor).unwrap();
+    let (_, next_date) = extensions::nightly_parts(&pair.next).unwrap();
+
+    assert!(
+        pair.floor.starts_with("1.1.0-nightly."),
+        "floor: {}",
+        pair.floor
+    );
+    assert!(
+        pair.next.starts_with("1.1.0-nightly."),
+        "next: {}",
+        pair.next
+    );
+    // `docs/releasing.md`, "Versions": stable 1.0.0 uses 1.1.0 nightlies.
+    assert!(stable < floor, "floor must be newer than the stable binary");
+    assert!(stable < next, "next must be newer than the stable binary");
+    assert_eq!(
+        next_date.parse::<u32>().unwrap(),
+        floor_date.parse::<u32>().unwrap() + 1
+    );
+    assert!(floor < next, "floor must be older than next");
+}
+
+#[test]
+fn nightly_journey_nightlies_advance_own_base_and_date() {
+    let version = "1.4.0-nightly.20261001";
+    let input = extensions::version_key(version).unwrap();
+    let pair = journey_nightlies_for(version);
+    let floor = extensions::version_key(&pair.floor).unwrap();
+    let next = extensions::version_key(&pair.next).unwrap();
+
+    assert_eq!(pair.floor, "1.4.0-nightly.20261002");
+    assert_eq!(pair.next, "1.4.0-nightly.20261003");
+    // `docs/releasing.md`, "Versions": nightlies retain their base; later dates sort higher.
+    assert!(input < floor, "floor must be newer than the nightly binary");
+    assert!(input < next, "next must be newer than the nightly binary");
+    assert!(floor < next, "floor must be older than next");
 }
 
 /// The bytes the stub binary archive holds: the staged `fiber` binary.
@@ -508,6 +648,7 @@ const JOURNEY_MARKER: &[u8] = b"binary-from-the-journey-release";
 /// No stable tag exists, so only the nightly path can satisfy the run.
 struct JourneyGithub {
     key: String,
+    commit_sha: String,
 }
 
 impl JourneyGithub {
@@ -533,17 +674,22 @@ impl JourneyGithub {
         for nightly in [&nightlies.floor, &nightlies.next] {
             fakes::git::git(&repo, &["tag", &format!("v{nightly}")]);
         }
+        let commit_sha = fakes::git::git(
+            &repo,
+            &["rev-list", "-n", "1", &format!("v{}", nightlies.floor)],
+        );
         Self {
             key: format!("url.file://{}/.insteadOf", base.display()),
+            commit_sha,
         }
     }
 }
 
 /// The stub nightly feed: the nightly list naming the nightlies as
-/// pre-releases, their tag pages, and each nightly's binary, docs and
-/// extensions archives with checksums. It serves no stable tag or
-/// release asset.
-fn serve_nightly_feed(nightlies: &JourneyNightlies) -> ProviderServer {
+/// pre-releases, their tag pages and release-commit responses, and each
+/// nightly's binary, docs and extensions archives with checksums. It
+/// serves no stable tag or release asset.
+fn serve_nightly_feed(nightlies: &JourneyNightlies, release_commit_sha: &str) -> ProviderServer {
     use fakes::ustar::{archive, gzip, header, sha256};
     let binary_archive = format!(
         "fiber-{}.tar.gz",
@@ -593,6 +739,12 @@ fn serve_nightly_feed(nightlies: &JourneyNightlies) -> ProviderServer {
                 ok(sha256(&bytes).into_bytes()),
             ));
         }
+        routes.push((
+            format!("/commits/v{nightly}"),
+            ok(json!({ "sha": release_commit_sha })
+                .to_string()
+                .into_bytes()),
+        ));
         routes.push((
             format!("/releases/tag/v{nightly}"),
             fakes::Response::status(200, ""),
@@ -656,8 +808,8 @@ fn update_to_nightly_from_local_stub_feed() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let nightlies = journey_nightlies();
-            let server = serve_nightly_feed(&nightlies);
             let github = JourneyGithub::new(&setup, &nightlies);
+            let server = serve_nightly_feed(&nightlies, &github.commit_sha);
             install_nightly_extension(&setup, &nightlies);
             // The pre-update binary is the journey suite's release binary,
             // built with git history, so its `--version` line is
@@ -784,8 +936,8 @@ fn update_nightly_floored_extension_to_newest_nightly() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let nightlies = journey_nightlies();
-            let server = serve_nightly_feed(&nightlies);
             let github = JourneyGithub::new(&setup, &nightlies);
+            let server = serve_nightly_feed(&nightlies, &github.commit_sha);
             install_first_party_nightly_extension(&setup, &nightlies);
             // A copy of the release binary the update renames over, so
             // the shared binary stays untouched.
@@ -2077,12 +2229,12 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
             });
             let group_mark =
                 run.click_where("the reads group row", |grid| grid.text_at("Read 255 files"));
-            let opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
+            let _opened_mark = run.wait_bytes(group_mark, FRAME_END, "the opened group frame");
             // The opened group settles the same way: the past-range caption
             // together with the completed paint proves every call row drew and
             // the caption row's position is final. The helper finds the
             // caption in the frame it clicks, never on a grid read earlier.
-            let grid = run.wait_screen(opened_mark, "the settled past-range caption", |grid| {
+            let grid = run.wait_screen(group_mark, "the settled past-range caption", |grid| {
                 grid.contents.contains("completed")
                     && grid.rows.iter().any(|row| row.contains(&caption))
             });
@@ -2964,6 +3116,7 @@ fn install_replay_bedrock_package(setup: &Setup) -> (ProviderServer, String) {
         "https://bedrock-runtime.{region}.amazonaws.com",
         "http://{region}",
     );
+    support::package::add_bedrock_ministral(&to, "http://{region}");
     let request = extensions::Request::Path(to);
     support::install_with_retry(
         &setup.home(),
@@ -3123,8 +3276,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
             }
             // The hub announces the turn's end by its title on every
             // outcome; the grid paint above already told which one.
-            let finished_mark =
-                run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
+            run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
             let results: Vec<Value> = server
                 .requests()
                 .iter()
@@ -3153,7 +3305,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 content.contains("did not answer"),
                 "the timed-out result carries the timeout message, got: {content}"
             );
-            run.wait_screen(finished_mark, "the answered turn", |grid| {
+            run.wait_screen(from, "the answered turn", |grid| {
                 shows(grid, "lovely human")
             });
             quit_journey(run);

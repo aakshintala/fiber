@@ -82,6 +82,44 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
         .unwrap()
 }
 
+const REVIEWER_DISABLED_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
+
+fn assert_initial_reviewer_disabled(setup: &Setup, id: &str) {
+    let path = session_log_path(setup, id);
+    fakes::wait_until(
+        &format!("{id}'s first preamble"),
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&path)
+                .map(|text| {
+                    complete_lines(&text)
+                        .iter()
+                        .any(|line| line["kind"] == "preamble_built")
+                })
+                .unwrap_or(false)
+        },
+    );
+    let lines = session_log(setup, id);
+    let markers: Vec<_> = lines
+        .iter()
+        .filter(|line| line["kind"] == "reviewer_disabled")
+        .collect();
+    assert_eq!(markers.len(), 1, "{id}: {lines:?}");
+    assert_eq!(markers[0]["payload"], json!({}));
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("session_started", "reviewer_disabled"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("reviewer_disabled", "preamble_built"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
+    );
+}
+
 /// Waits for the ordered event kinds after `mark` in the durable session log.
 fn wait_session_events_after(
     setup: &Setup,
@@ -220,6 +258,12 @@ impl Hubbed {
         guard.wait_gone();
         hub.lock().unwrap().take().expect("the hub ran").stop();
     }
+}
+
+fn subscribe_session(setup: &Setup, command_id: &str, session: &str) -> (Socket, Subscribed) {
+    let client = Socket::connect(setup.deadline, &setup.hub_socket());
+    let subscription = subscribe_as(&client, command_id, session);
+    (client, subscription)
 }
 
 #[test]
@@ -377,7 +421,13 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
-        ["session_started", "fiber_started", "extensions_loaded"],
+        [
+            "session_started",
+            "session_named",
+            "preamble_built",
+            "fiber_started",
+            "extensions_loaded"
+        ],
         "{new_kinds:?}"
     );
     let first = &new_log[0];
@@ -451,6 +501,86 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
     );
 
     hubbed.close("c1_close", &next, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["reviewer"] = json!({"enabled": false});
+    support::write_json(&config_path, &config);
+
+    let hubbed = Hubbed::new(&setup);
+    let (original, _) = hubbed.start("mode_start", "mode_sub", "one");
+    assert_initial_reviewer_disabled(&setup, &original);
+    hubbed.prompt("mode_two", &original, "two");
+
+    let rewound = rewind_latest(&hubbed, "mode_rewind", &original);
+    assert_initial_reviewer_disabled(&setup, &rewound);
+
+    hubbed.client().send(&command(
+        "mode_fork_rewind",
+        Some(&rewound),
+        "fork",
+        json!({"workspace": hubbed.workspace}),
+    ));
+    let ack = until_ack(
+        hubbed.client(),
+        "the fork of the rewind child",
+        "mode_fork_rewind",
+    );
+    let forked = ack.last().unwrap()["payload"]["result"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (forked_client, forked_sub) = subscribe_session(&setup, "mode_forked_sub", &forked);
+    assert_initial_reviewer_disabled(&setup, &forked);
+
+    hubbed.client().send(&command(
+        "mode_fork_fork",
+        Some(&forked),
+        "fork",
+        json!({"workspace": hubbed.workspace}),
+    ));
+    let ack = until_ack(
+        hubbed.client(),
+        "the fork of the first fork",
+        "mode_fork_fork",
+    );
+    let fork_of_fork = ack.last().unwrap()["payload"]["result"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (fork_of_fork_client, fork_of_fork_sub) =
+        subscribe_session(&setup, "mode_fork_of_fork_sub", &fork_of_fork);
+    assert_initial_reviewer_disabled(&setup, &fork_of_fork);
+
+    fork_of_fork_client.send(&command(
+        "mode_close_fork_of_fork",
+        Some(&fork_of_fork),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(
+        &fork_of_fork_client,
+        &fork_of_fork_sub,
+        "the fiber_exited",
+        |line| line["kind"] == "fiber_exited" && line["session_id"] == fork_of_fork,
+    );
+    forked_client.send(&command(
+        "mode_close_fork",
+        Some(&forked),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(&forked_client, &forked_sub, "the fiber_exited", |line| {
+        line["kind"] == "fiber_exited" && line["session_id"] == forked
+    });
+    hubbed.close("mode_close_rewind", &rewound, None);
     hubbed.finish();
 }
 
@@ -576,10 +706,11 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
     });
     // The new log before any prompt is one fresh start continuing the old
     // through the admission-time point. Setting aside the optional
-    // `workspace_identified` event leaves the three start lines and nothing
+    // `workspace_identified` event leaves the four start lines and nothing
     // else.
     // (`docs/extensions.md`: `session_started` is the log's first line,
-    // `fiber_started` follows it in a new session, `extensions_loaded` is
+    // `preamble_built` follows it with the inherited prompt; `fiber_started`
+    // starts the process, and `extensions_loaded` is
     // written before the first model request; `docs/events.md`, "Rewind":
     // "It never starts a turn", so no turn line follows before a prompt.)
     let new_log = session_log(&setup, &next);
@@ -587,7 +718,13 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
-        ["session_started", "fiber_started", "extensions_loaded"],
+        [
+            "session_started",
+            "session_named",
+            "preamble_built",
+            "fiber_started",
+            "extensions_loaded"
+        ],
         "{new_kinds:?}"
     );
     let first = &new_log[0];
@@ -946,44 +1083,6 @@ fn refusals_leave_the_session_running_and_its_log_unchanged() {
 }
 
 #[test]
-fn a_rewind_through_the_hub_resumes_an_exited_session() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
-    setup.provider(&server);
-    let hubbed = Hubbed::new(&setup);
-    let (old, old_sub) = hubbed.start("c3_start", "c3_sub", "one");
-    let client = hubbed.client();
-    hubbed.close("c3_close", &old, Some(&old_sub));
-    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
-        panic!("waited until the deadline for the old session process to exit: {err}")
-    });
-    assert!(
-        !setup.session_socket(&old).exists(),
-        "the closed session unlinked its socket"
-    );
-
-    // No process holds the session: the hub resumes it, and it rewinds.
-    client.send(&rewind("c3_rw", &old, json!({})));
-    let ack = until_ack(client, "the rewind acknowledgement", "c3_rw");
-    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    until(client, "the new session's start", |line| {
-        line["session_id"] == next && line["kind"] == "session_started"
-    });
-    until(client, "the new session's fiber_started", |line| {
-        line["session_id"] == next && line["kind"] == "fiber_started"
-    });
-    let new_log = session_log(&setup, &next);
-    assert_eq!(new_log[0]["kind"], "session_started");
-    assert_eq!(new_log[0]["payload"]["forked_from"]["session_id"], old);
-
-    hubbed.close("c3_close_next", &next, None);
-    hubbed.finish();
-}
-
-#[test]
 fn the_feed_starts_a_rewind_no_client_relayed() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
@@ -1215,9 +1314,10 @@ fn listed_name(setup: &Setup, id: &str) -> String {
 }
 
 #[test]
-fn a_rewind_keeps_the_person_name_and_its_pin() {
+fn a_rewind_starts_with_a_provisional_fork_name_that_yields_to_the_child_prompt() {
     let setup = Setup::new();
     let server = ProviderServer::start([
+        hello(),
         hello(),
         stream(&[function_call(
             "n1",
@@ -1236,16 +1336,15 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         panic!("waited until the deadline for the old session process to exit: {err}")
     });
 
-    // The person names the closed session, as `tests/commands/name_session.rs`
-    // does: the session is closed and no process holds it, so the test
-    // appends to its log directly.
+    // The person names the closed session with an existing fork prefix;
+    // the child must not stack another one.
     {
         let dir = session_log_path(&setup, &old);
         let sessions = dir.parent().unwrap().parent().unwrap();
         let log = log::Log::open(sessions, SessionId(old.clone()), Arc::new(SystemClock)).unwrap();
         log.append(
             &Event::SessionNamed(SessionNamed {
-                name: Some("Mine".into()),
+                name: Some("fork of Mine".into()),
                 by: NamedBy::Person,
             }),
             None,
@@ -1271,8 +1370,8 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
 
-    // The name rides with the conversation: `session_named` right after
-    // `session_started`, unchanged.
+    // The child starts with the selected source name as provisional fork
+    // provenance, rather than inheriting the person's pin.
     let new_log = session_log(&setup, &next);
     let new_kinds =
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
@@ -1281,6 +1380,7 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],
@@ -1290,7 +1390,10 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         .iter()
         .find(|line| line["kind"] == "session_named")
         .expect("the inherited session name is present");
-    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(
+        named["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
     // The listing follows the feed's `run/` scan: wait for the new
     // session's feed entry before listing it, as the feed test does.
     let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
@@ -1298,30 +1401,83 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
     until(&watcher, "the new session's feed entry", |line| {
         line["kind"] == "session_status" && line["session_id"] == next
     });
-    assert_eq!(listed_name(&setup, &next), "Mine");
+    assert_eq!(listed_name(&setup, &next), "fork of Mine");
 
-    // The pin holds in the new session: its model's `name_session` fails
-    // `name_pinned` and writes no further name.
+    // The child's first prompt replaces its provisional fallback, and a
+    // later model name call is allowed because a fork name does not pin.
     hubbed.prompt("n1_p2", &next, "two");
+    assert_eq!(listed_name(&setup, &next), "two");
+    let after_first = session_log(&setup, &next);
+    assert_eq!(named_lines(&after_first).len(), 1, "{after_first:?}");
+    hubbed.prompt("n1_p3", &next, "three");
     let after = session_log(&setup, &next);
     let named = named_lines(&after);
-    assert_eq!(named.len(), 1, "{after:?}");
-    assert_eq!(named[0]["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(named.len(), 2, "{after:?}");
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
+    assert_eq!(
+        named[1]["payload"],
+        json!({"name": "Theirs", "by": "model"})
+    );
     let completed: Vec<&Value> = after
         .iter()
         .filter(|line| line["kind"] == "tool_call_completed")
         .collect();
-    let last = completed.last().unwrap();
-    assert_eq!(last["payload"]["status"], "failed");
-    assert_eq!(last["payload"]["error"]["code"], "name_pinned");
-    assert_eq!(listed_name(&setup, &next), "Mine");
+    assert_eq!(completed.last().unwrap()["payload"]["status"], "completed");
+    assert_eq!(listed_name(&setup, &next), "Theirs");
 
     hubbed.close("n1_close", &next, None);
     hubbed.finish();
 }
 
 #[test]
-fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
+fn a_rewind_uses_the_cleaned_first_prompt_when_the_source_has_no_name() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, old_sub) = hubbed.start("u1_start", "u1_sub", "one");
+    assert!(named_lines(&session_log(&setup, &old)).is_empty());
+    hubbed.close("u1_close_old", &old, Some(&old_sub));
+    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
+        panic!("waited until the deadline for the old session process to exit: {err}")
+    });
+
+    let client = hubbed.client();
+    client.send(&rewind("u1_rw", &old, json!({})));
+    let ack = until_ack(client, "the unnamed-source rewind acknowledgement", "u1_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    until(client, "the new session's extensions_loaded", |line| {
+        line["session_id"] == next && line["kind"] == "extensions_loaded"
+    });
+    let child_log = session_log(&setup, &next);
+    let named = named_lines(&child_log);
+    assert_eq!(named.len(), 1);
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of one", "by": "fork"})
+    );
+
+    hubbed.prompt("u1_p2", &next, "two");
+    let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
+    watcher.send(&command("u1_watch", None, "feed", json!({})));
+    let status = until(&watcher, "the child's first-prompt status", |line| {
+        line["kind"] == "session_status"
+            && line["session_id"] == next
+            && line["payload"]["name"] == "two"
+    });
+    assert_eq!(status.last().unwrap()["payload"]["name"], "two");
+    hubbed.close("u1_close_next", &next, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_rewind_to_an_ancestor_point_uses_the_latest_name_when_the_point_is_unnamed() {
     // The name is the rewound session's, not the point's session's: the
     // middle session is person-named "Mine" while the ancestor never
     // is, and rewinding the middle to an ancestor point still carries
@@ -1404,8 +1560,8 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
 
-    // The rewound session's name rides with the conversation, not the
-    // ancestor's: `session_named` right after `session_started`.
+    // The latest name from the rewound session supplies the source name
+    // because the selected ancestor point has none; it is provisional.
     let new_log = session_log(&setup, &next);
     let new_kinds =
         support::workspace_identity::kinds_without_optional_workspace_identity(&new_log);
@@ -1414,6 +1570,7 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],
@@ -1423,25 +1580,121 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         .iter()
         .find(|line| line["kind"] == "session_named")
         .expect("the inherited session name is present");
-    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(
+        named["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
 
-    // The pin holds in the new session: its model's `name_session` fails
-    // `name_pinned` and writes no further name.
+    // The child can replace its provisional name with the model's name.
     hubbed.prompt("a1_p4", &next, "four");
     let after = session_log(&setup, &next);
     let named = named_lines(&after);
-    assert_eq!(named.len(), 1, "{after:?}");
-    assert_eq!(named[0]["payload"], json!({"name": "Mine", "by": "person"}));
+    assert_eq!(named.len(), 2, "{after:?}");
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of Mine", "by": "fork"})
+    );
+    assert_eq!(
+        named[1]["payload"],
+        json!({"name": "Theirs", "by": "model"})
+    );
     let completed: Vec<&Value> = after
         .iter()
         .filter(|line| line["kind"] == "tool_call_completed")
         .collect();
-    let last = completed.last().unwrap();
-    assert_eq!(last["payload"]["status"], "failed");
-    assert_eq!(last["payload"]["error"]["code"], "name_pinned");
+    assert_eq!(completed.last().unwrap()["payload"]["status"], "completed");
 
     hubbed.close("a1_close_old", &old, Some(&old_sub));
     hubbed.close("a1_close_next", &next, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_rewind_prefers_the_ancestor_name_at_the_point_over_a_later_rewound_name() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        stream(&[function_call(
+            "p1",
+            "name_session",
+            &json!({"name": "Ancestor"}),
+        )]),
+        hello(),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, old_sub) = hubbed.start("p1_start", "p1_sub", "one");
+    hubbed.prompt("p1_p2", &old, "two");
+
+    let client = hubbed.client();
+    client.send(&rewind("p1_rw", &old, json!({})));
+    let ack = until_ack(client, "the rewind acknowledgement", "p1_rw");
+    let middle = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(client, "the middle session's extensions_loaded", |line| {
+        line["session_id"] == middle && line["kind"] == "extensions_loaded"
+    });
+    hubbed.close("p1_close_middle", &middle, None);
+    fakes::try_matching_exits(&hubbed.workspace, setup.deadline).unwrap_or_else(|err| {
+        panic!("waited until the deadline for the middle session process to exit: {err}")
+    });
+
+    // The middle session gets its own name after it forked from the ancestor.
+    {
+        let dir = session_log_path(&setup, &middle);
+        let sessions = dir.parent().unwrap().parent().unwrap();
+        let log =
+            log::Log::open(sessions, SessionId(middle.clone()), Arc::new(SystemClock)).unwrap();
+        log.append(
+            &Event::SessionNamed(SessionNamed {
+                name: Some("Later".into()),
+                by: NamedBy::Person,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    }
+
+    let old_log = session_log(&setup, &old);
+    let point = turn_starts(&old_log)[1] - 1;
+    let ancestor_name = named_lines(&old_log)
+        .into_iter()
+        .find(|line| line["payload"]["name"] == "Ancestor")
+        .expect("the ancestor is named before the selected point");
+    assert!(ancestor_name["seq"].as_u64().unwrap() <= point);
+    assert_eq!(
+        named_lines(&session_log(&setup, &middle)).last().unwrap()["payload"],
+        json!({"name": "Later", "by": "person"})
+    );
+
+    client.send(&rewind(
+        "p1_rw_again",
+        &middle,
+        json!({"from_session_id": old, "seq": point}),
+    ));
+    let ack = until_ack(client, "the ancestor rewind acknowledgement", "p1_rw_again");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(client, "the child session's extensions_loaded", |line| {
+        line["session_id"] == next && line["kind"] == "extensions_loaded"
+    });
+
+    let next_log = session_log(&setup, &next);
+    let named = named_lines(&next_log);
+    assert_eq!(named.len(), 1);
+    assert_eq!(
+        named[0]["payload"],
+        json!({"name": "fork of Ancestor", "by": "fork"})
+    );
+
+    hubbed.close("p1_close_old", &old, Some(&old_sub));
+    hubbed.close("p1_close_next", &next, None);
     hubbed.finish();
 }
 
@@ -1499,6 +1752,7 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         [
             "session_started",
             "session_named",
+            "preamble_built",
             "fiber_started",
             "extensions_loaded"
         ],
@@ -1510,11 +1764,11 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         .expect("the inherited session name is present");
     assert_eq!(
         named["payload"],
-        json!({"name": "Model name", "by": "model"})
+        json!({"name": "fork of Model name", "by": "fork"})
     );
     assert_eq!(
         log::session_name(&setup.home(), &SessionId(next.clone())),
-        Some("Model name".to_owned())
+        Some("fork of Model name".to_owned())
     );
 
     // No pin holds against a model's name: its next `name_session` renames it.

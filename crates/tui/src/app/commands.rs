@@ -766,11 +766,7 @@ impl App {
             return Effect::None;
         }
         let effect = self.on_key_builtin_inner(key, now);
-        if is_ctrl_c
-            && self.quit_question().is_none()
-            && self.armed_at.is_none()
-            && !(had_draft && self.draft.is_empty())
-        {
+        if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
             self.armed_at = Some(now);
         }
         effect
@@ -1379,11 +1375,21 @@ impl App {
         if matches!(self.phase, Phase::Starting) && self.home.no_workspace() {
             return self.home_click(crate::home::Spot::Workspace);
         }
+        let shell = (!has_image).then(|| shell::parse(&text)).flatten();
         // A command sent after the connection is lost goes nowhere, so the
-        // draft stays. An empty draft stays too, unless it holds an image.
+        // draft stays. A prompt may request one reconnect after an explicit
+        // stop; shell commands and empty drafts do not start the hub.
         if matches!(self.outbox.link, Link::Down | Link::Refused) {
+            if self.outbox.link == Link::Down
+                && (has_image || !text.trim().is_empty())
+                && shell.is_none()
+                && self.request_stopped_resume()
+            {
+                return Effect::None;
+            }
             return Effect::None;
         }
+        // An empty draft stays too, unless it holds an image.
         if !has_image && text.trim().is_empty() {
             return Effect::None;
         }
@@ -1392,7 +1398,6 @@ impl App {
         }
         let id = support::mint("c_");
         let args = content_arg(&self.draft);
-        let shell = (!has_image).then(|| shell::parse(&text)).flatten();
         // A read-only session emits nothing new: no prompt, no steer,
         // no shell run. The bar below is the only affordance.
         if matches!(&self.phase, Phase::Attached { session, .. } if self.unwritable_session(session).is_some())

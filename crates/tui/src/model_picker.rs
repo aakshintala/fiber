@@ -90,6 +90,9 @@ pub(crate) struct Open {
     /// The filter query: what typing narrowed the list to. Empty at
     /// every open; Space counts as a typed query on the checklist too.
     pub(crate) query: String,
+    /// The providers whose "Other…" line was opened: they list every
+    /// model, recommended ones first, with an empty query too.
+    pub(crate) expanded: Vec<String>,
     /// The first displayed body row in the scrollable list, counting
     /// headings, blanks, models, installs and nonfocusable count rows.
     pub(crate) top: usize,
@@ -152,6 +155,9 @@ pub(crate) struct Section {
     /// One count row per left-out group the query keeps, in provider
     /// then setting order.
     pub(crate) left_out: Vec<LeftOutRow>,
+    /// The "Other…" row after the recommended models, while the section
+    /// hides the rest: a stop that opens the full list, as typing does.
+    pub(crate) other: Option<LeftOutRow>,
 }
 
 /// One left-out group's count row: what both its rows draw. `at` is
@@ -249,6 +255,9 @@ enum RowAt {
     /// A placeholder-with-no-value count row, naming its provider and
     /// setting: never a stop, so focus skips it and clicks ignore it.
     LeftOut { provider: String, setting: String },
+    /// The "Other…" line after a provider's recommended models: a stop
+    /// that opens the provider's full list.
+    Other(String),
     /// The typed query matches no model: one dim line, no sections.
     NoMatch,
 }
@@ -578,6 +587,7 @@ impl ModelPicker {
             // Every open starts with an empty query and its focus-derived
             // viewport.
             query: String::new(),
+            expanded: Vec::new(),
             top: 0,
         };
         let rows = self.shown(&open);
@@ -632,7 +642,10 @@ impl ModelPicker {
     pub(crate) fn move_chip(&mut self, delta: isize) {
         // A not-installed row has no chip, and the hidden selection must
         // not move under it.
-        if matches!(self.focus(), Some(Stop::Install(_) | Stop::LoggedOut(_))) {
+        if matches!(
+            self.focus(),
+            Some(Stop::Install(_) | Stop::LoggedOut(_) | Stop::Other(_))
+        ) {
             return;
         }
         let (selected, chip) = {
@@ -846,16 +859,64 @@ impl ModelPicker {
 
     /// The rows the open picker shows, by catalogue index: the open's
     /// scope toggle, mode, target and query over the catalogue and its
-    /// scope.
+    /// scope, with each provider's recommended models first.
     pub(crate) fn shown(&self, open: &Open) -> Vec<usize> {
-        shown_in(
+        self.shown_split(open).0
+    }
+
+    /// [`Self::shown`], and the providers whose other models sit behind
+    /// "Other…": the choosing picker with an empty query lists a provider's
+    /// recommended models (and the on-screen model) and hides the rest, until
+    /// its "Other…" line is opened; a typed query lists every match, the
+    /// recommended ones first.
+    fn shown_split(&self, open: &Open) -> (Vec<usize>, Vec<String>) {
+        let rows = shown_in(
             &self.catalogue.models,
             &self.scoped,
             open.show_all,
             open.mode,
             open.target.as_ref(),
             &open.query,
-        )
+        );
+        if open.mode != Mode::Choose {
+            return (rows, Vec::new());
+        }
+        let models = &self.catalogue.models;
+        let on_screen = open.target.as_ref().map(|(model, _)| model.as_str());
+        let mut shown = Vec::new();
+        let mut behind = Vec::new();
+        for group in rows.chunk_by(|a, b| {
+            models.get(*a).map(|entry| &entry.provider)
+                == models.get(*b).map(|entry| &entry.provider)
+        }) {
+            let Some((recommended, other)) =
+                contract::provider::split_recommended(group.to_vec(), |index| {
+                    models.get(*index).is_some_and(|entry| entry.recommended)
+                })
+            else {
+                shown.extend_from_slice(group);
+                continue;
+            };
+            shown.extend(recommended);
+            let held = group
+                .first()
+                .and_then(|index| models.get(*index))
+                .is_some_and(|entry| open.expanded.contains(&entry.provider));
+            if !open.query.is_empty() || held {
+                shown.extend(other);
+                continue;
+            }
+            let (kept, hidden): (Vec<usize>, Vec<usize>) = other.into_iter().partition(|index| {
+                models
+                    .get(*index)
+                    .is_some_and(|entry| Some(entry.reference.as_str()) == on_screen)
+            });
+            shown.extend(kept);
+            if let Some(entry) = hidden.first().and_then(|index| models.get(*index)) {
+                behind.push(entry.provider.clone());
+            }
+        }
+        (shown, behind)
     }
 
     /// The logged-out providers the choosing picker lists, in catalogue
@@ -976,6 +1037,7 @@ impl ModelPicker {
             Some(RowAt::Model(index)) => self.go(Stop::Model(*index)),
             Some(RowAt::LoggedOut(name)) => self.go(Stop::LoggedOut(name.clone())),
             Some(RowAt::Install(name)) => self.go(Stop::Install(name.clone())),
+            Some(RowAt::Other(name)) => self.go(Stop::Other(name.clone())),
             Some(
                 RowAt::Filter
                 | RowAt::Buttons
@@ -985,6 +1047,57 @@ impl ModelPicker {
             )
             | None => {}
         }
+    }
+
+    /// Opens `provider`'s "Other…" line: its section lists every model,
+    /// recommended ones first, and the focus moves to the first model the
+    /// line held back. Nothing while no such line shows.
+    pub(crate) fn open_other(&mut self, provider: &str) {
+        let before = self
+            .open
+            .as_ref()
+            .map(|open| self.shown(open))
+            .unwrap_or_default();
+        let Some(open) = self.open.as_mut() else {
+            return;
+        };
+        // Only `contains` reads this, and a provider's line is gone once
+        // opened, so a repeat push cannot happen from the UI.
+        open.expanded.push(provider.to_owned());
+        let revealed = self.open.as_ref().and_then(|open| {
+            self.shown(open).into_iter().find(|index| {
+                !before.contains(index)
+                    && self
+                        .catalogue
+                        .models
+                        .get(*index)
+                        .is_some_and(|entry| entry.provider == provider)
+            })
+        });
+        if let Some(index) = revealed {
+            self.go(Stop::Model(index));
+        }
+    }
+
+    /// Clicks `row`: an "Other…" line opens its provider's full list.
+    /// Answers whether `row` was one.
+    pub(crate) fn other_click(&mut self, row: usize) -> bool {
+        let Some(RowAt::Other(name)) = self.layout().and_then(|layout| layout.get(row).cloned())
+        else {
+            return false;
+        };
+        self.open_other(&name);
+        true
+    }
+
+    /// Opens the focused "Other…" line, answering whether one had the
+    /// focus.
+    pub(crate) fn open_focused_other(&mut self) -> bool {
+        let Some(Stop::Other(provider)) = self.focus() else {
+            return false;
+        };
+        self.open_other(&provider);
+        true
     }
 
     /// The open picker's choice at the selection: the row's reference at
@@ -998,7 +1111,12 @@ impl ModelPicker {
         if self.open.as_ref().is_some_and(|open| open.unselected) {
             return None;
         }
-        if self.is_scope() || matches!(self.focus(), Some(Stop::Install(_) | Stop::LoggedOut(_))) {
+        if self.is_scope()
+            || matches!(
+                self.focus(),
+                Some(Stop::Install(_) | Stop::LoggedOut(_) | Stop::Other(_))
+            )
+        {
             return None;
         }
         let open = self.open.as_ref()?;
@@ -1026,7 +1144,7 @@ impl ModelPicker {
     /// cell chooses its row at its chip, and a chip chooses its row at
     /// that level. Choosing from a click always saves: Ctrl+S is the only
     /// path to a session-only choice. The filter and the empty line take
-    /// no click.
+    /// no click, and an "Other…" line's is [`Self::other_click`].
     pub(crate) fn click_cell(&mut self, row: usize, cell: usize) -> Option<Choice> {
         let layout = self.layout()?;
         match layout.get(row) {
@@ -1043,6 +1161,7 @@ impl ModelPicker {
                 | RowAt::Heading(_)
                 | RowAt::NoMatch
                 | RowAt::LeftOut { .. }
+                | RowAt::Other(_)
                 | RowAt::LoggedOut(_)
                 | RowAt::Install(_),
             )
@@ -1126,6 +1245,9 @@ impl ModelPicker {
             Some(Stop::Install(name)) => layout
                 .iter()
                 .position(|row| *row == RowAt::Install(name.clone())),
+            Some(Stop::Other(name)) => layout
+                .iter()
+                .position(|row| *row == RowAt::Other(name.clone())),
             None => None,
         };
         // The shown models are the layout's model rows, in order.
@@ -1158,6 +1280,14 @@ impl ModelPicker {
                     },
                     models: Vec::new(),
                     left_out: Vec::new(),
+                    other: None,
+                });
+            } else if let RowAt::Other(_) = row
+                && let Some(section) = sections.last_mut()
+            {
+                section.other = Some(LeftOutRow {
+                    at,
+                    text: contract::provider::OTHER_ROW.to_owned(),
                 });
             } else if let RowAt::LoggedOut(provider) = row {
                 if let Some(row) = self
@@ -1248,6 +1378,9 @@ impl ModelPicker {
             format!("{shown} of {total} models")
         } else if !self.scoped.is_empty() && !open.show_all {
             format!("scoped · {shown} of {total}")
+        } else if !self.shown_split(open).1.is_empty() {
+            // "Other…" holds models back: the count says how many.
+            format!("{shown} of {total} models")
         } else {
             format!("{shown} models")
         };
@@ -1332,7 +1465,7 @@ impl ModelPicker {
     /// closed.
     fn layout(&self) -> Option<Vec<RowAt>> {
         let open = self.open.as_ref()?;
-        let rows = self.shown(open);
+        let (rows, behind) = self.shown_split(open);
         // The filter row is first in every mode, so the buttons row
         // is 1 everywhere.
         let mut layout = vec![RowAt::Filter, RowAt::Buttons];
@@ -1362,6 +1495,12 @@ impl ModelPicker {
         // rows, then models.
         let mut groups = left_out.iter().peekable();
         let mut provider: Option<&str> = None;
+        // A provider's "Other…" line closes its section.
+        let close = |layout: &mut Vec<RowAt>, provider: Option<&str>| {
+            if let Some(name) = provider.filter(|name| behind.iter().any(|held| held == name)) {
+                layout.push(RowAt::Other(name.to_owned()));
+            }
+        };
         for index in rows {
             let Some(entry) = self.catalogue.models.get(index) else {
                 continue;
@@ -1374,6 +1513,7 @@ impl ModelPicker {
                     break;
                 };
                 if provider != Some(group.provider.as_str()) {
+                    close(&mut layout, provider);
                     provider = Some(group.provider.as_str());
                     layout.push(RowAt::Heading(group.provider.clone()));
                 }
@@ -1383,11 +1523,13 @@ impl ModelPicker {
                 });
             }
             if provider != Some(entry.provider.as_str()) {
+                close(&mut layout, provider);
                 provider = Some(entry.provider.as_str());
                 layout.push(RowAt::Heading(entry.provider.clone()));
             }
             layout.push(RowAt::Model(index));
         }
+        close(&mut layout, provider);
         for group in groups {
             if provider != Some(group.provider.as_str()) {
                 provider = Some(group.provider.as_str());

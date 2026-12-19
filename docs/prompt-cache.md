@@ -78,8 +78,9 @@ reordering a definition misses the whole cache on every provider probed.
   (`docs/extensions.md`).
 - A tool that stops working stays declared and fails its calls with a stable
   code, as MCP tools do when their server dies (`docs/mcp.md`).
-- `tool_choice` does not change during a session. Changing it misses the cache
-  for every message after the preamble.
+- The session's `tool_choice` does not change during a session. Changing it
+  misses the cache for every message after the preamble. A reviewer request
+  sets its own (below, "Rules for other areas").
 - A list that can change during a session, such as model references, roles or
   quotas, goes in a tool result, never in a tool definition
   (`docs/delegates.md`, "Choosing a model").
@@ -352,9 +353,14 @@ A cache entry also expires after its lifetime with no request.
   latest stage-one request and the second-stage instruction. Neither chain
   contains reviewer replies. The stage-one cursor moves past the whole batch
   once, while stage-two requests extend their own chain serially in request
-  order. At compaction both chains restart from the kept messages
-  (`docs/permissions.md`, "At a compaction"), so the reviewer misses the cache
-  once, as the model does. A call must render identically when it later appears
+  order. Both chains declare the same `verdict` tool, so the tool prefix
+  always hits. Stage one sends `tool_choice` `none` or `auto`, and stage two
+  forces the tool where the route allows it. The first stage-two request of a
+  chain therefore misses the message cache once on a provider that keys the
+  cache on `tool_choice`, and later stage-two requests match it
+  (`docs/permissions.md`, "How it runs"). At compaction both chains restart
+  from the kept messages (`docs/permissions.md`, "At a compaction"), so the
+  reviewer misses the cache once, as the model does. A call must render identically when it later appears
   in history, because the chain depends on it. Where a provider routes by key,
   its key is the reviewed session's own id plus `reviewer`, a delegate's
   included.

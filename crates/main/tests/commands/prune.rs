@@ -270,6 +270,59 @@ fn a_young_fork_blocks_then_cascade_removes_both() {
 }
 
 #[test]
+fn a_held_fork_refuses_the_whole_cascade_for_run_and_dry_run() {
+    let setup = setup();
+    let root = session(&setup, ROOT, None, 0);
+    let fork = session(&setup, FORK, Some(ROOT), 0);
+    let held = match log::try_hold(&fork) {
+        Ok(log::Hold::Held(held)) => held,
+        Ok(log::Hold::Busy) | Err(_) => panic!("the fork's lock is held"),
+    };
+
+    let run = prune(&setup, &["--cascade", "--yes", "--older-than", "30d"]);
+    assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
+    assert!(
+        root.is_dir() && fork.is_dir(),
+        "the cascade set stays whole"
+    );
+    let run_out = text(&run.stdout);
+    let run_err = text(&run.stderr);
+    for id in [ROOT, FORK] {
+        assert!(
+            run_out.lines().any(|line| {
+                line.starts_with(&format!("session  {id}  "))
+                    && line.ends_with("  refused: its cascade set is held")
+            }),
+            "{run_out}"
+        );
+        assert!(
+            run_err.lines().any(|line| {
+                line == format!(
+                    "fiber: session {id} could not be deleted: its cascade set is held by another process."
+                )
+            }),
+            "{run_err}"
+        );
+    }
+
+    let dry_run = prune(&setup, &["--dry-run", "--cascade", "--older-than", "30d"]);
+    assert_eq!(dry_run.status.code(), Some(0), "{}", text(&dry_run.stderr));
+    let dry_out = text(&dry_run.stdout);
+    for id in [ROOT, FORK] {
+        assert!(
+            dry_out.lines().any(|line| {
+                line.starts_with(&format!("session  {id}  "))
+                    && line.ends_with("  refused: its cascade set is held")
+            }),
+            "{dry_out}"
+        );
+    }
+    assert!(dry_out.contains("would free 0 B"), "{dry_out}");
+    assert!(root.is_dir() && fork.is_dir(), "dry-run deletes nothing");
+    drop(held);
+}
+
+#[test]
 fn a_young_moved_child_blocks_then_cascade_removes_both() {
     let setup = setup();
     let (_probe, _probe_at, probe_ms) = probe(&setup);

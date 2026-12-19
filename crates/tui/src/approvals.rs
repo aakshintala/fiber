@@ -668,7 +668,36 @@ impl Queue {
             | EventKind::WorkspaceIdentified
             | EventKind::CommandAccepted
             | EventKind::CommandRejected
+            | EventKind::ReviewerDisabled
             | EventKind::Unknown(_) => {}
+        }
+    }
+
+    /// `session` exited: its requests can no longer be answered, so they
+    /// leave the queue with the calls and declines it kept. A shown one
+    /// moves the panel on to the next request waiting, or closes it;
+    /// another session's requests stay as they were.
+    pub(crate) fn retire_session(&mut self, session: &SessionId) {
+        let shown = self.shown_index();
+        let shown_gone = shown
+            .and_then(|at| self.requests.get(at))
+            .is_some_and(|request| request.session == *session);
+        let kept_before = shown.map_or(0, |at| {
+            self.requests
+                .iter()
+                .take(at)
+                .filter(|request| request.session != *session)
+                .count()
+        });
+        self.requests.retain(|request| request.session != *session);
+        self.calls.retain(|(owner, _), _| *owner != session.0);
+        self.declines.retain(|_, owner| owner != session);
+        if shown_gone {
+            let next = self.waiting_indices().find(|at| *at >= kept_before);
+            match next {
+                Some(next) => self.show(next),
+                None => self.shown = None,
+            }
         }
     }
 

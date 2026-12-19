@@ -475,7 +475,7 @@ fn remove_records_never_and_the_next_ask_loads_nothing() {
         approved.contains("approved extension fiber.test/pkg "),
         "{approved}"
     );
-    let mut command = setup.fiber(&["extension", "remove", "fiber.test/pkg"]);
+    let mut command = setup.fiber(&["extension", "remove", "fiber.test/pkg", "--yes"]);
     command.current_dir(setup.workspace());
     let output = run_to_exit(setup.deadline, "fiber extension remove", command);
     assert_eq!(output.status.code(), Some(0), "{output:?}");

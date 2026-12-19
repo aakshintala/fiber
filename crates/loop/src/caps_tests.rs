@@ -29,6 +29,7 @@ struct Fixed {
     with_cap_answer: Option<Arc<dyn Tool>>,
     with_cap_calls: Mutex<Vec<usize>>,
     note: Option<String>,
+    person_approval: bool,
 }
 
 impl Fixed {
@@ -45,6 +46,7 @@ impl Fixed {
             with_cap_answer: None,
             with_cap_calls: Mutex::new(Vec::new()),
             note: None,
+            person_approval: false,
         }
     }
 
@@ -119,6 +121,10 @@ impl Tool for Fixed {
 
     fn review_note(&self, _arguments: &Map<String, Value>) -> Option<String> {
         self.note.clone()
+    }
+
+    fn requires_person_approval(&self, _arguments: &Map<String, Value>) -> bool {
+        self.person_approval
     }
 
     fn with_cap(&self, cap: usize) -> Option<Arc<dyn Tool>> {
@@ -348,6 +354,18 @@ fn a_capped_tool_runs_the_wrapped_tool_with_the_same_asker() {
         &Named,
     );
     assert_eq!(ran.details, Some(json!("a_9")));
+}
+
+#[test]
+fn a_capped_tool_forwards_the_inner_tools_person_approval() {
+    let mut fixed = Fixed::named("delegate_spawn");
+    fixed.person_approval = true;
+    let tools = capped(
+        vec![wrap("builtin", Arc::new(fixed))],
+        &caps(&[("delegate_spawn", 64)]),
+    );
+
+    assert!(tools[0].1.requires_person_approval(&Map::new()));
 }
 
 #[test]

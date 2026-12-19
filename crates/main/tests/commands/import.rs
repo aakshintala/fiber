@@ -297,7 +297,7 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
     fs::remove_dir_all(setup.root.path().join(".claude")).unwrap();
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.stdout, first.stdout);
+    assert_eq!(second.stdout, "");
     assert!(
         setup
             .root
@@ -306,6 +306,45 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
             .exists()
     );
     assert!(!setup.home().join("skills").exists());
+}
+
+#[test]
+fn import_rerun_unchanged_sources_reports_no_imports() {
+    let setup = Setup::new();
+    claude_home(setup.root.path());
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    // `docs/configuration.md`, "Importing": `CLAUDE.md` maps into Fiber home;
+    // #6262's ruling says a completed receipt returns an empty current-run report.
+    assert!(
+        first.stdout.contains("imported instruction CLAUDE.md"),
+        "stdout: {}",
+        first.stdout
+    );
+
+    // `docs/configuration.md`, "Importing": Claude Code `CLAUDE.md` maps into
+    // Fiber home, and receipts hold the source and its counts. #6262's ruling
+    // says a completed receipt returns an empty current-run report.
+    let second = import(&setup, &["import", "claude-code"]);
+    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_eq!(second.stderr, "");
+    assert_eq!(second.stdout, "");
+
+    let home = setup.home();
+    assert!(home.join("import-claude-code.json").is_file());
+    assert!(home.join("CLAUDE.md").is_file());
+    assert!(home.join("config.json").is_file());
+    assert!(
+        setup
+            .root
+            .path()
+            .join(".agents/skills/review/SKILL.md")
+            .is_file()
+    );
+    assert_eq!(
+        receipt(&home, "import-claude-code.json")["imported"]["instructions"],
+        json!(["CLAUDE.md"])
+    );
 }
 
 #[test]
@@ -342,6 +381,127 @@ fn failed_run_writes_no_receipt_and_retry_completes() {
     assert_eq!(
         receipt["imported"]["mcp_servers"],
         json!(["notes", "remote"])
+    );
+}
+
+#[test]
+fn malformed_settings_can_be_corrected_and_retried() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        "{\"mcpServers\":",
+    );
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first
+            .stdout
+            .contains("left behind settings.json: does not parse as JSON"),
+        "stdout: {}",
+        first.stdout
+    );
+    let receipt_path = setup.home().join("import-claude-code.json");
+    assert!(
+        !receipt_path.exists(),
+        "a malformed settings file must not complete the import"
+    );
+
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        &json!({"mcpServers": {"retry": {"command": "retry-server"}}}).to_string(),
+    );
+    let retried = import(&setup, &["import", "claude-code"]);
+    assert_eq!(retried.code, Some(0), "stderr: {}", retried.stderr);
+    assert_eq!(retried.stdout, "imported server retry\n");
+    assert_eq!(
+        receipt(&setup.home(), "import-claude-code.json")["imported"]["mcp_servers"],
+        json!(["retry"])
+    );
+}
+
+#[test]
+fn identical_instructions_and_servers_are_absent_from_retry_report() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/CLAUDE.md",
+        "Shared instructions.\n",
+    );
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        &json!({"mcpServers": {"notes": {"command": "notes-server"}}}).to_string(),
+    );
+    write(setup.root.path(), "h/CLAUDE.md", "Shared instructions.\n");
+    write(
+        setup.root.path(),
+        "h/config.json",
+        &json!({"mcp": {"servers": {"notes": {"command": "notes-server"}}}}).to_string(),
+    );
+    let receipt_path = setup.home().join("import-claude-code.json");
+    assert!(!receipt_path.exists());
+
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.stdout, "");
+    let imported = receipt(&setup.home(), "import-claude-code.json")["imported"].clone();
+    assert_eq!(imported["instructions"], json!([]));
+    assert_eq!(imported["mcp_servers"], json!([]));
+}
+
+#[test]
+fn wrong_shaped_settings_name_the_shape_and_do_not_complete_import() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        r#"{"mcpServers":[1,2]}"#,
+    );
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.stdout
+            .contains("left behind settings.json mcpServers: is not an object"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("does not parse as JSON"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(!setup.home().join("import-claude-code.json").exists());
+}
+
+#[test]
+fn skill_without_front_matter_is_left_behind() {
+    let setup = Setup::without_provider();
+    write(
+        setup.root.path(),
+        ".claude/skills/headerless/SKILL.md",
+        "Instructions without a front matter header.\n",
+    );
+    let run = import(&setup, &["import", "claude-code"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.stdout
+            .contains("left behind skills/headerless/SKILL.md:"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("imported skill headerless"),
+        "stdout: {}",
+        run.stdout
+    );
+    assert!(
+        !setup
+            .root
+            .path()
+            .join(".agents/skills/headerless/SKILL.md")
+            .exists()
     );
 }
 
@@ -528,9 +688,9 @@ fn copy_dir(source: &Path, target: &Path) {
 }
 
 /// `fiber import` lands the same files and left-behind list the driver
-/// command answers: the session imports into the setup's home first,
-/// then the binary imports into a second Fiber home seeded with the same
-/// provider harness, both reading the same fake person home.
+/// command answers: both import paths start from the same pre-import config,
+/// then the session imports into the setup's home and the binary imports
+/// into the second Fiber home, both reading the same fake person home.
 #[test]
 fn fiber_import_matches_the_driver_command() {
     let setup = Setup::new();
@@ -544,10 +704,6 @@ fn fiber_import_matches_the_driver_command() {
     // reaches the loop; the fake server sees no request.
     let provider = ProviderServer::start_with_fallback([], hello()).unwrap();
     setup.provider(&provider);
-    let driven = Driven::start(&setup);
-    let claude_result = driven.import(Some("claude-code"));
-    let codex_result = driven.import(Some("codex"));
-    driven.finish();
     let binary_home = setup.root.path().join("binary-home");
     fs::create_dir_all(&binary_home).unwrap();
     fs::set_permissions(
@@ -555,11 +711,16 @@ fn fiber_import_matches_the_driver_command() {
         <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
     )
     .unwrap();
+    let driven = Driven::start(&setup);
+    // Snapshot config after startup setup, but before either import mutates it.
     fs::copy(
         setup.home().join("config.json"),
         binary_home.join("config.json"),
     )
     .unwrap();
+    let claude_result = driven.import(Some("claude-code"));
+    let codex_result = driven.import(Some("codex"));
+    driven.finish();
     copy_dir(
         &setup.home().join("extensions"),
         &binary_home.join("extensions"),

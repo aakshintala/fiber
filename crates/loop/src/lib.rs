@@ -131,13 +131,14 @@ pub use reviewer::{
     summary_skips,
 };
 pub use rewind::{
-    Continuation, Rewound, fork_task, fork_workspace, latest_name, rewind_note,
+    Continuation, Rewound, fork_task, fork_workspace, latest_name, name_at_point, rewind_note,
     rewind_note_with_jobs, rewound_from,
 };
 pub use sandbox::{Applied, ApplySandbox, Availability, Cause};
 pub use skill_reader::SkillReader;
 pub use skill_set::SkillSet;
 pub use skills::personal_source_paths;
+pub use skills::valid_skill_header;
 pub use slash::{FetchPrompt, ServerPrompts};
 pub use switch::{Hosted, NO_SWITCH, Prepare, Prepared, Switchable};
 pub use usage::extension_line;
@@ -236,6 +237,9 @@ pub struct Loop {
     /// `preamble_built` records. `None` until the first turn builds it
     /// (`docs/prompt-cache.md`, "The preamble").
     preamble: Option<Preamble>,
+    /// The preamble folded from the log, used once to compare the first
+    /// fresh build after a resume without suppressing that build.
+    preamble_baseline: Option<Preamble>,
     inbox: inbox::queue::Queue,
     /// The signal that cancels the running turn, armed while one runs.
     pub(crate) cancel: Arc<TurnCancel>,
@@ -306,6 +310,9 @@ pub struct Loop {
     /// What judges step 7's calls; `Err(no_model)` until `reviewer` sets
     /// one (`docs/permissions.md`, "How it runs").
     reviewer: Result<Reviewer, Failure>,
+    /// Whether step 7 may call the reviewer. Set once from session
+    /// configuration before the loop runs; defaults to `true`.
+    reviewer_enabled: bool,
     /// The person's `reviewer.context` notes, rendered once when the loop
     /// is built: every reviewer request carries them after the shared
     /// instructions, byte-stable across a model switch and unchanged by a
@@ -804,6 +811,7 @@ impl Loop {
             skills,
             preamble_reason: reason,
             preamble: None,
+            preamble_baseline: None,
             inbox: inbox::queue::Queue::new(inbox),
             cancel: Arc::new(TurnCancel::default()),
             cache_key: root,
@@ -834,6 +842,7 @@ impl Loop {
             grants,
             known_hosts,
             reviewer: Err(no_model()),
+            reviewer_enabled: true,
             limits: BlockLimits::default(),
             reviewer_notes: String::new(),
             reviewed,
@@ -932,6 +941,13 @@ impl Loop {
     /// (`docs/permissions.md`, "Headless"). Default `true`.
     pub fn answerable(mut self, yes: bool) -> Self {
         self.answerable = yes;
+        self
+    }
+
+    /// Sets whether the reviewer can decide calls that reach step 7.
+    /// Default `true`; configure it once before the loop runs.
+    pub fn reviewer_enabled(mut self, enabled: bool) -> Self {
+        self.reviewer_enabled = enabled;
         self
     }
 

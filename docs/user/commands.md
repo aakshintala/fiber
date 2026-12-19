@@ -10,8 +10,8 @@ Fiber, a coding agent.
 Usage: fiber <command> [arguments]
 
 Sessions:
-  fiber [--hub <name>] [--model <model>] [-c <key>=<value>]...                                                    Open the terminal
-  ask [--model <model>] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
+  fiber [--hub <name>] [--model <model>] [--yolo] [-c <key>=<value>]...                                             Open the terminal
+  ask [--model <model>] [--yolo] [-c <key>=<value>]... [--resume <id> [--credential <label>]] [--worktree] [<prompt>] [-]  Run one session of one turn; its events go to stdout
   resume [<id>] [--credential <label>]                                                                            Open a session in the terminal, or home at the session list
   continue [--hub <name>]                                                                                         Open the most recent session in this project
   sessions [--all] [--archived] [--json]                                                                          List sessions: id, state, name, what it waits on, spend
@@ -39,7 +39,7 @@ Fiber itself:
 Extensions:
   extension install [--project] <name or path>  Install an extension and its dependencies
   extension update [<name>]         Update one extension, or every installed extension, to its newest tag
-  extension remove <name>           Remove an extension, the dependencies nothing else uses, and their data
+  extension remove <name>             Remove an extension, the dependencies nothing else uses, and their data
   extension reinstall <name>        Remove an extension and install it again from its recorded source and commit
   extension list                    List installed extensions: name, version and commit
   extension test [<path>]           Run an extension's test cases against the scripted provider
@@ -62,7 +62,7 @@ The hub:
   hub remove <name>                    Remove a hub from this client's list
   hub install [--port <port>]          Register the hub as a login service
   hub uninstall                        Remove the hub's login service; running sessions carry on
-  hub status [--json]                  Print the hub's state: running, version, port, clients, devices, installed
+  hub status [--hub <name>] [--json]   Report the local or selected hub's status
   hub refresh                          Rebuild the hub's environment for the sessions it starts from now on
   hub pair <device> [--address <url>]  Print a pairing code for a device of that name
   hub token list                       List paired devices: name, when paired, last connection
@@ -105,7 +105,8 @@ Arguments:
 
 Options:
       --model <model>       The model for this run, as a person types it
-  -c <key>=<value>          One configuration key for this run, `<key>=<value>`: the value is JSON, or a bare string when it does not parse as JSON. May repeat; a later one wins, and every one wins over `--model`
+      --yolo                Disable the reviewer for this run. Earlier permission checks still apply
+  -c <key>=<value>          One configuration key for this run, `<key>=<value>`: the value is JSON, or a bare string when it does not parse as JSON. May repeat; a later one wins, including over `--model` and `--yolo`
       --resume <id>         Resume the session: sends the prompt to an existing session instead of starting a new one (`docs/invocation.md`, "Lifecycle")
       --credential <label>  On a resume, the credential label to switch the session to
       --worktree            Run the session in a new worktree (`docs/invocation.md`, "Isolation")
@@ -337,12 +338,13 @@ Options:
 ```text
 Remove an extension, the dependencies nothing else uses, and their data
 
-Usage: fiber extension remove <name>
+Usage: fiber extension remove [OPTIONS] <name>
 
 Arguments:
   <name>  The installed extension's name
 
 Options:
+      --yes   Remove without asking
   -h, --help  Print help
 ```
 
@@ -701,7 +703,7 @@ Commands:
   remove     Remove a hub from this client's list
   install    Register the hub as a login service
   uninstall  Remove the hub's login service; running sessions carry on
-  status     Print the hub's state: running, version, port, clients, devices, installed
+  status     Report the local or selected hub's status
   refresh    Rebuild the hub's environment for the sessions it starts from now on
   pair       Print a pairing code for a device of that name
   token      Manage paired devices
@@ -766,13 +768,14 @@ Options:
 ## fiber hub status
 
 ```text
-Print the hub's state: running, version, port, clients, devices, installed
+Report the local or selected hub's status
 
 Usage: fiber hub status [OPTIONS]
 
 Options:
-      --json  Print one JSON object
-  -h, --help  Print help
+      --hub <name>  Use a hub from this client's list; host details are local to the hub
+      --json        Print one JSON object
+  -h, --help        Print help
 ```
 
 ## fiber hub refresh

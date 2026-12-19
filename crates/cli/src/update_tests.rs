@@ -43,6 +43,98 @@ fn production_bases_point_at_the_release_roots() {
     assert_eq!(bases.api, "https://api.github.com/repos/aakshintala/fiber");
 }
 
+#[test]
+fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
+    let clock = fakes::clock::FakeClock::new();
+    let observe = extensions::Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+
+    let below = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version(
+            "0.1.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &below.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            false
+        )
+    );
+    let equal = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version(
+            "0.2.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &equal.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            true
+        )
+    );
+    let older = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    assert_eq!(
+        super::release_version(
+            "0.3.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &older.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.3.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            true
+        )
+    );
+
+    let nightly_list = serde_json::json!([
+        {"tag_name":"v0.2.0-nightly.20240102","prerelease":true,"draft":false}
+    ]);
+    let nightly = World::new(
+        "0.1.0",
+        "0.2.0-nightly.20240102",
+        "v0.2.0",
+        Some(nightly_list),
+        OLD_BINARY,
+    );
+    assert_eq!(
+        super::release_version(
+            "0.1.0",
+            Some(TAG_COMMIT),
+            Channel::Nightly,
+            &nightly.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0-nightly.20240102".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            false
+        )
+    );
+}
+
 // `update` runs against a fixture release server and a local fiber git
 // stand-in (`docs/releasing.md`, "Updating"): the staged release replaces
 // the running binary, moves installed first-party members and installs
@@ -58,6 +150,9 @@ use fakes::ustar::{archive, gzip, header, sha256};
 /// so [`super::run`]'s platform check maps it to itself and the stage
 /// asks for the served archive.
 const TRIPLE: &str = "x86_64-unknown-linux-musl";
+const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+/// The running build's commit for a rebuilt release with the same version tag.
+const RUNNING_COMMIT: &str = "fedcba9876543210fedcba9876543210fedcba98";
 
 /// The bytes the fixture binary archive holds: the staged `fiber` binary.
 const MARKER: &[u8] = b"new-fiber-binary";
@@ -121,23 +216,61 @@ fn serve(
                 ok(sha256(&bytes).into_bytes()),
             ));
         }
+        routes.push((
+            format!("/commits/v{version}"),
+            ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
+        ));
     }
+    if let Some(entries) = nightly.as_ref().and_then(serde_json::Value::as_array) {
+        for tag in entries
+            .iter()
+            .filter_map(|entry| entry.get("tag_name").and_then(serde_json::Value::as_str))
+        {
+            let path = format!("/commits/{tag}");
+            if !routes.iter().any(|(route, _)| route == &path) {
+                routes.push((
+                    path,
+                    fakes::Response::status(
+                        200,
+                        format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes(),
+                    ),
+                ));
+            }
+        }
+    }
+    let repository_releases = redirect == "/aakshintala/fiber/releases";
+    let empty_release = redirect == "/releases" || repository_releases;
     let mut latest = fakes::Response::status(302, "");
     latest.headers.push((
         "location".to_owned(),
-        if redirect == "/releases" {
-            "/releases".to_owned()
+        if empty_release {
+            redirect.to_owned()
         } else {
             format!("/releases/tag/{redirect}")
         },
     ));
-    routes.push(("/releases/latest".to_owned(), latest));
     routes.push((
-        format!("/releases/tag/{redirect}"),
-        fakes::Response::status(200, ""),
+        if repository_releases {
+            "/aakshintala/fiber/releases/latest".to_owned()
+        } else {
+            "/releases/latest".to_owned()
+        },
+        latest,
     ));
+    if !empty_release {
+        routes.push((
+            format!("/releases/tag/{redirect}"),
+            fakes::Response::status(200, ""),
+        ));
+    }
     if redirect == "/releases" {
         routes.push(("/releases".to_owned(), fakes::Response::status(200, "")));
+    }
+    if repository_releases {
+        routes.push((
+            "/aakshintala/fiber/releases".to_owned(),
+            fakes::Response::status(200, ""),
+        ));
     }
     if let Some(nightly) = nightly {
         routes.push((
@@ -163,6 +296,8 @@ struct World {
     fiber: PathBuf,
     home: PathBuf,
     binary: PathBuf,
+    web_base: String,
+    running_commit: String,
 }
 
 impl World {
@@ -210,6 +345,11 @@ impl World {
             fakes::git::git(&fiber, &["tag", &format!("v{stage}")]);
         }
         let server = serve(&[install, stage], redirect, nightly, release_keeper);
+        let web_base = if redirect == "/aakshintala/fiber/releases" {
+            format!("{}/aakshintala/fiber", server.url())
+        } else {
+            server.url()
+        };
         let home = root.path().join("home");
         let base = format!("{}/releases", server.url());
         let commit = fakes::git::git(&fiber, &["rev-parse", "HEAD"]);
@@ -236,12 +376,14 @@ impl World {
             fiber,
             home,
             binary,
+            web_base,
+            running_commit: TAG_COMMIT.to_owned(),
         }
     }
 
     fn bases(&self) -> ReleaseBases {
         ReleaseBases {
-            web: self.server.url(),
+            web: self.web_base.clone(),
             api: self.server.url(),
         }
     }
@@ -252,6 +394,77 @@ impl World {
             assert_eq!(repo, "github.com/aakshintala/fiber");
             format!("file://{}", fiber.display())
         })
+    }
+
+    fn no_git_origin(&self) -> extensions::Origin {
+        extensions::Origin::new("fiber-no-such-git-program", |repo| repo.to_owned())
+    }
+
+    fn run_with_origin(
+        &self,
+        running: &str,
+        channel: Channel,
+        origin: &extensions::Origin,
+    ) -> (Result<i32, CliError>, String) {
+        let mut err = Vec::new();
+        let result = super::run(
+            &self.home,
+            running,
+            Some(self.running_commit.as_str()),
+            TRIPLE,
+            channel,
+            &self.bases(),
+            &fakes::clock::SystemClock,
+            Io {
+                terminal: false,
+                input: &mut Cursor::new(b"".as_slice()),
+                err: &mut err,
+            },
+            &self.binary,
+            origin,
+            &|from, to| std::fs::rename(from, to),
+            &Self::no_restart,
+        );
+        (result, String::from_utf8(err).unwrap())
+    }
+
+    fn install_widget(&self) {
+        let name = "github.com/acme/widget";
+        let repo = self.root.path().join("widget");
+        fs::create_dir(&repo).unwrap();
+        fs::write(
+            repo.join("extension.json"),
+            serde_json::json!({
+                "name": name,
+                "version": "1.0.0",
+                "fiber": "0.0.0",
+                "api": 1,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fakes::git::git(&repo, &["init", "--quiet"]);
+        fakes::git::git(&repo, &["add", "."]);
+        fakes::git::git(&repo, &["commit", "--quiet", "-m", "widget"]);
+        fakes::git::git(&repo, &["tag", "v1.0.0"]);
+        let fiber = self.fiber.clone();
+        let repo_path = repo.clone();
+        let origin = extensions::Origin::new("git", move |source| match source {
+            "github.com/aakshintala/fiber" => format!("file://{}", fiber.display()),
+            "github.com/acme/widget" => format!("file://{}", repo_path.display()),
+            _ => format!("file:///not-here/{source}"),
+        });
+        let clock = fakes::clock::FakeClock::new();
+        extensions::plan(
+            &self.home,
+            &extensions::Request::Install(name.into()),
+            "0.1.0",
+            &origin,
+            clock.as_ref(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
     }
 
     /// Runs the update with the real binary rename and a scripted restart.
@@ -281,6 +494,7 @@ impl World {
         let result = super::run(
             &self.home,
             running,
+            Some(self.running_commit.as_str()),
             TRIPLE,
             channel,
             &self.bases(),
@@ -314,7 +528,13 @@ fn member_version(home: &std::path::Path) -> String {
 
 #[test]
 fn stable_update_without_a_release() {
-    let world = World::new("0.1.0", "0.2.0", "/releases", None, OLD_BINARY);
+    let world = World::new(
+        "0.1.0",
+        "0.2.0",
+        "/aakshintala/fiber/releases",
+        None,
+        OLD_BINARY,
+    );
     let binary_before = fs::read(&world.binary).unwrap();
     let member_before = fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap();
     let docs_before = fs::read(world.home.join("docs/README.md")).unwrap();
@@ -336,13 +556,18 @@ fn stable_update_without_a_release() {
         CliError::Extensions(extensions::Error::StableNoRelease)
     ));
     let requests = world.server.requests_since(&requests_before);
+    // `docs/releasing.md`, "Updating", step 1: stable reads the tag from the
+    // `releases/latest` redirect.
     assert_eq!(
         requests
             .iter()
             .map(|request| (request.method.as_str(), request.path.as_str()))
             .collect::<Vec<_>>(),
-        [("GET", "/releases/latest"), ("GET", "/releases")],
-        "the lookup follows the redirect to `/releases`"
+        [
+            ("GET", "/aakshintala/fiber/releases/latest"),
+            ("GET", "/aakshintala/fiber/releases"),
+        ],
+        "the lookup follows the redirect to the repository's `/releases` path"
     );
     assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
     assert_eq!(
@@ -382,6 +607,57 @@ fn stable_full_update_replaces_both_binaries_moves_members_and_installs_docs() {
     );
     assert_eq!(member_version(&world.home), "0.2.0");
     assert!(world.home.join("docs").is_dir(), "{err}");
+}
+
+#[test]
+fn stable_same_tag_with_a_different_commit_replaces_binary_and_aligns_extensions() {
+    let mut world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    world.running_commit = RUNNING_COMMIT.to_owned();
+    assert_ne!(world.running_commit, TAG_COMMIT);
+
+    let (result, err) = world.run("0.2.0", Channel::Stable, false, b"", &World::no_restart);
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(member_version(&world.home), "0.2.0");
+    let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stable_full_update_uses_the_release_archive_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let (result, err) = world.run_with_origin("0.1.0", Channel::Stable, &world.no_git_origin());
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(member_version(&world.home), "0.2.0");
+    let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stable_already_newest_uses_the_release_archive_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, MARKER);
+    let (result, err) = world.run_with_origin("0.2.0", Channel::Stable, &world.no_git_origin());
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
+    assert_eq!(member_version(&world.home), "0.2.0");
+    let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    assert_eq!(record["source"]["commit"], TAG_COMMIT);
+}
+
+#[test]
+fn stable_update_names_non_first_party_missing_git_without_git() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    world.install_widget();
+    let (result, _) = world.run_with_origin("0.1.0", Channel::Stable, &world.no_git_origin());
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains("github.com/acme/widget"), "{message}");
+    assert!(message.contains("Install git"), "{message}");
 }
 
 #[test]
@@ -604,6 +880,7 @@ fn nightly_list_failure_names_the_url() {
     let result = super::run(
         &home,
         "0.1.0",
+        None,
         TRIPLE,
         Channel::Nightly,
         &ReleaseBases {
@@ -745,6 +1022,7 @@ fn unwritable_binary_directory_names_it_before_any_rename() {
     let result = super::run(
         &world.home,
         "0.1.0",
+        Some(world.running_commit.as_str()),
         TRIPLE,
         Channel::Stable,
         &world.bases(),
@@ -820,6 +1098,7 @@ fn update_returns_zero_without_touching_the_binary_when_already_newest() {
     let code = super::update(
         &world.home,
         "0.2.0",
+        Some(world.running_commit.as_str()),
         TRIPLE,
         Channel::Stable,
         &world.bases(),
@@ -858,6 +1137,7 @@ fn update_maps_a_failed_tag_fetch_to_exit_one() {
     let code = super::update(
         &home,
         "0.1.0",
+        None,
         TRIPLE,
         Channel::Stable,
         &bases,
@@ -884,6 +1164,7 @@ fn unlisted_platform_fails_before_any_download() {
     let result = super::run(
         &world.home,
         "0.1.0",
+        Some(world.running_commit.as_str()),
         "x86_64-apple-darwin",
         Channel::Stable,
         &world.bases(),
@@ -923,8 +1204,9 @@ fn unlisted_platform_fails_before_any_download() {
 }
 
 /// A debug full update logs one `extension_release` line per actual request
-/// to the pid-named CLI log: the tag redirect and result, three archives and
-/// their checksum files. The members carry no binary, so no member line follows.
+/// to the pid-named CLI log: the tag redirect and result, the commit lookup,
+/// three archives and their checksum files. The member carries no binary, so
+/// no member line follows.
 #[test]
 fn a_debug_update_logs_one_extension_release_line_per_request() {
     let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
@@ -949,8 +1231,8 @@ fn a_debug_update_logs_one_extension_release_line_per_request() {
     // `docs/state.md`, "What each part holds": one line per actual request, including each redirect hop.
     assert_eq!(
         requests.len(),
-        8,
-        "the tag redirect and result plus three archives and their checksums: {requests:?}"
+        9,
+        "the tag redirect and result, commit lookup, three archives and their checksums: {requests:?}"
     );
     let mut paths: Vec<&str> = requests
         .iter()
@@ -960,6 +1242,7 @@ fn a_debug_update_logs_one_extension_release_line_per_request() {
     assert_eq!(
         paths,
         [
+            "/commits/v0.2.0",
             "/releases/download/v0.2.0/fiber-docs.tar.gz",
             "/releases/download/v0.2.0/fiber-docs.tar.gz.sha256",
             "/releases/download/v0.2.0/fiber-extensions.tar.gz",

@@ -684,10 +684,14 @@ fn the_moved_child_inherits_the_conversation_without_a_summary() {
         .iter()
         .find(|line| line["kind"] == "session_named")
         .expect("the first turn names the session");
+    assert_eq!(
+        named["payload"],
+        json!({"name": "Fix the parser", "by": "model"})
+    );
     let child = hubbed.move_to("c_mv", &old, &layout.repo_b);
     until_child_started(hubbed.client(), &child);
     // The child's record carries the point, no summary, no note, no
-    // worktree, and the copied name right after the start.
+    // worktree, and its provisional fork name right after the start.
     let child_log = session_log(&setup, &child);
     let started = &child_log[0];
     assert_eq!(started["payload"]["forked_from"]["session_id"], old);
@@ -695,7 +699,10 @@ fn the_moved_child_inherits_the_conversation_without_a_summary() {
     assert_eq!(started["payload"]["rewind"]["note"], "");
     assert!(started["payload"].get("worktree").is_none());
     assert_eq!(child_log[1]["kind"], "session_named");
-    assert_eq!(child_log[1]["payload"], named["payload"]);
+    assert_eq!(
+        child_log[1]["payload"],
+        json!({"name": "fork of Fix the parser", "by": "fork"})
+    );
     // The next prompt's request still carries the parent's conversation.
     hubbed.prompt("c_two", &child, "two");
     let requests = server.requests();
@@ -705,6 +712,14 @@ fn the_moved_child_inherits_the_conversation_without_a_summary() {
         serde_json::to_string(&body).unwrap().contains("one"),
         "the parent's prompt reaches the child's request"
     );
+    let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
+    watcher.send(&command("c_feed", None, "feed", json!({})));
+    let status = until(&watcher, "the moved child's first-prompt status", |line| {
+        line["kind"] == "session_status"
+            && line["session_id"] == child
+            && line["payload"]["name"] == "two"
+    });
+    assert_eq!(status.last().unwrap()["payload"]["name"], "two");
     hubbed.close("c_close", &child, None);
     hubbed.finish();
 }
@@ -1150,8 +1165,16 @@ fn a_missing_required_extension_fails_the_start_and_a_fixed_target_retries() {
     let started = first_line(setup.deadline, &lines, None);
     assert_eq!(started["kind"], "session_started");
     assert_eq!(started["payload"]["forked_from"]["session_id"], old);
+    assert_eq!(
+        first_line(setup.deadline, &lines, None)["kind"],
+        "session_named"
+    );
+    assert_eq!(
+        first_line(setup.deadline, &lines, None)["kind"],
+        "preamble_built"
+    );
     // The retry boots fully before the log is read: startup prints its
-    // lines in order, so the third is the loaded set.
+    // lines in order, so the fourth is the loaded set.
     assert_eq!(
         first_line(setup.deadline, &lines, None)["kind"],
         "fiber_started"

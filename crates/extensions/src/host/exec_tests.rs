@@ -1930,3 +1930,19 @@ fn an_escaped_stdin_holder_does_not_hang_the_run() {
     );
     escaped_watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
 }
+
+#[test]
+fn git_availability_guard_rejects_a_failed_probe() {
+    let (_temp, path) = dir("extension-git-probe");
+    let req = request("git", &[], path, CAP);
+
+    let error = super::require_git(&req, || false)
+        .expect_err("a failed availability probe rejects the git spawn");
+
+    assert_eq!(error.code, contract::ErrorCode::NotFound);
+    assert!(
+        error.message.contains("developer tools"),
+        "{}",
+        error.message
+    );
+}

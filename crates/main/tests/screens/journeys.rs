@@ -14,7 +14,7 @@
 
 use crate::support;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -22,12 +22,12 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 
-use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response};
+use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response, fingerprint};
 use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
     install_vendor_picker_provider, only_session, provider_full, provider_heading, reply, shows,
-    shows_row, stalled, tui_off, working_elapsed,
+    shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
     Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
@@ -714,6 +714,366 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     assert_eq!(finished.status.code(), Some(0));
 }
 
+/// A scripted provider reply that calls the shell to create a second step
+/// in the same turn.
+fn shell_call_response() -> Response {
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_call_1", "call_id": "call_1", "name": "shell",
+            "arguments": json!({"command": "echo hi"}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}
+        }}),
+    ];
+    Response::stream(
+        events
+            .iter()
+            .map(|event| {
+                format!(
+                    "event: {}\ndata: {event}\n\n",
+                    event["type"].as_str().unwrap()
+                )
+            })
+            .collect::<String>(),
+    )
+}
+
+/// A model, thinking level and credential sent during separate turns apply
+/// before each turn ends, then shape the next request.
+#[test]
+fn during_turn_model_switch_applies() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        shell_call_response(),
+        reply("First answer."),
+        shell_call_response(),
+        reply("Model answer."),
+        shell_call_response(),
+        reply("Thinking answer."),
+        shell_call_response(),
+        reply("Credential answer."),
+    ])
+    .unwrap();
+    let source = setup.root.path().join("src");
+    write_json(
+        &source.join("extension.json"),
+        &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1,
+            "providers": {"fake": [format!("{}/v1", server.url())]}}),
+    );
+    write_json(
+        &source.join("providers/fake.json"),
+        &json!({"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+        "models": [
+            {"id": "alpha-1", "protocol": "openai-responses",
+             "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+             "thinking_levels": ["low", "high"], "thinking_default": "high"},
+            {"id": "beta-2", "protocol": "openai-responses",
+             "base_url": format!("{}/v1", server.url()), "context_window": 100000,
+             "thinking_levels": ["low", "high"], "thinking_default": "high"}
+        ]}),
+    );
+    let request = extensions::Request::Path(source);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &request,
+        "0.0.0",
+        None,
+    );
+    for label in ["home", "work"] {
+        config::store_credential(
+            &setup.home(),
+            "fake",
+            label,
+            &config::Secret::new(format!("{label}-key\n")),
+        )
+        .unwrap();
+    }
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/alpha-1", "providers": {"fake": {"credential": "home"}},
+            "model_lists": {"models_dev": false}, "hub": {"idle_exit_ms": 200},
+            "tui": tui_off()}),
+    );
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "echo hi"})
+        ),
+    )
+    .unwrap();
+
+    server.hold();
+    let mut run = Run::spawn(
+        &setup,
+        120,
+        32,
+        &[],
+        &[
+            ("TERM", "xterm-256color"),
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+        ],
+    );
+    let __pty_mark_13 = run.ready();
+    let __pty_mark_14 = run.write(b"first\r");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first request is held"
+    );
+    run.wait_screen(__pty_mark_14, "the first turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+
+    let __pty_mark_15 = run.write(b"\x0c");
+    run.wait_screen(__pty_mark_15, "the model picker", |screen| {
+        shows(screen, "Type to search") && shows(screen, "alpha-1") && shows(screen, "beta-2")
+    });
+    let __pty_mark_16 = run.write(b"beta");
+    run.wait_screen(__pty_mark_16, "the beta model", |screen| {
+        shows(screen, "1 of 2 models") && shows(screen, "beta-2")
+    });
+    let __pty_mark_17 = run.write(b"\r");
+    let pending_model = run.wait_screen(__pty_mark_17, "the pending model notice", |screen| {
+        shows(screen, "switch_pending")
+            && shows(screen, "fake/beta-2 · high applies when this turn ends")
+    });
+    let ids: Vec<String> = Vec::new();
+    // settled: wait_screen checked the full frame containing the pending notice.
+    insta::assert_snapshot!(
+        "during_turn_model_switch_pending",
+        fold_fixture_tmp(&grid_text(
+            &pending_model.rows,
+            pending_model.cursor,
+            pending_model.hide_cursor,
+            &ids
+        ))
+    );
+    server.release_one();
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the first turn's second request is held"
+    );
+    run.wait_screen(__pty_mark_17, "the first turn's second request", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    run.wait_screen(__pty_mark_17, "the first answer", |screen| {
+        shows(screen, "First answer.")
+    });
+    let __pty_mark_18 = run.turn_finished(__pty_mark_17);
+    let after_model = run.wait_screen(__pty_mark_18, "the closed first turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    // settled: wait_screen checked the whole closed-turn frame before reading the footer.
+    let model_flipped_at_turn_end =
+        shows(&after_model, "beta-2") && !shows(&after_model, "switch_pending");
+    let model_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the model choice to be saved after the first turn",
+        setup.deadline,
+        move || {
+            fs::read(&model_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["model"] == "fake/beta-2")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_19 = run.write(b"second\r");
+    assert!(
+        server.await_requests(3, setup.deadline),
+        "the third request starts the model-switch turn"
+    );
+    run.wait_screen(__pty_mark_19, "the second turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    let __pty_mark_20 = run.write(b"/thinking low\r");
+    run.wait_screen(__pty_mark_20, "the pending thinking notice", |screen| {
+        shows(screen, "switch_pending") && shows(screen, "thinking low applies when this turn ends")
+    });
+    server.release_one();
+    assert!(
+        server.await_requests(4, setup.deadline),
+        "the second turn's second request is held"
+    );
+    run.wait_screen(
+        __pty_mark_20,
+        "the second turn's second request",
+        |screen| working_elapsed(&screen.contents),
+    );
+    server.release_one();
+    run.wait_screen(__pty_mark_20, "the model answer", |screen| {
+        shows(screen, "Model answer.")
+    });
+    let __pty_mark_21 = run.turn_finished(__pty_mark_20);
+    let after_thinking = run.wait_screen(__pty_mark_21, "the closed second turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    // settled: wait_screen checked the whole closed-turn frame before reading the footer.
+    let thinking_flipped_at_turn_end =
+        shows(&after_thinking, "beta-2 low") && !shows(&after_thinking, "switch_pending");
+    let thinking_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the thinking choice to be saved after the second turn",
+        setup.deadline,
+        move || {
+            fs::read(&thinking_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["models"]["fake/beta-2"]["thinking"] == "low")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_22 = run.write(b"third\r");
+    assert!(
+        server.await_requests(5, setup.deadline),
+        "the fifth request starts the thinking-switch turn"
+    );
+    run.wait_screen(__pty_mark_22, "the third turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    let __pty_mark_23 = run.write(b"/credential\r");
+    run.wait_screen(
+        __pty_mark_23,
+        "the credential picker during the third turn",
+        |screen| shows(screen, "Credentials") && shows(screen, "work"),
+    );
+    let __pty_mark_24 = run.write(b"\x1b[B");
+    let __pty_mark_25 = run.write(b"\r");
+    run.wait_screen(
+        __pty_mark_25,
+        "the credential cache rebuild notice",
+        |screen| shows(screen, "cache_rebuild"),
+    );
+    server.release_one();
+    assert!(
+        server.await_requests(6, setup.deadline),
+        "the third turn's second request is held"
+    );
+    run.wait_screen(__pty_mark_25, "the third turn's second request", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    run.wait_screen(__pty_mark_25, "the thinking answer", |screen| {
+        shows(screen, "Thinking answer.")
+    });
+    let __pty_mark_26 = run.turn_finished(__pty_mark_25);
+    run.wait_screen(__pty_mark_26, "the closed third turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+    let credential_config = setup.home().join("config.json");
+    fakes::wait_until(
+        "the credential choice to be saved after the third turn",
+        setup.deadline,
+        move || {
+            fs::read(&credential_config)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|config| config["providers"]["fake"]["credential"] == "work")
+        },
+    );
+
+    server.hold();
+    let __pty_mark_25 = run.write(b"fourth\r");
+    assert!(
+        server.await_requests(7, setup.deadline),
+        "the seventh request starts the credential-switch turn"
+    );
+    run.wait_screen(__pty_mark_25, "the fourth turn running", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    server.release_one();
+    assert!(
+        server.await_requests(8, setup.deadline),
+        "the fourth turn's second request is held"
+    );
+    run.wait_screen(
+        __pty_mark_25,
+        "the fourth turn's second request",
+        |screen| working_elapsed(&screen.contents),
+    );
+    server.release_one();
+    run.wait_screen(__pty_mark_25, "the credential answer", |screen| {
+        shows(screen, "Credential answer.")
+    });
+    let __pty_mark_26 = run.turn_finished(__pty_mark_25);
+    run.wait_screen(__pty_mark_26, "the closed fourth turn", |screen| {
+        !shows(screen, "Esc to interrupt")
+    });
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 8);
+    let model_request: Value = serde_json::from_slice(&requests[3].body).unwrap();
+    assert_eq!(model_request["model"], "beta-2");
+    let thinking_request: Value = serde_json::from_slice(&requests[5].body).unwrap();
+    assert_eq!(thinking_request["model"], "beta-2");
+    assert_eq!(thinking_request["reasoning"]["effort"], "low");
+    let credential_request: Value = serde_json::from_slice(&requests[7].body).unwrap();
+    assert_eq!(credential_request["model"], "beta-2");
+    assert_eq!(credential_request["reasoning"]["effort"], "low");
+    assert_eq!(
+        requests[7].header("authorization"),
+        Some(fingerprint("Bearer work-key").as_str())
+    );
+    assert!(
+        model_flipped_at_turn_end,
+        "the model footer changes as the first turn ends"
+    );
+    assert!(
+        thinking_flipped_at_turn_end,
+        "the thinking footer changes as the second turn ends"
+    );
+    let config: Value =
+        serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
+    assert_eq!(config["model"], "fake/beta-2");
+    assert_eq!(config["models"]["fake/beta-2"]["thinking"], "low");
+    assert_eq!(config["providers"]["fake"]["credential"], "work");
+
+    let id = only_session(&setup);
+    let log = fs::read_to_string(support::session_dir(&setup, &id).join("events.jsonl")).unwrap();
+    let events = support::complete_lines(&log);
+    let changes: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "model_changed")
+        .collect();
+    assert_eq!(changes.len(), 3);
+    assert_eq!(changes[0]["payload"]["after"]["model"], "fake/beta-2");
+    assert_eq!(changes[1]["payload"]["after"]["thinking"], "low");
+    assert_eq!(changes[2]["payload"]["after"]["credential"], "work");
+    let changed_positions: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| (event["kind"] == "model_changed").then_some(index))
+        .collect();
+    let completed_positions: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| (event["kind"] == "turn_completed").then_some(index))
+        .collect();
+    assert_eq!(completed_positions.len(), 4);
+    assert!(
+        changed_positions
+            .iter()
+            .zip(&completed_positions)
+            .all(|(changed, completed)| changed < completed),
+        "each switch applies before its turn_completed event"
+    );
+
+    let __pty_mark_27 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_27,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
+    let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
+}
+
 /// A vendor-only model appears as new, can be chosen from the picker, and
 /// receives the next turn at the fake provider endpoint.
 fn model_list_read_diagnostics(setup: &Setup, records: &ModelListReadRecords) -> String {
@@ -1350,6 +1710,123 @@ fn the_working_line_shows_mcp_startup_progress() {
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
+/// A required MCP server that never answers its startup handshake; the TUI
+/// should show the streamed startup error instead of only the session ending.
+#[test]
+fn required_mcp_start_failure() {
+    const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
+    const ROW_PREFIX: &str = "The required MCP server";
+
+    let setup = Setup::new_with_mcp_fixture();
+    let model = ProviderServer::start(Vec::<Response>::new()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    let required = HeldMcp::new(&setup, "required");
+    let fixture = fakes::mcp_fixture();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {
+                "required-stdio": {
+                    "command": required.command.clone(),
+                    "args": [required.directory.clone(), fixture],
+                    "required": true,
+                    "startup_timeout_ms": 5000,
+                },
+            }},
+        }),
+    );
+
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    required.wait_held(setup.deadline, "required-stdio");
+    // The hub records the pre-session exit when it receives the final startup
+    // failure; the screen wait below confirms that the TUI drew its effect.
+    let hub_log = setup.home().join("logs/hub.log");
+    support::HubLogWatch::register(&hub_log)
+        .unwrap()
+        .wait_until(
+            setup.deadline,
+            "the required MCP startup failure signal",
+            |text| {
+                text.lines()
+                    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                    .any(|line| line["code"] == "mcp_required_server_failed")
+            },
+        )
+        .unwrap();
+    let required_dir = required.directory.clone();
+    let settled = run.wait_screen_reporting(
+        prompt,
+        "the required MCP startup result",
+        |screen| {
+            let visible = screen.rows.join(" ");
+            visible.contains("mcp_required_server_failed") && visible.contains(ROW_PREFIX)
+        },
+        || {
+            format!(
+                "{}\n{}",
+                mcp_server_report("required-stdio", &required_dir),
+                session_mcp_tail(&setup)
+            )
+        },
+    );
+    // settled: the required MCP startup result wait.
+    let visible = settled.rows.join(" ");
+    assert!(
+        visible.contains("mcp_required_server_failed") && visible.contains(ROW_PREFIX),
+        "the settled TUI row must show the required-server error code and message prefix; got:\n{visible}"
+    );
+
+    // ready: hub.log recorded the required startup failure before this wait.
+    let notice = run.click_where("the required MCP startup notice", |screen| {
+        // settled: the required MCP startup result wait.
+        let row = screen.rows.iter().position(|row| {
+            row.contains("mcp_required_server_failed") && row.contains(ROW_PREFIX)
+        })?;
+        Some((
+            2,
+            u16::try_from(row).expect("the startup notice row fits in u16"),
+        ))
+    });
+    run.wait_screen(
+        notice,
+        "the complete required MCP startup notice",
+        |screen| {
+            let visible = screen.contents.replace('│', " ");
+            let visible = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+            visible.contains(FAILURE)
+        },
+    );
+
+    let closed = run.write(b"\x1b[27u");
+    run.wait_screen(
+        closed,
+        "the primary screen after closing the required MCP notice",
+        |screen| {
+            shows(screen, "›")
+                && shows(screen, "mcp_required_server_failed")
+                && !shows(screen, "startup_timeout_ms")
+        },
+    );
+
+    let clear = run.write(b"\x03");
+    run.wait_screen(clear, "the cleared startup-failure draft", |screen| {
+        shows(screen, "›") && !shows(screen, "Reply ok.")
+    });
+
+    let quit = run.write(b"\x03\x03");
+    run.wait_screen(quit, "the primary screen after startup failure", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
 /// An interrupted turn, then a turn whose first model call fails with a
 /// 500 that Fiber retries to an answer.
 #[test]
@@ -1412,10 +1889,10 @@ fn journey_interrupt_then_retried_answer() {
         "the cancelled response closed"
     );
     let __pty_mark_52 = run.write(b"again\r");
-    run.wait_screen(__pty_mark_52, "the recovered answer", |screen| {
-        shows(screen, "Recovered.")
-    });
-    let __pty_mark_53 = run.turn_finished(__pty_mark_52);
+    // No `turn_finished` here: the interrupted turn's finished title can
+    // land after `again` is written, and the first frame at or after it
+    // then still shows the second turn running. The answer with the
+    // completed row and the idle status line is the signal for this turn.
     // The context figure folds in after the completed attention, so the
     // snapshot waits for the drawn size: until it lands the status row
     // shows the unset segment where the snapshot pins the figure.
@@ -1468,6 +1945,140 @@ fn journey_interrupt_then_retried_answer() {
     );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// A reply the terminal drew before Esc is still there when the person
+/// scrolls back to it after the next prompt, next to the `▣ interrupted`
+/// row. The screen is short and the second answer long, so the page that
+/// holds the interrupted turn leaves the window and loads again from the
+/// log, which keeps no deltas.
+#[test]
+fn journey_interrupted_turn_keeps_streamed_text_after_next_prompt() {
+    let setup = Setup::new();
+    // Closed turns of seven durable lines each, so the page holds 56 lines
+    // when the interrupted turn starts and passes 64 by its end: the next
+    // prompt then cuts the page, and the interrupted turn ends it.
+    let filler = 8;
+    let mut responses: Vec<Response> = (0..filler)
+        .map(|i| reply(&format!("Filler {i}.")))
+        .collect();
+    // Three paragraphs in one delta, then a stall until cancelled.
+    responses.push(stalled_with(
+        "Its source\\n\\nrises in the hills\\n\\nand runs to the sea\\n\\n",
+    ));
+    let second: String = (1..=12)
+        .map(|n| format!("Second answer {n}.\n\n"))
+        .collect();
+    responses.push(reply(&second));
+    let server = ProviderServer::start(responses).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let mut run = Run::spawn(&setup, 120, 14, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_a = run.ready();
+    let __pty_mark_b = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    for i in 0..filler {
+        let sent = run.write(format!("filler {i}\r").as_bytes());
+        run.wait_screen(sent, "the filler answer", |screen| {
+            shows(screen, &format!("Filler {i}."))
+        });
+        run.turn_finished(sent);
+    }
+    let __pty_mark_c = run.write(b"write about rivers\r");
+    run.wait_screen(__pty_mark_c, "the running turn", |screen| {
+        working_elapsed(&screen.contents)
+    });
+    assert!(
+        server.await_partial(1, setup.deadline),
+        "the stalled response reached the server"
+    );
+    // The three paragraphs arrive in one delta, so the last row on screen
+    // means the fold holds them all; Esc would race its draw.
+    run.wait_screen(__pty_mark_c, "the streamed paragraphs", |screen| {
+        shows(screen, "and runs to the sea")
+    });
+    let __pty_mark_d = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_d, "the interrupted turn", |screen| {
+        shows(screen, "▣ interrupted") && !shows(screen, "Esc to interrupt")
+    });
+    assert!(
+        server.await_closed(1, setup.deadline),
+        "the cancelled response closed"
+    );
+    let __pty_mark_e = run.write(b"again\r");
+    run.wait_screen(__pty_mark_e, "the second answer", |screen| {
+        shows(screen, "Second answer 12.")
+    });
+    let __pty_mark_f = run.turn_finished(__pty_mark_e);
+    // The figure folds after the turn closes, so the wait for it settles the
+    // tail before the first PageUp.
+    let mut screen = run.wait_screen(__pty_mark_f, "the second turn closed", |screen| {
+        shows(screen, "Second answer 12.")
+            && shows(screen, "▣ completed")
+            && !shows(screen, "Esc to interrupt")
+            && ctx_size_drawn(screen)
+    });
+    // PageUp from the tail up to the prompt that started the interrupted
+    // turn, keeping every transcript row on the way: the streamed rows sit
+    // between that prompt and the interrupted row. Scrolling up only ever
+    // shows older rows, so a page took effect when it shows a transcript row
+    // no earlier screen did; a redraw of the status row shows none.
+    let mut seen: HashSet<String> = transcript_rows(&screen).into_iter().collect();
+    for _ in 0..40 {
+        if seen.iter().any(|row| row.contains("write about rivers")) {
+            break;
+        }
+        let paged = run.write(b"\x1b[5~");
+        screen = run.wait_screen(paged, "an older transcript row", |next| {
+            transcript_rows(next).iter().any(|row| !seen.contains(row))
+        });
+        seen.extend(transcript_rows(&screen));
+    }
+    let shown = |needle: &str| seen.iter().any(|row| row.contains(needle));
+    assert!(
+        shown("write about rivers"),
+        "the prompt of the interrupted turn is reachable in {} rows seen",
+        seen.len()
+    );
+    assert!(
+        shown("▣ interrupted"),
+        "the interrupted row stays in {} rows seen",
+        seen.len()
+    );
+    for row in ["Its source", "rises in the hills", "and runs to the sea"] {
+        assert!(
+            shown(row),
+            "the streamed row {row:?} stays after the next prompt, in {} rows seen",
+            seen.len()
+        );
+    }
+    let __pty_mark_g = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_g,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The rows of a grid a wait returned that hold transcript text from the
+/// interrupted-turn journey: the status row and the prompt box are left out.
+fn transcript_rows(screen: &Grid) -> Vec<String> {
+    const TEXT: [&str; 8] = [
+        "filler",
+        "Filler",
+        "write about rivers",
+        "Its source",
+        "rises in the hills",
+        "and runs to the sea",
+        "▣ interrupted",
+        "Second answer",
+    ];
+    // settled: callers pass the grid a wait returned.
+    let rows = &screen.rows;
+    rows.iter()
+        .filter(|row| TEXT.iter().any(|text| row.contains(text)))
+        .cloned()
+        .collect()
 }
 
 /// The first cell holding `needle`, 0-based, matching cell by cell so
@@ -1817,4 +2428,226 @@ fn journey_drag_approval_copies_its_text() {
         |from| drag_bytes(from, (from.0 + 6, from.1)),
     );
     assert_eq!(osc52_copy(&mut run, from), "run it");
+}
+
+/// What the summary run's model answers, and so what the new session's
+/// `rewind.summary` carries.
+const REWIND_SUMMARY: &str = "Tried the cache fix and reverted it.";
+
+/// The row of `screen` whose trimmed text is `text`, last first: the
+/// Rewind view's title row and its Rewind button read the same.
+fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
+    // settled: the click helper runs this on the frame its report acts on.
+    let (y, row) = screen
+        .rows
+        .iter()
+        .enumerate()
+        .rfind(|(_, row)| row.trim() == text)?;
+    let x = row.find(text)?;
+    Some((
+        u16::try_from(row[..x].chars().count()).ok()?,
+        u16::try_from(y).ok()?,
+    ))
+}
+
+/// Runs a turn, then rewinds to its start in the Rewind view, with the summary
+/// box ticked when `summarise`. The model answers the turn and, with the box
+/// ticked, the summary. Returns the rewound session's id, the running terminal
+/// and the mark of the click that sent the rewind.
+fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (String, Run, Mark) {
+    let mut run = Run::spawn(setup, 120, 32, &[], env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    // Mouse reporting is on once the terminal has written its enable
+    // sequence: the pointer goes out only after it
+    // (`docs/testing/screens.md`, "Screens").
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let prompt = run.write(b"say hi\r");
+    run.wait_screen(prompt, "the answer", |screen| shows(screen, "Hi there."));
+    run.turn_finished(prompt);
+    let old = only_session(setup);
+    let open = run.write(b"/rewind\r");
+    // The view's rows come from the `history` answer, which holds this
+    // one session's whole log: no older segment follows it, since the
+    // session has no `forked_from` (`docs/invocation.md`, `history`). The
+    // turn row is that answer's effect, so the rows stay put under the
+    // pointer once the frame drawing it is out. The answer is ephemeral, so
+    // no log line carries it: the signal is that frame's bytes after the
+    // write, the picker journey's idiom (`docs/testing/screens.md`,
+    // "Screens").
+    let drew = run.wait_bytes(
+        open,
+        b"before: say hi",
+        "the history answer's turn row drew",
+    );
+    run.wait_screen(drew, "the Rewind view with its turn", |screen| {
+        shows(screen, "before: say hi") && shows(screen, "[ ] Summarise the path after the point")
+    });
+    if summarise {
+        let ticked = run.click_where("the summary box", |grid| {
+            grid.text_at("[ ] Summarise the path after the point")
+        });
+        run.wait_screen(ticked, "the ticked summary box", |screen| {
+            shows(screen, "[x] Summarise the path after the point")
+        });
+    }
+    let sent = run.click_where("the Rewind button", |grid| last_row_cell(grid, "Rewind"));
+    // The new session's first line is drawn once the terminal switches to
+    // it; the ⟲ line names it.
+    run.wait_screen(sent, "the rewound session's ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "nothing restored")
+    });
+    let dir = support::session_dir(setup, &old);
+    let sessions = dir.parent().unwrap();
+    let mut others: Vec<String> = fs::read_dir(sessions)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|id| *id != old)
+        .collect();
+    // One session per rewind: it "starts a new session" (`docs/events.md`,
+    // "Rewind").
+    assert_eq!(others.len(), 1, "the rewind made one session: {others:?}");
+    (others.pop().unwrap(), run, sent)
+}
+
+/// Quits the terminal and waits for it to exit.
+fn quit_terminal(mut run: Run) {
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Through the real terminal: a rewind that asked for a summary draws
+/// `▸ summary` on its ⟲ line, closed. A click or Enter on the focused line
+/// opens the text under it and the same action closes it; reopening the
+/// session from its log draws the same closed block.
+#[test]
+fn rewind_summary_opens_and_closes_under_the_rewind_line() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Hi there."), reply(REWIND_SUMMARY)]).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let (new, mut run, sent) = rewound_session(&setup, &env, true);
+    // The summary is part of the new session's one ⟲ line, so the frame that
+    // draws the control holds its final row; the pointer goes out after it.
+    // The needle is the control's last word: the redraw emits the line's
+    // cells in pieces, `▸` and `summary` apart.
+    let drew = run.wait_bytes(sent, b"summary", "the summary control drew");
+    let drawn = run.wait_screen(
+        drew,
+        "the closed summary control on the ⟲ line",
+        |screen| shows(screen, "▸ summary"),
+    );
+    assert!(
+        !shows(&drawn, REWIND_SUMMARY),
+        "closed by default:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        drawn.contents
+    );
+    // The ⟲ line is the new session's last transcript line until a prompt:
+    // "It never starts a turn" (`docs/events.md`, "Rewind"), so the drawn
+    // control stays put under the pointer, which mouse reporting (waited
+    // for in `rewound_session`) has been on for since before the rewind
+    // (`docs/testing/screens.md`, "Screens").
+    // A click opens it and a second click closes it.
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the opened summary", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the closed summary", |screen| {
+        !shows(screen, REWIND_SUMMARY) && shows(screen, "▸ summary")
+    });
+    // Shift+Tab focuses the newest item, the ⟲ line; Enter opens, Enter
+    // closes.
+    run.write(b"\x1b[Z");
+    let entered = run.write(b"\r");
+    run.wait_screen(entered, "the summary opened by Enter", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    let entered = run.write(b"\r");
+    run.wait_screen(entered, "the summary closed by Enter", |screen| {
+        !shows(screen, REWIND_SUMMARY) && shows(screen, "▸ summary")
+    });
+    quit_terminal(run);
+    // Reopened from the log: closed, and a click opens it.
+    let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    // The log's last line is the ⟲ line: its frame is the replay's last, and
+    // the pointer goes out after its bytes. The ⟲ line may draw in the first
+    // frame, so the wait starts at the new process's first byte, not at
+    // `ready`.
+    let drew = run.wait_bytes_any(b"summary", "the reopened summary control drew");
+    let reopened = run.wait_screen(drew, "the reopened ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "▸ summary")
+    });
+    assert!(
+        !shows(&reopened, REWIND_SUMMARY),
+        "closed on reopen:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        reopened.contents
+    );
+    // The resumed session only replays its log and runs nothing, so the
+    // ⟲ line's row is final once drawn; the new process enables mouse
+    // reporting before the click goes out.
+    run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    run.wait_screen(clicked, "the reopened summary opened", |screen| {
+        shows(screen, REWIND_SUMMARY)
+    });
+    quit_terminal(run);
+    // Display only: the model was asked twice. The turn's reply has no tool
+    // call, so it ends the turn after one step (`docs/loop.md`, "One step"),
+    // and the summary is a turn of its own with one step (`docs/events.md`,
+    // "Rewind"). Opening and closing the summary asks it nothing more.
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// Through the real terminal: a rewind with no summary draws no
+/// `▸ summary`, live and after reopening the session from its log.
+#[test]
+fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Hi there.")]).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let (new, mut run, _) = rewound_session(&setup, &env, false);
+    // The rewound session stays on screen awaiting its prompt: a typed key
+    // lands in its box after the session's first frames have settled, with
+    // the ⟲ line still drawn, and Home has not taken over.
+    let typed = run.write(b"z");
+    let live = run.wait_screen(typed, "the key in the rewound session's box", |screen| {
+        shows(screen, "⟲") && shows(screen, "› z")
+    });
+    assert!(
+        !shows(&live, "▸ summary"),
+        "no summary control:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        live.contents
+    );
+    // Backspace empties the box, so the quit's first Ctrl+C is not spent
+    // clearing the draft.
+    let erased = run.write(b"\x7f");
+    run.wait_screen(erased, "the emptied box", |screen| {
+        shows(screen, "⟲") && !shows(screen, "› z")
+    });
+    quit_terminal(run);
+    let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let ready = run.ready();
+    let reopened = run.wait_screen(ready, "the reopened ⟲ line", |screen| {
+        shows(screen, "⟲") && shows(screen, "nothing restored")
+    });
+    assert!(
+        !shows(&reopened, "▸ summary"),
+        "no summary control:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        reopened.contents
+    );
+    quit_terminal(run);
 }

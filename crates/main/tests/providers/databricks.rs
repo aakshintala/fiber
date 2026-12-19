@@ -1327,10 +1327,11 @@ fn claude_opus_4_1_sends_budget_thinking() {
     assert_turn(&requests, "/ai-gateway/anthropic/v1/messages");
     let model = find_request(&requests, "/ai-gateway/anthropic/v1/messages");
     let body: Value = serde_json::from_slice(&model.body).unwrap();
-    // The default request limit leaves 1,024 tokens for the reply.
+    // The provider-declared 32,000-token output cap leaves room for the full
+    // medium budget.
     assert_eq!(
         body["thinking"],
-        json!({"type": "enabled", "budget_tokens": 7168})
+        json!({"type": "enabled", "budget_tokens": 8192})
     );
     assert!(body.get("output_config").is_none(), "{body}");
 }
@@ -1580,10 +1581,6 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         ("gemini-4-carbon", "/ai-gateway/mlflow/v1/responses"),
         ("gemini-4-hydrogen", "/ai-gateway/mlflow/v1/responses"),
         ("gemini-4-neon", "/ai-gateway/mlflow/v1/responses"),
-        (
-            "gemini-nano-banana-2-1",
-            "/ai-gateway/mlflow/v1/chat/completions",
-        ),
         ("gpt-6-2-astra", "/ai-gateway/mlflow/v1/chat/completions"),
         ("gpt-6-2-sol", "/ai-gateway/mlflow/v1/chat/completions"),
         ("kimi-k3-1-pro", "/ai-gateway/mlflow/v1/chat/completions"),
@@ -1600,8 +1597,24 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         .iter()
         .map(|(service, _)| format!("databricks/databricks-{service}"))
         .collect();
-    // The returned list has one entry per service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
+    // The returned list has one entry per chat service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
     assert_eq!(listed, expected);
+    assert!(
+        !listed
+            .iter()
+            .any(|model| model == "databricks/databricks-gemini-nano-banana-2-1"),
+        "filtered non-chat service appeared in fiber models"
+    );
+
+    let model = "databricks/databricks-gemini-nano-banana-2-1";
+    let mut command = setup.fiber(&["ask", "--model", model, "hi"]);
+    command.envs(credentials(&host));
+    let output = run_to_exit(
+        setup.deadline,
+        "fiber ask for filtered Databricks model",
+        command,
+    );
+    assert_pre_session(&output, 1, "no_model");
 
     for (service, path) in services {
         let model = format!("databricks/databricks-{service}");
@@ -1756,5 +1769,29 @@ fn responses_only_service_keeps_its_omission_reason() {
             .iter()
             .all(|request| DISCOVERY_PATHS.contains(&request.path.as_str())),
         "no model request was sent: {requests:?}"
+    );
+}
+
+#[test]
+fn first_party_databricks_package_cases_succeed() {
+    let setup = Setup::without_provider();
+    let package =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/databricks");
+    let command = setup.fiber(&[
+        "extension",
+        "test",
+        package.to_str().expect("Databricks package path is UTF-8"),
+    ]);
+    let output = run_to_exit(
+        setup.deadline,
+        "fiber extension test for the first-party Databricks package",
+        command,
+    );
+    assert!(
+        output.status.success(),
+        "fiber extension test exited {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
 }

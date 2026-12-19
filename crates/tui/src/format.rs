@@ -45,14 +45,29 @@ pub(crate) fn tokens(n: u64) -> String {
     format!("{}.{}M tokens", tenths_m / 10, tenths_m % 10)
 }
 
-/// US dollars to two decimals; an amount above zero that rounds to `$0.00`
-/// reads `<$0.01`.
+/// US dollars to two decimals; a nonzero amount below one cent uses two
+/// significant digits, with a carry at one cent shown as `$0.010`.
 pub(crate) fn money(dollars: f64) -> String {
-    let shown = format!("{dollars:.2}");
-    if dollars > 0.0 && shown == "0.00" {
-        "<$0.01".to_owned()
+    if dollars > 0.0 && dollars < 0.01 {
+        let exponent = dollars.log10().floor().max(-324.0);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the lower bound keeps precision between 4 and 325"
+        )]
+        let mut precision = (1.0 - exponent) as usize;
+        // Split the scale so subnormal inputs do not overflow before scaling.
+        let first_scale = i32::try_from(precision.min(308)).unwrap_or(308);
+        let remaining_scale = i32::try_from(precision.saturating_sub(308)).unwrap_or(0);
+        let scaled = (dollars * 10.0_f64.powi(first_scale)) * 10.0_f64.powi(remaining_scale);
+        // A rounded carry adds an extra significant digit, so show the
+        // carried value at one fewer decimal place.
+        if scaled.round() >= 100.0 {
+            precision -= 1;
+        }
+        format!("${dollars:.precision$}")
     } else {
-        format!("${shown}")
+        format!("${dollars:.2}")
     }
 }
 

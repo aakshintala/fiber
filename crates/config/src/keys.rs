@@ -36,7 +36,13 @@ pub(crate) enum Kind {
     Count,
     /// A whole number below the given ceiling: `cache.warm_cap`.
     CountBelow(u64),
+    /// A whole number above zero: `extensions.*.hook_timeout_ms`.
+    PositiveCount,
     Number,
+    /// A number of zero or more.
+    NonNegative,
+    /// A number greater than zero and at most one: a compaction window fraction.
+    Fraction,
     OneOf(&'static [&'static str]),
     StrList,
     /// A string, or a list of strings (`[]` included): `keys.*`.
@@ -68,7 +74,12 @@ impl Kind {
             Self::Bool => value.is_boolean(),
             Self::Count => value.is_u64(),
             Self::CountBelow(ceiling) => value.as_u64().is_some_and(|n| n < ceiling),
+            Self::PositiveCount => value.as_u64().is_some_and(|n| n > 0),
             Self::Number => value.is_number(),
+            Self::NonNegative => value.as_f64().is_some_and(|number| number >= 0.0),
+            Self::Fraction => value
+                .as_f64()
+                .is_some_and(|fraction| fraction > 0.0 && fraction <= 1.0),
             Self::OneOf(allowed) => value.as_str().is_some_and(|s| allowed.contains(&s)),
             Self::StrList => value
                 .as_array()
@@ -124,7 +135,12 @@ impl Kind {
             Self::Model => SettingControl::Model,
             Self::Theme => SettingControl::Theme,
             Self::Bool => SettingControl::Boolean,
-            Self::Count | Self::CountBelow(_) | Self::Number => SettingControl::Number,
+            Self::PositiveCount => SettingControl::Number,
+            Self::Count
+            | Self::CountBelow(_)
+            | Self::Number
+            | Self::NonNegative
+            | Self::Fraction => SettingControl::Number,
             Self::OneOf(allowed) => {
                 SettingControl::Fixed(allowed.iter().map(|name| (*name).to_owned()).collect())
             }
@@ -145,7 +161,10 @@ impl Kind {
             Self::Bool => "true or false".into(),
             Self::Count => "a whole number of zero or more".into(),
             Self::CountBelow(ceiling) => format!("a whole number less than {ceiling}"),
+            Self::PositiveCount => "a whole number above 0".into(),
             Self::Number => "a number".into(),
+            Self::NonNegative => "a non-negative number".into(),
+            Self::Fraction => "a number in (0, 1]".into(),
             Self::OneOf(allowed) => format!("one of \"{}\"", allowed.join("\", \"")),
             Self::StrList => "a list of strings".into(),
             Self::StrOrStrList => "a string or a list of strings".into(),
@@ -176,6 +195,9 @@ pub enum WriteScope {
     /// Only Fiber home's `config.json` may set it: any other layer's value
     /// is ignored with a notice.
     GlobalOnly,
+    /// Fiber home's `config.json` or a `-c` run override may set it; all other
+    /// layers' values are ignored with a notice.
+    GlobalOrRun,
     /// Only a repository's own file may set it: any other layer's value is
     /// ignored with a notice.
     RepoOnly,
@@ -191,7 +213,7 @@ impl WriteScope {
         match self {
             Self::Any { repo } => repo,
             Self::RepoOnly => true,
-            Self::GlobalOnly | Self::PersonFiles => false,
+            Self::GlobalOnly | Self::GlobalOrRun | Self::PersonFiles => false,
         }
     }
 }
@@ -219,7 +241,6 @@ pub struct Key {
     pub(crate) kind: Kind,
     pub(crate) scope: WriteScope,
     pub(crate) merge: Merge,
-    /// The built-in default, as JSON text.
     pub(crate) default: Option<&'static str>,
 }
 
@@ -269,16 +290,38 @@ const fn global_only(
     }
 }
 
+/// A key only Fiber home's `config.json` may set, with a per-run override.
+const fn global_or_run(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
+    Key {
+        path,
+        metadata,
+        kind,
+        scope: WriteScope::GlobalOrRun,
+        merge: Merge::Replace,
+        default,
+    }
+}
+
 /// A key only the person's own files in Fiber home may set: the global
 /// `config.json` or the project's `config.json` in Fiber home.
-const fn person_files(path: &'static str, kind: Kind, metadata: SettingsMetadata) -> Key {
+const fn person_files(
+    path: &'static str,
+    kind: Kind,
+    default: Option<&'static str>,
+    metadata: SettingsMetadata,
+) -> Key {
     Key {
         path,
         metadata,
         kind,
         scope: WriteScope::PersonFiles,
         merge: Merge::Replace,
-        default: None,
+        default,
     }
 }
 
@@ -314,8 +357,9 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
 }
 
 use Kind::{
-    Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap, Model, Number,
-    OneOf, RepositoryExtensions, RequestTags, Role, Str, StrList, StrOrStrList, Theme,
+    Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap, Fraction,
+    Model, NonNegative, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags, Role, Str,
+    StrList, StrOrStrList, Theme,
 };
 
 /// Metadata for a key `/settings` lists on `tab`.
@@ -476,6 +520,16 @@ pub const KEYS: &[Key] = &[
             "How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all.",
         ),
     ),
+    global_or_run(
+        "reviewer.enabled",
+        Bool,
+        Some("true"),
+        tabbed(
+            SettingsTab::Permissions,
+            "Reviewer enabled",
+            "Whether calls that reach the reviewer are reviewed before they run.",
+        ),
+    ),
     key(
         "reviewer.model",
         Model,
@@ -506,7 +560,7 @@ pub const KEYS: &[Key] = &[
         tabbed(
             SettingsTab::Permissions,
             "Blocks per session",
-            "Reviewer blocks in a session before a person is asked.",
+            "Reviewer blocks in a session before a person is asked; 0 is no limit.",
         ),
     ),
     key(
@@ -533,7 +587,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "compaction.window_fraction",
-        Number,
+        Fraction,
         YES,
         Some("0.7"),
         tabbed(
@@ -630,7 +684,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "models.*.compaction.window_fraction",
-        Number,
+        Fraction,
         YES,
         None,
         untabbed(
@@ -777,7 +831,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "budget.usd",
-        Number,
+        NonNegative,
         NO,
         None,
         tabbed(
@@ -978,7 +1032,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "extensions.*.hook_timeout_ms",
-        Count,
+        PositiveCount,
         NO,
         None,
         untabbed(
@@ -1207,6 +1261,7 @@ pub const KEYS: &[Key] = &[
     person_files(
         "reviewer.context",
         Str,
+        None,
         untabbed(
             "Reviewer context",
             "Notes about your environment, in prose, that the reviewer reads after its fixed instructions.",
@@ -1307,6 +1362,14 @@ fn walk(
                     WriteScope::GlobalOnly if !matches!(source, Source::Global(_)) => {
                         notices.push(ignored(path, "only Fiber home's `config.json` may set"));
                     }
+                    WriteScope::GlobalOrRun
+                        if !matches!(source, Source::Global(_) | Source::Run) =>
+                    {
+                        notices.push(ignored(
+                            path,
+                            "only Fiber home's `config.json` or `-c` may set",
+                        ));
+                    }
                     WriteScope::PersonFiles
                         if !matches!(source, Source::Global(_) | Source::Project(_)) =>
                     {
@@ -1319,6 +1382,7 @@ fn walk(
                     WriteScope::Any { .. }
                     | WriteScope::RepoOnly
                     | WriteScope::GlobalOnly
+                    | WriteScope::GlobalOrRun
                     | WriteScope::PersonFiles => {
                         if key.kind.accepts(&value) {
                             // A repository's role cannot name a credential:
@@ -1354,6 +1418,11 @@ fn walk(
                 return Err(wrong(path, "an object".into()));
             };
             kept.insert(name, Value::Object(walk(inner, path, source, notices)?));
+        } else if matches!(path.as_slice(), [root, _] if root == "hooks") {
+            notices.push(ignored(
+                path,
+                "belongs to the `hooks` extension. Put it in `config/hooks.json`",
+            ));
         } else {
             notices.push(ignored(path, "this Fiber does not know"));
         }

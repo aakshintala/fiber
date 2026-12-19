@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use contract::SessionId;
 use contract::events::{
-    Event, ExtensionStateSet, FiberStarted, OnFork, Parent, Rewind, SessionStarted, Variables,
-    VariablesSource,
+    Empty, Event, ExtensionStateSet, FiberExited, FiberStarted, OnFork, Parent, Rewind,
+    SessionStarted, Variables, VariablesSource,
 };
 use contract::shapes::{Point, Worktree};
 use contract::{ErrorCode, JobId, Seq, clock::Clock, shapes::Failure};
@@ -27,10 +27,150 @@ use serde_json::{Value, json};
 
 use super::{
     chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable,
+    recreatable, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
+
+#[test]
+fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
+    for (initially_enabled, resume_flag) in [(true, false), (false, true)] {
+        let home = fakes::TempDir::new("main-resume-reviewer-mode");
+        let sessions = home.path().join("sessions");
+        let dir = sessions.join("s_0123456789abcdef");
+        let log = reviewer_mode_session(&dir);
+        if !initially_enabled {
+            log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+                .unwrap();
+        }
+        append_reviewer_mode_preamble(&log);
+        log.append(
+            &Event::FiberExited(FiberExited {
+                exit_code: 0,
+                usage: Default::default(),
+                final_message: None,
+                error: None,
+                suspended_on: None,
+                questions: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+        if initially_enabled {
+            // An older resume could have written this from its own config;
+            // it must not replace the mode set at session creation.
+            log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+                .unwrap();
+        }
+
+        let overrides =
+            reviewer_mode_overrides(&dir, vec![format!("reviewer.enabled={resume_flag}")]).unwrap();
+        assert_eq!(
+            overrides.last().map(String::as_str),
+            Some(if initially_enabled {
+                "reviewer.enabled=true"
+            } else {
+                "reviewer.enabled=false"
+            }),
+            "resume configuration cannot replace the initial mode"
+        );
+    }
+}
+
+#[test]
+fn resume_reviewer_mode_ignores_disabled_marker_after_initial_preamble() {
+    let home = fakes::TempDir::new("main-resume-reviewer-preamble");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = reviewer_mode_session(&dir);
+    append_reviewer_mode_preamble(&log);
+    log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+        .unwrap();
+
+    let overrides = reviewer_mode_overrides(&dir, Vec::new()).unwrap();
+    assert_eq!(
+        overrides.last().map(String::as_str),
+        Some("reviewer.enabled=true")
+    );
+}
+
+#[test]
+fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
+    let home = fakes::TempDir::new("main-resume-reviewer-generation");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = reviewer_mode_session(&dir);
+    log.append(
+        &Event::FiberStarted(FiberStarted {
+            version: "test".to_owned(),
+            resumed: true,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log.append(&Event::ReviewerDisabled(Empty {}), None, None)
+        .unwrap();
+
+    let overrides = reviewer_mode_overrides(&dir, Vec::new()).unwrap();
+    assert_eq!(
+        overrides.last().map(String::as_str),
+        Some("reviewer.enabled=true")
+    );
+}
+
+fn append_reviewer_mode_preamble(log: &Log) {
+    log.append(
+        &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            reason: contract::events::PreambleReason::Start,
+            model: "scripted/test".to_owned(),
+            context_window: 1,
+            trigger_at: None,
+            budget: None,
+            thinking: None,
+            tool_choice: "auto".to_owned(),
+            cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
+            credential: None,
+            system_prompt: String::new(),
+            tools: Vec::new(),
+            replaced: Vec::new(),
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+}
+
+fn reviewer_mode_session(dir: &Path) -> Log {
+    let sessions = dir.parent().unwrap().to_path_buf();
+    let id = SessionId(dir.file_name().unwrap().to_string_lossy().into_owned());
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, Arc::clone(&clock)).unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted::new(
+            "/nowhere".to_owned(),
+            Variables {
+                path: "/usr/bin:/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )),
+        None,
+        None,
+    )
+    .unwrap();
+    log.append(
+        &Event::FiberStarted(FiberStarted {
+            version: "test".to_owned(),
+            resumed: false,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log
+}
 
 #[test]
 fn keeper_acquiring_the_lock_after_precheck_is_refused_without_attach() {
@@ -486,7 +626,7 @@ fn finish_ends_before_it_reports() {
 }
 
 #[test]
-fn recreatable_needs_a_repository_and_a_missing_path() {
+fn a_missing_recorded_worktree_with_a_repository_is_recreatable() {
     let home = fakes::TempDir::new("main-resume-recreatable");
     let missing = home.path().join("wt");
     assert!(
@@ -495,7 +635,7 @@ fn recreatable_needs_a_repository_and_a_missing_path() {
             branch: "fiber/x".to_owned(),
             repository: Some("/repo/.git".to_owned()),
         })),
-        "a recorded repository with a missing path recreates"
+        "a recorded repository makes a missing path a recreation candidate"
     );
     let present = home.path().join("present");
     std::fs::create_dir(&present).unwrap();
@@ -523,7 +663,7 @@ fn recreatable_needs_a_repository_and_a_missing_path() {
             branch: "fiber/x".to_owned(),
             repository: None,
         })),
-        "no recorded repository recreates nothing"
+        "no recorded repository cannot recreate the path"
     );
     assert!(!recreatable(None), "no recorded worktree recreates nothing");
 }
@@ -582,6 +722,66 @@ fn recorded_env_defaults_when_absent() {
     std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
 
     assert_eq!(recorded_env(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
+    let home = fakes::TempDir::new("main-resume-enter-missing");
+    let worktree = home.path().join("wt");
+    let repository = fakes::git::repo("main-resume-enter-missing-repository");
+    let repository_path = repository.path().join(".git");
+    let branch = "fiber/s_0123456789abcdef";
+    fakes::git::git(repository.path(), &["branch", branch]);
+    fakes::git::git(
+        repository.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            worktree.to_str().unwrap(),
+            branch,
+        ],
+    );
+    let branch_head = fakes::git::git(repository.path(), &["rev-parse", branch]);
+    let registered_path = std::fs::canonicalize(&worktree).unwrap();
+    let worktree = registered_path.clone();
+    std::fs::remove_dir_all(&worktree).unwrap();
+    let registrations = fakes::git::git(repository.path(), &["worktree", "list", "--porcelain"]);
+    assert!(
+        registrations.contains(registered_path.to_str().unwrap()),
+        "the deleted worktree directory remains registered with Git"
+    );
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
+    let reads = Arc::new(crate::switch::Reads::default());
+    let isolation = match enter_worktree(
+        Some(Worktree {
+            path: worktree.to_string_lossy().into_owned(),
+            branch: branch.to_owned(),
+            repository: Some(repository_path.to_string_lossy().into_owned()),
+        }),
+        home.path(),
+        &SessionId("s_0123456789abcdef".into()),
+        &clock,
+        &signals,
+        &reads,
+        false,
+    ) {
+        Ok(super::Held::Made(isolation)) => isolation,
+        Ok(_) => panic!("a missing worktree is recreated"),
+        Err(error) => panic!("the recorded repository restores the worktree: {error:?}"),
+    };
+
+    assert!(worktree.join("file.txt").is_file());
+    assert_eq!(
+        fakes::git::git(repository.path(), &["rev-parse", branch]),
+        branch_head
+    );
+    isolation.end();
+    assert!(
+        !worktree.exists(),
+        "a clean recreated worktree is removed at end"
+    );
 }
 
 #[test]

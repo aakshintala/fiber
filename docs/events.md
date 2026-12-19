@@ -363,6 +363,18 @@ the envelope's `ts`.
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 
+A fork, rewind or moved child starts with the source name when one exists. The
+child's first lines after `session_started` include the source name with a
+provisional `fork of ` prefix when there is one.
+
+#### `reviewer_disabled`
+
+Durable. Written when a session starts with `reviewer.enabled=false`. The
+payload is `{}`. A new session writes it after `session_started` and before
+its first `preamble_built`. On resume, its presence in the session's initial
+events means yolo; its absence means auto. Resume-time configuration does not
+change this recorded mode and writes no replacement marker.
+
 #### `workspace_identified`
 
 Durable. A new session writes this event after `session_started` from a
@@ -520,7 +532,7 @@ session").
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string or null | yes | the name; `null` when the person cleared theirs |
-| `by` | string | yes | `person`, from the `name` command, which pins the name, or `model`, from `name_session`; a closed set |
+| `by` | string | yes | `person`, from the `name` command, which pins the name; `model`, from `name_session`; or `fork`, for a provisional inherited child name, which does not pin; a closed set |
 
 #### `archived`
 
@@ -560,8 +572,8 @@ subscribes, at either level, is sent the latest.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `name` | string | yes | the session's name, or its first prompt when it has none |
-| `named` | boolean | no | true when `name` came from `session_named`; absent means false |
+| `name` | string | yes | the cleaned session name, or the cleaned first prompt when there is no name; a provisional `by: fork` name yields to the first prompt |
+| `named` | boolean | no | true when `name` comes from `session_named`, except when the first prompt replaces a provisional `by: fork` name; absent means false |
 | `workspace` | string | yes | the workspace path |
 | `project` | string | yes | the project's key (`docs/state.md`, "Projects") |
 | `parent` | string | no | on a delegate, the parent's `session_id` |
@@ -829,7 +841,7 @@ Durable. The envelope's `action_id` is the tool call.
 | `paths` | array of strings | no | as in "Declared effects" |
 | `always_reviewed` | boolean | no | as in "Declared effects" |
 | `confined` | boolean | no | as in "Declared effects" |
-| `step` | string | yes | which step of `docs/permissions.md`, "The order a call is judged in", raised it: `standing_ask` (3) or `review` (7); a closed set |
+| `step` | string | yes | which step of `docs/permissions.md`, "The order a call is judged in", raised it: `standing_ask` (3), `review` (7), or `approval` (a tool-mandated person approval); a closed set |
 | `standing_rule` | object | no | on `standing_ask`, the rule that asked: `scope` (`global` or `project`) and `prefix` (string) |
 | `escalation` | object | no | on `review`, why the reviewer handed the call to a person: `cause`, which is `consecutive_blocks`, `session_blocks` or `reviewer_failed`, a closed set; `reason` (string), the reviewer's reason for blocking this call, on the two block causes; `error` (`error`), on `reviewer_failed` |
 | `rule` | object | no | on `review`, the rule an allow can remember: `subject` (string), the call's primary argument as its tool reads it, and `prefix` (string), the widening the tool offers, which `subject` starts with (`docs/permissions.md`, "What a rule matches"). Absent when no rule can match the call |
@@ -844,7 +856,7 @@ Durable. The envelope's `action_id` is the tool call.
 |---|---|---|---|
 | `request_id` | string | no | the request it answers; absent when the decision raised none |
 | `decision` | string | yes | `allow` or `deny`; a closed set |
-| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
+| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `reviewer_disabled`, a call that reached reviewer fallback but was allowed without a model review because `reviewer.enabled` is false, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
 | `reason` | string | no | why, in words, such as the reviewer's reason |
 | `feedback` | string | no | what the person typed with a denial, which the model receives |
 | `grant` | object | no | on a person's `allow` that added a session grant: `tool` and `prefix` (strings), the later calls it allows (`docs/permissions.md`, "What a rule matches") |
@@ -1242,7 +1254,8 @@ Durable. The person's messages the reviewer keeps across a compaction, each with
 | `kept` | array | yes | the kept messages, oldest first, after the window cap: `{seq, item}` naming the `turn_started` or `steering_applied` line holding each message |
 | `failed` | boolean | no | `true` when the selection request failed, so every earlier person message was kept |
 
-Written after a completed compaction when the session has a reviewer (`docs/permissions.md`, "At a compaction").
+Written after a completed compaction when the session has a reviewer and
+`reviewer.enabled` is true (`docs/permissions.md`, "At a compaction").
 
 A compaction that fails or is cancelled leaves the model's context as it was. A
 cancelled compaction means the turn was cancelled, by a person or a shutdown, and
@@ -1465,7 +1478,6 @@ Durable. Written after `job_started`, for each run.
 |---|---|---|---|
 | `job_id` | string | yes | the delegate's job |
 | `delegate_session_id` | string | yes | the delegate's `session_id` |
-| `harness` | string | yes | the harness, such as `fiber` |
 | `model` | string | yes | the model reference, with any role resolved |
 | `workspace` | string | yes | the delegate's workspace |
 | `worktree` | object | no | when isolated: `path` and `branch` (strings) |
@@ -1674,7 +1686,7 @@ What the reader can tell about work that was in flight, from the log alone:
 | `shell_command_started`, no `shell_command` | the session ended before the run's end was written: the process died, or the run outlived the shutdown's last drain; Fiber never re-runs it, and nothing from it joins the next turn's input |
 | `tool_call_started`, no `tool_call_completed` | uncertain; Fiber never re-runs it, and the model is told its outcome is unknown, unless a `fiber_exited` with `suspended_on` names an `interaction_requested` with `resumes: true` that call raised: the call was waiting on the person, and resuming runs it again, with no second `tool_call_started`, so it raises the request again |
 | `tool_call_completed` | ran, with its outcome |
-| non-detached `job_started`, no `job_completed`, no keeper answers | the job's keeper died, or the session had none; on the resumed run's first step Fiber writes `job_completed` with `status: failed` and `error.code: orphaned`, except for a Fiber delegate whose current parent run (`job_started` count) matches the delegate log's `fiber_started` count and has a matching `fiber_exited`, which is settled from that exit; missing a matching start or exit leaves it orphaned |
+| non-detached `job_started`, no `job_completed`, no keeper answers | the job's keeper died, or the session had none; on the resumed run's first step Fiber writes `job_completed` with `status: failed` and `error.code: orphaned`, except for a delegate whose current parent run (`job_started` count) matches the delegate log's `fiber_started` count and has a matching `fiber_exited`, which is settled from that exit; missing a matching start or exit leaves it orphaned |
 | non-detached `job_started`, no `job_completed`, the keeper answers | the job is still running under the keeper; the resumed session takes it back (`docs/tools.md`, "The keeper") |
 | detached `job_started`, no later `job_completed` | Fiber restores a live process group with a recorded process-group ID before exposing tools. A contradicted identity, missing ID or dead group is dropped silently; a missing or unreadable leader identity stays listed and requires review to stop. Detached jobs are not orphan-completed, and their in-memory end writes no synthetic `job_completed` or completion notice (`docs/tools.md`, "Background jobs") |
 | `job_completed` written while the session was gone | the keeper wrote it; the model is sent it with the next turn |
@@ -1753,27 +1765,35 @@ earlier point. A person starts one from the terminal, a driver with the
 - **A compaction is inherited by position.** A compaction completed in the old
   session at or before the point applies to the new session. One after it does
   not.
-- **Jobs stop.** Every job still running when the session is rewound stops,
-  whether it started before the point or after it. A job is a child of the
-  process that started it (`docs/tools.md`, "Background jobs"), and the new
-  session runs in a new process, so it starts with no jobs. Stopping is the
-  normal job stop, so a job ends `cancelled`, or `failed` with
-  `indeterminate`; the note lists both as stopped, so the model can start
-  again any it still needs.
-- **It keeps the name.** The new session's first lines after `session_started` include the parent's latest `session_named`, unchanged, when there is one. A fork does not.
+- **Jobs stop.** Every non-detached job still running when the session is
+  rewound stops, whether it started before the point or after it. A job is a
+  child of the process that started it (`docs/tools.md`, "Background jobs"),
+  and the new session runs in a new process, so it starts with no jobs of its
+  own. Detached jobs keep running through a rewind (`docs/tools.md`, "Background
+  jobs"); only an explicit `jobs stop` stops them. A stopped job ends
+  `cancelled`, or `failed` with `indeterminate`; the note lists both as stopped,
+  so the model can start again any it still needs.
+- **It starts with a provisional child name.** When the effective source name
+  exists, the child writes `session_named` with `by: fork` and `fork of <root
+  name>`, after stripping any existing `fork of ` prefixes. The source name is
+  the selected-point name, the continuation's latest name, or the cleaned
+  first-prompt fallback (`docs/tools.md`, "Naming the session"). The name does
+  not pin: the child's first prompt becomes its fallback unless the child sets
+  a person or model name.
 - **It never starts a turn.** The new session waits for a prompt, whichever
   point it continues from, including one just after the person's input or
   after a step.
 - **The old session is closed first.** While the process still holds the old
-  session's lock, each job still running ends as the normal stop ends it,
-  `cancelled` or `failed` with `indeterminate`, before `rewound`, and the
-  note lists both as stopped. The summary's model call, when there is one,
-  is made on the old session, in a turn of its own whose input is the
-  `rewind` command, and its `usage_recorded` goes in the old session's
-  log. Then it writes `rewound`, naming the new session, the point and
-  the summary. `rewound` is the last line the process writes
-  to that log, and it closes the process boundary there as `fiber_exited`
-  does. Only then does the new session start.
+  session's lock, each non-detached job still running ends as a normal stop
+  does: `cancelled` or `failed` with `indeterminate`. The process writes those
+  completions before `rewound`, and the note lists only those jobs as stopped.
+  Detached jobs keep running and do not appear in that list. The summary's
+  model call, when there is one, is made on the old session, in a turn of its
+  own whose input is the `rewind` command, and its `usage_recorded` goes in the
+  old session's log. Then it writes `rewound`, naming the new session, the
+  point and the summary. `rewound` is the last line the process writes to that
+  log, and it closes the process boundary there as `fiber_exited` does. Only
+  then does the new session start.
 - **Only the holder rewinds.** The process that rewinds a session must hold
   it, or open it and take its lock when no process holds it, so it can close
   the session properly. Rewinding a session another process holds is refused,
@@ -1802,9 +1822,13 @@ there. A person moves with `/cd <path>` in the terminal, a driver with the
   history readers open that project's session directory directly. When it is
   absent, the parent is in the child's project. A missing parent fails closed;
   readers do not scan other projects.
-- **It keeps the name.** The new session's first lines after `session_started`
-  include the parent's latest `session_named`, unchanged, when there is one,
-  as for a rewind.
+- **It starts with a provisional child name.** When the effective source name
+  exists, the child writes `session_named` with `by: fork` and `fork of <root
+  name>`, after stripping any existing `fork of ` prefixes. The source name is
+  the selected-point name, the continuation's latest name, or the cleaned
+  first-prompt fallback (`docs/tools.md`, "Naming the session"). The name does
+  not pin: the child's first prompt becomes its fallback unless the child sets
+  a person or model name.
 - **It continues from the latest point, with no summary.** The new session
   shares the old session's history up to that point, as a rewind does
   (`GLOSSARY.md`, "Rewind").

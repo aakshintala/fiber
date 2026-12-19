@@ -6,7 +6,7 @@
 //! from every site, once, in order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
@@ -15,8 +15,8 @@ use std::time::Duration;
 use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::events::{
-    CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, PreambleReason,
-    SentTool, SessionState, SessionStatus, Waiting, WaitingKind,
+    CacheLifetime, ContextFill, Event, EventKind, Git, InputItem, Interaction, NamedBy,
+    PreambleReason, SentTool, SessionState, SessionStatus, Waiting, WaitingKind,
 };
 use contract::shapes::{ContentPart, Origin, Tokens, Usage};
 use contract::{ActionId, Envelope, JobId, SessionId};
@@ -24,6 +24,7 @@ use log::{Injector, Log, Watcher};
 use support::text::one_line;
 
 use crate::Loop;
+use crate::naming::clean_name;
 
 use crate::usage::Ledger;
 
@@ -130,6 +131,7 @@ pub(crate) type Count = Box<dyn Fn() -> u32 + Send>;
 /// The fold of the session's lines into one [`SessionStatus`].
 pub(crate) struct Fold {
     name: Option<String>,
+    name_by: Option<NamedBy>,
     /// The first prompt, once the first `turn_started` was seen.
     first_prompt: Option<String>,
     /// Whether a turn has started: only the first turn locks the name.
@@ -216,6 +218,7 @@ impl Fold {
         let spend = ledger.usage();
         let mut fold = Self {
             name: None,
+            name_by: None,
             first_prompt: None,
             turn_seen: false,
             project,
@@ -391,7 +394,10 @@ impl Fold {
                 self.parent = started.parent.as_ref().map(|p| p.session_id.clone());
                 self.supervised = started.supervised;
             }
-            Event::SessionNamed(named) => self.name.clone_from(&named.name),
+            Event::SessionNamed(named) => {
+                self.name.clone_from(&named.name);
+                self.name_by = Some(named.by);
+            }
             Event::PreambleBuilt(built) => {
                 self.model.clone_from(&built.model);
                 self.thinking.clone_from(&built.thinking);
@@ -424,7 +430,7 @@ impl Fold {
                     self.turns += 1;
                 }
                 if self.first_prompt.is_none() {
-                    if let Some(prompt) = prompt_of(&started.input) {
+                    if let Some(prompt) = clean_first_prompt(&started.input) {
                         self.first_prompt = Some(prompt);
                     } else if !self.turn_seen
                         && !started
@@ -630,6 +636,7 @@ impl Fold {
                 self.retrying = false;
             }
             Event::WorkspaceIdentified(_) => {}
+            Event::ReviewerDisabled(_) => {}
             Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -758,13 +765,15 @@ impl Fold {
             | SessionState::Jobs
             | SessionState::Idle => None,
         };
+        let fork_name_yielded = self.name_by == Some(NamedBy::Fork) && self.first_prompt.is_some();
+        let name = if fork_name_yielded {
+            self.first_prompt.as_ref()
+        } else {
+            self.name.as_ref().or(self.first_prompt.as_ref())
+        };
         SessionStatus {
-            named: self.name.is_some(),
-            name: self
-                .name
-                .clone()
-                .or_else(|| self.first_prompt.clone())
-                .unwrap_or_default(),
+            named: self.name.is_some() && !fork_name_yielded,
+            name: name.cloned().unwrap_or_default(),
             workspace: self.workspace.clone(),
             project: self.project.clone(),
             parent: self.parent.clone(),
@@ -818,8 +827,34 @@ fn is_output_delta(kind: EventKind) -> bool {
     )
 }
 
-/// The text of a turn's first driver message, its text parts in order;
-/// `None` when the turn started with no driver message.
+/// The first cleaned driver prompt in `dir`, using the same selection as
+/// the status fold. An initial turn with no message has no prompt to name.
+pub(crate) fn first_prompt(dir: &Path) -> Option<String> {
+    let mut turn_seen = false;
+    for line in log::read(dir).ok()? {
+        if line.kind() != EventKind::TurnStarted {
+            continue;
+        }
+        let started: contract::events::TurnStarted =
+            serde_json::from_value(serde_json::Value::Object(line.payload)).ok()?;
+        if let Some(prompt) = clean_first_prompt(&started.input) {
+            return Some(prompt);
+        }
+        if !turn_seen
+            && !started
+                .input
+                .iter()
+                .any(|item| matches!(item, InputItem::Message { .. }))
+        {
+            return Some(String::new());
+        }
+        turn_seen = true;
+    }
+    None
+}
+
+/// The first driver's message in a turn, with its text parts in order;
+/// `None` when the turn has no driver message.
 fn prompt_of(input: &[InputItem]) -> Option<String> {
     let content = input.iter().find_map(|item| match item {
         InputItem::Message {
@@ -841,6 +876,12 @@ fn prompt_of(input: &[InputItem]) -> Option<String> {
             })
             .collect()
     })
+}
+
+/// The text of a turn's first driver message, cleaned for session status
+/// and child-name fallbacks.
+fn clean_first_prompt(input: &[InputItem]) -> Option<String> {
+    prompt_of(input).map(|prompt| clean_name(&prompt))
 }
 
 /// What a preamble built with that decides whether a resume kept the
@@ -1178,6 +1219,7 @@ impl Observer {
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted
+            | EventKind::ReviewerDisabled
             | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved

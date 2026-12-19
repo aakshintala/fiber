@@ -55,6 +55,7 @@ fn registry(entries: &[(&str, Vec<ModelData>)]) -> Providers {
         providers.by_name.insert(
             (*name).to_owned(),
             ProviderData {
+                recommended: Vec::new(),
                 name: (*name).to_owned(),
                 credential_from: CredentialFrom::Stored {
                     credential: None,

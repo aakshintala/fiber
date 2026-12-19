@@ -152,6 +152,35 @@ impl Scratch {
         )))
     }
 
+    /// A scratch directory for one fetch, update or release, made in
+    /// `config::fetch_scratch_dir(home)`: inside Fiber home, never in the
+    /// system temp directory, which a confined shell call may write.
+    /// The fetch directory and any missing parent are made `0700` and
+    /// checked to be the caller's own; a link at `cache/`, or a fetch
+    /// directory that resolves outside `home`, is refused. A failure
+    /// making the fetch directory names it; a failure making the scratch
+    /// inside it names the scratch. `prefix` is a fixed literal with no `/`.
+    pub(crate) fn in_fetch_dir(home: &Path, prefix: &str) -> Result<Scratch, Error> {
+        debug_assert!(!prefix.contains('/'), "scratch prefix {prefix:?}");
+        let dir = config::fetch_scratch_dir(home);
+        let refuse = |why: &str| io(&dir)(io::Error::new(ErrorKind::InvalidInput, why.to_owned()));
+        let linked = dir
+            .parent()
+            .and_then(|cache| fs::symlink_metadata(cache).ok())
+            .is_some_and(|meta| meta.file_type().is_symlink());
+        if linked {
+            return Err(refuse("the cache directory is a link"));
+        }
+        support::private_fs::create_private_dir(&dir).map_err(io(&dir))?;
+        let inside = fs::canonicalize(&dir)
+            .and_then(|fetch| Ok(fetch.starts_with(fs::canonicalize(home)?)))
+            .map_err(io(&dir))?;
+        if !inside {
+            return Err(refuse("the fetch directory lies outside Fiber home"));
+        }
+        Scratch::create(&dir, prefix, 0o700)
+    }
+
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }

@@ -11,7 +11,7 @@ use std::path::Path;
 use contract::{Seq, SessionId};
 use serde_json::json;
 
-use super::{Context, point_dir};
+use super::{Context, fork_mode_overrides, point_dir};
 
 fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> String {
     let mut payload = json!({
@@ -21,13 +21,7 @@ fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> Stri
     if let Some((session, seq, project)) = parent {
         payload["forked_from"] = json!({"session_id": session, "seq": seq, "project": project});
     }
-    format!(
-        "{}\n",
-        json!({
-            "kind": "session_started", "session_id": id, "seq": 0,
-            "ts": 0, "schema_version": 1, "payload": payload
-        })
-    )
+    event_line(id, 0, "session_started", payload)
 }
 
 #[test]
@@ -52,6 +46,109 @@ fn located_migrated_session_matches_recorded_project_and_refuses_another() {
     );
     fs::write(dir.events(), started(&id.0, "/wrong/repository", None)).unwrap();
     assert!(super::located_session(&context, &id).is_none());
+}
+
+fn event_line(id: &str, seq: u64, kind: &str, payload: serde_json::Value) -> String {
+    format!(
+        "{}\n",
+        json!({
+            "kind": kind,
+            "session_id": id,
+            "seq": seq,
+            "ts": seq,
+            "schema_version": 1,
+            "payload": payload
+        })
+    )
+}
+
+#[test]
+fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_mode() {
+    let home = fakes::TempDir::new("main-rewind-reviewer-mode");
+    let sessions = home.path().join("sessions");
+    let original_id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let original = log::SessionDir::new(&sessions, &original_id);
+    fs::create_dir_all(original.path()).unwrap();
+    fs::write(
+        original.events(),
+        format!(
+            "{}{}{}{}{}{}",
+            started(&original_id.0, "/source", None),
+            event_line(
+                &original_id.0,
+                1,
+                "fiber_started",
+                json!({"resumed": false}),
+            ),
+            event_line(&original_id.0, 2, "reviewer_disabled", json!({})),
+            event_line(&original_id.0, 3, "preamble_built", json!({})),
+            event_line(&original_id.0, 4, "turn_started", json!({})),
+            event_line(&original_id.0, 5, "turn_started", json!({})),
+        ),
+    )
+    .unwrap();
+
+    // The continuation writes its disabled marker before the inherited
+    // preamble, as the event contract requires.
+    let rewind_mode = crate::resume::reviewer_mode_overrides(original.path(), Vec::new()).unwrap();
+    assert_eq!(
+        rewind_mode.last().map(String::as_str),
+        Some("reviewer.enabled=false")
+    );
+    let rewind_id = SessionId("s_bbbbbbbbbbbbbbbb".into());
+    let rewind_child = log::SessionDir::new(&sessions, &rewind_id);
+    fs::create_dir_all(rewind_child.path()).unwrap();
+    fs::write(
+        rewind_child.events(),
+        format!(
+            "{}{}{}{}",
+            started(&rewind_id.0, "/source", None),
+            event_line(&rewind_id.0, 1, "fiber_started", json!({"resumed": false}),),
+            event_line(&rewind_id.0, 2, "reviewer_disabled", json!({})),
+            event_line(&rewind_id.0, 3, "preamble_built", json!({})),
+        ),
+    )
+    .unwrap();
+
+    let first_fork_mode = fork_mode_overrides(&rewind_child, None, Vec::new()).unwrap();
+    assert_eq!(
+        first_fork_mode.last().map(String::as_str),
+        Some("reviewer.enabled=false"),
+        "a fork of the rewind child inherits its disabled reviewer mode"
+    );
+    let fork_id = SessionId("s_cccccccccccccccc".into());
+    let fork_child = log::SessionDir::new(&sessions, &fork_id);
+    fs::create_dir_all(fork_child.path()).unwrap();
+    fs::write(
+        fork_child.events(),
+        format!(
+            "{}{}{}{}",
+            started(&fork_id.0, "/source", None),
+            event_line(&fork_id.0, 1, "fiber_started", json!({"resumed": false}),),
+            event_line(&fork_id.0, 2, "reviewer_disabled", json!({})),
+            event_line(&fork_id.0, 3, "preamble_built", json!({})),
+        ),
+    )
+    .unwrap();
+
+    let second_fork_mode = fork_mode_overrides(&fork_child, None, Vec::new()).unwrap();
+    assert_eq!(
+        second_fork_mode.last().map(String::as_str),
+        Some("reviewer.enabled=false"),
+        "a fork of that fork also inherits its disabled reviewer mode"
+    );
+
+    let parent = contract::events::Parent {
+        session_id: SessionId("s_dddddddddddddddd".into()),
+        delegate_id: contract::JobId("j_delegate".into()),
+    };
+    let delegated = fork_mode_overrides(
+        &rewind_child,
+        Some(&parent),
+        vec!["reviewer.enabled=true".to_owned()],
+    )
+    .unwrap();
+    assert_eq!(delegated, ["reviewer.enabled=true"]);
 }
 
 #[test]

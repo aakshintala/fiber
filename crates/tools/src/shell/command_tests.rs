@@ -2922,6 +2922,62 @@ fn a_failed_baseline_fails_the_confined_call_closed() {
     assert!(!marker.exists(), "no command runs unprotected");
 }
 
+/// The marks that say a call began on the project under `home` and has not
+/// ended.
+#[cfg(target_os = "linux")]
+fn open_marks(home: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(home.join("projects"))
+        .expect("projects lists")
+        .map(|project| {
+            project
+                .expect("project entry reads")
+                .path()
+                .join("protected-paths/call-open")
+        })
+        .filter(|mark| mark.exists())
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_confined_start_leaves_no_open_mark() {
+    let dir = fakes::TempDir::new("fiber-protected-declined");
+    let home = fakes::TempDir::under(&real_home(), "fiber-tools-shell-sandbox-protected");
+    let work = dir.path().to_path_buf();
+    let fiber_home = home.path().join("fiber-home");
+    let (sandbox, handle) = protected_pair(&fiber_home, &work, true);
+    let probed = fiber_home.clone();
+    let hook = Hook::new(false, false, move || !open_marks(&probed).is_empty());
+
+    let ran = execute(
+        std::path::Path::new("/bin/sh"),
+        "true",
+        &work,
+        Some(Duration::from_secs(60)),
+        FakeClock::new().as_ref(),
+        &CancelToken::new(),
+        &hook,
+        MovePolicy::Stay,
+        None,
+        None,
+        None,
+        &sandbox,
+        &work,
+        Some(&handle),
+    );
+
+    assert!(matches!(ran, Ok(super::Ran::Declined)));
+    assert_eq!(
+        hook.probes(),
+        [true],
+        "the call was open when asked to start"
+    );
+    assert!(
+        open_marks(&fiber_home).is_empty(),
+        "the decline released it"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_adopted_call_ends_its_guard_exactly_once() {

@@ -32,12 +32,64 @@ pub(crate) enum Named {
     Pinned(Failure),
 }
 
+/// The stored-name limit, in Unicode scalar values.
+const NAME_LIMIT: usize = 80;
+
+/// Removes formatting and controls and caps a stored name without splitting
+/// a word when a boundary is available.
+pub(crate) fn clean_name(text: &str) -> String {
+    let mut chars = text.chars().filter_map(|ch| match ch {
+        '\n' | '\t' => Some(' '),
+        ch if ch.is_control() || is_name_formatting(ch) => None,
+        ch => Some(ch),
+    });
+    let first: String = chars.by_ref().take(NAME_LIMIT).collect();
+    if chars.next().is_none() {
+        return first;
+    }
+
+    // The 80th character tells whether the 79-character prefix ends on a
+    // boundary; otherwise retreat to the last boundary before the cap.
+    let mut clipped: String = first.chars().take(NAME_LIMIT - 1).collect();
+    let boundary_after_prefix = first
+        .chars()
+        .nth(NAME_LIMIT - 1)
+        .is_some_and(char::is_whitespace);
+    if !boundary_after_prefix
+        && let Some((byte, _)) = clipped
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| ch.is_whitespace())
+    {
+        clipped.truncate(byte);
+    }
+    let end = clipped.trim_end().len();
+    clipped.truncate(end);
+    clipped.push('…');
+    clipped
+}
+
+/// Whether a character is a zero-width or bidirectional formatting mark.
+fn is_name_formatting(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+    )
+}
+
 /// The `session_named` the person's `name` command writes: only the
-/// exact empty string clears, to `name: null`; every other text,
-/// whitespace included, is kept exactly as sent.
+/// exact empty string clears, to `name: null`; every other text is kept
+/// after cleaning and capping.
 pub(crate) fn by_person(text: String) -> SessionNamed {
     SessionNamed {
-        name: (!text.is_empty()).then_some(text),
+        name: (!text.is_empty()).then(|| clean_name(&text)),
         by: NamedBy::Person,
     }
 }
@@ -87,7 +139,7 @@ impl Naming {
             })
         } else {
             Named::Write(SessionNamed {
-                name: Some(name),
+                name: Some(clean_name(&name)),
                 by: NamedBy::Model,
             })
         }

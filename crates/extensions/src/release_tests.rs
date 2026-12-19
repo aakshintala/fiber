@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    Observe, Release, expected_digest, fetch_nightly_tag_observed, fetch_verified_observed,
-    install_release_with, latest_stable_tag_observed, swap_docs, url,
+    Observe, Release, expected_digest, fetch_nightly_tag_observed, fetch_tag_commit_observed,
+    fetch_verified_observed, install_release_with, latest_stable_tag_observed, remove_empty_dirs,
+    swap_docs, url,
 };
 use crate::Error;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
@@ -351,12 +352,14 @@ fn a_commit_that_cannot_be_put_back_is_finished_by_the_next_lock() {
     assert_eq!(commit_of(&home, "memory"), "aaa");
 }
 
-/// This process's scratch directories left in the system temporary
-/// directory.
-fn scratch_left() -> Vec<String> {
+/// This process's release scratch directories left in `home`'s fetch
+/// directory; an absent fetch directory holds none.
+fn scratch_left(home: &Path) -> Vec<String> {
     let prefix = format!("fiber-release-{}-", std::process::id());
-    fs::read_dir(std::env::temp_dir())
-        .unwrap()
+    let Ok(entries) = fs::read_dir(config::fetch_scratch_dir(home)) else {
+        return Vec::new();
+    };
+    entries
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|name| name.starts_with(&prefix))
         .collect()
@@ -367,7 +370,14 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
     let held = fakes::TempDir::new("fiber-release-scratch");
     let home = held.path().join("home");
     let clock = fakes::clock::FakeClock::new();
-    let rename = |from: &Path, to: &Path| fs::rename(from, to);
+    // The scratch exists in the fetch directory while the install renames.
+    let seen_in_flight = Cell::new(false);
+    let rename = |from: &Path, to: &Path| {
+        if !scratch_left(&home).is_empty() {
+            seen_in_flight.set(true);
+        }
+        fs::rename(from, to)
+    };
     install_release_with(
         &home,
         &release(&serve("one"), "aaa"),
@@ -376,7 +386,12 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
         &silent(clock.as_ref()),
     )
     .unwrap();
-    assert_eq!(scratch_left(), Vec::<String>::new());
+    assert!(
+        seen_in_flight.get(),
+        "the scratch was made in the fetch directory"
+    );
+    // `docs/state.md`, "Fiber home": the scratch is "removed when it ends".
+    assert_eq!(scratch_left(&home), Vec::<String>::new());
 
     let bad = gzip(&archive(&[(header("acme/x", b'0', 0, 0o644, ""), b"")]));
     let docs = gzip(&archive(&[(header("v", b'0', 0, 0o644, ""), b"")]));
@@ -406,7 +421,57 @@ fn the_scratch_directory_is_removed_after_success_and_after_a_refusal() {
     )
     .unwrap_err();
     assert!(matches!(err, Error::BadArchive { .. }), "{err:?}");
-    assert_eq!(scratch_left(), Vec::<String>::new());
+    assert_eq!(scratch_left(&home), Vec::<String>::new());
+}
+
+/// A home whose `cache/extension-fetch` is a regular file, so no scratch
+/// directory can be made in Fiber home.
+fn home_refusing_a_fetch_scratch(held: &fakes::TempDir) -> std::path::PathBuf {
+    let home = held.path().join("home");
+    let fetch = config::fetch_scratch_dir(&home);
+    fs::create_dir_all(fetch.parent().unwrap()).unwrap();
+    fs::write(&fetch, "in the way").unwrap();
+    home
+}
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_install_release() {
+    let held = fakes::TempDir::new("fiber-release-scratch-refused");
+    let home = home_refusing_a_fetch_scratch(&held);
+    let clock = fakes::clock::FakeClock::new();
+    let rename = |from: &Path, to: &Path| fs::rename(from, to);
+    let err = install_release_with(
+        &home,
+        &release(&serve("one"), "aaa"),
+        &*clock,
+        &rename,
+        &silent(clock.as_ref()),
+    )
+    .unwrap_err();
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &config::fetch_scratch_dir(&home));
+    assert!(!home.join("extensions").exists());
+    assert!(!home.join("docs").exists());
+}
+
+#[test]
+fn fetch_scratch_refused_in_home_fails_install_docs_if_missing() {
+    let held = fakes::TempDir::new("fiber-docs-scratch-refused");
+    let home = home_refusing_a_fetch_scratch(&held);
+    let clock = fakes::clock::FakeClock::new();
+    let err = super::install_docs_if_missing_observed(
+        &home,
+        &release(&serve("one"), "aaa"),
+        &silent(clock.as_ref()),
+    )
+    .unwrap_err();
+    let Error::Io { path, .. } = &err else {
+        panic!("expected Error::Io, got {err:?}");
+    };
+    assert_eq!(path, &config::fetch_scratch_dir(&home));
+    assert!(!home.join("docs").exists());
 }
 
 /// A release `fiber-update-fixture` serving a binary archive holding
@@ -465,6 +530,79 @@ fn fixture_release(server: &fakes::ProviderServer, commit: &str) -> Release {
         version: "0.2.0".into(),
         commit: commit.into(),
     }
+}
+
+fn serve_commit_response(status: u16, body: &[u8]) -> fakes::ProviderServer {
+    fakes::ProviderServer::start_routed(
+        [(
+            "/commits/v0.2.0",
+            fakes::Response::status(status, body.to_vec()),
+        )],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn fetch_tag_commit_accepts_full_lowercase_sha_lengths() {
+    for commit in ["0123456789abcdef0123456789abcdef01234567", DIGEST] {
+        let body = format!(r#"{{"sha":"{commit}"}}"#);
+        let server = serve_commit_response(200, body.as_bytes());
+        let clock = fakes::clock::FakeClock::new();
+        let (lines, observe) = observed(&clock);
+        assert_eq!(
+            fetch_tag_commit_observed(&server.url(), "v0.2.0", &observe).unwrap(),
+            commit
+        );
+        let lines = lines.recorded();
+        assert_eq!(lines.len(), 1, "one commit GET: {lines:?}");
+        let line = &lines[0];
+        assert_release_shape(line);
+        assert_eq!(line.path.as_deref(), Some("/commits/v0.2.0"), "{line:?}");
+        assert_eq!(line.status, Some(200), "{line:?}");
+        assert_eq!(line.response_bytes, body.len() as u64, "{line:?}");
+    }
+}
+
+#[test]
+fn fetch_tag_commit_rejects_bad_json_missing_sha_and_invalid_hashes() {
+    let mut bodies = vec![
+        b"not JSON".to_vec(),
+        br#"{"commit":"0123456789abcdef0123456789abcdef01234567"}"#.to_vec(),
+    ];
+    for length in [39, 41, 63, 65] {
+        bodies.push(format!(r#"{{"sha":"{}"}}"#, "a".repeat(length)).into_bytes());
+    }
+    bodies.push(format!(r#"{{"sha":"{}"}}"#, "A".repeat(40)).into_bytes());
+    for body in bodies {
+        let server = serve_commit_response(200, &body);
+        let clock = fakes::clock::FakeClock::new();
+        let error =
+            fetch_tag_commit_observed(&server.url(), "v0.2.0", &silent(&clock)).unwrap_err();
+        let Error::Download { name, why } = error else {
+            panic!("an invalid commit response is a download error: {error}");
+        };
+        assert_eq!(name, "release commit");
+        assert!(
+            why.contains(&format!("{}/commits/v0.2.0", server.url())),
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn fetch_tag_commit_names_api_rate_limit_failures() {
+    let server = serve_commit_response(403, b"API rate limit exceeded");
+    let clock = fakes::clock::FakeClock::new();
+    let error = fetch_tag_commit_observed(&server.url(), "v0.2.0", &silent(&clock)).unwrap_err();
+    let Error::Download { name, why } = error else {
+        panic!("a rate-limited commit lookup is a download error: {error}");
+    };
+    assert_eq!(name, "release commit");
+    assert!(
+        why.contains(&format!("{}/commits/v0.2.0", server.url())),
+        "{why}"
+    );
 }
 
 #[test]
@@ -784,6 +922,30 @@ fn latest_stable_tag_returns_none_for_releases_without_a_tag() {
     assert_eq!(tag, None);
 }
 
+#[test]
+fn latest_stable_tag_returns_none_for_repository_releases_path() {
+    let path = "/aakshintala/fiber";
+    let mut redirect = fakes::Response::status(302, "");
+    redirect
+        .headers
+        .push(("location".into(), format!("{path}/releases")));
+    let server = fakes::ProviderServer::start_routed(
+        [
+            ("/aakshintala/fiber/releases/latest", redirect),
+            (
+                "/aakshintala/fiber/releases",
+                fakes::Response::status(200, ""),
+            ),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let web_base = format!("{}{path}", server.url());
+    let tag = latest_stable_tag_observed(&web_base, &silent(&clock)).unwrap();
+    assert_eq!(tag, None);
+}
+
 /// An observed stable-tag lookup writes a line for both the redirect
 /// request and the final request.
 #[test]
@@ -815,6 +977,27 @@ fn an_observed_stable_tag_writes_its_probes_line() {
     assert_eq!(lines[0].status, Some(302));
     assert_eq!(lines[1].path.as_deref(), Some("/releases/tag/v0.2.0"));
     assert_eq!(lines[1].status, Some(200));
+}
+
+#[test]
+fn latest_stable_tag_preserves_a_tag_named_releases() {
+    let path = "/aakshintala/fiber";
+    let target = format!("{path}/releases/tag/releases");
+    let mut redirect = fakes::Response::status(302, "");
+    redirect.headers.push(("location".into(), target.clone()));
+    let latest = format!("{path}/releases/latest");
+    let server = fakes::ProviderServer::start_routed(
+        [
+            (latest.as_str(), redirect),
+            (target.as_str(), fakes::Response::status(200, "")),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let web_base = format!("{}{path}", server.url());
+    let tag = latest_stable_tag_observed(&web_base, &silent(&clock)).unwrap();
+    assert_eq!(tag.as_deref(), Some("releases"));
 }
 
 #[test]
@@ -897,4 +1080,30 @@ fn an_observed_nightly_tag_failure_writes_only_the_lists_line() {
         line.response_bytes, 0,
         "the error body is never read: {line:?}"
     );
+}
+
+/// `remove_empty_dirs` skips a directory already gone and carries on to the
+/// next, and stops at one it cannot remove (here, one that is not empty),
+/// leaving the rest.
+#[test]
+fn removing_empty_directories_skips_a_gone_one_and_stops_at_a_full_one() {
+    let held = fakes::TempDir::new("fiber-remove-empty-dirs");
+    let root = held.path();
+    let (gone, empty, full, after) = (
+        root.join("gone"),
+        root.join("empty"),
+        root.join("full"),
+        root.join("after"),
+    );
+    for dir in [&empty, &full, &after] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::write(full.join("kept"), "x").unwrap();
+
+    remove_empty_dirs(&[gone, empty.clone()]);
+    assert!(!empty.exists(), "the walk went past the missing directory");
+
+    remove_empty_dirs(&[full.clone(), after.clone()]);
+    assert!(full.exists(), "a directory holding a file stays");
+    assert!(after.exists(), "the walk ended at the directory it kept");
 }

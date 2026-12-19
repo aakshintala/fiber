@@ -66,6 +66,23 @@ impl App {
         lines
     }
 
+    /// Opens a rewound session with the level the hub transferred from the
+    /// old attachment. Capture accepted state before the ordinary open
+    /// resets home, then install it for the child before any answer folds.
+    pub(in crate::app) fn open_rewound_session(&mut self, session: SessionId) -> Vec<String> {
+        let inherited = self
+            .session()
+            .and_then(|old| self.accepted_subscribed_level(old));
+        let lines = self.open_session(session.clone(), inherited, None, false);
+        if let Some(level) = inherited {
+            self.home.subs.accept(session.clone(), level);
+        }
+        if inherited == Some(SubscribeLevel::Full) {
+            self.home.subs.note_rewound_full(session);
+        }
+        lines
+    }
+
     /// The launch's session open, going out with home's first `feed` and
     /// `recent` once the link is up: one `summary` subscribe for the
     /// session, its `commands` following the subscribe's acceptance,

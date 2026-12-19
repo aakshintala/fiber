@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 
 use contract::clock::Clock as _;
-use contract::commands::{Reply, ReplyAnswer};
+use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::emit::Emit;
 use contract::events::{
     CallStatus, Clients, Decision, DelegateFinished, DelegateStarted, Event, EventKind,
@@ -272,6 +272,19 @@ fn calls_with(name: &str, arguments: Value) -> Scripted {
     }
 }
 
+/// A yolo delegate call for a tool that records whether launch ran.
+fn yolo_delegate_call() -> Scripted {
+    calls_with(
+        "delegate_spawn",
+        json!({
+            "description": "scan",
+            "prompt": "say hello",
+            "model": "fake/m",
+            "reviewer": "yolo"
+        }),
+    )
+}
+
 /// The scripted provider, sending each call's deliveries to the inbox as
 /// that call is made: they arrive while its reply streams.
 struct During {
@@ -381,6 +394,63 @@ impl Tool for Settles {
                 text: "claimed\n".into(),
             }],
             settle: Some(Settle(Arc::new(move || taken.clone()))),
+            ..Output::default()
+        }
+    }
+}
+
+/// A delegate tool whose call requires direct person approval.
+struct PersonApproval {
+    runs: AtomicUsize,
+}
+
+impl Tool for PersonApproval {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: "delegate_spawn".into(),
+            description: "Requires a person's approval before launching.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "model": {"type": "string"},
+                    "reviewer": {"type": "string", "enum": ["auto", "yolo"]}
+                },
+                "required": ["description", "prompt"],
+                "additionalProperties": false
+            }),
+            deferred: false,
+            hosted: None,
+        }
+    }
+
+    fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+        Ok(Effects {
+            declared: DeclaredEffects {
+                effects: vec![Effect::Executes],
+                reversible: false,
+                paths: None,
+                confined: false,
+            },
+            subject: Some(String::new()),
+            prefix: None,
+            always_reviewed: true,
+            review_when_confined: false,
+            hosts: None,
+        })
+    }
+
+    fn requires_person_approval(&self, _: &Map<String, Value>) -> bool {
+        true
+    }
+
+    fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Output {
+            content: vec![ContentPart::Text {
+                text: "started".into(),
+            }],
             ..Output::default()
         }
     }
@@ -757,7 +827,6 @@ fn extension_start(id: &str) -> Delivery {
             job_id: JobId(id.into()),
             delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                 .expect("canonical session ID"),
-            harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
             worktree: None,
@@ -2021,6 +2090,217 @@ fn allow(request_id: RequestId) -> Delivery {
         },
         ignore(),
     )
+}
+
+#[test]
+fn an_answerable_session_without_a_client_waits_then_runs_the_yolo_delegate_after_approval() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    world.looped = Some(world.looped.take().unwrap().reviewer_enabled(true));
+    let watcher = world.watched.take().unwrap();
+    let inbox = world.inbox.clone();
+    let (request_tx, request_rx) = mpsc::channel();
+    let (approve_tx, approve_rx) = mpsc::channel();
+    let responder = thread::spawn(move || {
+        let (_, lines) = read_until(watcher, "a person-approval request", |line| {
+            line.kind() == EventKind::PermissionRequested
+        });
+        let request = lines.last().unwrap();
+        request_tx
+            .send((
+                request.payload["step"].as_str().unwrap().to_owned(),
+                RequestId(request.payload["request_id"].as_str().unwrap().to_owned()),
+                lines.iter().map(Envelope::kind).collect::<Vec<_>>(),
+            ))
+            .unwrap();
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&approve_rx)
+            .expect("the test releases the person approval");
+        inbox
+            .send(allow(RequestId(
+                request.payload["request_id"].as_str().unwrap().to_owned(),
+            )))
+            .unwrap();
+    });
+
+    world.send(prompt("go"));
+    let turn = world.spawn();
+    let (step, request_id, before_reply) = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&request_rx)
+        .expect("the person approval is requested");
+    assert_eq!(step, "approval");
+    assert!(!before_reply.contains(&EventKind::ToolCallStarted));
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+
+    for scope in [RememberScope::Project, RememberScope::Session] {
+        let (rejected_tx, rejected_rx) = mpsc::channel();
+        world.send(Delivery::Reply(
+            Reply {
+                request_id: request_id.clone(),
+                answer: ReplyAnswer::Approval {
+                    decision: Decision::Allow,
+                    feedback: None,
+                    remember: Some(Remember {
+                        scope,
+                        prefix: "delegate_spawn".into(),
+                    }),
+                },
+            },
+            reported(rejected_tx),
+        ));
+        assert!(
+            !Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv(&rejected_rx)
+                .expect("a remembered approval is rejected")
+        );
+        let pending = world.turn_lines();
+        assert!(!kinds(&pending).contains(&EventKind::PermissionResolved));
+        assert!(!kinds(&pending).contains(&EventKind::ToolCallStarted));
+        assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+    }
+
+    approve_tx.send(()).unwrap();
+    assert_eq!(
+        world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        Some(TurnOutcome::Completed)
+    );
+    responder.join().unwrap();
+
+    let lines = world.turn_lines();
+    let expected = two_steps_with(
+        &[
+            EventKind::PermissionRequested,
+            EventKind::PermissionResolved,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+        ],
+        &[],
+    );
+    assert_kinds_multiset(&kinds(&lines), &expected, &[], None, COUNT_DOC);
+    let requested = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionRequested)
+        .expect("the person-approval request is logged");
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .expect("the person's decision is logged");
+    assert_eq!(requested.payload["request_id"], request_id.0);
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn direct_person_approval_refusal_fails_the_call_without_running_it() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    let inbox = world.inbox.clone();
+    let refused = on_request(&world.log, move |request_id| {
+        inbox
+            .send(Delivery::Reply(
+                Reply {
+                    request_id,
+                    answer: ReplyAnswer::Approval {
+                        decision: Decision::Deny,
+                        feedback: None,
+                        remember: None,
+                    },
+                },
+                ignore(),
+            ))
+            .unwrap();
+    });
+
+    world.send(prompt("go"));
+    assert_eq!(world.turn(), Some(TurnOutcome::Completed));
+    refused.join().unwrap();
+
+    let lines = world.turn_lines();
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
+    let completed = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::ToolCallCompleted)
+        .unwrap();
+    assert_eq!(completed.payload["status"], "denied");
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn fiber_ask_denies_a_yolo_delegate_without_asking_for_approval() {
+    let tool = Arc::new(PersonApproval {
+        runs: AtomicUsize::new(0),
+    });
+    let mut world = World::new(
+        vec![yolo_delegate_call(), Scripted::text("Done.")],
+        Vec::new(),
+        |_| vec![tool.clone()],
+    );
+    world.looped = Some(world.looped.take().unwrap().answerable(false));
+    let watcher = world.log.watch();
+    let inbox = world.inbox.clone();
+    let (requested_tx, requested_rx) = mpsc::channel();
+    let observer = thread::spawn(move || {
+        let (_, lines) = read_until(watcher, "approval or completed turn", |line| {
+            matches!(
+                line.kind(),
+                EventKind::PermissionRequested | EventKind::TurnCompleted
+            )
+        });
+        let requested = lines.last().unwrap().kind() == EventKind::PermissionRequested;
+        if requested {
+            inbox.send(Delivery::Close(ignore())).unwrap();
+        }
+        requested_tx.send(requested).unwrap();
+    });
+
+    world.send(prompt("go"));
+    let turn = world.spawn();
+    assert_eq!(
+        world.join(&turn, &Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        Some(TurnOutcome::Completed)
+    );
+    let requested = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&requested_rx)
+        .expect("the observer sees either the denial or an unexpected ask");
+    observer.join().unwrap();
+    assert!(
+        !requested,
+        "fiber ask must not request an unanswerable approval"
+    );
+
+    let lines = world.turn_lines();
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PermissionResolved)
+        .unwrap();
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "standing_rule");
+    assert_eq!(
+        resolved.payload["reason"],
+        "No person can answer an approval in this session."
+    );
+    assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
+    assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
+    assert!(!kinds(&lines).contains(&EventKind::JobStarted));
+    assert_eq!(tool.runs.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -4352,7 +4632,6 @@ fn resumed_ahead(id: &str, action: &ActionId) -> Vec<Taken> {
                 job_id: JobId(id.into()),
                 delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fiber:fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -4696,7 +4975,6 @@ fn loop_write_folds_started_jobs_and_fiber_delegates_into_the_cache() {
                 job_id: JobId("j_2".into()),
                 delegate_session_id: SessionId::parse("s_db289384e3bfb6f4")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -5986,7 +6264,6 @@ fn write_delegate_started(world: &mut World, job: &str) {
                 job_id: JobId(job.into()),
                 delegate_session_id: SessionId::parse("s_154dc0434c592a19")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
