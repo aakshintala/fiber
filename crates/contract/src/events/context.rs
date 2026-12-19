@@ -205,14 +205,16 @@ const BULK_LEADS: &[(ErrorCode, &str)] = &[
     (ErrorCode::ModelUnconfigured, "models are unconfigured"),
 ];
 
-/// The default [`group_notices`] lead sentence for a group's first notice
-/// and count: the count and the first item, naming what was counted for
-/// the codes one pass raises in bulk, and the code itself otherwise. Only
-/// groups of more than one item reach it; singletons pass through
-/// unchanged.
+/// The default lead for a group: bulk codes name what was counted and the
+/// first item's message, except `skill_invalid`, whose list already names
+/// each item. Other codes name their code and the first message. Only groups
+/// of more than one item reach it; singletons pass through unchanged.
 #[must_use]
 pub fn grouped_lead(first: &Notice, count: usize) -> String {
     if let Some((_, plural)) = BULK_LEADS.iter().find(|(code, _)| *code == first.code) {
+        if first.code == ErrorCode::SkillInvalid {
+            return format!("{count} {plural}:");
+        }
         return format!("{count} {plural}: {}", first.message);
     }
     let code = serde_json::to_value(&first.code)

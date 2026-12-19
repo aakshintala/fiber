@@ -3364,7 +3364,7 @@ fn invalid_skill_group_lists_each_item_once() {
         grouped,
         vec![Notice {
             code: ErrorCode::SkillInvalid,
-            message: "3 skills are invalid\n- first invalid\n- second invalid\n- third invalid"
+            message: "3 skills are invalid:\n- first invalid\n- second invalid\n- third invalid"
                 .to_owned(),
             extension: None,
         }]
@@ -3443,15 +3443,15 @@ fn absent_extensions_stay_absent() {
     );
 }
 
-/// The default lead names what was counted for the codes one pass
-/// raises in bulk, and the code itself otherwise: each bulk code, one
-/// unlisted known code, and an unknown one.
+/// The default lead includes the first message for bulk codes other than
+/// `skill_invalid`, whose list carries every item. Other codes name their
+/// code and first message. Test each remaining bulk code, a known code, and
+/// an unknown one.
 #[test]
 fn the_default_lead_names_the_count_and_first_item() {
     for (code, plural) in [
         (ErrorCode::SkillShadowed, "skills are shadowed"),
         (ErrorCode::ExtensionShadowed, "extensions are shadowed"),
-        (ErrorCode::SkillInvalid, "skills are invalid"),
         (ErrorCode::IoFailed, "I/O failures"),
         (ErrorCode::CommandConflict, "command conflicts"),
         (ErrorCode::HookFailed, "hooks failed"),
@@ -3462,6 +3462,10 @@ fn the_default_lead_names_the_count_and_first_item() {
             format!("2 {plural}: first")
         );
     }
+    assert_eq!(
+        grouped_lead(&grouped_notice(ErrorCode::SkillInvalid, "first", None), 2),
+        "2 skills are invalid:"
+    );
     assert_eq!(
         grouped_lead(&grouped_notice(ErrorCode::CacheRebuild, "first", None), 3),
         "3 `cache_rebuild` notices: first"
