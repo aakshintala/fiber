@@ -160,7 +160,7 @@ pub fn latest_stable_tag_observed(
         true,
     );
     let path = observed.url.path();
-    if path.trim_end_matches('/') == "/releases" {
+    if path.trim_end_matches('/').ends_with("/releases") {
         return Ok(None);
     }
     Ok(Some(path.rsplit('/').next().unwrap_or_default().to_owned()))
