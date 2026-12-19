@@ -23,3 +23,8 @@ crates/main/tests/commands/name_session.rs	fiber-6264	plan	2026-12-19T21:55:34Z	
 crates/main/tests/delegation/ask.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/main/tests/screens/journeys.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/main/tests/session_turns/sessions.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/hub_daemon/support_helpers.rs:3117-3118	fiber-6048	plan	2026-12-19T23:23:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/providers/model_picker_keys.rs:805-807	fiber-6048	plan	2026-12-19T23:23:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/screen_looks/working_line_look.rs:612-614	fiber-6048	plan	2026-12-19T23:23:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/support/first_frame.rs	fiber-6048	plan	2026-12-19T23:23:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
+crates/main/tests/support/mod.rs:70-71	fiber-6048	plan	2026-12-19T23:23:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6048-home-frame-flake	
