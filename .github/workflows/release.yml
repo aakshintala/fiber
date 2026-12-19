@@ -84,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Compare the fiber version at the push's base and head
+      - name: Select a stable version whose tag is absent
         id: compare
         env:
           BEFORE: ${{ github.event.before }}
@@ -104,17 +104,10 @@ jobs:
           esac
           head_version=$(version_at "$HEAD")
           [ -n "$head_version" ] || { printf 'release: %s\n' "crates/main/Cargo.toml at $HEAD names no version." >&2; exit 1; }
-          if [ "$head_version" = "$base_version" ]; then
-            echo "the fiber version is unchanged at $head_version; every release job skips."
-            echo "version-changed=false" >> "$GITHUB_OUTPUT"
-            echo "version=$head_version" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          [[ "$head_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $head_version." >&2; exit 1; }
           # A version decrease is never a release.
           if [ -n "$base_version" ]; then
-            case $head_version.$base_version in
-              *[!0-9.]*) { printf 'release: %s\n' "a release version is three dot-separated numbers, not $base_version to $head_version." >&2; exit 1; } ;;
-            esac
+            [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $base_version to $head_version." >&2; exit 1; }
             [ "$(printf '%s\n%s\n' "$base_version" "$head_version" | sort -V | tail -1)" = "$head_version" ] || { printf 'release: %s\n' "the fiber version decreased from $base_version to $head_version." >&2; exit 1; }
           fi
           [ -f CHANGELOG.md ] || { printf 'release: %s\n' "CHANGELOG.md is missing; a release needs its $head_version section." >&2; exit 1; }
@@ -123,7 +116,10 @@ jobs:
           [ -n "$header" ] || { printf 'release: %s\n' "CHANGELOG.md has no section for $head_version." >&2; exit 1; }
           tags=$(git ls-remote --tags origin "refs/tags/v$head_version") || { printf 'release: %s\n' "could not list tags at origin." >&2; exit 1; }
           if [ -n "$tags" ]; then
-            printf 'release: %s\n' "v$head_version already exists; refusing to build over it." >&2; exit 1
+            echo "v$head_version already exists; every release job skips."
+            echo "version-changed=false" >> "$GITHUB_OUTPUT"
+            echo "version=$head_version" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           state=$(gh release view "v$head_version" --json isDraft --jq .isDraft 2> /dev/null) || state=absent
           case $state in
