@@ -167,22 +167,39 @@ fn serve(
             ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
         ));
     }
+    let repository_releases = redirect == "/aakshintala/fiber/releases";
+    let empty_release = redirect == "/releases" || repository_releases;
     let mut latest = fakes::Response::status(302, "");
     latest.headers.push((
         "location".to_owned(),
-        if redirect == "/releases" {
-            "/releases".to_owned()
+        if empty_release {
+            redirect.to_owned()
         } else {
             format!("/releases/tag/{redirect}")
         },
     ));
-    routes.push(("/releases/latest".to_owned(), latest));
     routes.push((
-        format!("/releases/tag/{redirect}"),
-        fakes::Response::status(200, ""),
+        if repository_releases {
+            "/aakshintala/fiber/releases/latest".to_owned()
+        } else {
+            "/releases/latest".to_owned()
+        },
+        latest,
     ));
+    if !empty_release {
+        routes.push((
+            format!("/releases/tag/{redirect}"),
+            fakes::Response::status(200, ""),
+        ));
+    }
     if redirect == "/releases" {
         routes.push(("/releases".to_owned(), fakes::Response::status(200, "")));
+    }
+    if repository_releases {
+        routes.push((
+            "/aakshintala/fiber/releases".to_owned(),
+            fakes::Response::status(200, ""),
+        ));
     }
     if let Some(nightly) = nightly {
         routes.push((
@@ -208,6 +225,7 @@ struct World {
     fiber: PathBuf,
     home: PathBuf,
     binary: PathBuf,
+    web_base: String,
 }
 
 impl World {
@@ -255,6 +273,11 @@ impl World {
             fakes::git::git(&fiber, &["tag", &format!("v{stage}")]);
         }
         let server = serve(&[install, stage], redirect, nightly, release_keeper);
+        let web_base = if redirect == "/aakshintala/fiber/releases" {
+            format!("{}/aakshintala/fiber", server.url())
+        } else {
+            server.url()
+        };
         let home = root.path().join("home");
         let base = format!("{}/releases", server.url());
         let commit = fakes::git::git(&fiber, &["rev-parse", "HEAD"]);
@@ -281,12 +304,13 @@ impl World {
             fiber,
             home,
             binary,
+            web_base,
         }
     }
 
     fn bases(&self) -> ReleaseBases {
         ReleaseBases {
-            web: self.server.url(),
+            web: self.web_base.clone(),
             api: self.server.url(),
         }
     }
@@ -429,7 +453,13 @@ fn member_version(home: &std::path::Path) -> String {
 
 #[test]
 fn stable_update_without_a_release() {
-    let world = World::new("0.1.0", "0.2.0", "/releases", None, OLD_BINARY);
+    let world = World::new(
+        "0.1.0",
+        "0.2.0",
+        "/aakshintala/fiber/releases",
+        None,
+        OLD_BINARY,
+    );
     let binary_before = fs::read(&world.binary).unwrap();
     let member_before = fs::read(world.home.join("extensions/anthropic/extension.json")).unwrap();
     let docs_before = fs::read(world.home.join("docs/README.md")).unwrap();
@@ -451,13 +481,18 @@ fn stable_update_without_a_release() {
         CliError::Extensions(extensions::Error::StableNoRelease)
     ));
     let requests = world.server.requests_since(&requests_before);
+    // `docs/releasing.md`, "Updating", step 1: stable reads the tag from the
+    // `releases/latest` redirect.
     assert_eq!(
         requests
             .iter()
             .map(|request| (request.method.as_str(), request.path.as_str()))
             .collect::<Vec<_>>(),
-        [("GET", "/releases/latest"), ("GET", "/releases")],
-        "the lookup follows the redirect to `/releases`"
+        [
+            ("GET", "/aakshintala/fiber/releases/latest"),
+            ("GET", "/aakshintala/fiber/releases"),
+        ],
+        "the lookup follows the redirect to the repository's `/releases` path"
     );
     assert_eq!(fs::read(&world.binary).unwrap(), binary_before);
     assert_eq!(
