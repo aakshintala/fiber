@@ -265,12 +265,12 @@ fn scoped_provider_data_is_available_in_b_despite_the_packages_global_switch() {
                 String::from_utf8_lossy(&global_key.stderr)
             );
             let requests_before_a = provider.mark();
-            let run_a = ask(&setup, &a, "opencode-go/minimax-m4");
+            let run_a = ask(&setup, &a, "opencode-go/gpt-6-luna");
             assert_eq!(run_a.code, Some(0), "{}", run_a.stderr);
             assert_eq!(run_a.kinds(), HELLO_KINDS);
             assert!(!provider.requests_since(&requests_before_a).is_empty());
             let requests_before_b = provider.mark();
-            let run_b = ask(&setup, &b, "opencode-go/minimax-m4");
+            let run_b = ask(&setup, &b, "opencode-go/gpt-6-luna");
             assert_eq!(run_b.code, Some(0), "{}", run_b.stderr);
             assert_eq!(run_b.kinds(), HELLO_KINDS);
             assert!(!provider.requests_since(&requests_before_b).is_empty());
@@ -293,7 +293,7 @@ fn scoped_provider_data_is_available_in_b_despite_the_packages_global_switch() {
                 .map(|row| row["model"].as_str().unwrap())
                 .collect();
             assert!(model_names.contains(&"fake/m"));
-            assert!(model_names.contains(&"opencode-go/minimax-m4"));
+            assert!(model_names.contains(&"opencode-go/gpt-6-luna"));
             assert!(
                 model_names
                     .iter()
