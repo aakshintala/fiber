@@ -370,6 +370,20 @@ fn a_conversation_labels_the_switch_cost() {
 }
 
 #[test]
+fn an_eighty_column_picker_keeps_price_and_switch_cost_separate() {
+    let mut app = priced_session_with(Some(84_000), catalogue());
+    app.set_size(80, 24);
+    let text = screen(&app, 80, 24);
+    let (_, row) = find_row(&text, "m1");
+    let price_end = row.find("/M").expect("the model price is visible") + "/M".len();
+    let switch_at = row.find("switch").expect("the switch cost is visible");
+    assert!(
+        switch_at >= price_end + 2,
+        "price and switch cost touch: {row}"
+    );
+}
+
+#[test]
 fn the_tier_in_force_turns_over_past_its_threshold() {
     for usage in [99_999, 100_000, 100_001] {
         let app = priced_session(Some(usage));

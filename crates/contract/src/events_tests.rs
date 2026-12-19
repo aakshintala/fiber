@@ -3348,6 +3348,29 @@ fn the_grouped_message_lists_every_item_in_order() {
     );
 }
 
+/// A grouped invalid-skill notice counts the items in its lead and lists
+/// each skill once, in order.
+#[test]
+fn invalid_skill_group_lists_each_item_once() {
+    let grouped = group_notices(
+        vec![
+            grouped_notice(ErrorCode::SkillInvalid, "first invalid", None),
+            grouped_notice(ErrorCode::SkillInvalid, "second invalid", None),
+            grouped_notice(ErrorCode::SkillInvalid, "third invalid", None),
+        ],
+        grouped_lead,
+    );
+    assert_eq!(
+        grouped,
+        vec![Notice {
+            code: ErrorCode::SkillInvalid,
+            message: "3 skills are invalid\n- first invalid\n- second invalid\n- third invalid"
+                .to_owned(),
+            extension: None,
+        }]
+    );
+}
+
 /// A group whose items all name one extension keeps it, and each item
 /// line keeps its attribution.
 #[test]

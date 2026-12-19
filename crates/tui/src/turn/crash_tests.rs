@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::app::{App, Target};
+use crate::keys::Key;
 use crate::link::Line;
+use contract::clock::Clock;
 use contract::events::EventKind;
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
@@ -902,7 +904,7 @@ fn trimmed(app: &App) -> Vec<String> {
 fn summary_row(app: &App) -> String {
     texts(app)
         .into_iter()
-        .find(|line| line.ends_with("▸ summary"))
+        .find(|line| line.ends_with("summary"))
         .expect("a row ends in the summary toggle")
 }
 
@@ -921,7 +923,7 @@ fn a_rewound_session_with_a_summary_ends_its_line_in_a_closed_toggle() {
     assert_eq!(
         trimmed(&app),
         [
-            format!("⟲ {SESSION} · nothing restored · ▸ summary"),
+            format!("⟲ {SESSION} · nothing restored · ▾ summary"),
             "first".to_owned(),
             "second".to_owned(),
         ]
@@ -929,6 +931,30 @@ fn a_rewound_session_with_a_summary_ends_its_line_in_a_closed_toggle() {
     // The same action closes it again.
     let row = summary_row(&app);
     open(&mut app, &row);
+    assert_eq!(
+        trimmed(&app),
+        [format!("⟲ {SESSION} · nothing restored · ▸ summary")]
+    );
+}
+
+#[test]
+fn enter_opens_and_closes_the_focused_rewind_summary() {
+    let mut app = app();
+    rewound_start(&mut app, Some("first\nsecond"));
+    let clock = fakes::clock::FakeClock::new();
+
+    app.on_key(Key::BackTab, clock.now());
+    assert!(app.focused().is_some(), "BackTab focuses the newest item");
+    app.on_key(Key::Enter, clock.now());
+    assert_eq!(
+        trimmed(&app),
+        [
+            format!("⟲ {SESSION} · nothing restored · ▾ summary"),
+            "first".to_owned(),
+            "second".to_owned(),
+        ]
+    );
+    app.on_key(Key::Enter, clock.now());
     assert_eq!(
         trimmed(&app),
         [format!("⟲ {SESSION} · nothing restored · ▸ summary")]

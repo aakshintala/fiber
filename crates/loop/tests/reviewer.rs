@@ -888,6 +888,7 @@ fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
     for line in resolved {
         assert_eq!(line.payload["decision"], "deny");
         assert_eq!(line.payload["decided_by"], "no_reviewer");
+        assert_eq!(line.payload["reason"], HEADLESS_NO_MODEL_NOTICE);
     }
     let denied = completed(lines);
     assert_eq!(denied.len(), 3);

@@ -147,7 +147,7 @@ fn judge_writes_only_a_completed_call_with_a_name() {
 #[test]
 fn person_and_model_names_clean_controls_bidi_marks_and_zero_width_formatting() {
     let raw = "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
-    let clean = "one  two[31mend";
+    let clean = "one  twoend";
     assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(clean));
 
     let Named::Write(model) =
@@ -213,5 +213,31 @@ fn by_person_clears_only_on_the_exact_empty_string() {
         let kept = by_person(text.to_owned());
         assert_eq!(kept.name.as_deref(), Some(text));
         assert_eq!(kept.by, NamedBy::Person);
+    }
+}
+
+#[test]
+fn leading_whitespace_is_removed_from_person_and_model_names() {
+    let raw = " \t\n Reply only";
+    let expected = "Reply only";
+    assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
+
+    let Named::Write(model) =
+        Naming::default().judge(CallStatus::Completed, Some(&control_with(Some(raw))))
+    else {
+        panic!("an unpinned model name is written");
+    };
+    assert_eq!(model.name.as_deref(), Some(expected));
+}
+
+#[test]
+fn csi_sequences_use_the_full_final_byte_range_and_keep_adjacent_text() {
+    for final_byte in ['@', '~'] {
+        let raw = format!("before\u{001b}[{final_byte}after");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter"));
+    }
+    for final_byte in ['?', '\u{007f}'] {
+        let raw = format!("before\u{001b}[{final_byte}mafter");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter"));
     }
 }
