@@ -29,3 +29,4 @@ docs/tui.md	fiber-6264	plan	2026-12-19T18:43:52Z	roundhouse-1:/srv/lanes/fiber-w
 crates/tui/src/turn/crash.rs	fiber-6264	grant	2026-12-19T18:55:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/tui/src/turn/crash_tests.rs	fiber-6264	grant	2026-12-19T18:55:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/contract/src/events_tests.rs	fiber-6264	grant	2026-12-19T19:34:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/loop/tests/reviewer.rs	fiber-6264	grant	2026-12-19T19:44:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
