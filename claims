@@ -1,3 +1,7 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/cli/src/update.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/cli/src/update_tests.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/extensions/src/release.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/extensions/src/lib.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
