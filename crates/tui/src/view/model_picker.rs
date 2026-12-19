@@ -219,7 +219,7 @@ fn model_first_row(model: &ModelRow, focused: bool, priced: bool) -> Row {
                 let text = if model.current {
                     cost
                 } else {
-                    format!("switch {cost}")
+                    format!(" switch {cost}")
                 };
                 vec![Span::styled(text, dim)]
             })
