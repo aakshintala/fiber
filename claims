@@ -34,3 +34,6 @@ crates/main/tests/extension_host/review_sweep.rs:1493-1493	fiber-6279	plan	2026-
 docs/testing/fakes.md:262-262	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:264-264	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:283-283	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
+crates/extensions/src/release.rs	fiber-5178	grant	2026-12-19T10:36:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5178-no-stable-release-message	
+crates/extensions/src/release_tests.rs	fiber-5178	grant	2026-12-19T10:36:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5178-no-stable-release-message	
+crates/cli/src/update_tests.rs	fiber-5178	grant	2026-12-19T10:36:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5178-no-stable-release-message	
