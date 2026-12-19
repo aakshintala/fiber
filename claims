@@ -7,3 +7,13 @@ crates/extensions/src/release.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhous
 crates/extensions/src/lib.rs	fiber-6306	grant	2026-12-19T13:27:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/main/src/main.rs	fiber-6306	plan	2026-12-19T13:35:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/cli/src/extension.rs	fiber-6306	plan	2026-12-19T13:35:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/config/tests/providers_data.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/extensions/tests/models.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/main/tests/delegation/ask.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/main/tests/extension_host/extension_project.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/main/tests/providers/login.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/main/tests/providers/opencode_go_store_false.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+crates/provider/tests/responses.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+providers/muse/tests/models-listed.json	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+xtask/tests/models_dev.rs	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
+xtask/tests/models-dev.json	fiber-6296	plan	2026-12-19T13:54:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6296-models-dev-fixtures	
