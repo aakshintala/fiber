@@ -171,21 +171,19 @@ impl Loop {
         start: Rewound,
         worktree: Option<Worktree>,
     ) -> Result<Self, Error> {
+        let reason = if start.how.is_fork() {
+            contract::hook::StartReason::Fork
+        } else {
+            contract::hook::StartReason::Rewind
+        };
         let (how, reviewer_enabled) = start.how.reviewer_mode();
-        let (parent, rewind, source_name, reason) = match how {
+        let (parent, rewind, source_name) = match how {
             Continuation::Rewind {
                 note,
                 summary,
                 name,
-            } => (
-                None,
-                Some(Rewind { summary, note }),
-                name,
-                contract::hook::StartReason::Rewind,
-            ),
-            Continuation::Fork { parent, name } => {
-                (parent, None, name, contract::hook::StartReason::Fork)
-            }
+            } => (None, Some(Rewind { summary, note }), name),
+            Continuation::Fork { parent, name } => (parent, None, name),
             Continuation::ReviewerMode { .. } => {
                 unreachable!("reviewer mode is unwrapped before continuation startup")
             }

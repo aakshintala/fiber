@@ -287,6 +287,45 @@ fn rewind_and_fork_record_disabled_mode_exactly_when_disabled() {
 }
 
 #[test]
+fn rewind_writer_reports_fork_and_rewind_to_session_start() {
+    let source = parent();
+    let from = point(&source.dir, 1);
+
+    let (fork, tx, _, _) = start(
+        &source,
+        "hook-fork",
+        from.clone(),
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        None,
+        Vec::new(),
+        vec![Scripted::text("fork-done")],
+    );
+    let fork_hooks = StartHooks::new();
+    let _fork = turn(fork.hooks(fork_hooks.clone()), &tx, &task());
+    assert_eq!(fork_hooks.seen()[0].0, "Fork");
+
+    let (rewind, tx, _, _) = start(
+        &source,
+        "hook-rewind",
+        from,
+        Continuation::Rewind {
+            note: String::new(),
+            summary: None,
+            name: None,
+        },
+        None,
+        Vec::new(),
+        vec![Scripted::text("rewind-done")],
+    );
+    let rewind_hooks = StartHooks::new();
+    let _rewind = turn(rewind.hooks(rewind_hooks.clone()), &tx, "continue");
+    assert_eq!(rewind_hooks.seen()[0].0, "Rewind");
+}
+
+#[test]
 fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one() {
     let parent = parent();
     let home = parent.dir.parent().unwrap().to_path_buf();
