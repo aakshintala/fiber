@@ -34,8 +34,3 @@ crates/main/tests/extension_host/review_sweep.rs:1493-1493	fiber-6279	plan	2026-
 docs/testing/fakes.md:262-262	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:264-264	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
 docs/testing/fakes.md:283-283	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6279-reviewer-scratch-writes-2	
-crates/main/tests/main_journeys.rs:514-522	fiber-6313	plan	2026-12-19T09:40:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
-crates/main/tests/main_journeys.rs:526-528	fiber-6313	plan	2026-12-19T09:40:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
-crates/main/tests/main_journeys.rs:573-580	fiber-6313	plan	2026-12-19T09:40:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
-crates/main/tests/main_journeys.rs:583-586	fiber-6313	plan	2026-12-19T09:40:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
-crates/main/tests/main_journeys.rs:596-597	fiber-6313	plan	2026-12-19T09:40:30Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
