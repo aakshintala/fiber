@@ -517,3 +517,41 @@ fn media_paths_of_an_input_that_cannot_carry_media_are_empty() {
         assert!(input.media_paths().is_empty(), "{input:?}");
     }
 }
+
+#[test]
+fn split_recommended_keeps_each_sides_order() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    let ids = vec!["a", "b", "c", "d", "e"];
+    let (recommended, other) = split_recommended(ids, |id| *id == "d" || *id == "b").unwrap();
+    assert_eq!(recommended, vec!["b", "d"]);
+    assert_eq!(other, vec!["a", "c", "e"]);
+}
+
+#[test]
+fn split_recommended_is_none_unless_both_sides_have_a_row() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    // Nothing recommended: one flat list.
+    assert_eq!(split_recommended(vec!["a", "b"], |_| false), None);
+    // Everything recommended: nothing sits behind "Other…".
+    assert_eq!(split_recommended(vec!["a", "b"], |_| true), None);
+    // One of each, the smallest split.
+    assert_eq!(
+        split_recommended(vec!["a", "b"], |id| *id == "b"),
+        Some((vec!["b"], vec!["a"]))
+    );
+    // No models at all.
+    assert_eq!(split_recommended(Vec::<&str>::new(), |_| true), None);
+}
+
+#[test]
+fn the_other_row_reads_as_documented() {
+    // Row order and count: `docs/model-routing.md`, "Recommended models".
+    assert_eq!(OTHER_ROW, "Other… (type to filter)");
+}
+
+#[test]
+fn tool_choice_support_defaults_to_ignored_at_every_thinking_level() {
+    for level in [None, Some(ThinkingLevel::Off), Some(ThinkingLevel::Max)] {
+        assert_eq!(Fake.tool_choice_support(level), ToolChoiceSupport::Ignored);
+    }
+}

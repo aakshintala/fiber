@@ -145,6 +145,7 @@ fn models_arg_returns_a_credential_read_failure() {
     by_name.insert(
         "p".to_owned(),
         ProviderData {
+            recommended: Vec::new(),
             name: "p".to_owned(),
             credential_from: config::CredentialFrom::Stored {
                 credential: Some(CredentialSource::File(unreadable)),
@@ -187,6 +188,101 @@ fn models_arg_returns_a_credential_read_failure() {
         "an unreadable credential file is the error, never an absent key: {error:?}"
     );
     assert_eq!(error.code(), ErrorCode::IoFailed);
+}
+
+#[test]
+fn login_discovery_http_status_is_call_scoped() {
+    let root = fakes::TempDir::new("fiber-login-discovery-http-status");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    let extension_dir = root.path().join("ext");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(extension_dir.join("providers")).unwrap();
+    config::store_credential(
+        &home,
+        "p",
+        "default",
+        &config::Secret::new("test-key".into()),
+    )
+    .unwrap();
+    let server = fakes::ProviderServer::start([
+        fakes::Response::status(401, "{}"),
+        fakes::Response::status(500, "{}"),
+        fakes::Response::status(401, "{}"),
+        fakes::Response::drop_connection(),
+        fakes::Response::status(401, "{}"),
+    ])
+    .unwrap();
+    let url = format!("{}/models", server.url());
+    fs::write(
+        extension_dir.join("providers/p.lua"),
+        format!(
+            "local calls = 0\n\
+             fiber.provider(\"p\", {{ models = {{ timeout = 5000, run = function()\n\
+             calls = calls + 1\n\
+             if calls == 3 then\n\
+             host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             error(\"callback failed after transport error\")\n\
+             end\n\
+             if calls == 4 then error(\"callback failed without HTTP\") end\n\
+             local reply = host.http({{ url = \"{url}\", method = \"GET\" }})\n\
+             if calls == 5 then return {{}} end\n\
+             error(\"models callback failed \" .. tostring(reply.status))\n\
+             end }} }})"
+        ),
+    )
+    .unwrap();
+    let extension = Arc::new(crate::LuaExtension::new(
+        "ext",
+        extension_dir,
+        home.clone(),
+        FakeClock::new(),
+    ));
+    let provider = LuaProvider::new(extension, "p");
+    let config = Config::load(Sources {
+        home,
+        workspace,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    let mut providers = Providers::default();
+    providers.declared.insert(
+        "ext".to_owned(),
+        BTreeMap::from([("p".to_owned(), vec![server.url()])]),
+    );
+    let no_env = |_name: &str| None;
+    let cases = [
+        (Some(401), 1),
+        (Some(500), 1),
+        (None, 1),
+        (None, 1),
+        (None, 0),
+    ];
+    let (observed, request_count) = fakes::within(
+        "providers.login_discovery_http_status",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let run = &fakes::children::grouped_output;
+            let observed = cases
+                .iter()
+                .map(|_| providers.add_lua_for_login("ext", &provider, &config, run, &no_env))
+                .collect::<Vec<_>>();
+            (observed, server.requests().len())
+        },
+    );
+
+    for ((notices, status), (expected_status, expected_notices)) in observed.into_iter().zip(cases)
+    {
+        assert_eq!(status, expected_status);
+        assert_eq!(notices.len(), expected_notices, "{notices:?}");
+        if expected_status == Some(500) {
+            assert_ne!(notices[0].notice.code, ErrorCode::AuthenticationFailed);
+        }
+    }
+    assert_eq!(request_count, 5);
 }
 
 fn clash_fixture(

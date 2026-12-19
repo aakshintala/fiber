@@ -731,17 +731,10 @@ pub(crate) fn prepare(
         &mut notices,
     )
     .map_err(rejection)?;
-    // The reviewer's model, before the read: Fiber never reviews with the
-    // session's own model.
+    // Resolve the reviewer before the read, so a different provider's
+    // credential is read too.
     let judge = crate::reviewer_model(&switching.registry, &now.config, &resolved)
         .map(|model| (model.reference(), model.provider.name.clone()));
-    if let Ok((judged, _)) = &judge
-        && *judged == reference
-    {
-        return Err(invalid(format!(
-            "`{reference}` is this session's reviewer model; set `reviewer.model` to another model first."
-        )));
-    }
     let (web_search, publish) = hosted(switching, door, resolved.model.web_search.as_deref())?;
     let session = resolved.provider.name.clone();
     let session_want = switching.want(&session, label);

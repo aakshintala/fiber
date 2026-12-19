@@ -55,8 +55,8 @@ pub use escalations::{AllowedEscalation, ShellCall, allowed_escalations, reviewe
 pub use export::export;
 pub use history::{Segment, history, history_to, last_line, last_seq};
 pub use media::read_media;
-pub use name::session_name;
 pub use name::session_parent;
+pub use name::{session_display_name, session_name};
 pub use read::{
     Injector, Lines, Scan, Watcher, complete_len_of, find_logged_session, find_logged_session_in,
     find_session, find_session_in_project, is_archived, kind_of, last_kind, lines, lines_from,

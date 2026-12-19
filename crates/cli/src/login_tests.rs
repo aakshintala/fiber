@@ -144,6 +144,20 @@ impl Setup {
         write_record(&dir);
     }
 
+    /// Adds `credential_label` to the provider data, making its credential
+    /// come from a function rather than a stored key.
+    fn set_function_credential(&self, name: &str, guidance: &str) {
+        let path = self
+            .home()
+            .join("extensions")
+            .join(name)
+            .join("providers")
+            .join(format!("{name}.json"));
+        let mut data: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        data["credential_label"] = json!({"names": "profile", "default": guidance});
+        fs::write(path, data.to_string()).unwrap();
+    }
+
     fn providers(&self) -> Providers {
         let (providers, notices) = Providers::load(&self.home()).unwrap();
         assert!(notices.is_empty(), "{notices:?}");
@@ -962,6 +976,65 @@ fn login_of_an_unknown_provider_names_the_home_installed_providers() {
 }
 
 #[test]
+fn login_targets_omit_function_credential_providers() {
+    let setup = Setup::new();
+    setup.install("ambient", None, None);
+    setup.set_function_credential("ambient", "the active profile");
+    setup.install("acme", None, None);
+    setup.declare("acme-secrets", &["acme.api_key"]);
+
+    assert_eq!(
+        login_targets(&setup.home()).unwrap(),
+        [
+            LoginName::Provider("acme".to_owned()),
+            LoginName::Secret("acme.api_key".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn function_credential_login_refuses_before_reading() {
+    let setup = Setup::new();
+    setup.install("ambient", None, None);
+    setup.set_function_credential("ambient", "the active profile");
+
+    let mut keys = Fake::new(KEY);
+    let (result, _) = setup.login(Some("ambient"), false, "", &mut keys);
+    let error = failed(result);
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains("ambient"), "{message:?}");
+    assert!(message.contains("the active profile"), "{message:?}");
+    assert_eq!(keys.asked, 0);
+
+    let providers = setup.providers();
+    let mut keys = Fake::new(KEY);
+    let mut err = Vec::new();
+    let error = login(
+        Some("ambient"),
+        None,
+        &mut LoginIo {
+            home: &setup.home(),
+            providers: &providers,
+            terminal: false,
+            stdin: &mut Cursor::new(String::new()),
+            err: &mut err,
+            keys: &mut keys,
+            device: true,
+            clock: fakes::clock::FakeClock::new(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains("ambient"), "{message:?}");
+    assert!(message.contains("the active profile"), "{message:?}");
+    assert_eq!(keys.asked, 0);
+    assert_eq!(setup.stored("ambient", "default"), None);
+    assert!(!setup.home().join("config.json").exists());
+}
+
+#[test]
 fn login_targets_list_providers_then_secrets() {
     let setup = Setup::new();
     setup.install("beta", None, None);
@@ -1201,6 +1274,7 @@ const STAGE_WAIT: Duration = Duration::from_secs(10);
 fn choices(models: &[&str]) -> ReviewerModels {
     ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
+        recommended: Vec::new(),
         selected: None,
         notices: Vec::new(),
     }

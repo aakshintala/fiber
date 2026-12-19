@@ -837,6 +837,10 @@ The `nightly-update-check` job in `.github/workflows/release.yml` proves the
 nightly a person on the previous nightly installs: it carries the same publish
 gate as the nightly build, installs the previous nightly into a fresh home,
 updates to the new nightly, and fails the run on the update's own failure.
+A job-local fixture serves the nightly release list and tag commit; release
+assets still redirect to their published GitHub URLs. This keeps the
+check off the shared GitHub API quota instead of waiting and retrying after a
+rate limit.
 The previous nightly comes from the job's own tags: the just-published version
 picks its predecessor through `cargo xtask nightly-pair`, and an empty listing
 fails the lookup instead of reading as a skip. Fewer than two nightlies fail
@@ -893,8 +897,9 @@ from `/dev/null`:
   reviewer.model` is the fixture.
 - `shell`: one `fiber ask` turn runs the fixture's shell call and its output
   reaches the event stream, which proves `fiber-keeper` is in place. The
-  session runs in `auto`, where the reviewer would judge a shell call
-  (`docs/permissions.md`, "Headless"), and the reviewer here is the same
+  session runs in `auto`, with `reviewer.enabled` at its default `true`, where
+  the reviewer would judge a shell call (`docs/permissions.md`, "Headless"),
+  and the reviewer here is the same
   script; the check writes a standing rule that allows exactly the fixture's
   command first (`docs/configuration.md`, "Standing rules"), so the call never
   reaches it.
@@ -912,7 +917,7 @@ deletes or rolls back a release. The next scheduled nightly that runs the smoke
 and passes closes the issue, as does a same-commit rerun of the failed jobs.
 A manually dispatched run fails red and reports nothing, like any other manual
 nightly failure: manual runs are for experiments. A failed smoke is a red
-nightly, so merges pause (`docs/workflow.md`, "Merging"). The stable release is
+nightly. The stable release is
 protected apart from CI: its go/no-go requires a passing smoke on the nightly
 it is cut from (`docs/releasing.md`, "Cutting a release").
 

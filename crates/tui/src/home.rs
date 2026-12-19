@@ -104,7 +104,8 @@ impl CompletionId {
 /// toggle heading the list, the workspace chip opening the workspace
 /// picker, the new worktree switch, the model chip opening the model
 /// picker, the thinking chip opening it at the model's thinking chips,
-/// one recent row by its index or one typed completion by identity,
+/// the reviewer chip toggling the next session's mode, one recent row by
+/// its index or one typed completion by identity,
 /// one quit choice while the quit question is open, the delete question's
 /// ✕, and the delete frame itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +135,9 @@ pub(crate) enum Spot {
     /// The thinking chip: clicking it, or Enter on it while focused,
     /// opens the model picker at the model's thinking chips.
     Thinking,
+    /// The reviewer chip: clicking it, or Enter on it while focused,
+    /// toggles the next session between auto and yolo.
+    Reviewer,
     /// A first-run blocker line with a credential fix.
     Blocker(usize),
     /// A picker row, by its index in the current recent list.
@@ -171,6 +175,7 @@ impl Spot {
             | Spot::Worktree
             | Spot::Model
             | Spot::Thinking
+            | Spot::Reviewer
             | Spot::Pick(_)
             | Spot::PickCompletion(_)
             | Spot::Blocker(_)
@@ -183,10 +188,13 @@ impl Spot {
     }
 
     /// Whether the spot is a chip of the chip row: the workspace chip,
-    /// the new worktree switch, the model chip or the thinking chip.
+    /// the new worktree switch, the model and thinking chips, or the
+    /// reviewer mode chip.
     pub(crate) fn is_chip(self) -> bool {
         match self {
-            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking => true,
+            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking | Spot::Reviewer => {
+                true
+            }
             Spot::Entry(_)
             | Spot::Stop(_)
             | Spot::Start(_)
@@ -324,6 +332,8 @@ pub struct Launch {
     /// (`docs/invocation.md`, "Commands and flags"). Empty in the jigs, which
     /// launch with no flags.
     pub overrides: Vec<String>,
+    /// `reviewer.enabled`, resolved by `main` for this terminal.
+    pub reviewer_enabled: bool,
     /// `thinking`: the chip's level, unset for the default.
     pub thinking: Option<String>,
     /// `tui.logo_glyph`: the one-row logo's mark, "⌇" or "≈". The
@@ -720,6 +730,7 @@ fn spot_name(spot: Spot) -> Option<&'static str> {
         Spot::Worktree => Some("worktree"),
         Spot::Model => Some("model"),
         Spot::Thinking => Some("thinking"),
+        Spot::Reviewer => Some("reviewer"),
         Spot::Entry(_)
         | Spot::Stop(_)
         | Spot::Start(_)
@@ -1405,17 +1416,25 @@ impl Sessions {
         self.feed.iter().filter(|row| row.left.is_none()).collect()
     }
 
-    /// The feed rows the rail draws as cards: live and crashed, not
-    /// exited and never closing, in feed order (`docs/tui.md`, "The
-    /// rail"). A closing row has no card and no ⌥N until it exits.
+    /// The live and crashed rows the rail draws as cards, in stable
+    /// row-key order; exited rows and closing rows have no card.
     pub(crate) fn cards(&self) -> Vec<&Row> {
-        self.feed
-            .iter()
-            .filter(|row| {
-                row.left != Some(Left::Exited)
-                    && !row.status.as_ref().is_some_and(|status| status.closing)
-            })
-            .collect()
+        let mut cards = BTreeMap::new();
+        for row in &self.feed {
+            if row.left != Some(Left::Exited)
+                && !row.status.as_ref().is_some_and(|status| status.closing)
+            {
+                cards.insert(row.key, row);
+            }
+        }
+        for row in &self.recent {
+            if row.left == Some(Left::Crashed)
+                && !row.status.as_ref().is_some_and(|status| status.closing)
+            {
+                cards.entry(row.key).or_insert(row);
+            }
+        }
+        cards.into_values().collect()
     }
 
     /// Whether an older unscoped `recent` page may exist: the last

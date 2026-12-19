@@ -62,7 +62,10 @@ fn install_url(
             .collect(),
     );
     support::write_json(&source.join("extension.json"), &manifest);
-    let mut model = json!({"id": "m", "protocol": protocol, "base_url": format!("{url}/v1"), "context_window": 100000});
+    // The reviewer asks in prose here: the fake servers script its replies
+    // as text and tell its requests from a session's by their lack of tools.
+    let mut model = json!({"id": "m", "protocol": protocol, "base_url": format!("{url}/v1"), "context_window": 100000,
+        "compat": {"tool_choice": "ignored"}});
     for (key, value) in extra.as_object().unwrap() {
         model[key] = value.clone();
     }
@@ -116,14 +119,61 @@ fn standing_allow(setup: &support::Setup) {
     .unwrap();
 }
 
+/// Sets the person-level reviewer choice used when each new process loads its
+/// configuration.
+fn set_reviewer_enabled(setup: &support::Setup, enabled: bool) {
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["reviewer"]["enabled"] = json!(enabled);
+    support::write_json(&path, &config);
+}
+
+/// Checks the delegate reviewer option: spawn and fork expose the optional
+/// `auto`/`yolo` enum, while delegate_message has no child-mode option.
+fn assert_reviewer_schema(request: &Value, tool_name: &str, expected_modes: Option<&[&str]>) {
+    let tool = request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == tool_name)
+        .unwrap_or_else(|| panic!("the request declares {tool_name}"));
+    let schema = &tool["parameters"];
+    assert_eq!(schema["additionalProperties"], false);
+    let properties = schema["properties"].as_object().unwrap();
+    for key in ["reviewer.enabled", "reviewer_enabled"] {
+        assert!(!properties.contains_key(key), "{tool_name} exposes {key}");
+    }
+    match expected_modes {
+        Some(modes) => {
+            let reviewer = properties
+                .get("reviewer")
+                .unwrap_or_else(|| panic!("{tool_name} exposes the reviewer option"));
+            assert_eq!(reviewer["type"], "string");
+            assert_eq!(reviewer["enum"], json!(modes));
+            assert!(
+                !schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|required| required.as_str() == Some("reviewer")),
+                "{tool_name} reviewer remains optional"
+            );
+        }
+        None => assert!(
+            !properties.contains_key("reviewer"),
+            "{tool_name} does not expose reviewer"
+        ),
+    }
+}
+
 /// The session keeps serving instead of idling out: an exit proves the run
 /// ended on its own.
 fn slow_idle(setup: &support::Setup) {
-    support::write_json(
-        &setup.home().join("config.json"),
-        &json!({"model": "pa/m", "reviewer": {"model": "pa/m"},
-            "session": {"idle_exit_ms": 3600000}}),
-    );
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["session"]["idle_exit_ms"] = json!(3600000);
+    config["reviewer"]["model"] = json!("pa/m");
+    support::write_json(&path, &config);
 }
 
 /// The sessions directory for a session in `workspace`.
@@ -1743,9 +1793,9 @@ const DEPTH_REFUSAL_CONTINUATION: &[&str] = &[
 ];
 const DEPTH_REFUSAL_END: &[&str] = &["turn_completed", "fiber_exited"];
 
-/// `forked` names a fork's refusal: the fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// `forked` names a fork's refusal: its inherited `preamble_built` is
+/// recorded, but its logged opening is sent verbatim, so it writes no
+/// `opening_message`, unlike a spawned delegate.
 fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str) {
     let mut expected = [
         DEPTH_REFUSAL_START,
@@ -1754,8 +1804,8 @@ fn assert_depth_refusal(lines: &[Value], resumed: bool, forked: bool, tool: &str
     ]
     .concat();
     if forked {
-        expected.remove(4);
-        expected.remove(3);
+        expected.insert(1, "session_named");
+        expected.remove(5);
     }
     if resumed {
         expected.remove(4);
@@ -3604,6 +3654,175 @@ fn escalation_review_usage_can_follow_the_permission_decision() {
             .is_err()
         );
     }
+}
+
+/// A delegate receives the parent's per-run reviewer and block limit:
+/// its own reviewer blocks the second call after the first is allowed, and
+/// a headless run ends with `blocked` at the session limit
+/// (`docs/permissions.md`, "What happens on a block" and "Headless").
+#[test]
+fn a_delegate_inherits_the_run_layer_reviewer_and_block_limit() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    support::write_json(
+        &setup.root.path().join("reviewer.json"),
+        &json!({"steps": [
+            {"text": "allow"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"},
+            {"text": "check"},
+            {"text": "No further detached commands\nblock"}
+        ]}),
+    );
+    let parent = ProviderServer::start_responding({
+        let spawned = AtomicBool::new(false);
+        move |_request: &Request| {
+            if spawned.swap(true, Ordering::SeqCst) {
+                support::hello()
+            } else {
+                support::stream(&[spawn_call("fiber:pb/m")])
+            }
+        }
+    })
+    .unwrap();
+    let detached_call = |id| {
+        support::stream(&[function_call(
+            id,
+            "shell",
+            &json!({"command": "true", "detach": true}),
+        )])
+    };
+    let child = ProviderServer::start([
+        detached_call("call_detach_1"),
+        detached_call("call_detach_2"),
+        detached_call("call_detach_3"),
+    ])
+    .unwrap();
+    providers(&setup, &parent, &child);
+    support::write_json(&setup.home().join("config.json"), &json!({"model": "pa/m"}));
+
+    let running = Running::spawn(
+        &setup,
+        &[
+            "ask",
+            "-c",
+            "reviewer.model=scripted/reviewer.json",
+            "-c",
+            "reviewer.block_limits.session=2",
+            "scan the tree",
+        ],
+    );
+    let (status, lines, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+
+    let delegate = one(&lines, "delegate_started");
+    let child_id = delegate["delegate_session_id"].as_str().unwrap();
+    let child_lines = read_lines(&ask_sessions(&setup).join(child_id).join("events.jsonl"));
+    let decisions: Vec<_> = child_lines
+        .iter()
+        .filter(|line| line["kind"] == "permission_resolved")
+        .map(|line| {
+            json!({
+                "decision": line["payload"]["decision"],
+                "decided_by": line["payload"]["decided_by"],
+                "reviewer_model": line["payload"]["reviewer"]["model"],
+            })
+        })
+        .collect();
+    let ended = child_lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .expect("the child turn ends");
+    // One allowed call followed by two blocks is the scripted request order
+    // (`docs/testing/fakes.md`, "Model calls"); two blocks reaches the
+    // per-run session limit (`docs/configuration.md`, "Keys").
+    assert_eq!(
+        json!({
+            "decisions": decisions,
+            "outcome": ended["payload"]["outcome"],
+            "error_code": ended["payload"]["error"]["code"],
+            "error_message": ended["payload"]["error"]["message"],
+        }),
+        json!({
+            "decisions": [
+                {"decision": "allow", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+                {"decision": "deny", "decided_by": "reviewer", "reviewer_model": "scripted/reviewer.json"},
+            ],
+            "outcome": "failed",
+            "error_code": "blocked",
+            "error_message": "The reviewer blocked 2 calls and no person can answer.",
+        })
+    );
+}
+
+#[test]
+fn a_spawned_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let parent_calls = Arc::new(AtomicUsize::new(0));
+    let parent = ProviderServer::start_responding({
+        let parent_calls = Arc::clone(&parent_calls);
+        move |_request: &Request| match parent_calls.fetch_add(1, Ordering::SeqCst) {
+            0 => support::hello(),
+            1 => support::stream(&[spawn_call("fiber:pb/m")]),
+            _ => support::hello(),
+        }
+    })
+    .unwrap();
+    let child = ProviderServer::start_responding(|_request: &Request| support::hello()).unwrap();
+    providers(&setup, &parent, &child);
+    set_reviewer_enabled(&setup, false);
+    slow_idle(&setup);
+
+    let parent_id = ::support::mint("s_");
+    let mut running = Running::start(
+        &setup,
+        &parent_id,
+        &["--prompt", "start with the reviewer off"],
+    );
+    running.wait_line("the initial turn ends", |line| {
+        line["kind"] == "turn_completed"
+    });
+
+    // A running session keeps its resolved setting when config changes.
+    set_reviewer_enabled(&setup, true);
+    let client = running.connect(&setup);
+    support::subscribe_direct(&client);
+    client.send(
+        r#"{"id":"c_spawn","command":"prompt","args":{"content":[{"type":"text","text":"spawn a delegate"}]}}"#,
+    );
+    let accepted = support::recv_answer(&client, "c_spawn", "the delegate prompt acknowledgement");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+
+    let mut child_id = String::new();
+    running.wait_line("the delegate finishes", |line| {
+        if line["kind"] == "delegate_started" {
+            child_id = line["payload"]["delegate_session_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+        line["kind"] == "delegate_finished"
+    });
+    assert!(!child_id.is_empty(), "the parent started a delegate");
+    let request = serde_json::from_slice::<Value>(&parent.requests()[0].body).unwrap();
+    assert_reviewer_schema(&request, "delegate_spawn", Some(&["auto", "yolo"]));
+    let child_lines = read_lines(
+        &sessions_in(&setup.home(), &setup.workspace())
+            .join(&child_id)
+            .join("events.jsonl"),
+    );
+    assert!(
+        child_lines
+            .iter()
+            .any(|line| line["kind"] == "reviewer_disabled"),
+        "the child kept the parent's reviewer-off setting after global config changed"
+    );
+
+    close_now(&client);
+    let (status, _, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
 }
 
 #[test]
@@ -7304,6 +7523,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     child.hold();
     providers(&setup, &parent, &child);
     standing_allow(&setup);
+    set_reviewer_enabled(&setup, false);
     slow_idle(&setup);
 
     let mut running = Running::spawn(&setup, &["ask", "scan the tree"]);
@@ -7312,9 +7532,15 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         ended += usize::from(line["kind"] == "turn_completed");
         ended == 2
     });
+    assert!(
+        child.await_requests(1, setup.deadline.start_wait()),
+        "the first run's model call"
+    );
+    // The parent keeps its resolved setting when the home config changes.
+    set_reviewer_enabled(&setup, true);
     child.release_one();
     assert!(
-        child.await_requests(2, setup.deadline),
+        child.await_requests(2, setup.deadline.start_wait()),
         "the resumed run's model call"
     );
     let mut re_ended = 0;
@@ -7467,7 +7693,21 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         .iter()
         .find(|line| line["kind"] == "permission_resolved" && line["action_id"] == resume_action)
         .unwrap();
-    assert_eq!(resume_resolved["payload"]["decided_by"], "reviewer");
+    assert_eq!(
+        resume_resolved["payload"]["decided_by"],
+        "reviewer_disabled"
+    );
+    let schema_request = parent
+        .requests()
+        .iter()
+        .map(|request| serde_json::from_slice::<Value>(&request.body).unwrap())
+        .find(|request| {
+            request["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == "delegate_message"))
+        })
+        .expect("the parent request declares delegate_message");
+    assert_reviewer_schema(&schema_request, "delegate_message", None);
     // The delegate's log: one run, then the resumed run's lines, with the
     // message in the second turn's input and the second finish naming the
     // second reply.
@@ -7479,6 +7719,7 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     let mut expected = ROLE_CHILD_DURABLE_SEGMENTS.concat();
     let resumed_child = RESUMED_CHILD_DURABLE_SEGMENTS.concat();
     expected.extend(resumed_child);
+    expected.extend(["reviewer_disabled"]);
     support::assert_kinds_multiset(
         &durable_lines(&child_lines),
         &expected,
@@ -7492,6 +7733,14 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
         .collect();
     assert_eq!(fibered.len(), 2);
     assert_eq!(fibered[1]["payload"]["resumed"], true);
+    assert_eq!(
+        child_lines
+            .iter()
+            .filter(|line| line["kind"] == "reviewer_disabled")
+            .count(),
+        1,
+        "resume preserves the original reviewer-off marker without writing a replacement"
+    );
     let turns: Vec<&Value> = child_lines
         .iter()
         .filter(|line| line["kind"] == "turn_started")
@@ -7507,9 +7756,20 @@ fn delegate_message_resumes_a_finished_delegate_as_a_second_run_of_the_same_job(
     let finished = of_kind("delegate_finished");
     assert_eq!(finished[0]["payload"]["text"], "run-one-done");
     assert_eq!(finished[1]["payload"]["text"], "run-two-done");
+    let mut expected = RESUME_PARENT_DURABLE_SEGMENTS.concat();
+    expected.extend(["reviewer_disabled"]);
+    // Reviewer-off resolves the three permission decisions without making
+    // reviewer requests, so those requests add no usage records.
+    for _ in 0..3 {
+        let usage = expected
+            .iter()
+            .position(|kind| *kind == "usage_recorded")
+            .expect("an expected usage record");
+        expected.remove(usage);
+    }
     support::assert_kinds_multiset(
         &durable_lines(&without_copies(&lines)),
-        &RESUME_PARENT_DURABLE_SEGMENTS.concat(),
+        &expected,
         &[],
         None,
         COUNT_DOC,
@@ -9113,12 +9373,13 @@ fn assert_continues<'a>(
     (parent_input, fork_input)
 }
 
-/// The fork's durable kinds, in order, pinned from a real run: one reply
-/// completing, then the turn ends. The fork sends the logged preamble
-/// verbatim, so its log holds no `preamble_built` and no
-/// `opening_message`, unlike a spawned delegate's.
+/// The fork's durable kinds as a multiset: it records the inherited
+/// `preamble_built`, completes one reply and ends the turn, but writes no
+/// `opening_message`, unlike a spawned delegate.
 const FORK_START_AND_REPLY: &[&str] = &[
     "session_started",
+    "session_named",
+    "preamble_built",
     "fiber_started",
     "extensions_loaded",
     "turn_started",
@@ -9179,8 +9440,8 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
         fork_started["forked_from"],
         json!({"session_id": parent_id, "seq": expected_seq})
     );
-    // Nothing copied: every fork line belongs to the fork, and the
-    // parent's call and its review leave no line behind.
+    // Every line belongs to the fork; its inherited preamble is recorded
+    // for the child, while the parent's call and review leave no line behind.
     assert!(
         fork_lines.iter().all(|line| line["session_id"] == fork_id),
         "every fork line belongs to the fork"
@@ -9232,6 +9493,73 @@ fn a_delegate_fork_starts_a_fork_of_the_calling_turn() {
             "the fork-task carries {part:?}: {text}"
         );
     }
+}
+
+#[test]
+fn a_forked_delegate_keeps_the_parent_reviewer_setting_after_config_changes() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let server = ProviderServer::start_responding({
+        let calls = Arc::clone(&calls);
+        move |_request: &Request| match calls.fetch_add(1, Ordering::SeqCst) {
+            0 => support::hello(),
+            1 => support::stream(&[fork_call("say hello")]),
+            _ => support::hello(),
+        }
+    })
+    .unwrap();
+    fork_providers(&setup, &server);
+    set_reviewer_enabled(&setup, false);
+    slow_idle(&setup);
+
+    let parent_id = ::support::mint("s_");
+    let mut running = Running::start(
+        &setup,
+        &parent_id,
+        &["--prompt", "start before the config change"],
+    );
+    running.wait_line("the initial turn ends", |line| {
+        line["kind"] == "turn_completed"
+    });
+
+    set_reviewer_enabled(&setup, true);
+    let client = running.connect(&setup);
+    support::subscribe_direct(&client);
+    client.send(
+        r#"{"id":"c_fork","command":"prompt","args":{"content":[{"type":"text","text":"fork after config changes"}]}}"#,
+    );
+    let accepted = support::recv_answer(&client, "c_fork", "the fork prompt acknowledgement");
+    assert_eq!(accepted["kind"], "command_accepted", "{accepted}");
+
+    let mut fork_id = String::new();
+    running.wait_line("the fork finishes", |line| {
+        if line["kind"] == "delegate_started" {
+            fork_id = line["payload"]["delegate_session_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        }
+        line["kind"] == "delegate_finished"
+    });
+    assert!(!fork_id.is_empty(), "the parent started a fork");
+    let request = fork_call_request(&server, "fork after config changes");
+    assert_reviewer_schema(&request, "delegate_fork", Some(&["auto", "yolo"]));
+    let fork_lines = read_lines(
+        &sessions_in(&setup.home(), &setup.workspace())
+            .join(&fork_id)
+            .join("events.jsonl"),
+    );
+    assert!(
+        fork_lines
+            .iter()
+            .any(|line| line["kind"] == "reviewer_disabled"),
+        "the fork inherited the parent's reviewer-off setting"
+    );
+
+    close_now(&client);
+    let (status, _, stderr) = running.wait();
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
 }
 
 #[test]
@@ -11577,7 +11905,6 @@ fn seeded_delegate_started(job: &str, child: &str, worktree: &str, branch: &str)
     Event::DelegateStarted(DelegateStarted {
         job_id: JobId(job.into()),
         delegate_session_id: SessionId(child.into()),
-        harness: "fiber".into(),
         model: "fake/m".into(),
         workspace: worktree.into(),
         worktree: Some(Worktree {

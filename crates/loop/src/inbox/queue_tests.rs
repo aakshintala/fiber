@@ -24,7 +24,6 @@ fn start(id: &str) -> Delivery {
             job_id: JobId(id.into()),
             delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                 .expect("canonical session ID"),
-            harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
             worktree: None,

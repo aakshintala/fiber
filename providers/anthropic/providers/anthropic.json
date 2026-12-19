@@ -74,6 +74,13 @@
       "max_output_tokens": 128000,
       "name": "Claude Fable 5.2",
       "protocol": "anthropic-messages",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
       "web_search": "web_search_20250305"
     },
     {
@@ -453,5 +460,11 @@
     "source": "anthropic"
   },
   "name": "anthropic",
+  "recommended": [
+    "claude-fable-5-2",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
   "reviewer_model": "claude-sonnet-5-5"
 }

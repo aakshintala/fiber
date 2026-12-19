@@ -144,8 +144,8 @@ images, `Scan`, the session log search in `log` that `tools` uses for
 `session_search`, `SearchBackend`, the Lua search backend in `extensions`
 that `tools` uses for Fiber's own `web_search`, `Skills`, skill
 discovery in `loop` that `tools` uses for `skill`, `PersonalSourceCheck`,
-the already-read skill check in `loop` that `config` uses for `import`,
-and `TokenFiles`, credential
+the already-read and header-validity skill checks in `loop` that `config`
+uses for `import`, and `TokenFiles`, credential
 files in `config` that `mcp` uses for remote servers' OAuth tokens, and `HostModel`,
 the session's model call in `main` that `extensions` uses for `host.model`, `HostDelegate`,
 the session's delegate start in `main` that `extensions` uses for `host.delegate`, and `CommandHost`,
@@ -298,7 +298,7 @@ Both binary roots live in the `main` crate and share the existing
 `keeper_child::run` implementation. The session resolves the sibling next to
 its own executable, passes the session ID, and holds the keeper's stdin as
 its lifeline. The keeper is the parent of that session's shell jobs'
-process groups and of its delegates (`docs/tools.md`, "The keeper"). A Fiber
+process groups and of its delegates (`docs/tools.md`, "The keeper"). A
 delegate's stdin is a socketpair lifeline the keeper creates and holds, and
 never writes to; end of file on it starts a shutdown (`docs/delegates.md`,
 "Lifetime").

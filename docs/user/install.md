@@ -24,10 +24,17 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
 
 Rolling back is installing an older version the same way. There is no Homebrew formula and no `cargo install`. `fiber setup` is re-runnable at any time: run it again to change any answer, and already-finished steps stay finished.
 
+`fiber setup` asks for your default model from the providers you are signed in to. It lists each provider's recommended models, then `Other… (type to filter)`. Answer with a number or a model name; answering `Other…` lists every model, and typing part of a name lists the models that match. A provider you are not signed in to adds nothing to the list. The login prompt that asks which model reviews a provider's calls works the same way (see [Logging in](../model-routing.md#logging-in)).
+
 The script follows a channel setting, stable by default: `--channel nightly`
 or `FIBER_CHANNEL=nightly` installs the newest nightly pre-release instead.
 An explicit `FIBER_VERSION` wins over the channel. What each channel reads
 is [Installing](../releasing.md).
+
+The nightly channel reads GitHub's release list, which allows 60 requests an hour
+for each address. If you set `GITHUB_TOKEN`, `install.sh` sends it as a Bearer
+token with that one request to raise the limit. No other request carries it,
+and the token is not placed on any command line.
 
 ## Updating
 

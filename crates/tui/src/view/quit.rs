@@ -46,6 +46,19 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let Some((working, elsewhere)) = app.quit_question() else {
         return Rect::default();
     };
+    // After Close all the question holds with `closing…` as its footer
+    // until each close is answered or the deadline passes.
+    if app.quit_closing() {
+        return draw_question(
+            area,
+            buf,
+            targets,
+            "Quit",
+            quit_count(working, elsewhere),
+            &CHOICES,
+            "closing…",
+        );
+    }
     draw_question(
         area,
         buf,

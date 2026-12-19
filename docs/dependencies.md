@@ -150,14 +150,14 @@ only that crate, in KiB; the empty program is 323 KiB.
 | signal-hook | SIGTERM, SIGINT and SIGHUP | ~0 | ~0 | ~0 | 4 | 352 |
 | ring | SHA-256, for PKCE, extension binary checksums, the content hash a repository's approvals pin, and an MCP tool's cut-short name; HMAC-SHA256, for `host.hmac_sha256`; credential fingerprints in the fake provider server; the hub's websocket handshake (SHA-1) and device-token hashes; the hub client's websocket handshake (SHA-1); secure random pairing codes and device tokens | ~0 | ~0 | ~0 | 8 | 341 |
 | base64 | PKCE, attachments sent to providers, images a client pastes, the terminal's copy through OSC 52 (`docs/tui.md`, "Selection and copy"), the files the hub's `read_file` answers with, the hub client's websocket key, a proxy's credentials, and shell output on the keeper's control connection (`docs/tools.md`, "The keeper") | ~0 | ~0 | ~0 | 1 | 328 |
-| rustix | the shell tool's pseudo-terminal, new session and process group, and reading a key without echo; `host.exec`'s process groups; signalling MCP servers; killing a credential command at its timeout, or on shutdown; signalling a Fiber delegate's process group; the terminal's clipboard read: its process group, its pipe's poll and waiting for its exit; and the test fakes' process and process-group probes; and the process-group guard and the stoppable read's poll in `support`; doctor's non-blocking credential open and descriptor check; the hub client's non-blocking connect and handshake poll in `doors` and `session_list`'s and `session_message`'s non-blocking connects to session sockets; the hub sessions-stop bounded socket, flag, address, connect, error and poll calls; the loop's no-follow, non-blocking output-file open and descriptor check; and `log`'s identity-safe session-directory removal; held-root repository file opens through no-follow `openat` walks; and the sandbox's descriptor-relative protected-path snapshot and restore | ~0 | ~0 | ~0 | 4 | 330 |
+| rustix | the shell tool's pseudo-terminal, new session and process group, and reading a key without echo; `host.exec`'s process groups; signalling MCP servers; killing a credential command at its timeout, or on shutdown; signalling a delegate's process group; the terminal's clipboard read: its process group, its pipe's poll and waiting for its exit; and the test fakes' process and process-group probes; and the process-group guard and the stoppable read's poll in `support`; doctor's non-blocking credential open and descriptor check; the hub client's non-blocking connect and handshake poll in `doors` and `session_list`'s and `session_message`'s non-blocking connects to session sockets; the hub sessions-stop bounded socket, flag, address, connect, error and poll calls; the loop's no-follow, non-blocking output-file open and descriptor check; and `log`'s identity-safe session-directory removal; held-root repository file opens through no-follow `openat` walks; and the sandbox's descriptor-relative protected-path snapshot and restore | ~0 | ~0 | ~0 | 4 | 330 |
 | libc | macOS: the peak physical footprint for a `resources` line (`docs/state.md`, "What each part holds"); the socket peer process id and the `proc_pidinfo(PROC_PIDT_SHORTBSDINFO)` parent/effective-uid and `sysctl KERN_PROCARGS2` argv queries behind `support::peer` (`docs/permissions.md`, "Sessions on the sockets"); and the process-group leader's start time via `sysctl KERN_PROC_PID` in `support::group`. Linux: raw `write` for the shell tool's pre-exec errors, the `EPERM`, `EINVAL` and `EIO` errno values, and syscall numbers for its seccomp filter (`docs/sandbox.md`, "On Linux") | n/a | n/a | ~0 | 2 | n/a |
 | ignore, grep-searcher, grep-regex, grep-matcher | the search behind the shell's `grep` and `find` (`docs/tools.md`, "Search"), `session_search`'s scan (`docs/tools.md`, "Searching past sessions"), and the terminal's `@` path search (`docs/tui.md`, "Rules") | 2,656 | 2,480 | 1,904 | 25 | 2,886 |
 | similar | an edit's diff in `details` (`docs/tools.md`, "edit"), the lines a `write` added and removed (`docs/tools.md`, "write"), an instruction file's diff (`docs/system-prompt.md`, "When something changes"), a repository's changed code against its approved copy (`docs/extensions.md`, "Code a repository ships"), and the terminal's diff of the reviewer notes before they are saved (`docs/tui.md`, "Rules") | ~0 | 380 | ~0 | 1 | 389 |
 | html5ever | `web_fetch`'s tokenizer, without its tree builder | 808 | 960 | 480 | 19 | 1,058 |
 | encoding_rs | `web_fetch`'s decoding by the declared character set | 224 | 332 | 272 | 5 | 490 |
 | pulldown-cmark | the terminal's markdown in replies (`docs/tui.md`, "Look") | 428 | 384 | ~0 | 4 | 724 |
-| flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), and the test fakes' release archives | 560 | 640 | 592 | 6 | 403 |
+| flate2 | decompressing the release's docs and extensions archives (`docs/releasing.md`, "Installing"), the test fakes' release archives, and `web_fetch`'s gzip and deflate response bodies | 560 | 640 | 592 | 6 | 403 |
 | jiff | the terminal's local time of day under a prompt bubble and on steering (`docs/tui.md`, "Turns"), a standing rule's `added` time in `/rules`, and the date in a session's opening message (`docs/system-prompt.md`), with daylight saving and `TZ`, which `std` lacks | 536 | 640 | 384 | 2 | 692 |
 | qrcode | the terminal QR code for `hub pair`; default features off | 160 | 256 | 336 | 1 | 360 |
 | landlock | the shell tool's Linux Landlock policy: read/write grants at spawn, ABI floor 2 | 152 | 128 | n/a | 10 | 391 |
@@ -212,8 +212,9 @@ Notes:
   lists and code blocks.
 - flate2 is already in the tree through `png`, with the same `rust_backend`
   (`miniz_oxide`, pure Rust), so listing it directly adds no crate. `tui`
-  lists it directly for the compressed `ContextFold` result store. No other
-  backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
+  lists it directly for the compressed `ContextFold` result store, and `tools`
+  lists it directly for `web_fetch`'s gzip and deflate response decoding. No
+  other backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
   process, a block at a time, then streaming it from memory through the
   decoder; the compressing side is the fixtures', not Fiber's. It was measured
   on macOS on October 7, 2026, with rustc 1.99.0, where its stripped binary is
@@ -380,7 +381,7 @@ arm64, recorded as n/a.
 | Syntax highlighting in the terminal | see below |
 | The hub's websocket server | RFC 6455's server side for text messages; tungstenite's blocking socket has one owner, and the hub writes to a connection from several threads |
 | The hub client's websocket | RFC 6455's client side for text messages; tungstenite's blocking socket has one owner, and the client reads and writes a connection from two threads |
-| A `SKILL.md` header's YAML | four keys (`name`, `description`, `argument-hint`, `disable-model-invocation`) in plain, quoted or block scalars; a YAML crate parses the whole language to read them |
+| A `SKILL.md` header's YAML | four keys (`name`, `description`, `argument-hint`, `disable-model-invocation`) in plain, quoted or block scalars, or a flow collection that is checked for syntax and kept as its trimmed source text; a YAML crate parses the whole language to read them |
 
 The hub's websocket server peaks at 2,704 KiB of macOS footprint with no
 client and 4,144 KiB with 10 authenticated websocket clients: the hub's

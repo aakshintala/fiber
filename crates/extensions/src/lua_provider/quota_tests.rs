@@ -1305,6 +1305,7 @@ fn quoted_forwards_calls_tools_warms_and_cost_lookup() {
         let inner = Arc::new(crate::test_support::Inner {
             calls: std::sync::atomic::AtomicUsize::new(0),
             warms,
+            tool_choice: None,
         });
         let priced: Arc<dyn Provider> = Arc::new(Priced(Arc::clone(&inner)));
         let wrapped = {
@@ -2065,4 +2066,22 @@ fn a_wait_reports_its_own_flight_when_the_flight_is_replaced() {
         ),
         Err(_) => panic!("the wait held past its own flight's deadline"),
     }
+}
+
+#[test]
+fn quoted_forwards_the_inner_provider_s_tool_choice_support() {
+    use contract::provider::ToolChoiceSupport;
+    let root = fakes::TempDir::new("fiber-quota-tool-choice");
+    let server = fakes::ProviderServer::start([ok(windows_body("primary", 10.0, None))]).unwrap();
+    let lua = http_quota_provider(&root, &server.url(), FakeClock::new());
+    let inner = Arc::new(crate::test_support::Inner {
+        tool_choice: Some(ToolChoiceSupport::Forced),
+        ..Default::default()
+    });
+    let wrapped = quoted(&lua, inner);
+    assert_eq!(wrapped.tool_choice_support(None), ToolChoiceSupport::Forced);
+    assert_eq!(
+        wrapped.tool_choice_support(Some(contract::ThinkingLevel::Max)),
+        ToolChoiceSupport::Forced
+    );
 }

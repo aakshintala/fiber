@@ -2326,7 +2326,7 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
 #[test]
 fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let setup = support::Setup::new();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    let server = ProviderServer::start([hello(), text_reply("The second answer.")]).unwrap();
     provider(&setup, &server);
     labels(&setup, "home", &["home", "work"]);
     let before_config = snapshot_config(&setup);
@@ -2343,24 +2343,34 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let attached = second.ready();
-    let __pty_mark_99 = second.wait_bytes(attached, TITLE, "the attached session's title");
-    // Taken while turn 1 is still held, so before any completion
-    // marker reaches this terminal: it matches turn 1's paint and
-    // title, not turn 2's.
     server.release_one();
     let __pty_mark_100 = first.turn_finished(__pty_mark_98);
-    second.write(b"second\r");
+    let _turn_one_finished = second.turn_finished(attached);
+    let second_turn = second.write(b"second\r");
     assert!(
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    // Turn 2's reply stays held. Reuse the attached-title mark from before
-    // turn 1 completed, so this wait can still match turn 1's stale paint
-    // and title even if the second terminal has already read them by now.
-    // The reply is released only after that demonstration, and the log is
-    // read under the deadline, so turn 2's tail lands before the assertion.
+    second.wait_screen(
+        second_turn,
+        "turn 2 running over turn 1's completed reply",
+        |grid| {
+            grid.contents.contains("Hello.")
+                && grid.contents.contains("▣ completed")
+                && working_elapsed(&grid.contents)
+        },
+    );
+    server.release_one();
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    assert_fingerprint(&requests[0], "Bearer home-key");
+    assert_fingerprint(&requests[1], "Bearer work-key");
+    second.wait_screen(second_turn, "the second answer", |grid| {
+        grid.contents.contains("The second answer.")
+    });
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        second.turn_finished(__pty_mark_99)
+        second.turn_finished(second_turn)
     }));
     if let Err(payload) = finished {
         let failure = payload
@@ -2371,7 +2381,7 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
                     .downcast_ref::<&str>()
                     .map(|message| (*message).to_owned())
             })
-            .unwrap_or_else(|| "the stale-paint wait failed".to_owned());
+            .unwrap_or_else(|| "the second-turn completion wait failed".to_owned());
         let request_log: Vec<(String, String, usize)> = server
             .requests()
             .into_iter()
@@ -2382,15 +2392,9 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
             resume_wait_report(&setup, &id, &server)
         );
     }
-    server.release_one();
-    let requests = server.requests();
-    assert_eq!(requests.len(), 2, "{requests:?}");
-    assert_fingerprint(&requests[0], "Bearer home-key");
-    assert_fingerprint(&requests[1], "Bearer work-key");
-    // The complete log as a set with counts, read under the deadline:
-    // `turn_finished` returning above never proves turn 2's durable
-    // events landed. A duplicated or missing event fails here; each
-    // promised order below carries its doc line.
+    // The complete log as a set with counts: the finished-title wait
+    // does not prove turn 2's durable events landed. A duplicated or
+    // missing event fails here; each promised order below carries its doc line.
     let mut expected = opened_kinds(false);
     expected.extend_from_slice(RESUMED_QUEUED_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
@@ -4168,6 +4172,66 @@ fn first_run_completed_setup_skips_login_and_model_picker() {
     let __pty_mark_212 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
+}
+
+fn install_function_provider(setup: &support::Setup, name: &str) {
+    let dir = setup.home().join("extensions").join(name);
+    support::package::copy_package(name, &dir, "", "");
+    support::write_record(&dir);
+}
+
+#[test]
+fn remote_login_list_omits_function_credential_providers() {
+    let hub = support::Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    provider(&hub, &server);
+    install_function_provider(&hub, "bedrock");
+    install_function_provider(&hub, "vertex");
+    let served = installed_hub(&hub);
+    let client = paired_client(&hub, &served, false);
+    let mut run = terminal(
+        &client,
+        120,
+        32,
+        &["--hub", "box"],
+        &[("FIBER_TEST_FAKE_KEY", "")],
+    );
+
+    run.wait_screen_any("the first-run import offer", |grid| {
+        grid.contents.contains("Import settings")
+    });
+    let __pty_mark_227 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_227, "the workspace picker", |grid| {
+        grid.contents.contains("Workspaces")
+    });
+    let __pty_mark_228 = run.write(b"w");
+    run.wait_screen(__pty_mark_228, "the focused hub workspace", |grid| {
+        grid.contents.contains("› w")
+    });
+    let __pty_mark_229 = run.write(b"\r");
+    run.wait_screen(__pty_mark_229, "the chosen hub workspace", |grid| {
+        grid.contents.contains("›") && !grid.contents.contains("[no workspace]")
+    });
+    let __pty_mark_230 = run.write(b"/login\r");
+    let grid = run.wait_screen(__pty_mark_230, "the remote login list", |grid| {
+        grid.contents.contains("Log in") && grid.contents.contains("fake")
+    });
+    // settled: `grid` is the grid the remote login wait above returned.
+    assert!(!grid.contents.contains("bedrock"), "{grid:?}");
+    // settled: `grid` is the grid the remote login wait above returned.
+    assert!(!grid.contents.contains("vertex"), "{grid:?}");
+    assert!(
+        server.requests().is_empty(),
+        "login listing made a provider request"
+    );
+
+    let __pty_mark_231 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_231, "the login list closed", |grid| {
+        grid.contents.contains("›") && !grid.contents.contains("Log in")
+    });
+    let __pty_mark_232 = run.write(b"/quit\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+    reap_served(served);
 }
 
 #[test]

@@ -57,6 +57,48 @@ fn home_and_workspace(root: &fakes::TempDir) -> (PathBuf, PathBuf) {
 }
 
 #[test]
+fn named_status_routes_to_the_selected_probe_and_unreachable_is_still_a_status() {
+    let mut selected = None;
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let code = status(
+        Some("box"),
+        true,
+        |name, json| {
+            selected = Some((name.to_owned(), json));
+            let mut connect = || {
+                Err(doors::Error::Unix {
+                    hub: name.to_owned(),
+                    path: PathBuf::from("/unreachable/run/hub"),
+                    source: std::io::Error::new(std::io::ErrorKind::NotFound, "not found"),
+                })
+            };
+            let clock = fakes::clock::FakeClock::new();
+            ::cli::hub_status_selected(&mut connect, json, &*clock, &mut stdout, &mut stderr)
+        },
+        |_| panic!("a named status must not use this machine's local status"),
+    );
+
+    assert_eq!(selected, Some(("box".to_owned(), true)));
+    assert_eq!(code, 0);
+    assert!(!stdout.is_empty());
+    assert!(stderr.is_empty());
+
+    assert_eq!(
+        status(
+            None,
+            false,
+            |_, _| panic!("local status must not connect to a selected hub"),
+            |json| {
+                assert!(!json);
+                17
+            },
+        ),
+        17
+    );
+}
+
+#[test]
 fn configure_without_a_current_directory_is_io_failed_naming_it() {
     let root = fakes::TempDir::new("hcfg");
     let (home, _) = home_and_workspace(&root);

@@ -38,6 +38,7 @@ fn client_models(calls: Arc<Mutex<usize>>) -> crate::ReadModels {
         Ok(Catalogue {
             installable: Vec::new(),
             models: vec![ModelEntry {
+                recommended: false,
                 reference: "zed/z1".to_owned(),
                 provider: "zed".to_owned(),
                 id: "z1".to_owned(),

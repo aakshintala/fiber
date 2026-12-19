@@ -21,7 +21,7 @@ use crate::support;
 use std::fs;
 
 use serde_json::json;
-use support::pty::{FINISHED_TITLE, Run};
+use support::pty::Run;
 use support::{Setup, write_json};
 
 /// The reply item number in `row`: items read `N` plus four digits, as
@@ -171,7 +171,7 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
     run.wait_screen(__pty_mark_2, "the final reply", |grid| {
         grid.contents.contains("Done.")
     });
-    let __pty_mark_3 = run.wait_bytes_any(FINISHED_TITLE, "the turn's finished title");
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
     let end = run.wait_screen(__pty_mark_3, "the finished turn drawn", |grid| {
         grid.contents.contains("Done.")
             && !grid.contents.contains("Esc to interrupt")

@@ -56,6 +56,8 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
     claude_person(&person);
     let seam = Seam::new(home.clone());
     let result = import(&seam, &person, None).unwrap().unwrap();
+    // `docs/configuration.md`, "Importing": Claude Code `skills/*/SKILL.md`
+    // maps to one personal skill directory, and `CLAUDE.md` maps into Fiber home.
     assert_eq!(result["imported"]["skills"], json!(["review"]));
     assert_eq!(result["imported"]["instructions"], json!(["CLAUDE.md"]));
     assert!(
@@ -69,11 +71,22 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
     assert!(home.join("import-claude-code.json").is_file());
     assert!(person.join(".agents/skills/review/SKILL.md").is_file());
     assert!(!home.join("skills").exists());
-    // A named source imports that source only.
+    // #6262's ruling: a completed receipt returns an empty current-run report.
     let result = import(&seam, &person, Some(config::ImportSource::ClaudeCode))
         .unwrap()
         .unwrap();
-    assert_eq!(result["imported"]["skills"], json!(["review"]));
+    assert_eq!(
+        result,
+        json!({
+            "imported": {
+                "mcp_servers": [],
+                "skills": [],
+                "commands": [],
+                "instructions": []
+            },
+            "left_behind": []
+        })
+    );
 }
 
 /// The pending operation answers from the seam's own home: on the

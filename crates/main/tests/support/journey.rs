@@ -498,6 +498,15 @@ pub(crate) fn working_elapsed(contents: &str) -> bool {
 
 /// A reply that stalls mid-body: the turn stays running until cancelled.
 pub(crate) fn stalled() -> Response {
-    let prefix = "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Working\"}\n\n";
-    Response::stall(200, prefix, prefix.len() + 100000).header("content-type", "text/event-stream")
+    stalled_with("Working")
+}
+
+/// [`stalled`] after streaming `delta`, given as JSON string contents (a
+/// `\n` escape is a newline).
+pub(crate) fn stalled_with(delta: &str) -> Response {
+    let prefix = format!(
+        "event: response.output_text.delta\ndata: {{\"type\":\"response.output_text.delta\",\"delta\":\"{delta}\"}}\n\n"
+    );
+    let stall_at = prefix.len() + 100000;
+    Response::stall(200, prefix, stall_at).header("content-type", "text/event-stream")
 }

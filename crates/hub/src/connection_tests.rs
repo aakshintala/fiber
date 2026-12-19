@@ -2069,6 +2069,8 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
     release_tx.send(()).unwrap();
     let (id, _) = accepted(&client.next("the relayed command answer"));
     assert_eq!(id, "c_relayed");
+    // A command stops counting once its relayed answer is written to the client
+    // (`docs/invocation.md`, "The hub": the 4,096 unanswered-command cap).
     // debt: no post-recording test hook exists, so this polls the settled count, the hub gains one that signals after `response_written` records the answer
     await_true("the answer reached the client", {
         let hub = Arc::clone(&hub);
@@ -2137,6 +2139,8 @@ fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
     client.send(&relayed_subscribe("c_sub2", sid, "full"));
     let (id, _) = accepted(&client.next("the replacement subscribe acknowledgement"));
     assert_eq!(id, "c_sub2");
+    // A replaced subscription's slot is released, so the pair counts once
+    // (`docs/invocation.md`, "The hub": the 4,096 unanswered-command cap).
     // debt: no post-recording test hook exists, so this polls the settled count, the hub gains one that signals after `response_written` records the answer
     await_true("the replacement subscribe to count exactly one", {
         let hub = Arc::clone(&hub);
@@ -2191,20 +2195,18 @@ fn rate_unanswered_count_is_scoped_to_its_writer() {
     second.send(&command("c_shared", "status", json!({})));
     let (id, _) = accepted(&second.next("the second writer's status answer"));
     assert_eq!(id, "c_shared");
-    assert_eq!(
-        hub.unanswered_count(),
-        1,
-        "the second writer cannot answer the first"
-    );
+    await_true("the second writer cannot answer the first", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 1
+    });
 
     release_tx.send(()).unwrap();
     let (id, _) = accepted(&first.next("the first writer's relayed answer"));
     assert_eq!(id, "c_shared");
-    assert_eq!(
-        hub.unanswered_count(),
-        0,
-        "the first writer's answer clears its slot"
-    );
+    await_true("the first writer's answer clears its slot", {
+        let hub = Arc::clone(&hub);
+        move || hub.unanswered_count() == 0
+    });
 
     let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");

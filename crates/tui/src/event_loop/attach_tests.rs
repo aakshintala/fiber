@@ -269,6 +269,7 @@ fn kinds(inputs: &[Input]) -> Vec<String> {
         .map(|input| match input {
             Input::Hub(Line::Session(line)) => line.kind.name().to_owned(),
             Input::Hub(Line::Hub(line)) => line.kind.name().to_owned(),
+            Input::Hub(Line::PreSessionExit(_)) => "fiber_exited".to_owned(),
             Input::Bytes(_) => "bytes".to_owned(),
             Input::Tick => "tick".to_owned(),
             Input::Converted { .. } => "other".to_owned(),
@@ -2309,6 +2310,7 @@ fn reopened_history(older_ending: bool) {
                     let mut bytes = match line {
                         Line::Hub(line) => serde_json::to_vec(&line).unwrap(),
                         Line::Session(line) => serde_json::to_vec(&line).unwrap(),
+                        Line::PreSessionExit(line) => serde_json::to_vec(&line).unwrap(),
                     };
                     bytes.push(b'\n');
                     bytes

@@ -36,7 +36,8 @@ fn install(setup: &Setup, server: &ProviderServer) {
         &json!({
             "name": "pa",
             "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-            "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{url}/v1"), "context_window": 100000}]
+            "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{url}/v1"), "context_window": 100000,
+                "compat": {"tool_choice": "ignored"}}]
         }),
     );
     let request = extensions::Request::Path(source);

@@ -73,6 +73,11 @@ type LoopResult = Result<Option<i32>, ExitCause>;
 
 const CODE_FIELD: &str = "code";
 
+/// How long Close all waits for its closes to be answered before the
+/// terminal quits anyway: the hub's 2-second close grace
+/// (`docs/invocation.md`, "What the hub speaks").
+const CLOSE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn draw_cause(error: impl std::fmt::Display) -> ExitCause {
     ExitCause::new(
         "terminal: could not draw the screen",
@@ -253,6 +258,9 @@ pub(crate) fn run_with(
         std::env::var(name).ok()
     });
     app.set_logo_depth(look.depth());
+    app.set_multiplexed(crate::app::in_multiplexer(&|name| {
+        std::env::var_os(name).is_some()
+    }));
     screen.set_look(look);
     if let Some(notice) = notice {
         app.push_notice(ErrorCode::ConfigInvalid, notice);
@@ -444,6 +452,7 @@ pub(crate) fn run_with(
         title,
         shape: osc::Shape::default(),
         tick: crate::tick::TickThread::idle(),
+        close_deadline: None,
     };
     spawn_hub(
         connect,
@@ -625,6 +634,10 @@ struct Loop<B: Backend> {
     /// The working line's timer: armed after every frame with the next
     /// moving frame's deadline (`docs/tui.md`, "The working line").
     tick: crate::tick::TickThread,
+    /// After Close all in the quit question: when the terminal quits even
+    /// with a close unanswered, set once from the `c` (`docs/tui.md`,
+    /// "Quit").
+    close_deadline: Option<std::time::Instant>,
 }
 
 #[cfg(test)]
@@ -1074,11 +1087,15 @@ impl<B: Backend> Loop<B> {
                 Effect::SendTracked(lines) => self.send_tracked_inner(&lines),
                 Effect::Quit => return Ok(Some(0)),
                 Effect::ExitTracked(lines) => {
-                    // The quit question's tracked closes go out, then
-                    // the terminal quits, failure or not: a close never
-                    // written keeps its resume line.
+                    // The quit question's tracked closes go out, and the
+                    // overlay holds at `closing…` until each is answered,
+                    // accepted or rejected, or the one deadline from this
+                    // `c` passes: the next frame top quits. A close never
+                    // written settles at once and keeps its resume line.
+                    // The question takes no key while it waits, so the
+                    // deadline is set once.
                     self.send_tracked_inner(&lines);
-                    return Ok(Some(0));
+                    self.close_deadline = self.clock.now().checked_add(CLOSE_GRACE);
                 }
                 Effect::ListFiles => self.list_files(),
                 Effect::ReadImage(ticket) => {
@@ -1133,6 +1150,9 @@ impl<B: Backend> Loop<B> {
                         return Ok(Some(code));
                     }
                 }
+            }
+            if self.app.take_stopped_resume_request() {
+                self.hub.retry_prompt();
             }
         }
         self.after_input(before)
@@ -1408,6 +1428,13 @@ impl<B: Backend> Loop<B> {
         if self.kitty_failed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(kitty_cause());
         }
+        // Close all quits once every close is answered or its deadline
+        // passed, whichever comes first.
+        if let Some(at) = self.close_deadline
+            && (!self.app.quit_closes_waiting() || self.clock.now() >= at)
+        {
+            return Ok(Some(0));
+        }
         // The summary span opens and closes here: every handled batch
         // ends in a frame, so the send is seen on the next frame top
         // and the acceptance on the frame after it folds.
@@ -1547,8 +1574,12 @@ impl<B: Backend> Loop<B> {
             self.send_inner(&[line]);
         }
         // What the frame asked wakes the tick: nothing moving arms
-        // nothing.
-        self.tick.arm(self.app.take_wake());
+        // nothing. A Close all deadline wakes it too.
+        let wake = self.app.take_wake();
+        self.tick.arm(match (wake, self.close_deadline) {
+            (Some(wake), Some(at)) => Some(wake.min(at)),
+            (wake, at) => wake.or(at),
+        });
         self.write_title();
         self.write_shape();
         self.write_alerts();

@@ -31,11 +31,44 @@ pub fn loaded_text(names: &[String]) -> String {
         .replace("{names}", &names.join(", "))
 }
 
+/// The label of the row a model chooser puts after the recommended rows: it
+/// opens the full list, which typing filters (`docs/model-routing.md`,
+/// "Recommended models").
+pub const OTHER_ROW: &str = "Other… (type to filter)";
+
+/// Splits `items`, each side in the order given, into the recommended ones
+/// and the rest, the order every chooser shows them in: recommended rows
+/// first, then the "Other…" list. `None` when either side is empty, so a
+/// provider that recommends nothing, or recommends every model, gets one
+/// flat list and no "Other…" row.
+pub fn split_recommended<T>(
+    items: Vec<T>,
+    recommended: impl Fn(&T) -> bool,
+) -> Option<(Vec<T>, Vec<T>)> {
+    let (recommended, other): (Vec<T>, Vec<T>) = items.into_iter().partition(recommended);
+    (!recommended.is_empty() && !other.is_empty()).then_some((recommended, other))
+}
+
 /// The stored images and PDFs a request sends, as the loop resolved them:
 /// each path a conversation names, exactly as the conversation holds it,
 /// mapped to the stored file's bytes as standard base64. A path the loop
 /// could not read, or must not read, has no entry.
 pub type Media = BTreeMap<String, Arc<str>>;
+
+/// What a route does with a request's declared tool and `tool_choice`
+/// (`docs/configuration.md`, "A provider's data", the `tool_choice` flag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolChoiceSupport {
+    /// The route ignores a declared tool, so a caller that needs the tool's
+    /// answer reads text instead.
+    Ignored,
+    /// The route takes `auto` and nothing else: the tool is offered.
+    AutoOnly,
+    /// The route takes `auto` and `none`.
+    AutoOrNone,
+    /// The route also takes a choice that names the tool.
+    Forced,
+}
 
 /// One model, reached through its protocol. A provider extension's model
 /// becomes one of these.
@@ -59,6 +92,13 @@ pub trait Provider: Send + Sync {
     /// "Deferral is a property of the model").
     fn defers(&self) -> bool {
         false
+    }
+
+    /// What this route takes as `tool_choice` at `thinking`, the level the
+    /// request will carry. A provider that does not say ignores declared
+    /// tools.
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        ToolChoiceSupport::Ignored
     }
 
     /// Whether `request`, resent with its output capped at one token,
@@ -109,8 +149,9 @@ pub struct ModelRequest {
     /// "Thinking").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<ThinkingLevel>,
-    /// The tool choice, as `preamble_built` records it. It does not change
-    /// during a session (`docs/prompt-cache.md`, "Tools").
+    /// The tool choice. The session's choice, as `preamble_built` records it,
+    /// does not change during a session (`docs/prompt-cache.md`, "Tools"); a
+    /// reviewer request sets its own.
     pub tool_choice: String,
     /// The cache lifetime, sent only where the protocol offers a choice
     /// (`docs/prompt-cache.md`, "Cache lifetime").

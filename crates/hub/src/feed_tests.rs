@@ -1255,6 +1255,306 @@ fn a_stale_socket_costs_one_directory_lookup_across_three_scans() {
 }
 
 #[test]
+fn a_dead_socket_at_start_is_recorded_crashed() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let with_status = temp.session(1, "p", "turn_completed");
+    let payload = status("n", "/w", "idle", None);
+    let line = status_line(&with_status, &payload);
+    let dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((with_status.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        dir.join("events.jsonl"),
+        format!("{{\"kind\":\"session_started\"}}\n{line}{{\"kind\":\"turn_completed\"}}\n"),
+    )
+    .unwrap();
+    let without_status = temp.session(2, "p", "turn_completed");
+    let without_status_dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((without_status.clone()).as_str()).expect("canonical session ID"),
+    );
+    let session_started = json!({
+        "kind": "session_started",
+        "session_id": without_status.as_str(),
+        "ts": 0,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 0,
+        "payload": {"workspace": "/startup-workspace"}
+    });
+    let turn_started = json!({
+        "kind": "turn_started",
+        "session_id": without_status.as_str(),
+        "ts": 1,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 1,
+        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "first prompt"}]}]}
+    });
+    let turn_completed = json!({
+        "kind": "turn_completed",
+        "session_id": without_status.as_str(),
+        "ts": 2,
+        "schema_version": contract::SCHEMA_VERSION,
+        "seq": 2,
+        "payload": {}
+    });
+    fs::write(
+        without_status_dir.join("events.jsonl"),
+        format!("{session_started}\n{turn_started}\n{turn_completed}\n"),
+    )
+    .unwrap();
+    let sockets = [&with_status, &without_status].map(|id| temp.dir.join("run").join(id));
+    for socket in &sockets {
+        drop(UnixListener::bind(socket).unwrap());
+    }
+
+    let mut sub = Sub::new(&feed);
+    start(&feed, &clock);
+    assert_keepers_empty(&mut sub);
+
+    let rows = temp.rows();
+    assert_eq!(rows.len(), 2, "each refusing socket gets one recent row");
+    let row = rows
+        .iter()
+        .find(|row| row["session_id"] == with_status)
+        .expect("the session with a status has a recent row");
+    assert_eq!(row["how"], "crashed");
+    assert_eq!(row["project"], "p");
+    assert_eq!(row["workspace"], "/w");
+    assert_eq!(row["name"], "n");
+    assert_eq!(row["ts"], WALL);
+    assert_eq!(row["status"]["state"], "idle");
+    let row = rows
+        .iter()
+        .find(|row| row["session_id"] == without_status)
+        .expect("the session without a status still has a recent row");
+    assert_eq!(row["how"], "crashed");
+    assert_eq!(row["workspace"], "/startup-workspace");
+    assert_eq!(row["name"], "first prompt");
+    assert!(row.get("status").is_none());
+    assert_eq!(entry_of(&feed, &with_status), Some("crashed"));
+    assert_eq!(entry_of(&feed, &without_status), None);
+    sub.left(&with_status, "crashed");
+    assert!(sockets.iter().all(|socket| !socket.exists()));
+    stop_within(&feed);
+}
+
+#[test]
+fn a_keeper_refusal_at_start_is_not_recorded_or_published_as_crashed() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+    let payload = status("n", "/w", "idle", None);
+    let line = status_line(&id, &payload);
+    let dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        dir.join("events.jsonl"),
+        format!("{{\"kind\":\"session_started\"}}\n{line}{{\"kind\":\"turn_completed\"}}\n"),
+    )
+    .unwrap();
+    let _held = log::try_hold(&dir).unwrap();
+    fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    start(&feed, &clock);
+
+    // A fresh snapshot contains only its closing keepers line: no crash
+    // status or `session_left` was recorded for the keeper-held socket.
+    let mut sub = Sub::new(&feed);
+    let line = sub.next("the keeper-only feed snapshot");
+    assert_eq!(line["kind"], "keepers");
+    assert_eq!(line["payload"], json!({"keepers": []}));
+    assert!(
+        temp.rows().is_empty(),
+        "a keeper refusal adds no recent row"
+    );
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(socket.exists(), "a keeper refusal keeps its socket");
+    stop_within(&feed);
+}
+
+#[test]
+fn a_refusing_socket_found_after_start_is_kept_for_retry() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    start(&feed, &clock);
+    let id = temp.session(1, "p", "turn_completed");
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    advance_to_scan(&feed, &clock);
+    await_scanner(&clock);
+
+    assert!(
+        temp.rows().is_empty(),
+        "a later refusal is not a crash record"
+    );
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(
+        socket.exists(),
+        "a later refusal keeps the socket for retry"
+    );
+    stop_within(&feed);
+}
+
+#[test]
+fn a_startup_crash_snapshot_uses_the_last_logged_status() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+    let earlier = status("earlier", "/old", "idle", None);
+    let latest = status("latest", "/w", "waiting", None);
+    let first_line = status_line(&id, &earlier);
+    let last_line = status_line(&id, &latest);
+    let dir = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    );
+    fs::write(
+        dir.join("events.jsonl"),
+        format!(
+            "{{\"kind\":\"session_started\"}}\n{first_line}{last_line}{{\"kind\":\"turn_completed\"}}\n"
+        ),
+    )
+    .unwrap();
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    start(&feed, &clock);
+
+    let rows = temp.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["status"]["name"], "latest");
+    assert_eq!(rows[0]["status"]["workspace"], "/w");
+    assert_eq!(rows[0]["status"]["state"], "waiting");
+    let mut sub = Sub::new(&feed);
+    let line = sub.next("the crashed session's last status");
+    assert_eq!(line["kind"], "session_status");
+    assert_eq!(line["session_id"], id);
+    assert_eq!(line["payload"]["name"], "latest");
+    assert_eq!(line["payload"]["state"], "waiting");
+    sub.left(&id, "crashed");
+    assert_keepers_empty(&mut sub);
+    assert!(!socket.exists());
+    stop_within(&feed);
+}
+
+#[test]
+fn a_refusing_socket_with_an_exit_log_is_not_recorded() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "fiber_exited");
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    start(&feed, &clock);
+    assert!(temp.rows().is_empty());
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(socket.exists(), "an exited log keeps the retryable socket");
+    stop_within(&feed);
+}
+
+#[test]
+fn a_refusing_socket_with_an_archived_log_is_not_recorded() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "archived");
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    start(&feed, &clock);
+    assert!(temp.rows().is_empty());
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(
+        socket.exists(),
+        "an archived log keeps the retryable socket"
+    );
+    stop_within(&feed);
+}
+
+#[test]
+fn a_refusing_socket_with_a_gone_directory_is_not_recorded() {
+    use std::os::unix::net::UnixListener;
+
+    let temp = Temp::new();
+    let (feed, _) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+    let dir = feed.directory(&id).unwrap().1;
+    fs::remove_dir_all(&dir).unwrap();
+    let socket = temp.dir.join("run").join(&id);
+    drop(UnixListener::bind(&socket).unwrap());
+
+    feed.follow(id.clone());
+
+    assert!(temp.rows().is_empty());
+    assert_eq!(entry_of(&feed, &id), None);
+    assert!(socket.exists());
+    stop_within(&feed);
+}
+
+#[test]
+fn a_missing_socket_is_not_recorded_as_crashed() {
+    let temp = Temp::new();
+    let (feed, _) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+
+    feed.follow(id.clone());
+
+    assert!(temp.rows().is_empty());
+    assert_eq!(entry_of(&feed, &id), None);
+    stop_within(&feed);
+}
+
+#[test]
+fn a_live_crash_is_not_recorded_again_when_its_socket_refuses() {
+    let temp = Temp::new();
+    let (feed, clock) = new_feed(&temp.dir);
+    let id = temp.session(1, "p", "turn_completed");
+    let (session, line) = running(&temp, &id, "idle");
+    let mut sub = Sub::new(&feed);
+    start(&feed, &clock);
+    assert_keepers_empty(&mut sub);
+    assert_eq!(sub.raw("the session's status"), line);
+
+    session.kill();
+    sub.left(&id, "crashed");
+    let socket = temp.dir.join("run").join(&id);
+    assert!(socket.exists(), "a killed session leaves its socket path");
+    assert_eq!(temp.rows().len(), 1);
+
+    feed.scan();
+
+    assert_eq!(temp.rows().len(), 1, "the same death is recorded once");
+    assert_eq!(entry_of(&feed, &id), Some("crashed"));
+    assert!(
+        socket.exists(),
+        "a later refusal keeps the socket for retry"
+    );
+    stop_within(&feed);
+}
+
+#[test]
 fn a_followed_session_looks_up_its_directory_once() {
     let temp = Temp::new();
     let (feed, _) = new_feed(&temp.dir);

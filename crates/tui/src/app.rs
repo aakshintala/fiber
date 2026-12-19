@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use contract::events::{
     ApprovalKind, CommandAccepted, CommandAcknowledgement, CommandRejected, CommandResult,
-    EventKind, Notice, Section, SessionNamed, SessionStatus, ShellCommand, ShellCommandDelta,
-    ShellCommandStarted, SteeringQueue, TurnStarted,
+    EventKind, FiberExited, Notice, Section, SessionNamed, SessionStatus, ShellCommand,
+    ShellCommandDelta, ShellCommandStarted, SteeringQueue, TurnStarted,
 };
 use contract::shapes::ContentPart;
 use contract::{CommandId, Envelope, ErrorCode, HubEventKind, HubLine, Seq, SessionId};
@@ -251,6 +251,8 @@ pub(crate) enum Target {
     Image(u32),
     /// The jobs a resumed process marked orphaned.
     Orphans(usize),
+    /// A rewound session's summary, opened from its ⟲ line.
+    Summary(usize),
     /// A reply's `block`th code block's `copy` cells: they copy its code.
     Copy { reply: usize, block: usize },
 }
@@ -329,6 +331,10 @@ pub(crate) struct App {
     /// the logo's bound: out-of-bound or unmeasured cells keep the
     /// pixel logo (`docs/tui.md`, "The logo").
     sixel: bool,
+    /// Whether `TMUX` or `STY` was set at startup: a multiplexer answers
+    /// the Sixel bit for itself, so it never arms Sixel (`docs/tui.md`,
+    /// "The logo").
+    multiplexed: bool,
     /// The measured cell in pixels, while the tty reports one: Sixel
     /// sizes from it, never from the fallback (`docs/tui.md`,
     /// "The logo").
@@ -492,6 +498,7 @@ impl App {
                 project: String::new(),
                 git: false,
             },
+            reviewer_enabled: true,
             ..Default::default()
         };
         let mut app = Self {
@@ -519,6 +526,7 @@ impl App {
             graphics: false,
             iterm: false,
             sixel: false,
+            multiplexed: false,
             measured_cell: None,
             logo_depth: crate::look::Depth::True,
             logo_rejected: false,
@@ -817,6 +825,23 @@ impl App {
     pub(crate) fn on_line_inner(&mut self, line: Line) -> Vec<String> {
         let answer = answer::Answer::of(&line, &self.outbox);
         if let Line::Session(envelope) = &line {
+            // The attached session's last live process boundary decides
+            // whether a drop that follows is an explicit stop (`docs/tui.md`,
+            // "A dropped connection"). A live exit also retires the requests
+            // its process raised and the questions about it; an exit the
+            // opening fold replays from the log changes neither.
+            let replayed = envelope.seq.is_some() && self.until_waited(&envelope.session_id);
+            let kind = envelope.kind();
+            let attached = self.session() == Some(&envelope.session_id);
+            if matches!(kind, EventKind::FiberExited) && !replayed {
+                self.queue.retire_session(&envelope.session_id);
+                if attached {
+                    self.retire_gone_prompt(&envelope.session_id);
+                    self.note_stopped();
+                }
+            } else if matches!(kind, EventKind::FiberStarted) && attached {
+                self.note_started();
+            }
             self.observe_session_status(envelope);
         }
         if self.pass_line(&line, answer.as_ref()) {
@@ -826,6 +851,17 @@ impl App {
             Some(consumed) => consumed,
             None => match &line {
                 Line::Hub(hub) => self.on_hub(hub, answer.as_ref()),
+                Line::PreSessionExit(exit) => {
+                    if let Some(session) = self
+                        .outbox
+                        .startup_mcp
+                        .as_ref()
+                        .map(|progress| progress.session.clone())
+                    {
+                        self.startup_failure(&session, exit.payload.error.clone());
+                    }
+                    Vec::new()
+                }
                 Line::Session(envelope) => self.on_session(envelope, answer.as_ref()),
             },
         };
@@ -843,6 +879,42 @@ impl App {
             self.land_pass();
         }
         lines
+    }
+
+    /// Settles the startup error before a generic subscribe or prompt
+    /// refusal can consume the first prompt's draft.
+    fn startup_failure(&mut self, session: &SessionId, error: contract::shapes::Failure) {
+        let subscribe_ids: Vec<String> = self
+            .outbox
+            .tags()
+            .filter_map(|(id, waiting)| {
+                if let Waiting::Subscribe {
+                    session: subscribed,
+                    ..
+                } = waiting
+                    && subscribed == session
+                {
+                    Some(id.to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for id in subscribe_ids {
+            self.outbox.settled(&id);
+            self.outbox.answered(&id);
+        }
+        let prompt_id = self
+            .outbox
+            .pending
+            .iter()
+            .find_map(|(id, (kind, _))| (*kind == Kind::Prompt).then(|| id.clone()));
+        if let Some(id) = prompt_id {
+            self.rejected_session(&id, error.code, error.message, Some(session.clone()), None);
+        } else {
+            self.notices.push(error.code, error.message);
+        }
+        self.end_mcp_progress(session);
     }
 
     /// Settles the app and returns search commands only while the hub is up.
@@ -1272,6 +1344,12 @@ impl App {
         self.refresh_image_sizing();
     }
 
+    /// Records whether a multiplexer (`TMUX` or `STY`) was set at
+    /// startup, before any device-attributes reply can arrive.
+    pub(crate) fn set_multiplexed(&mut self, multiplexed: bool) {
+        self.multiplexed = multiplexed;
+    }
+
     /// Records an iTerm2-family XTVERSION reply: the terminal speaks
     /// iTerm2's image protocol (`docs/tui.md`, "The logo").
     pub(crate) fn set_iterm(&mut self) {
@@ -1286,11 +1364,13 @@ impl App {
     /// Records a Sixel device-attributes reply: the terminal speaks
     /// Sixel only with a measured cell inside the logo's bound, so an
     /// unmeasured or out-of-bound cell keeps the pixel logo for the
-    /// session, silently (`docs/tui.md`, "The logo").
+    /// session, silently (`docs/tui.md`, "The logo"). Inside a
+    /// multiplexer the reply is the multiplexer's, so it arms nothing.
     pub(crate) fn set_sixel(&mut self) {
-        if self
-            .measured_cell
-            .is_some_and(crate::graphics::logo::cell_ok)
+        if !self.multiplexed
+            && self
+                .measured_cell
+                .is_some_and(crate::graphics::logo::cell_ok)
         {
             self.sixel = true;
             self.logo_cell_ok = true;
@@ -2034,6 +2114,7 @@ impl App {
                     // as a closed stream does; without one the row lands
                     // on the attached session.
                     let session = hub_string(&hub.payload, "session_id").map(SessionId);
+                    let closing = code == ErrorCode::Closing;
                     self.rejected_session(id, code, message, session, answer.waiting.clone());
                     // The panel's refusal clears its query next, so the
                     // generic refusal still seeing it proves it settled
@@ -2042,7 +2123,7 @@ impl App {
                         || answer.waiting == Some(Waiting::Quota)
                     {
                         self.outbox.settled(id);
-                        self.panel_refused(id)
+                        self.panel_refused(id, closing)
                     } else {
                         Vec::new()
                     }
@@ -2144,9 +2225,9 @@ impl App {
     /// `waiting` is the answer's captured owner, if any. A refused
     /// `model` command routes once here, by tag: `refused` sends model
     /// refusals here without probing, and the hub arm names its own.
-    /// A choice from a dropped session stays silent; any other refusal
-    /// reports through the shared path below, and the wait settles
-    /// with it. Callers that never carry a model refusal pass none.
+    /// A refusal from a session that is no longer attached stays silent;
+    /// another refusal reports through the shared path below, and the wait
+    /// settles with it. Callers that never carry a model refusal pass none.
     fn rejected_session(
         &mut self,
         id: &str,
@@ -2163,15 +2244,70 @@ impl App {
         }
         if waiting == Some(Waiting::Model) {
             // A refused `model` command drops the writes its acceptance
-            // would have made. A choice from a dropped session has no
-            // writes left: it stays silent, and the wait settles with
-            // the entry its answer would have closed.
-            if !self.model_picker_rejected(id) {
+            // would have made. A refusal from a different session stays
+            // silent, and the wait settles with the entry it would close.
+            let dropped = session
+                .as_ref()
+                .is_some_and(|refused| self.session() != Some(refused));
+            self.model_picker_rejected(id);
+            if dropped {
                 self.outbox.answered(id);
                 self.outbox.settled(id);
                 return;
             }
             self.outbox.settled(id);
+        }
+        // A session-less process exit carries the specific startup error.
+        let retain_startup = matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound)
+            && matches!(self.outbox.pending.get(id), Some((Kind::Prompt, _)))
+            && session.as_ref().is_some_and(|refused| {
+                self.session() == Some(refused)
+                    && self
+                        .outbox
+                        .startup_mcp
+                        .as_ref()
+                        .is_some_and(|progress| progress.session == *refused)
+            });
+        let startup_session = if !retain_startup
+            && matches!(&code, ErrorCode::Closing | ErrorCode::SessionNotFound)
+        {
+            match waiting.as_ref() {
+                Some(Waiting::Subscribe {
+                    session: subscribed,
+                    ..
+                }) if self.session() == Some(subscribed)
+                    && session.as_ref().is_none_or(|refused| refused == subscribed) =>
+                {
+                    Some(subscribed.clone())
+                }
+                _ if matches!(self.outbox.pending.get(id), Some((Kind::Prompt, _)))
+                    && let Some(attached) = self.session()
+                    && session.as_ref().is_none_or(|refused| refused == attached) =>
+                {
+                    Some(attached.clone())
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(session) = startup_session {
+            self.end_mcp_progress(&session);
+        }
+        if !retain_startup
+            && let Some(session) = session.as_ref()
+            && self
+                .outbox
+                .pending
+                .get(id)
+                .is_some_and(|(kind, _)| *kind == Kind::Prompt)
+            && self
+                .outbox
+                .startup_mcp
+                .as_ref()
+                .is_some_and(|progress| progress.session == *session)
+        {
+            self.end_mcp_progress(session);
         }
         match self.outbox.pending.get(id) {
             None => {}
@@ -2199,7 +2335,9 @@ impl App {
                 } else {
                     None
                 };
-                self.notices.push(code, message);
+                if !retain_startup {
+                    self.notices.push(code, message);
+                }
                 self.fail(id);
                 if let Some(row) = row {
                     let session = session.or_else(|| self.session().cloned());
@@ -2325,7 +2463,21 @@ impl App {
                         if move_from.is_some() {
                             self.change_workspace_refused(&id.0, &rejected.code);
                         }
-                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                        if waiting == Some(&Waiting::Model)
+                            && rejected.code != ErrorCode::DuplicateCommand
+                        {
+                            // Keep the source session: a refusal from a
+                            // session no longer on screen stays silent.
+                            self.rejected_session(
+                                &id.0,
+                                rejected.code,
+                                rejected.message,
+                                Some(envelope.session_id.clone()),
+                                waiting.cloned(),
+                            );
+                        } else {
+                            self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                        }
                     }
                 }
             },
@@ -2442,6 +2594,17 @@ impl App {
         // item-session and other-session exits below, which clear the
         // pending entry and return before `items_line`, do not leave it.
         let waiting = answer.and_then(|answer| answer.waiting.as_ref());
+        if envelope.kind() == EventKind::FiberExited
+            && self
+                .outbox
+                .startup_mcp
+                .as_ref()
+                .is_some_and(|progress| progress.session == envelope.session_id)
+            && let Some(exited) = read!(envelope, FiberExited)
+            && let Some(error) = exited.error
+        {
+            self.startup_failure(&envelope.session_id, error);
+        }
         if matches!(
             envelope.kind(),
             EventKind::TurnStarted | EventKind::FiberExited
@@ -2621,6 +2784,7 @@ impl App {
                     }
                 }
                 contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
                 | contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
@@ -2815,6 +2979,12 @@ impl App {
         let height = self.conversation_height();
         self.screen.page(up, height);
     }
+}
+
+/// Whether a terminal multiplexer wraps the terminal: `TMUX` (tmux) or
+/// `STY` (screen) is set in `is_set`'s environment.
+pub(crate) fn in_multiplexer(is_set: &dyn Fn(&str) -> bool) -> bool {
+    is_set("TMUX") || is_set("STY")
 }
 
 /// The text parts of a message, joined.

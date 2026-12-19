@@ -385,6 +385,13 @@ fn answers<'a>(lines: &'a [Value], id: &str) -> Vec<&'a Value> {
     lines.iter().filter(|line| is_answer(line, id)).collect()
 }
 
+fn assert_closing(lines: &[Value], id: &str) {
+    let rejected = answers(lines, id);
+    assert_eq!(rejected.len(), 1, "one answer for {id}: {lines:?}");
+    assert_eq!(rejected[0]["kind"], "command_rejected", "{lines:?}");
+    assert_eq!(rejected[0]["payload"]["code"], "closing", "{lines:?}");
+}
+
 fn position(lines: &[Value], id: &str) -> usize {
     lines
         .iter()
@@ -593,7 +600,6 @@ fn a_command_released_inside_the_close_grace_is_accepted_before_fiber_exited() {
     world.await_socket_absent();
     world.await_exit(&held);
 
-    // `c_after` resumes the session, which is why three runs started.
     // The released answer streams before the exit line: both reach the
     // command's own connection in the order the session wrote them.
     let mut lines = until(&first, "c_q's answer", |line| is_answer(line, "c_q"));
@@ -608,6 +614,7 @@ fn a_command_released_inside_the_close_grace_is_accepted_before_fiber_exited() {
     // hub speaks", "Commands keep their order": every line a session reads
     // gets exactly one answer on its connection).
     assert_eq!(answers(&lines, "c_q").len(), 1, "{lines:?}");
+    assert_closing(&lines, "c_after");
     assert_eq!(answers(&lines, "c_q")[0]["kind"], "command_accepted");
     // The replay carries the setup run's own exit before the answer, so
     // the exit the assertion pins is the first one after it.
@@ -635,10 +642,9 @@ fn a_command_released_inside_the_close_grace_is_accepted_before_fiber_exited() {
         .collect();
     assert_eq!(
         started.len(),
-        3,
-        "the ask, the held run and the run c_after resumed"
+        2,
+        "the ask and held run; c_after is rejected while closing"
     );
-    assert_eq!(started[2]["payload"]["resumed"], true);
     drop((first, second));
     world.finish();
 }
@@ -708,7 +714,7 @@ fn turns(log: &[Value]) -> usize {
 }
 
 #[test]
-fn a_command_rerouted_once_is_rejected_closing_when_the_resumed_run_also_ends() {
+fn a_queued_passive_command_is_rejected_closing_without_an_extra_run() {
     let world = World::new(3);
     let id = world.id.clone();
     let first = world.client();
@@ -717,9 +723,8 @@ fn a_command_rerouted_once_is_rejected_closing_when_the_resumed_run_also_ends() 
     first.send(&import("c_q", &id));
     let writer = world.await_import();
     let held = world.session_pids();
-    // Neither is read: the session's reader is inside `c_q`.
+    // The passive import is queued behind `c_q` and cannot resume after close.
     first.send(&import("c_q2", &id));
-    first.send(&prompt("c_p", &id, "two"));
 
     let second = world.client();
     let second_sub = subscribe_as(&second, "c_sub2", &id);
@@ -731,60 +736,23 @@ fn a_command_rerouted_once_is_rejected_closing_when_the_resumed_run_also_ends() 
     World::release(writer);
     world.await_exit(&held);
 
-    // The re-route resumes a second run, whose reader blocks in `c_q2`.
-    let writer = world.await_import();
-    let resumed = world.session_pids();
-    assert_eq!(resumed.len(), 1, "one resumed run: {resumed:?}");
-    let third = world.client();
-    subscribe_as(&third, "c_sub3", &id);
-    third.send(&close(&id));
-    // The loop accepts the close before it quiesces: releasing now lets
-    // the held import finish inside the quiesce grace, so the resumed run
-    // answers it before `fiber_exited`.
-    support::recv_answer(&third, "c_close", "the closing command");
-    World::release(writer);
-    world.await_socket_absent();
-    world.await_exit(&resumed);
-
-    // Nothing after the last answer: `c_after` resumes a third run.
+    // The queued import is answered `closing`, then the later passive
+    // command is rejected without starting another process.
     first.send(&command("c_after", &id, "tools", &json!({})));
     let lines = until(&first, "c_after's acknowledgement", |line| {
         is_answer(line, "c_after")
     });
     assert_eq!(answers(&lines, "c_q").len(), 1, "{lines:?}");
-    let prompted = answers(&lines, "c_p");
-    assert_eq!(
-        prompted.len(),
-        1,
-        "exactly one answer for the prompt: {lines:?}"
-    );
-    assert_eq!(
-        prompted[0]["kind"],
-        "command_rejected",
-        "prompted[0] = {}\nlines:\n{}",
-        prompted[0],
-        summarize_lines(&lines)
-    );
-    assert_eq!(
-        prompted[0]["payload"]["code"],
-        "closing",
-        "prompted[0] = {}\nlines:\n{}",
-        prompted[0],
-        summarize_lines(&lines)
-    );
-    assert!(
-        position(&lines, "c_q") < position(&lines, "c_q2")
-            && position(&lines, "c_q2") < position(&lines, "c_p"),
-        "answers keep the order the commands were sent in: {lines:?}"
-    );
+    assert_closing(&lines, "c_q2");
+    assert_closing(&lines, "c_after");
     let log = world.log();
-    assert_eq!(turns(&log), 1, "the prompt never ran: {log:?}");
+    assert_eq!(turns(&log), 1, "no post-close prompt ran: {log:?}");
     assert_eq!(
         started(&log),
-        4,
-        "the ask, the held run, the re-routed run, and c_after's run"
+        2,
+        "the ask and held run; the queued import and c_after start no run"
     );
-    drop((first, second, third));
+    drop((first, second));
     world.finish();
 }
 
@@ -847,6 +815,8 @@ fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_re
     let second = world.client();
     subscribe_as(&second, "c_sub2", &id);
     second.send(&close(&id));
+    let close_ack = support::recv_answer(&second, "c_close", "the accepted close");
+    assert_eq!(close_ack["kind"], "command_accepted", "{close_ack}");
     // Never released: the grace passes with the command still running.
     let lines = until(&first, "the cut answer for c_q", |line| {
         is_answer(line, "c_q")
@@ -867,6 +837,7 @@ fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_re
         answers(&after, "c_q").is_empty(),
         "no second answer for the command before c_after's: {after:?}"
     );
+    assert_closing(&after, "c_after");
     let written = world.diagnostics();
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(written[0]["level"], "warn", "{written:?}");
@@ -874,8 +845,8 @@ fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_re
     let log = world.log();
     assert_eq!(
         started(&log),
-        3,
-        "the ask, the held run and the run c_after resumed: {log:?}"
+        2,
+        "the ask and held run; c_after is rejected while closing: {log:?}"
     );
     drop((first, second));
     world.finish();

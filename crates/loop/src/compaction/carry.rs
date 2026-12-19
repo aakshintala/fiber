@@ -6,6 +6,7 @@ use contract::ActionId;
 use contract::events::{
     CompactionCompleted, ContextNudged, Control, Event, KeptMessage, Note, ShellCommand, SkillLoad,
 };
+use contract::events::{PreambleBuilt, SentTool};
 use contract::provider::Input;
 use contract::shapes::Question;
 
@@ -45,6 +46,9 @@ pub(crate) struct Carry {
     /// override: a fork or rewind pinned the seed to its own log, so no
     /// later opening moves it back to the parent's.
     pub(crate) session_log_pinned: bool,
+    /// The system prompt and tool definitions from the last preamble build,
+    /// used to fence opaque reasoning state when a later build changes them.
+    pub(crate) preamble: Option<PreambleInputs>,
     /// Whether this context was nudged.
     pub(crate) nudged: bool,
     /// The text parts the actions of a compaction window completed, by action:
@@ -101,7 +105,35 @@ pub(crate) struct Carry {
     pub(crate) turn_from: usize,
 }
 
+/// The two preamble fields that bind replayed provider state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PreambleInputs {
+    pub(crate) system_prompt: String,
+    pub(crate) tools: Vec<SentTool>,
+}
+
+impl PreambleInputs {
+    fn of(built: &PreambleBuilt) -> Self {
+        Self {
+            system_prompt: built.system_prompt.clone(),
+            tools: built.tools.clone(),
+        }
+    }
+}
+
 impl Carry {
+    /// Records a preamble build and reports whether its system prompt or tools
+    /// differ from the preceding build. The first build has no prior boundary.
+    pub(crate) fn preamble_changed(&mut self, built: &PreambleBuilt) -> bool {
+        let current = PreambleInputs::of(built);
+        let changed = self
+            .preamble
+            .as_ref()
+            .is_some_and(|previous| previous != &current);
+        self.preamble = Some(current);
+        changed
+    }
+
     /// Opens the summary's temporary conversation without replacing turn input.
     pub(crate) fn open_summary(&mut self, at: usize) {
         self.summary = Some(at);
@@ -236,7 +268,7 @@ impl Carry {
                     .iter()
                     .filter_map(|entry| match &entry.shown {
                         Shown::Person(key) => Some(key),
-                        Shown::Call(_) | Shown::Reply(_) => None,
+                        Shown::Call(_) | Shown::DelegateFinished(_) | Shown::Reply(_) => None,
                     })
                     .take(self.turn_from)
                     .filter(|key| kept.kept.contains(*key))
@@ -253,7 +285,7 @@ impl Carry {
             &mut self.pending_asks,
         );
         self.reviewed
-            .retain(|entry| !matches!(entry.shown, Shown::Call(_)));
+            .retain(|entry| !matches!(entry.shown, Shown::Call(_) | Shown::DelegateFinished(_)));
         if let Some(prior_kept) = prior_kept {
             self.turn_from = prior_kept;
         }

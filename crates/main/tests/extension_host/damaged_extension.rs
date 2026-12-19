@@ -364,7 +364,7 @@ fn damaged_flow(invalid: bool) {
     assert_eq!(notice["payload"]["message"], FIX);
     assert_eq!(notice["payload"]["extension"], "opencode");
 
-    let run = setup.damaged_extension_extension(&["remove", "opencode"]);
+    let run = setup.damaged_extension_extension(&["remove", "opencode", "--yes"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(!setup.broken_dir().exists());
 }

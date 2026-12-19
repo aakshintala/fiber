@@ -34,6 +34,9 @@ use run::Runner;
 use crate::error::JobsError;
 use crate::registry::{Registry, mint_job_id};
 
+/// The `timeout_ms` property text `delegate_spawn` and `delegate_fork` share.
+const TIMEOUT_MS_DESCRIPTION: &str = "Stops the job after this many milliseconds; it then ends failed with code timeout. Omit it unless the person asked for a deadline: delegate work often runs past an hour. Use `jobs` to check or stop it.";
+
 fn process_identity_cleanup(child: &mut Child, source: std::io::Error) -> std::io::Error {
     let cleanup = match support::group::signal(child.id(), Signal::KILL) {
         Ok(()) => child.wait().map(|_| ()),
@@ -98,6 +101,10 @@ pub struct DelegateWiring {
     pub inherited: InheritedRoots,
     /// Reads the parent's effective sandbox overrides at launch.
     pub sandbox: SandboxSnapshot,
+    /// Reads the parent's run-layer overrides at launch.
+    pub run_layer: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    /// The parent's resolved reviewer setting, inherited by every child.
+    pub reviewer_enabled: bool,
     /// Resolves the child's `events.jsonl` from its selected workspace and id.
     pub events_for: EventsFor,
     /// The session clock.
@@ -285,7 +292,11 @@ impl Tool for DelegateSpawn {
                  role name or a full `fiber:` model reference, checked when the \
                  call is made. A bare `provider/model` resolves to \
                  `fiber:provider/model`. List the valid roles and references with \
-                 `delegate_models`. Optional `timeout_ms` stops the delegate at its deadline, failed with code `timeout`; there is no default."
+                 `delegate_models`. Optional `reviewer` selects `auto` or `yolo`; \
+                 omission inherits the parent's mode, and choosing `yolo` from \
+                 an auto session asks the person to approve. Optional \
+                 `timeout_ms` stops the delegate at its deadline, failed with \
+                 code `timeout`; there is no default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -301,12 +312,17 @@ impl Tool for DelegateSpawn {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Stops the delegate after this many milliseconds; it then ends failed with code timeout. Optional, with no default."
+                        "description": TIMEOUT_MS_DESCRIPTION
                     },
                     "isolation": { "type": "string", "enum": ["none", "worktree"] },
                     "workspace": { "type": "string" },
                     "model": {
                         "description": "The delegate's model: a configured role name or a full `fiber:` reference, checked when the call is made. Required."
+                    },
+                    "reviewer": {
+                        "type": "string",
+                        "enum": ["auto", "yolo"],
+                        "description": "The delegate's reviewer mode. Defaults to the parent's mode. Choosing yolo from an auto session asks the person to approve."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -338,6 +354,10 @@ impl Tool for DelegateSpawn {
             review_when_confined: false,
             hosts: None,
         })
+    }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
     fn run(
@@ -454,6 +474,7 @@ impl DelegateSpawn {
                 return Err(JobsError::CredentialUnavailable { message });
             }
         };
+        let reviewer_enabled = reviewer_override(arguments);
         self.wiring.start(
             "delegate_spawn",
             Origin::Spawn {
@@ -466,6 +487,7 @@ impl DelegateSpawn {
             extension,
             isolated,
             workspace,
+            reviewer_enabled,
         )
     }
 }
@@ -513,6 +535,7 @@ impl DelegateWiring {
         mut extension: Option<ExtensionStart<'_>>,
         isolated: bool,
         workspace: PathBuf,
+        reviewer_enabled: Option<bool>,
     ) -> Result<Started, JobsError> {
         // The launch's start, and the record's model and point: a spawn
         // resolves its argument and records the resolved reference; a
@@ -548,6 +571,7 @@ impl DelegateWiring {
         }
         // Capture before creating a worktree: an unrepresentable sandbox
         // setting must leave no branch or worktree behind.
+        let run_layer = (self.run_layer)();
         let sandbox = (self.sandbox)().map_err(|key| JobsError::SpawnFailed {
             source: std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -599,6 +623,8 @@ impl DelegateWiring {
                         .as_ref()
                         .map_or(workspace.clone(), |record| PathBuf::from(&record.path)),
                     added,
+                    run_layer,
+                    reviewer_enabled: reviewer_enabled.unwrap_or(self.reviewer_enabled),
                     sandbox,
                     worktree,
                     start,
@@ -698,7 +724,6 @@ impl DelegateWiring {
                 let delegate = DelegateStarted {
                     job_id: job_id.clone(),
                     delegate_session_id: session_id.clone(),
-                    harness: "fiber".to_owned(),
                     // The resolved reference, with any role resolved: a full
                     // reference argument records the same text as before
                     // (`docs/events.md`, "`delegate_started`"). A fork
@@ -803,6 +828,7 @@ impl DelegateFork {
         // never resolves a point, and a point failure starts nothing.
         let from =
             (self.point)(action.as_ref()).map_err(|failure| JobsError::ForkPoint { failure })?;
+        let reviewer_enabled = reviewer_override(arguments);
         self.wiring.start(
             "delegate_fork",
             Origin::Fork { from },
@@ -812,6 +838,7 @@ impl DelegateFork {
             None,
             isolated,
             self.wiring.workspace.clone(),
+            reviewer_enabled,
         )
     }
 }
@@ -819,6 +846,23 @@ impl DelegateFork {
 #[allow(
     clippy::result_large_err,
     reason = "every jobs boundary returns the crate's error enum by value"
+)]
+fn reviewer_override(arguments: &Map<String, Value>) -> Option<bool> {
+    match arguments.get("reviewer").and_then(Value::as_str) {
+        Some("auto") => Some(true),
+        Some("yolo") => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the parent must approve choosing yolo for a child.
+fn requires_person_approval(parent_enabled: bool, arguments: &Map<String, Value>) -> bool {
+    parent_enabled && arguments.get("reviewer").and_then(Value::as_str) == Some("yolo")
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the jobs boundary returns its typed error by value"
 )]
 fn parse_isolation(arguments: &Map<String, Value>) -> Result<bool, JobsError> {
     match arguments.get("isolation") {

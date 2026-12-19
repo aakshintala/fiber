@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use config::{Config, Sources, get_global, replace_global};
-use contract::clock::Clock;
+use contract::{ErrorCode, clock::Clock};
 use extensions::{Browser, Providers, login_provider};
 
 use crate::CliError;
@@ -22,6 +22,7 @@ use rustix::io::Errno;
 use serde_json::Value;
 
 use super::installed;
+use crate::setup::{Answer, ModelList};
 
 /// The reviewer choice for one provider: its models as local IDs, in the
 /// provider's order, never padded with a stale saved ID, with the saved or
@@ -32,6 +33,10 @@ use super::installed;
 pub struct ReviewerModels {
     /// The provider's model IDs, in its order.
     pub models: Vec<String>,
+    /// The IDs its data recommends: the prompt lists these first, then
+    /// `Other…`, which opens the rest (`docs/model-routing.md`,
+    /// "Recommended models"). Empty lists every model flat.
+    pub recommended: Vec<String>,
     /// The saved pick, else the package default, kept even when the list
     /// does not name it.
     pub selected: Option<String>,
@@ -116,6 +121,70 @@ fn redacted(provider: &str, owner: &str) -> String {
     format!("`{provider}`'s model list from `{owner}` is unavailable; keeping the stored list.")
 }
 
+/// The transport cause when `message` is a `models()` failure that never
+/// reached the host: DNS, or a refused or unroutable connection. A timeout, a
+/// TLS failure (ureq wraps a rustls failure in an I/O error too) and a host
+/// that answered are not.
+// debt: reads ureq's and the OS's wording behind `host.http: `, because the
+// failure code does not cross the Lua error; when the host.http error carries
+// a code across the Lua boundary, classify by `connection_failed` instead.
+fn unreachable_cause(message: &str) -> Option<&str> {
+    const UNREACHABLE_IO: [&str; 4] = [
+        "failed to lookup address information",
+        "Connection refused",
+        "Network is unreachable",
+        "No route to host",
+    ];
+    let (_, cause) = message.split_once(": host.http: ")?;
+    match cause.strip_prefix("io: ") {
+        Some(cause) => UNREACHABLE_IO
+            .iter()
+            .any(|wording| cause.starts_with(wording))
+            .then_some(cause),
+        None => matches!(cause, "host not found" | "connection failed").then_some(cause),
+    }
+}
+
+/// The one line for an unreachable host: the configured per-account hosts,
+/// the cause, the credential `label` being logged in, the setting to check,
+/// and that the credential is saved. `None`
+/// when the provider declares no per-account host or none has a value.
+fn unreachable_line(
+    data: &config::ProviderData,
+    config: &Config,
+    owner: &str,
+    label: &str,
+    cause: &str,
+) -> Option<String> {
+    let mut settings = Vec::new();
+    let mut hosts = Vec::new();
+    for (setting, declared) in &data.placeholders {
+        let value = match config.extensions().get(owner, &[], setting) {
+            Ok(Some(Value::String(value))) if !value.is_empty() => Some(value),
+            _ => declared
+                .env
+                .as_deref()
+                .and_then(|variable| std::env::var(variable).ok()),
+        };
+        if let Some(host) = value
+            .as_deref()
+            .and_then(Providers::validate_host)
+            .map(str::to_owned)
+        {
+            settings.push(format!("`{setting}`"));
+            hosts.push(host);
+        }
+    }
+    if hosts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Couldn't reach {}: {cause} (label `{label}`). Check {}; the login is saved.",
+        hosts.join(", "),
+        settings.join(", "),
+    ))
+}
+
 /// Reads the reviewer choice for the installed provider `name`: its models
 /// through its own admitted extension only, preselecting the saved global
 /// value, else the package default. The caller has stored the credential:
@@ -123,11 +192,14 @@ fn redacted(provider: &str, owner: &str) -> String {
 /// otherwise, and every notice crossing the discovery seam is redacted. A
 /// malformed or unreadable configuration is an error, never permission to
 /// guess. Writes nothing except the provider's own model cache, which a
-/// successful uncached discovery updates as it returns.
+/// successful uncached discovery updates as it returns. `key_login_label`
+/// classifies only a failed `models()` callback's HTTP 401 as a rejected key;
+/// callback text and other HTTP statuses remain generic.
 pub fn reviewer_models(
     home: &Path,
     providers: &Providers,
     name: &str,
+    key_login_label: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<ReviewerModels, CliError> {
     let data = installed(providers, name)?.clone();
@@ -143,6 +215,7 @@ pub fn reviewer_models(
         // stands, with no notice.
         return Ok(ReviewerModels {
             models: fallback,
+            recommended: data.recommended,
             selected,
             notices: Vec::new(),
         });
@@ -168,6 +241,7 @@ pub fn reviewer_models(
         Err(_) => {
             return Ok(ReviewerModels {
                 models: fallback,
+                recommended: data.recommended,
                 selected,
                 notices: vec![redacted(name, &owner)],
             });
@@ -177,49 +251,94 @@ pub fn reviewer_models(
     // stay as loaded, and the VM drops with this return.
     let mut temp = providers.clone();
     let run = |command: &mut Command, timeout: Duration| run_command(command, timeout, &clock);
-    let discovery_notices = temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
-        std::env::var(name).ok()
-    });
-    let rejected_ids: Vec<String> = discovery_notices
-        .iter()
-        .filter_map(|discovery| discovery.rejected_model_id.as_deref())
-        .map(str::to_owned)
-        .fold(Vec::new(), |mut ids, id| {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-            ids
+    let (discovery_notices, http_status) = if key_login_label.is_some() {
+        temp.add_lua_for_login(&owner, &lua, &config, &run, &|name| {
+            std::env::var(name).ok()
+        })
+    } else {
+        (
+            temp.add_lua_detailed(&owner, &lua, &config, &run, &|name| {
+                std::env::var(name).ok()
+            }),
+            None,
+        )
+    };
+    if let (Some(label), Some(401)) = (key_login_label, http_status) {
+        return Err(CliError::Rejected {
+            code: ErrorCode::AuthenticationFailed,
+            message: format!("Rejected key for `{name}` under label `{label}`."),
         });
+    }
     let had_invalid_models = discovery_notices
         .iter()
         .any(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid);
-    let mut notices: Vec<String> = discovery_notices
-        .into_iter()
-        .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
-        .map(|_| redacted(name, &owner))
-        .collect();
+    let mut rejected_by_reason: Vec<(String, Vec<String>)> = Vec::new();
+    for discovery in discovery_notices
+        .iter()
+        .filter(|discovery| discovery.notice.code == contract::ErrorCode::ModelInvalid)
+    {
+        let Some(id) = discovery.rejected_model_id.as_deref() else {
+            continue;
+        };
+        let reason = discovery
+            .rejected_model_reason
+            .as_deref()
+            .unwrap_or("failed validation.");
+        if let Some((_, models)) = rejected_by_reason
+            .iter_mut()
+            .find(|(known_reason, _)| known_reason == reason)
+        {
+            if !models.iter().any(|known| known == id) {
+                models.push(id.to_owned());
+            }
+        } else {
+            rejected_by_reason.push((reason.to_owned(), vec![id.to_owned()]));
+        }
+    }
+    // A login whose host never answered keeps its credential and says so in
+    // one line, instead of the generic notice (`docs/model-routing.md`, "A
+    // per-account host").
+    let unreachable = key_login_label.and_then(|label| {
+        let cause = discovery_notices
+            .iter()
+            .find_map(|discovery| unreachable_cause(&discovery.notice.message))?;
+        unreachable_line(&data, &config, &owner, label, cause)
+    });
+    let mut notices: Vec<String> = match unreachable {
+        Some(line) => vec![line],
+        None => discovery_notices
+            .into_iter()
+            .filter(|discovery| discovery.notice.code != contract::ErrorCode::ModelInvalid)
+            .map(|_| redacted(name, &owner))
+            .collect(),
+    };
     let models: Vec<String> = temp
         .get(name)
         .map(|data| data.models.iter().map(|model| model.id.clone()).collect())
         .unwrap_or(fallback);
     if had_invalid_models {
-        let names = rejected_ids
+        let reasons = rejected_by_reason
             .iter()
-            .map(|id| format!("`{id}`"))
+            .map(|(reason, ids)| {
+                let count = ids.len();
+                let noun = if count == 1 { "model" } else { "models" };
+                let verb = if count == 1 { "has" } else { "have" };
+                let names = ids
+                    .iter()
+                    .map(|id| format!("`{id}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{count} {noun} ({names}) {verb} validator reason \"{reason}\"")
+            })
             .collect::<Vec<_>>()
-            .join(", ");
-        let suffix = if names.is_empty() {
-            String::new()
-        } else {
-            format!(": {names}")
-        };
+            .join("; ");
         let status = if models.is_empty() {
             "none are left."
         } else {
             "keeping the listed ones."
         };
         notices.push(format!(
-            "`{name}` left out models that failed validation{suffix}; {status}"
+            "`{name}` left out models that failed validation: {reasons}; {status}"
         ));
     }
     if models.is_empty() {
@@ -227,8 +346,12 @@ pub fn reviewer_models(
             "`{name}` lists no models; the credential stays, with no reviewer set."
         ));
     }
+    let recommended = temp
+        .get(name)
+        .map_or(data.recommended, |found| found.recommended.clone());
     Ok(ReviewerModels {
         models,
+        recommended,
         selected,
         notices,
     })
@@ -421,19 +544,15 @@ pub(crate) fn prompt_choice(
     if choices.models.is_empty() {
         return Ok(Pick::Cancelled);
     }
+    // The saved or package choice stays a row, recommended or not.
+    let keep = choices.selected.as_deref();
+    let mut list = ModelList::new(
+        vec![choices.models.clone()],
+        |id| choices.recommended.iter().any(|listed| listed == id),
+        keep,
+    );
     writeln!(err, "Reviewer for {name}:")?;
-    for (index, model) in choices.models.iter().enumerate() {
-        let saved = choices
-            .selected
-            .as_deref()
-            .is_some_and(|keep| keep == model);
-        writeln!(
-            err,
-            "  {}) {model}{}",
-            index + 1,
-            if saved { " (saved)" } else { "" }
-        )?;
-    }
+    write!(err, "{}", rows_text(&list, keep))?;
     if let Some(keep) = choices.selected.as_deref()
         && !choices.models.iter().any(|model| model == keep)
     {
@@ -519,10 +638,14 @@ pub(crate) fn prompt_choice(
             }
             continue;
         }
-        if let Some(pick) = parse_pick(answer, choices) {
-            return Ok(Pick::Chosen(pick));
-        }
-        let retry = format!("`{answer}` is not a listed reviewer; choose a number or name.\n");
+        let retry = match list.answer(answer) {
+            Answer::Picked(pick) => return Ok(Pick::Chosen(pick)),
+            // `Other…` or typed text narrowed the rows: show them again.
+            Answer::Listed => rows_text(&list, keep),
+            Answer::Unknown => {
+                format!("`{answer}` is not a listed reviewer; choose a number or name.\n")
+            }
+        };
         let cancelled = if terminal {
             write_all_wait(err, term, retry.as_bytes(), stopped, clock)?
         } else {
@@ -535,14 +658,15 @@ pub(crate) fn prompt_choice(
     }
 }
 
-/// A listed answer: an exact name first, then a 1-based number. Anything
-/// else is `None`: invalid input never becomes a model.
-fn parse_pick(answer: &str, choices: &ReviewerModels) -> Option<String> {
-    if choices.models.iter().any(|model| model == answer) {
-        return Some(answer.to_owned());
-    }
-    let number: usize = answer.parse().ok()?;
-    choices.models.get(number.checked_sub(1)?).cloned()
+/// The prompt's numbered rows, one per line, the saved choice marked.
+fn rows_text(list: &ModelList, saved: Option<&str>) -> String {
+    list.rows()
+        .enumerate()
+        .map(|(index, row)| {
+            let mark = if saved == Some(row) { " (saved)" } else { "" };
+            format!("  {}) {row}{mark}\n", index + 1)
+        })
+        .collect()
 }
 
 #[cfg(test)]

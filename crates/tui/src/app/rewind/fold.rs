@@ -55,8 +55,10 @@ pub(crate) enum BoundKind {
         /// The step that ended, one-based.
         step: u32,
     },
-    /// The turn's last line.
+    /// The turn's last line, when a turn or step starts on the next line.
     End,
+    /// The attached session's last line when the log ends after this turn.
+    AtEnd,
 }
 
 /// One folded turn: its prompt and every step boundary it opens into.
@@ -313,7 +315,7 @@ impl Fold {
         let fresh = self.turns.is_empty() && self.calls.is_empty();
         let mut turns: Vec<TurnRow> = Vec::new();
         let mut current: Option<Building> = None;
-        let mut started: Vec<(SessionId, Option<contract::ActionId>, u64)> = Vec::new();
+        let mut calls: Vec<(SessionId, Option<contract::ActionId>, u64)> = Vec::new();
         let mut completed: Vec<(SessionId, Option<contract::ActionId>, u64)> = Vec::new();
         self.calls.clear();
         self.names.clear();
@@ -322,7 +324,8 @@ impl Fold {
             match line.kind() {
                 EventKind::TurnStarted => {
                     if let Some(building) = current.take() {
-                        turns.push(finish(building, &started, &completed));
+                        let end_is_boundary = self.end_is_boundary(&building);
+                        turns.push(finish(building, &calls, &completed, end_is_boundary, None));
                     }
                     let input = read_turn(line);
                     current = Some(Building {
@@ -361,6 +364,9 @@ impl Fold {
                     }
                 }
                 EventKind::ToolCallRequested => {
+                    if let Some(action) = line.action_id.clone() {
+                        calls.push((line.session_id.clone(), Some(action), seq));
+                    }
                     if let Some(requested) = read!(line, ToolCallRequested)
                         && let Some(action) = line.action_id.clone()
                     {
@@ -372,7 +378,9 @@ impl Fold {
                     }
                 }
                 EventKind::ToolCallStarted => {
-                    started.push((line.session_id.clone(), line.action_id.clone(), seq));
+                    if let Some(action) = line.action_id.clone() {
+                        calls.push((line.session_id.clone(), Some(action), seq));
+                    }
                     if let Some(call) = read!(line, ToolCallStarted) {
                         self.calls.push(CallRec {
                             session: line.session_id.clone(),
@@ -384,7 +392,9 @@ impl Fold {
                     }
                 }
                 EventKind::ToolCallCompleted => {
-                    completed.push((line.session_id.clone(), line.action_id.clone(), seq));
+                    if let Some(action) = line.action_id.clone() {
+                        completed.push((line.session_id.clone(), Some(action), seq));
+                    }
                 }
                 EventKind::TurnCompleted => {
                     if let Some(building) = current.as_mut()
@@ -463,11 +473,20 @@ impl Fold {
                 | EventKind::KeeperBound
                 | EventKind::CommandAccepted
                 | EventKind::CommandRejected
+                | EventKind::ReviewerDisabled
                 | EventKind::Unknown(_) => {}
             }
         }
         if let Some(building) = current.take() {
-            turns.push(finish(building, &started, &completed));
+            let end_is_boundary = self.end_is_boundary(&building);
+            let at_end = self.attached_end(&building, &calls, &completed);
+            turns.push(finish(
+                building,
+                &calls,
+                &completed,
+                end_is_boundary,
+                at_end,
+            ));
         }
         let mut occurrences: Vec<(String, usize)> = Vec::new();
         for turn in &mut turns {
@@ -504,6 +523,48 @@ impl Fold {
         fresh
     }
 
+    /// Whether a completed turn's last line is immediately followed in its
+    /// session by the start of a turn or step.
+    fn end_is_boundary(&self, building: &Building) -> bool {
+        let Some(end) = building.end else {
+            return false;
+        };
+        let Some(next) = end.checked_add(1) else {
+            return false;
+        };
+        self.lines.iter().any(|line| {
+            line.session_id == building.session
+                && line.seq.is_some_and(|seq| seq.0 == next)
+                && matches!(line.kind(), EventKind::TurnStarted | EventKind::StepStarted)
+        })
+    }
+
+    /// The attached session's end-of-log point when this completed turn
+    /// reaches EOF with every requested or started call answered.
+    fn attached_end(
+        &self,
+        building: &Building,
+        calls: &[(SessionId, Option<contract::ActionId>, u64)],
+        completed: &[(SessionId, Option<contract::ActionId>, u64)],
+    ) -> Option<u64> {
+        if self.serving.as_ref() != Some(&building.session) || building.end.is_none() {
+            return None;
+        }
+        // `rebuild` calls this only for its final current turn. A later
+        // `turn_started` closes its predecessor in that event arm; a
+        // `step_started` opens a step before `turn_completed` closes that
+        // turn (`docs/events.md`, "Session and turn"). Process lines may
+        // follow the completion, but no later boundary start can.
+        let last = self
+            .lines
+            .iter()
+            .rev()
+            .find(|line| line.session_id == building.session)?
+            .seq?
+            .0;
+        answered(&building.session, last, calls, completed).then_some(last)
+    }
+
     /// The folded turns, oldest first.
     pub(super) fn turns(&self) -> &[TurnRow] {
         &self.turns
@@ -512,6 +573,16 @@ impl Fold {
     /// Why the view shows no rows, or why a request failed.
     pub(super) fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+
+    /// The kind of the boundary held at `session` and `seq`.
+    pub(super) fn bound_kind(&self, session: &SessionId, seq: u64) -> Option<BoundKind> {
+        self.turns.iter().find_map(|turn| {
+            turn.bounds
+                .iter()
+                .find(|bound| bound.session == *session && bound.seq == seq)
+                .map(|bound| bound.kind)
+        })
     }
 
     /// A turn's key by row: its session and start seq.
@@ -671,10 +742,10 @@ fn prompt_of(input: &[InputItem]) -> String {
 fn answered(
     session: &SessionId,
     seq: u64,
-    started: &[(SessionId, Option<contract::ActionId>, u64)],
+    calls: &[(SessionId, Option<contract::ActionId>, u64)],
     completed: &[(SessionId, Option<contract::ActionId>, u64)],
 ) -> bool {
-    started
+    calls
         .iter()
         .filter(|(at, _, from)| at == session && *from <= seq)
         .all(|(at, action, _)| {
@@ -688,8 +759,10 @@ fn answered(
 /// where every tool call before it answered.
 fn finish(
     building: Building,
-    started: &[(SessionId, Option<contract::ActionId>, u64)],
+    calls: &[(SessionId, Option<contract::ActionId>, u64)],
     completed: &[(SessionId, Option<contract::ActionId>, u64)],
+    end_is_boundary: bool,
+    at_end: Option<u64>,
 ) -> TurnRow {
     let mut bounds = vec![
         Boundary {
@@ -721,7 +794,7 @@ fn finish(
         }
         previous = Some(step);
     }
-    if let Some(end) = building.end {
+    if end_is_boundary && let Some(end) = building.end {
         // The last step ends where the turn does: its summary rides on
         // the end boundary, as every step's summary shows at its end
         // (`docs/tui.md`, "Rewind").
@@ -732,8 +805,16 @@ fn finish(
             kind: BoundKind::End,
             summary,
         });
+    } else if let Some(seq) = at_end {
+        let summary = previous.map(|ended| ended.text.clone()).unwrap_or_default();
+        bounds.push(Boundary {
+            session: building.session.clone(),
+            seq,
+            kind: BoundKind::AtEnd,
+            summary,
+        });
     }
-    bounds.retain(|bound| answered(&bound.session, bound.seq, started, completed));
+    bounds.retain(|bound| answered(&bound.session, bound.seq, calls, completed));
     TurnRow {
         session: building.session,
         start: building.start,

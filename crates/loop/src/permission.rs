@@ -39,6 +39,8 @@ pub(crate) enum Verdict {
     },
     /// A standing ask matched: ask a person, naming the rule that asked.
     Ask(StandingRule),
+    /// A person must approve this call.
+    PersonApproval,
     /// Allowed. `None` is a fast path, which writes no `permission_resolved`;
     /// `Some` says what the decision line reports.
     Allow(Option<DecidedBy>),
@@ -56,9 +58,45 @@ pub(crate) enum Verdict {
     clippy::too_many_arguments,
     reason = "each is one input to the judgment; none belong together"
 )]
+#[cfg(test)]
 pub(crate) fn judge(
     tool: &str,
     effects: &Effects,
+    rules: &Result<StandingRules, RulesError>,
+    grants: &[Grant],
+    known: &crate::known_hosts::KnownHosts,
+    workspace: &Path,
+    added: &[PathBuf],
+    home: &Path,
+    credentials: &Path,
+    files: &[PathBuf],
+) -> Verdict {
+    judge_with_person_approval(
+        tool,
+        effects,
+        false,
+        rules,
+        grants,
+        known,
+        workspace,
+        added,
+        home,
+        credentials,
+        files,
+    )
+}
+
+/// Judges a call as [`judge`] does, with an additional mandatory person
+/// approval declared by its tool. Denies still take precedence; the approval
+/// outranks standing asks, fast paths, grants, allows and reviewer fallback.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call inputs and direct person-approval declaration are one judgment"
+)]
+pub(crate) fn judge_with_person_approval(
+    tool: &str,
+    effects: &Effects,
+    person_approval: bool,
     rules: &Result<StandingRules, RulesError>,
     grants: &[Grant],
     known: &crate::known_hosts::KnownHosts,
@@ -72,6 +110,9 @@ pub(crate) fn judge(
         Ok(rules) => rules,
         Err(denied) => return denied,
     };
+    if person_approval {
+        return Verdict::PersonApproval;
+    }
     let subject = effects.subject.as_deref();
     if let Some(rule) = find(rules, tool, subject, RuleDecision::Ask) {
         return Verdict::Ask(rule);
@@ -103,6 +144,16 @@ pub(crate) fn judge(
         return Verdict::Allow(Some(DecidedBy::StandingRule));
     }
     Verdict::Review
+}
+
+/// Replaces the step-7 reviewer fallback with an audited allow when the
+/// session disabled reviewer permission. Earlier verdicts stay unchanged.
+pub(crate) fn without_reviewer(verdict: Verdict) -> Verdict {
+    if matches!(&verdict, Verdict::Review) {
+        Verdict::Allow(Some(DecidedBy::ReviewerDisabled))
+    } else {
+        verdict
+    }
 }
 
 /// Network-only calls with a complete, known host list need no reviewer.

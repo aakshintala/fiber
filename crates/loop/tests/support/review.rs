@@ -427,6 +427,10 @@ impl ModelCall for Call {
     fn cancel(&self) {}
 }
 
+/// The seam keeps the default `tool_choice_support`, `Ignored`: it wraps no
+/// provider, and its scripted answers (`stage_answer`) are prose, so the
+/// reviewer must ask and read prose for them to parse. The replay captures
+/// the stage inputs, which the route's tool channel does not change.
 impl Provider for Seam {
     fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
         let selecting = *self
@@ -762,6 +766,9 @@ impl Driver {
                         AskStep::StandingAsk { .. } => {
                             index.nonreview.insert(action.0);
                         }
+                        AskStep::Approval => {
+                            index.nonreview.insert(action.0);
+                        }
                     }
                 }
                 Event::PermissionResolved(resolved) => {
@@ -808,6 +815,7 @@ impl Driver {
                 Event::FiberStarted(_)
                 | Event::FiberExited(_)
                 | Event::SessionStarted(_)
+                | Event::ReviewerDisabled(_)
                 | Event::WorkspaceIdentified(_)
                 | Event::Rewound(_)
                 | Event::Moved(_)
@@ -1688,7 +1696,7 @@ fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 /// rejected instead of emitting calls raw — the converter uses an empty
 /// (identity) scrub context and skips every drop class, safe only for these
 /// fixtures.
-pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 31] = [
+pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 36] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -1720,6 +1728,11 @@ pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 31] = [
     "s_5902000000000002",
     "s_5902000000000003",
     "s_5902000000000004",
+    "s_6232000000000001",
+    "s_6232000000000002",
+    "s_6232000000000003",
+    "s_6222000000000001",
+    "s_6222000000000002",
 ];
 
 /// The #5889 reviewer-consent fixtures, separately allowlisted for the branch metadata cases.

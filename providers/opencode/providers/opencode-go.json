@@ -121,7 +121,7 @@
         "image"
       ],
       "max_output_tokens": 384000,
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
@@ -1027,5 +1027,11 @@
     },
     "source": "opencode-go"
   },
-  "name": "opencode-go"
+  "name": "opencode-go",
+  "recommended": [
+    "gpt-6-luna",
+    "claude-haiku-5-5",
+    "deepseek-v4-pro",
+    "glm-5.4"
+  ]
 }

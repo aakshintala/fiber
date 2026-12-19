@@ -13,7 +13,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use contract::events::{
     Anchor, AssistantMessageCompleted, InputItem, MessageOutcome, PermissionResolved,
-    ReasoningCompleted, RetryScheduled, SteeringApplied, TextCompleted, TextDelta,
+    ReasoningCompleted, RetryScheduled, SessionStarted, SteeringApplied, TextCompleted, TextDelta,
     ToolCallArgumentsDelta, ToolCallCompleted, ToolCallRequested, ToolCallStarted, TurnCompleted,
     TurnStarted, UsageRecorded,
 };
@@ -36,6 +36,11 @@ pub(crate) mod images;
 mod live;
 pub(crate) mod opened;
 mod steer;
+
+#[cfg(test)]
+mod blocked_before_message;
+#[cfg(test)]
+mod startup_failure_tests;
 
 pub(crate) use card::DrawSummary;
 #[cfg(test)]
@@ -286,6 +291,24 @@ impl Turn {
             None => self.reply(action, text.to_owned(), fold),
         }
         true
+    }
+
+    /// The replies whose text only streamed, as `(action, text)`: no
+    /// `text_completed` has replaced them, and the log, which keeps no
+    /// deltas, cannot give them back.
+    pub(crate) fn streamed_only(&self) -> Vec<(String, String)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                if let Entry::Reply { action, reply } = entry
+                    && !self.parts.contains_key(action)
+                {
+                    Some((action.clone(), reply.text().to_owned()))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// `text_completed`: the message's next text part replaces the reply
@@ -630,15 +653,17 @@ impl Turn {
                 | Entry::Answers(_)
                 | Entry::Message(_) => None,
             }),
-            Target::Orphans(id) => self.entries.iter_mut().find_map(|entry| match entry {
-                Entry::Aside(aside) => aside.toggle(Target::Orphans(id)),
-                Entry::Reply { .. }
-                | Entry::Steer(_)
-                | Entry::Group(_)
-                | Entry::Band(_)
-                | Entry::Answers(_)
-                | Entry::Message(_) => None,
-            }),
+            Target::Orphans(_) | Target::Summary(_) => {
+                self.entries.iter_mut().find_map(|entry| match entry {
+                    Entry::Aside(aside) => aside.toggle(target),
+                    Entry::Reply { .. }
+                    | Entry::Steer(_)
+                    | Entry::Group(_)
+                    | Entry::Band(_)
+                    | Entry::Answers(_)
+                    | Entry::Message(_) => None,
+                })
+            }
             Target::Login
             | Target::Image(_)
             | Target::Copy { .. }
@@ -738,6 +763,31 @@ impl Recipients<'_> {
     }
 }
 
+/// The stopped-job names preserved in a rewind's start note, sorted as
+/// they appear on the rewind line.
+fn stopped_jobs_from_rewind_note(note: &str) -> Vec<String> {
+    let Some((_, listed)) = note
+        .split_once("Jobs that were running when this conversation was rewound were stopped:\n")
+    else {
+        return Vec::new();
+    };
+    let mut jobs: Vec<String> = listed
+        .lines()
+        .take_while(|line| line.starts_with("- "))
+        .filter_map(|line| {
+            let job = line.strip_prefix("- ")?;
+            Some(
+                job.split_once(": ")
+                    .map_or(job, |(_, description)| description)
+                    .to_owned(),
+            )
+        })
+        .collect();
+    jobs.sort();
+    jobs.dedup();
+    jobs
+}
+
 /// Folds one line of the attached session's stream into `turns`; false
 /// when it changed no card.
 pub(crate) fn fold_line(
@@ -750,6 +800,29 @@ pub(crate) fn fold_line(
     let ts = envelope.ts;
     let kind = envelope.kind();
     crash::before_line(fold, envelope);
+    if kind == EventKind::SessionStarted
+        && let Some(started) = read!(envelope, SessionStarted)
+        && let Some(rewind) = started.rewind
+    {
+        let jobs = stopped_jobs_from_rewind_note(&rewind.note);
+        let jobs = if jobs.is_empty() {
+            String::new()
+        } else {
+            format!(" · jobs stopped: {}", jobs.join(", "))
+        };
+        let line = format!("⟲ {} · nothing restored{jobs}", envelope.session_id.0);
+        let aside = match rewind.summary {
+            Some(summary) => crash::Aside::Rewind {
+                id: fold.id(),
+                line,
+                summary,
+                open: false,
+            },
+            None => crash::Aside::Line(Line::raw(line)),
+        };
+        crash::place(turns, fold, aside);
+        return true;
+    }
     // A model call that got through ends the wait to retry.
     if matches!(
         kind,
@@ -889,6 +962,7 @@ pub(crate) fn fold_line(
             answers::fold(turns, envelope)
         }
         EventKind::SessionStarted
+        | EventKind::ReviewerDisabled
         | EventKind::WorkspaceIdentified
         | EventKind::Moved
         | EventKind::SteeringQueue
@@ -1016,6 +1090,7 @@ fn fold_action(
                 .rev()
                 .any(|turn| turn.reasoning_completed(action, text.take().unwrap_or_default(), ts))
         }),
+        EventKind::ReviewerDisabled => false,
         kind @ (EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
@@ -1182,6 +1257,7 @@ fn fold_action(
                 | EventKind::KeeperBound
                 | EventKind::CommandAccepted
                 | EventKind::CommandRejected
+                | EventKind::ReviewerDisabled
                 | EventKind::Unknown(_) => false,
             }
         }

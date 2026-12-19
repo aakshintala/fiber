@@ -7,12 +7,15 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use contract::events::EventKind;
-use contract::events::{Event, Parent, Rewind, SessionNamed, SessionStarted, ToolCallRequested};
+use contract::events::{
+    Event, NamedBy, Parent, Rewind, SessionNamed, SessionStarted, ToolCallRequested,
+};
 use contract::provider::{Input, ToolDefinition};
 use contract::shapes::{Effect, Point, Worktree};
 use contract::{ActionId, Envelope, Seq, SessionId};
 use serde_json::Value;
 
+use crate::naming::clean_name;
 use crate::prompt::{fill, message};
 use crate::{Error, Loop, Preamble, Session, ToolSearchFactory, variables};
 
@@ -20,6 +23,21 @@ pub(crate) mod command;
 pub(crate) mod stop;
 pub(crate) mod summary;
 pub(crate) mod workspace;
+
+const FORK_NAME_PREFIX: &str = "fork of ";
+
+/// Makes the source name a provisional child name, without stacking prefixes.
+fn fork_name(source: Option<SessionNamed>) -> Option<SessionNamed> {
+    let source = source?.name?;
+    let mut root = source.as_str();
+    while let Some(stripped) = root.strip_prefix(FORK_NAME_PREFIX) {
+        root = stripped;
+    }
+    Some(SessionNamed {
+        name: Some(clean_name(&format!("{FORK_NAME_PREFIX}{root}"))),
+        by: NamedBy::Fork,
+    })
+}
 
 /// What a rewind or fork starts from: a point and its inherited worktree.
 pub struct Rewound {
@@ -36,6 +54,28 @@ pub struct Rewound {
     pub factory: Option<ToolSearchFactory>,
 }
 
+impl Rewound {
+    /// The source's effective name: its non-null name at the selected point,
+    /// its continuation's latest non-null name, or its cleaned first prompt.
+    pub fn effective_name(
+        point_dir: &Path,
+        point: Seq,
+        continuation_dir: &Path,
+    ) -> Option<SessionNamed> {
+        name_at_point(point_dir, point)
+            .filter(|named| named.name.is_some())
+            .or_else(|| latest_non_null_name(continuation_dir))
+            .or_else(|| {
+                crate::status::first_prompt(continuation_dir)
+                    .filter(|prompt| !prompt.is_empty())
+                    .map(|name| SessionNamed {
+                        name: Some(name),
+                        by: NamedBy::Model,
+                    })
+            })
+    }
+}
+
 /// How a session continues another's history from a point.
 pub enum Continuation {
     /// A person's rewind (`docs/events.md`, "Rewind").
@@ -44,7 +84,8 @@ pub enum Continuation {
         note: String,
         /// The old session's summary of the path after the point, when requested.
         summary: Option<String>,
-        /// The latest name and pin, copied after `session_started`.
+        /// The selected-point name, the continuation's latest non-null name,
+        /// or its cleaned first prompt; Fiber stores it as a provisional child name.
         name: Option<SessionNamed>,
     },
     /// A fork continues another session's history from a point. `None`
@@ -52,15 +93,20 @@ pub enum Continuation {
     Fork {
         /// The delegate parent, absent for a hub-started fork.
         parent: Option<Parent>,
+        /// The effective source name before the child prefix.
+        name: Option<SessionNamed>,
     },
 }
 
 impl Loop {
     /// Starts a rewind or fork with the old log folded through `start.from`.
-    /// A rewind carries its note, summary and name; a fork carries its parent.
-    /// Both inherit the worktree, start without jobs and send the latest
-    /// logged preamble verbatim, without writing a new `preamble_built`.
-    /// Everything a new loop runs on rides [`crate::Session`].
+    /// A rewind carries its note, summary and selected source name; a fork
+    /// carries its parent and effective source name. Both store a provisional
+    /// prefixed name when the effective source has one.
+    /// Both inherit the worktree, start without jobs, and continue the latest
+    /// logged preamble verbatim. Its build is recorded in the child's own log
+    /// for status and resume. Everything a new loop runs on rides
+    /// [`crate::Session`].
     pub fn rewound(session: Session, start: Rewound) -> Result<Self, Error> {
         let worktree = start.worktree.clone();
         Self::rewound_with_worktree(session, start, worktree)
@@ -73,7 +119,7 @@ impl Loop {
         start: Rewound,
         worktree: Option<Worktree>,
     ) -> Result<Self, Error> {
-        let (parent, rewind, name, reason) = match start.how {
+        let (parent, rewind, source_name, reason) = match start.how {
             Continuation::Rewind {
                 note,
                 summary,
@@ -84,10 +130,11 @@ impl Loop {
                 name,
                 contract::hook::StartReason::Rewind,
             ),
-            Continuation::Fork { parent } => {
-                (parent, None, None, contract::hook::StartReason::Fork)
+            Continuation::Fork { parent, name } => {
+                (parent, None, name, contract::hook::StartReason::Fork)
             }
         };
+        let name = fork_name(source_name);
         session.log.append(
             &Event::SessionStarted(SessionStarted {
                 parent,
@@ -102,9 +149,8 @@ impl Loop {
             None,
             None,
         )?;
-        // The name goes with the conversation: a copy of the parent's
-        // latest `session_named`, `by` included, so a pin holds
-        // (`docs/events.md`, "Rewind").
+        // The source name is recorded as a provisional `by: fork` name;
+        // the child's first driver prompt can replace it in status.
         if let Some(named) = name {
             session
                 .log
@@ -131,6 +177,9 @@ impl Loop {
                 .values()
                 .map(|(_, _, definition)| definition.clone())
                 .collect();
+            rewound
+                .log
+                .append(&Event::PreambleBuilt(built.clone()), None, None)?;
             rewound.preamble = Some(Preamble::logged(&built, tools));
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
@@ -290,13 +339,47 @@ pub fn latest_name(dir: &Path) -> Option<SessionNamed> {
     })
 }
 
+fn latest_non_null_name(dir: &Path) -> Option<SessionNamed> {
+    log::last_line_where(dir, |line| {
+        let event: Value = serde_json::from_slice(line).ok()?;
+        if EventKind::from_name(event.get("kind")?.as_str()?) != EventKind::SessionNamed {
+            return None;
+        }
+        let named: SessionNamed = serde_json::from_value(event.get("payload")?.clone()).ok()?;
+        named.name.as_ref()?;
+        Some(named)
+    })
+}
+
+/// The name recorded for the continuation from `point` in the log in `dir`.
+/// Names after the point are not part of the continued history.
+pub fn name_at_point(dir: &Path, point: Seq) -> Option<SessionNamed> {
+    let mut name = None;
+    for line in log::lines(dir).ok()? {
+        let line = line.ok()?;
+        let Some(seq) = line.seq else {
+            continue;
+        };
+        if seq.0 > point.0 {
+            break;
+        }
+        if line.kind() == EventKind::SessionNamed {
+            name = serde_json::from_value(Value::Object(line.payload)).ok();
+        }
+    }
+    name
+}
+
 impl Preamble {
     /// The fold's latest `preamble_built` as the preamble: the system
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
     /// executing calls only.
-    fn logged(built: &contract::events::PreambleBuilt, tools: Vec<ToolDefinition>) -> Self {
+    pub(crate) fn logged(
+        built: &contract::events::PreambleBuilt,
+        tools: Vec<ToolDefinition>,
+    ) -> Self {
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,

@@ -1587,7 +1587,6 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
                 ("s_d000000000000002".to_owned()).as_str(),
             )
             .expect("canonical session ID"),
-            harness: "fiber".into(),
             model: "fiber:fake/m".into(),
             workspace: "/w".into(),
             worktree: None,

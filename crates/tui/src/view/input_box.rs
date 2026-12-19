@@ -6,7 +6,9 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
-use super::panel::{PERMISSION_MODE, bar_spans, short_tokens};
+#[cfg(test)]
+use super::panel::PERMISSION_MODE;
+use super::panel::{bar_spans, permission_mode, short_tokens};
 use super::status_rows::{Joined, Segment, StatusRow, cut_row, push_segment};
 use contract::events::ContextFill;
 
@@ -305,7 +307,19 @@ fn text_area(area: Rect) -> Rect {
 /// wide, the working directory is cut from the left to keep its tail
 /// first, then the side is cut at its right end
 /// (`docs/tui.md`, "The input box").
+#[cfg(test)]
 fn status_left(workspace: &str, room: usize) -> StatusRow {
+    status_left_with_mode(workspace, room, PERMISSION_MODE)
+}
+
+/// The production row uses the effective permission mode from the
+/// attached session or open delegate.
+fn status_left_for(app: &App, workspace: &str, room: usize) -> StatusRow {
+    status_left_with_mode(workspace, room, permission_mode(app))
+}
+
+/// Builds the row's left side in `room` columns with the given mode.
+fn status_left_with_mode(workspace: &str, room: usize, permission_mode: &'static str) -> StatusRow {
     let mut full = Joined {
         spans: Vec::new(),
         spots: Vec::new(),
@@ -319,7 +333,7 @@ fn status_left(workspace: &str, room: usize) -> StatusRow {
     push_segment(
         &mut full,
         Segment::spotted(
-            vec![Span::styled(PERMISSION_MODE, style(Role::Attention))],
+            vec![Span::styled(permission_mode, style(Role::Attention))],
             Spot::Status,
         ),
     );
@@ -348,7 +362,7 @@ fn status_left(workspace: &str, room: usize) -> StatusRow {
         push_segment(
             &mut cut,
             Segment::spotted(
-                vec![Span::styled(PERMISSION_MODE, style(Role::Attention))],
+                vec![Span::styled(permission_mode, style(Role::Attention))],
                 Spot::Status,
             ),
         );
@@ -362,7 +376,7 @@ fn status_left(workspace: &str, room: usize) -> StatusRow {
     push_segment(
         &mut rest,
         Segment::spotted(
-            vec![Span::styled(PERMISSION_MODE, style(Role::Attention))],
+            vec![Span::styled(permission_mode, style(Role::Attention))],
             Spot::Status,
         ),
     );
@@ -553,7 +567,7 @@ fn row_sides(app: &App, avail: usize) -> RowSides {
                 1,
             )
         } else {
-            status_left(workspace, room)
+            status_left_for(app, workspace, room)
         };
         let lw: usize = left.line.width();
         (left, cut_row(right, rw.saturating_add(1)), lw)

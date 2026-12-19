@@ -92,12 +92,7 @@ fn the_muse_1_3_entries_declare_the_thinking_levels_their_routes_accept() {
     let levels = vec![Minimal, Low, Medium, High, Xhigh, Max];
     let muse = config::read_providers(&package("muse")).unwrap();
     let muse = muse.iter().find(|p| p.name == "muse").unwrap();
-    for id in [
-        "muse-spark-1.3",
-        "muse-spark-1.3-contributor",
-        "muse-ember-1.0",
-        "muse-wonder-1.0",
-    ] {
+    for id in ["muse-spark-1.3", "muse-ember-1.0", "muse-wonder-1.0"] {
         let model = muse.models.iter().find(|m| m.id == id).unwrap();
         // The doc promises the set, not the order (`docs/model-routing.md`,
         // "Thinking"), so this pins the set without pinning the order.
@@ -192,6 +187,23 @@ fn the_codex_entries_declare_the_thinking_levels_their_routes_accept() {
         .iter()
         .find(|m| m.id == "gpt-6.1-terra")
         .unwrap();
-    assert!(plain.thinking_levels.is_empty());
-    assert_eq!(plain.thinking_default, None);
+    // OpenAI documents `reasoning.effort` for gpt-6.1-terra as none through
+    // max with medium the default
+    // (https://developers.openai.com/api/docs/models/gpt-6.1-terra).
+    assert_eq!(
+        plain
+            .thinking_levels
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([
+            contract::ThinkingLevel::Off,
+            Low,
+            Medium,
+            High,
+            Xhigh,
+            Max
+        ])
+    );
+    assert_eq!(plain.thinking_default, Some(Medium));
 }

@@ -560,6 +560,196 @@ fn turn(session: &str) -> [Line; 2] {
     ]
 }
 
+#[test]
+fn explicit_stop_is_final_only_for_the_attached_session() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    for line in turn(S_A) {
+        fold(&mut app, line);
+    }
+    let before = conversation(&app);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "draft text".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+    assert_eq!(app.draft(), "draft text");
+    assert_eq!(conversation(&app), before);
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        app.take_stopped_resume_request(),
+        "the event loop receives one pending reconnect intent"
+    );
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        !app.take_stopped_resume_request(),
+        "a repeated prompt grants no second attempt"
+    );
+    assert_eq!(app.draft(), "draft text", "the prompt remains a draft");
+
+    let reopened = parsed(&fold(&mut app, hello()));
+    assert!(reopened.iter().any(|line| line["command"] == "subscribe"));
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(S_A));
+    assert_eq!(app.draft(), "draft text");
+    let Effect::Send(lines) = app.on_key(Key::Enter, now) else {
+        panic!("the retained draft sends after the session reopens");
+    };
+    assert_eq!(parsed(&lines)[0]["command"], "prompt");
+    assert_eq!(app.draft(), "");
+
+    let mut unrelated = home();
+    linked(&mut unrelated);
+    unrelated.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut unrelated, exited(S_B));
+    unrelated.disconnected();
+    assert_eq!(
+        unrelated.next_retry(),
+        Some(Duration::from_millis(500)),
+        "another session's exit does not suppress reconnect"
+    );
+}
+
+#[test]
+fn another_sessions_fiber_started_does_not_clear_the_attached_sessions_stop() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    fold(
+        &mut app,
+        from(
+            S_B,
+            "fiber_started",
+            Some(3),
+            json!({"version": "0.0.1", "resumed": true}),
+        ),
+    );
+
+    app.disconnected();
+
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+}
+
+#[test]
+fn a_resumed_fiber_started_clears_explicit_stop_before_a_later_drop() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    assert!(app.reconnect.stopped);
+
+    let prompt = parsed(&sent(&mut app, |app| enter(app, "hi")));
+    assert_eq!(
+        names(&prompt),
+        ["prompt"],
+        "the prompt resumes the stopped session"
+    );
+    fold(
+        &mut app,
+        from(
+            S_A,
+            "fiber_started",
+            Some(3),
+            json!({"version": "0.0.1", "resumed": true}),
+        ),
+    );
+    assert!(
+        !app.reconnect.stopped,
+        "a resumed process clears explicit-stop state"
+    );
+
+    app.disconnected();
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "again".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert!(
+        !app.take_stopped_resume_request(),
+        "a later prompt after an accidental drop does not request stop recovery"
+    );
+    assert_eq!(app.draft(), "again");
+}
+
+#[test]
+fn explicit_stop_requires_a_nonempty_prompt_not_a_shell_command() {
+    let mut empty = home();
+    linked(&mut empty);
+    empty.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut empty, exited(S_A));
+    empty.disconnected();
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(empty.on_key(Key::Enter, now), Effect::None);
+
+    let mut shell = home();
+    linked(&mut shell);
+    shell.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut shell, exited(S_A));
+    shell.disconnected();
+    for ch in "!echo hi".chars() {
+        shell.on_key(Key::Char(ch), now);
+    }
+    assert_eq!(shell.on_key(Key::Enter, now), Effect::None);
+    assert_eq!(shell.draft(), "!echo hi");
+}
+
+#[test]
+fn an_accidental_disconnect_still_retries_and_reopens_the_attached_session() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    for line in turn(S_A) {
+        fold(&mut app, line);
+    }
+    let before = conversation(&app);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "draft text".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+
+    app.disconnected();
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Connection lost · reconnecting (attempt 1)…")
+    );
+    let lines = parsed(&fold(&mut app, hello()));
+    assert_eq!(lines[0]["command"], "subscribe");
+    assert_eq!(lines[0]["session_id"], S_A);
+    assert_eq!(lines[0]["args"]["level"], "summary");
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(S_A));
+    assert_eq!(app.draft(), "draft text");
+    assert_eq!(conversation(&app), before);
+}
+
+/// A valid final process-boundary line for `session`.
+fn exited(session: &str) -> Line {
+    from(
+        session,
+        "fiber_exited",
+        Some(2),
+        json!({
+            "exit_code": 0,
+            "usage": contract::shapes::Usage::default(),
+        }),
+    )
+}
+
 /// The conversation's lines as text.
 fn conversation(app: &App) -> Vec<String> {
     app.lines().iter().map(ToString::to_string).collect()
@@ -1261,4 +1451,63 @@ fn a_flushed_held_start_leaves_no_registry_entry_once_answered() {
     // ... so a second disconnect retains no completed line.
     app.disconnected();
     assert_eq!(app.outbox.hub_id(&start), None);
+}
+
+/// The feed's `session_left` for `session`, ended `how`.
+fn left(session: &str, how: &str) -> Line {
+    hub(
+        "session_left",
+        json!({"session_id": session, "how": how, "project": "-w"}),
+    )
+}
+
+/// An app attached to `S_A` whose feed folds `line` before the link drops.
+fn dropped_after(line: Line) -> App {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, line);
+    app.disconnected();
+    app
+}
+
+#[test]
+fn session_left_exited_for_the_attached_session_is_an_explicit_stop() {
+    let mut app = dropped_after(left(S_A, "exited"));
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Fiber was stopped · send a prompt to start it again")
+    );
+    assert_eq!(app.next_retry(), None, "an explicit stop grants no retry");
+}
+
+#[test]
+fn session_left_crashed_keeps_the_ordinary_reconnect() {
+    let mut app = dropped_after(left(S_A, "crashed"));
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+}
+
+#[test]
+fn session_left_exited_for_another_session_keeps_the_ordinary_reconnect() {
+    let mut app = dropped_after(left(S_B, "exited"));
+    assert_eq!(app.next_retry(), Some(Duration::from_millis(500)));
+    assert_eq!(app.banner(), banner(1));
+}
+
+#[test]
+fn explicit_stop_ignores_an_exit_the_opening_fold_replays() {
+    let mut app = home();
+    linked(&mut app);
+    let lines = started(&mut app, S_A);
+    // The subscribe's boundary: lines up to seq 5 are the log's replay.
+    fold(&mut app, lasted(S_A, &id_of(&lines[0]), 5));
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+    assert_eq!(
+        app.next_retry(),
+        Some(Duration::from_millis(500)),
+        "an earlier run's exit is not this stop"
+    );
+    assert_eq!(app.banner(), banner(1));
 }

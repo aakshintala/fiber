@@ -128,6 +128,7 @@ section_kind!(ProcessBoundaryKind {
 });
 section_kind!(SessionAndTurnKind {
     SessionStarted,
+    ReviewerDisabled,
     WorkspaceIdentified,
     Rewound,
     Moved,
@@ -528,6 +529,7 @@ kinds! {
     FiberStarted(FiberStarted) = "fiber_started", Durable, ProcessBoundary(FiberStarted);
     FiberExited(FiberExited) = "fiber_exited", Durable, ProcessBoundary(FiberExited);
     SessionStarted(SessionStarted) = "session_started", Durable, SessionAndTurn(SessionStarted);
+    ReviewerDisabled(Empty) = "reviewer_disabled", Durable, SessionAndTurn(ReviewerDisabled);
     WorkspaceIdentified(WorkspaceIdentified) = "workspace_identified", Durable, SessionAndTurn(WorkspaceIdentified);
     Rewound(Rewound) = "rewound", Durable, SessionAndTurn(Rewound);
     Moved(Moved) = "moved", Durable, SessionAndTurn(Moved);

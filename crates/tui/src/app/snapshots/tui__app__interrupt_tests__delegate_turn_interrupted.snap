@@ -4,7 +4,7 @@ expression: text
 ---
   Delegate  ◆ task j_1
  fix the parser › ◆ task j_1
- harness fiber · model test/model
+ model test/model
  0 calls · elapsed 0s · session s_dddddddddddddddd
  ■ stop s_dddddddddddddddd
 
@@ -24,7 +24,7 @@ expression: text
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  Esc close
  ● task j_1
-   fiber · test/model
+   test/model
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›                                                                     steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────────────────────────

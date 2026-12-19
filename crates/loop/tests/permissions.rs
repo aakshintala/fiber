@@ -113,6 +113,7 @@ fn a_call_touching_the_credentials_is_refused_and_never_runs() {
         None,
         vec![tool.clone() as Arc<dyn Tool>],
     );
+    session = session.reviewer_enabled(false);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
@@ -276,6 +277,7 @@ fn a_standing_deny_refuses_and_never_runs() {
         vec![rule(RuleDecision::Deny, "shell", "npm publish")],
         Vec::new(),
     ));
+    session = session.reviewer_enabled(false);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
@@ -391,6 +393,7 @@ fn a_standing_ask_runs_on_a_persons_allow() {
         vec![rule(RuleDecision::Ask, "shell", "npm publish")],
         Vec::new(),
     ));
+    session = session.reviewer_enabled(false);
     let answered = on_request(&session, {
         let inbox = session.inbox.clone();
         move |id| inbox.send(reply_delivery(id, allow())).unwrap()
@@ -427,6 +430,49 @@ fn a_standing_ask_runs_on_a_persons_allow() {
     let done = completed(&lines)[0];
     assert_eq!(done.payload["status"], "completed");
     assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn reviewer_disabled_allows_only_calls_that_reach_the_reviewer_fallback() {
+    let ordinary = Arc::new(TestTool::declaring(
+        "ordinary",
+        "Ran it.",
+        vec![Effect::Executes],
+        None,
+    ));
+    let always = Arc::new({
+        let mut tool = TestTool::declaring("always", "Ran it.", vec![Effect::Executes], None);
+        tool.always_reviewed = true;
+        tool
+    });
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("ordinary", paris()), ("always", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![
+            ordinary.clone() as Arc<dyn Tool>,
+            always.clone() as Arc<dyn Tool>,
+        ],
+    );
+    let reviewer = session.reviewer(vec![Scripted::text("allow"), Scripted::text("allow")]);
+    session = session.reviewer_enabled(false);
+
+    let lines = go(&mut session);
+    let resolved: Vec<_> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 2);
+    for line in resolved {
+        assert_eq!(line.payload["decision"], "allow");
+        assert_eq!(line.payload["decided_by"], "reviewer_disabled");
+    }
+    assert!(reviewer.requests().is_empty());
+    assert_eq!(ordinary.ran().len(), 1);
+    assert_eq!(always.ran().len(), 1);
+    assert_eq!(completed(&lines).len(), 2);
 }
 
 #[test]

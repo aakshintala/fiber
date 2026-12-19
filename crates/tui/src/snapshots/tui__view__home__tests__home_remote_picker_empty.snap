@@ -23,6 +23,6 @@ expression: remote_picker_frame(false)
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▌ ›  ? for shortcuts
 ▌
-▌ [no workspace]  [test/model]  [thinking: high]  Enter starts a session
+▌ [no workspace]  [test/model]  [thinking: high]  [reviewer: auto]  Enter starts
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
         Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

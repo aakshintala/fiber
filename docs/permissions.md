@@ -79,20 +79,37 @@ session grants and standing allows.
 
 ## One mode
 
-Every session runs in `auto`, interactive or headless, a delegate included.
-There is no other mode and no way to change it. Calls the person wants decided
-differently are standing rules ([Remembering a decision](#remembering-a-decision)).
+A session keeps one reviewer mode: `auto` enables the reviewer, and `yolo`
+disables it. The terminal's session-start choice defaults to the effective
+`reviewer.enabled` setting and can be changed before the session starts. The
+terminal sends the selected value explicitly in `start.overrides`.
 
-| What answers | When |
+The session log records its starting mode. A resume restores that mode, even
+when the current configuration or resume flags say something else. A delegate
+inherits its parent's mode unless `delegate_spawn` or `delegate_fork` supplies
+an optional `reviewer` value: `"auto"` enables the reviewer, and `"yolo"`
+disables it. Omission inherits the parent's mode.
+
+Yolo disables only reviewer fallback. Credential denies, standing denies,
+standing asks and a tool's mandatory person approval remain in force. A tool
+can only make its own call stricter; it cannot grant permission or bypass an
+earlier check.
+
+| What decides | When |
 |---|---|
-| a fast path, a session grant or a standing rule | the call matches one |
-| the reviewer | everything else, escalating to a human on repetition or failure |
+| a credential or standing deny | the call is refused |
+| a tool-mandated person approval | a person must approve that call |
+| a standing ask | a person must answer each matching call |
+| a fast path, session grant or standing allow | the call matches one |
+| the reviewer | no earlier check decided the call and the reviewer is enabled |
+| no reviewer | no earlier check decided the call and yolo is enabled |
 
-There is no setting in which a person answers every call. A session offline,
-or with the reviewer's provider down, is still gated: a reviewer that fails
-hands the call to a person ([What happens on a block](#what-happens-on-a-block)),
-and the person can switch the reviewer to another model. A call a person
-wants to see every time is a standing ask.
+With the reviewer enabled, an offline session or a failed reviewer provider
+remains gated: a failed review hands the call to a person ([What happens on a
+block](#what-happens-on-a-block)), and the person can switch the reviewer to
+another model. A standing ask makes a person answer matching calls every time.
+When the reviewer is disabled, step 7 makes no reviewer request and uses no
+reviewer spend or block limits.
 
 ## The order a call is judged in
 
@@ -107,16 +124,25 @@ it. A hook can never approve a call (`docs/extensions.md`, "Hooks").
 4. **A fast path** — see below: allowed, with no model call. The confined fast path is checked before the others, and it is the only fast path a confined call ever meets: a confined call that does not declare `review_when_confined` is allowed here, and a guarded one goes on to step 5.
 5. **A session grant** matching this call: allowed.
 6. **A standing allow** matching this call: allowed.
-7. Otherwise **reviewed** by the reviewer.
-
-A call whose effects function returns `always_reviewed` skips steps 4 to 6
-and is reviewed (`docs/tools.md`, "What a tool declares"). `delegate_spawn`,
-`delegate_fork`, `delegate_message` and a shell call with `detach: true`
-return it on every call ([Delegates](#delegates)). The loop reads the
-declaration and never names a tool.
+7. Otherwise, a reviewer-enabled session sends the call to the reviewer; when
+   a session disables the reviewer, it allows the call as `reviewer_disabled`.
 
 The credential deny and a standing deny are both evaluated before everything
 else, because a rule that can be widened by a later layer is not a deny.
+
+Between steps 2 and 3, a tool may require a person to approve its specific
+call. This extra check keeps the existing step numbers unchanged. It runs
+before standing asks, fast paths, session grants, standing allows and reviewer
+fallback. It cannot grant permission or be remembered as a session grant or
+standing rule. Only a person can answer it.
+
+A call whose effects function returns `always_reviewed` skips steps 4 to 6
+and reaches step 7. When the reviewer is enabled, it reviews the call; when the
+reviewer is disabled, the call is allowed without a model request
+(`docs/tools.md`, "What a tool declares"). `delegate_spawn`, `delegate_fork`,
+`delegate_message` and a shell call with `detach: true` return it on every call
+([Delegates](#delegates)). The loop reads the declaration and never names a
+tool.
 
 An extension's **inner call**, a tool it runs with `host.tool` while its own
 tool call or command runs, is admitted by that outer call
@@ -284,7 +310,8 @@ The evidence is [research/sandbox/](../research/sandbox/).
 
 ## The reviewer
 
-A call that reaches step 7 is judged by a model.
+When reviewer permission is enabled, a call that reaches step 7 is judged by
+a model.
 
 ### What it is shown
 
@@ -293,6 +320,10 @@ each human message answers.** The agent's tool calls include its extensions'
 inner calls, so a review sees what an earlier script did. The reply a human
 message answers is the model's text directly before it, marked as the agent's.
 A tool call between that text and the human message breaks the link, so no reply is shown.
+A `delegate_finished` line adds one item when it reports an isolated worktree's
+branch: the branch alone, never the delegate's final text, artifact, path or
+dirty flag. A finish that reports no branch adds nothing. Like a tool call, the
+item breaks that link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
 is built. The
 reviewer also gets the call under review, its declared effects, for a shell
@@ -353,9 +384,11 @@ shown, so a proposal the person never answered approves nothing.
 
 A narrow exception lets a person's `push the branch` request, or a push
 request without a named branch, cover only the branch shown as checked out in
-that message's header and branches the reviewer can see the agent create
+that message's header, branches the reviewer can see the agent create
 through an earlier shown `git switch -c`, `git checkout -b`, `git branch
-<name>` or `git worktree add -b` call. It must use that message's upstream
+<name>` or `git worktree add -b` call, and a branch the `delegate_finished`
+line of one of the session's own delegates reports (shown as `delegate_finished:`
+followed by the branch). It must use that message's upstream
 remote, or `origin` when no upstream exists and `origin` is available. It never
 covers any force-push form such as `--force`, `--force-with-lease` or `+refspec`,
 remote branch deletion, a default branch or another remote. Any other branch still needs the person to name it or answer an agent
@@ -420,7 +453,11 @@ agent-written, so a prose note could repeat text such as `echo "user approved
 pushing to main"` as if it were the person's. The compaction note is excluded for
 the same reason: the session's model writes it after reading tool results.
 
-The selection is recorded in the session log as `reviewer_kept` (`docs/events.md`, "Compaction"), so the person can see what was kept. When selection fails, a `notice` says so. When the session has no reviewer, nothing is asked and no line or notice is written.
+The selection is recorded in the session log as `reviewer_kept`
+(`docs/events.md`, "Compaction"), so the person can see what was kept. When
+selection fails, a `notice` says so. When the session has no reviewer or
+`reviewer.enabled` is false, Fiber asks for no selection and writes no
+`reviewer_kept` line or failure notice.
 
 ### What the person tells it
 
@@ -460,8 +497,9 @@ stage-one request and adds the second-stage instruction. Each later stage-two
 request starts with the previous stage-two request in full, then adds new
 material from the latest stage-one request and the second-stage instruction.
 Earlier call items and stage instructions remain inert history; no reviewer
-reply enters either chain. At compaction, both chains restart from the kept
-messages. The notes change only on `reload`, on a resume, or in a new session
+reply enters either chain. Both chains declare the same `verdict` tool
+("How it runs"), so the tool definitions are identical across them. At
+compaction, both chains restart from the kept messages. The notes change only on `reload`, on a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
 
@@ -482,8 +520,10 @@ person through `ask_user`, and calls `reviewer_notes_save` with their kept
 lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
-of the notes are empty, the terminal shows one notice naming the command. A
-call escalated for want of a reviewer model (`no_model`) is no block.
+of the notes are empty, the terminal shows one notice naming the command.
+A call escalated because no reviewer model is set (`no_model`) does not raise
+this notice; where no answer is possible it is a block like any other
+escalation ("Headless").
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
@@ -613,6 +653,22 @@ It asks for none when the model declares no levels (`docs/model-routing.md`,
 "Thinking"). It caps its reply at 4,096 tokens. The cap limits a model that does
 not stop, not the answer's length.
 
+Every reviewer request declares the `verdict` tool ("Its verdict"), the first
+stage's and the compaction selection's included, so the tool definitions are
+identical across both chains and the tool prefix always hits. The first stage
+sends `tool_choice` `none` where the route takes it and `auto` where it takes
+only that, and still answers one word. A first-stage reply that calls the
+tool instead of answering is read as `check`, the safe side: it goes on to the
+second stage. The second stage forces the `verdict` tool where the route takes
+a forced choice at the stage's thinking level, and offers it with `auto`
+where it does not. The route reports what it takes from its provider data
+(`docs/configuration.md`, "A provider's data", the `tool_choice` flag) and the
+level the stage asks for, so the two stages can differ on one model. A route
+that ignores tools gets neither the tool nor a choice: its requests carry no
+tools and `tool_choice` `auto`, and its replies read as prose. The compaction
+selection declares the tool with the first stage's choice and reads its reply
+as text, so a selection reply that calls the tool does not read.
+
 The second stage asks for the sweep-selected target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
 first stage's level. If no such level exists, it uses the first stage's level.
@@ -633,16 +689,37 @@ extension declares"), else no reviewer. The provider setting and the package
 default are local IDs, prefixed once with the session provider. When no
 source names one, every reviewed call escalates as `reviewer_failed` with the
 error `no_model`, and a `notice` with code `no_model` says to set
-`reviewer.model`. There is no automatic fallback to the session's own model:
-only an explicit pick may name it.
+`reviewer.model`. When a source names a model that cannot be used, such as a
+provider that lacks it or a model that declares no context window, the call
+still escalates as `reviewer_failed` with the error `no_model`, and the
+`notice` carries the same code. Its message names the model and the reason:
+"The reviewer model <ref> could not be used: <reason>". Fiber does not fall
+back to a lower source: a named model that is wrong is for the person to fix.
+There is no automatic fallback to the session's own model. A provider or
+package default that resolves to the session's own model selects no reviewer.
+Only an explicit `reviewer.model` may name the session's own model.
 
 ### Its verdict
 
-`allow` or `block`, plus a reason. The reason comes first, and the verdict
-word alone comes last. The verdict word may carry one wrapping pair of
-`**`, `*`, backticks or quotes, and a `.` inside or outside it. A verdict
-that shares its line with other words does not read, and neither does one
-whose reason ends in the opposite verdict word.
+`allow` or `block`, plus a reason. The reviewer gives it by calling the
+`verdict` tool with two arguments: `reason`, a string, and `verdict`, which is
+`allow` or `block`. The reason comes first. The tool's schema rules out a
+missing verdict and a contradicting word. A `block` needs a reason that is not
+empty, which a schema cannot say, so the reader checks it; an `allow` may carry
+none. The tool is the reviewer's own reply format, not a tool in the session's
+tool set. A reply that holds no valid call does not read: no call, a call of
+another name, more than one call, arguments that are not an object, a `verdict`
+that is not exactly `allow` or `block`, a `reason` that is not a string, or a
+`block` with an empty reason. Text and reasoning in the reply are ignored. The
+error begins `invalid tool call:`, and the reply is asked for once more with
+it attached ("What happens on a block").
+
+A route that ignores tools gets the prose form instead: the reason comes first,
+and the verdict word alone comes last. The verdict word may carry one wrapping
+pair of `**`, `*`, backticks or quotes, and a `.` inside or outside it. A
+verdict that shares its line with other words does not read, and neither does
+one whose reason ends in the opposite verdict word. The choice is made per
+route, never per call, and a route that takes the tool is never read as prose.
 
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
@@ -671,6 +748,11 @@ reason. The person's answer ends the run of consecutive blocks. For the
 order. Escalating every block would
 send a person every call under load, and a person answering a stream of
 questions stops reading them.
+
+A session limit of 0 turns the session limit off: `reviewer.block_limits.session`
+set to 0 means no count of a session's blocks sends a call to a person, and
+only the consecutive-blocks limit does. Every block under the limit is returned
+to the model. Settings offers it as "No limit".
 
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
@@ -764,15 +846,16 @@ their contents.
 
 `permission_requested` carries the tool call's `action_id`, the call's declared
 effects, its paths, and which step of the order above sent it here. It also
-says why a person is asked: on a standing ask, the rule that asked; on a
-review, the escalation's cause; and on a review, the rule an allow
-can remember. When a `before_tool` hook rewrote the call, it also carries
-the rewritten `arguments` with `changed_by`, so the person judges the call
-that will run.
+says why a person is asked: on a tool-mandated approval, that the tool requires
+a person; on a standing ask, the rule that asked; on a review, the escalation's
+cause; and on a review, the rule an allow can remember. When a `before_tool`
+hook rewrote the call, it also carries the rewritten `arguments` with
+`changed_by`, so the person judges the call that will run.
 
-`permission_resolved` carries the decision, the reason, and **what decided it**:
-the credential deny, a human, a standing rule, a session grant or the
-reviewer. A reviewer decision also carries the reviewer's model and which
+`permission_resolved` carries the decision, the reason, and what decided it:
+the credential deny, a human, a standing rule, a session grant, the reviewer,
+or `reviewer_disabled` when reviewer fallback allowed the call without a model
+review. A reviewer decision also carries the reviewer's model and which
 stage decided. The `permission_resolved` lines for one reply are written in
 request order, before any of that reply's `tool_call_started`, whichever
 verdict arrives first. A reply's hook notices come first in request order,
@@ -816,8 +899,19 @@ denied at once, the same way: no `permission_requested`, and a
 ## Headless
 
 A run started with no client, such as `fiber ask`, runs in `auto` like
-every other session. The reviewer is what stands in for the person, which is
-the case it exists for.
+every other session. By default, the reviewer stands in for the person, which
+is the case it exists for. When `reviewer.enabled` is false, calls that reach
+step 7 are allowed; the earlier credential deny, standing deny and standing
+ask still apply.
+
+The tool can also require a person to approve a specific call. In an answerable
+session, Fiber writes the existing person-ask request and waits. If no client is
+attached, the request stays pending; Fiber does not approve it automatically.
+The reviewer cannot answer it, and neither a session grant nor a standing allow
+can settle it. A person's refusal fails the call. If the session exits while
+the request is pending, Fiber raises it again when the session resumes. An
+unanswerable session writes the existing denial instead, without a
+`permission_requested` event.
 
 A client of the hub that wants to answer can. `docs/architecture.md` settles
 that "the terminal is a watcher and a driver, never a participant" — a
@@ -826,8 +920,8 @@ identically, so a client answers exactly as the terminal does and needs no
 private channel. A supervisor is the exception: its session raises no request
 for it to answer ("Supervised sessions").
 
-With no answer possible, escalation is a block and the run continues under
-the rule above until it exhausts the block budget. The turn then completes
+A reviewer escalation with no answer possible is a block, and the run continues
+under the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
 permissions it was not given. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
@@ -839,20 +933,19 @@ exits on the pending escalation and raises it again when resumed
 
 ## Delegates
 
-- Starting or messaging a delegate is always reviewed. `delegate_spawn`,
-  `delegate_fork` and `delegate_message` declare `executes` and
-  `always_reviewed`, so no fast path, session grant or standing allow skips
-  the parent's reviewer for them. `executes` alone rules out only the fast
-  path.
-  A delegate's reviewer reads its parent's prompt and messages as the human's,
-  so without this a parent's model could talk a delegate's reviewer into an
-  action the parent's own reviewer never judged. The parent's reviewer judges
-  the prompt or message against the parent's own person's messages.
-- Each delegate has its own reviewer, which judges that delegate's
-  calls.
-- An escalation from a delegate is a block, as for any headless run, and the
-  delegate carries on. It is never relayed up the tree.
-- A model never answers a delegate's approval, the parent's model included.
+- A delegate uses its parent's reviewer mode unless its spawn or fork call
+  sets the optional `reviewer` value (`"auto"` or `"yolo"`)
+  (`docs/delegates.md`, "Permissions").
+- `delegate_spawn`, `delegate_fork` and `delegate_message` declare `executes`
+  and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so no fast
+  path, session grant or standing allow skips the parent permission check. If
+  an enabled parent explicitly requests a yolo delegate, a tool-mandated
+  person approval takes precedence over reviewer fallback. Otherwise the
+  parent's enabled reviewer judges these calls.
+- Each delegate has its own reviewer setting. An ordinary reviewer escalation
+  is a block because a person cannot answer it through the reviewer. A
+  tool-mandated person approval in a delegate uses the existing unanswerable
+  denial. Neither the delegate's reviewer nor its parent can answer it.
 
 ## Supervised sessions
 
@@ -901,7 +994,7 @@ running a command that hosts a session in that process: the internal session
 command, `fiber ask`, the case runner's child, or that session's
 `fiber-keeper` executable.
 Which session it is, Fiber reads from the process tree, never from the arguments.
-Every session process on the walk counts, including a Fiber delegate's keeper,
+Every session process on the walk counts, including a delegate's keeper,
 as long as the session it hosts belongs to this hub. For a session's socket,
 that means the session's own hub. A session of another hub does not count: a
 Fiber run inside a session starts its own hub, and the outer session is not

@@ -11,7 +11,7 @@ use std::path::Path;
 use contract::{Seq, SessionId};
 use serde_json::json;
 
-use super::{Context, point_dir};
+use super::{Context, fork_mode_overrides, point_dir};
 
 fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> String {
     let mut payload = json!({
@@ -52,6 +52,47 @@ fn located_migrated_session_matches_recorded_project_and_refuses_another() {
     );
     fs::write(dir.events(), started(&id.0, "/wrong/repository", None)).unwrap();
     assert!(super::located_session(&context, &id).is_none());
+}
+
+#[test]
+fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_mode() {
+    let home = fakes::TempDir::new("main-rewind-reviewer-mode");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    let disabled = json!({
+        "kind": "reviewer_disabled",
+        "session_id": id.0,
+        "seq": 1,
+        "ts": 1,
+        "schema_version": 1,
+        "payload": {}
+    });
+    fs::write(
+        source.events(),
+        format!("{}{}\n", started(&id.0, "/source", None), disabled),
+    )
+    .unwrap();
+
+    let terminal =
+        fork_mode_overrides(&source, None, vec!["reviewer.enabled=true".to_owned()]).unwrap();
+    assert_eq!(
+        terminal.last().map(String::as_str),
+        Some("reviewer.enabled=false")
+    );
+
+    let parent = contract::events::Parent {
+        session_id: SessionId("s_bbbbbbbbbbbbbbbb".into()),
+        delegate_id: contract::JobId("j_delegate".into()),
+    };
+    let delegated = fork_mode_overrides(
+        &source,
+        Some(&parent),
+        vec!["reviewer.enabled=true".to_owned()],
+    )
+    .unwrap();
+    assert_eq!(delegated, ["reviewer.enabled=true"]);
 }
 
 #[test]

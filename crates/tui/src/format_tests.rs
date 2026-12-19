@@ -205,13 +205,43 @@ fn tokens_are_exact_under_a_thousand_then_one_decimal_rounded_half_up() {
 }
 
 #[test]
-fn money_has_two_decimals_and_a_floor_for_tiny_amounts() {
+fn money_formats_two_decimal_amounts_and_subcent_significant_digits() {
     assert_eq!(money(0.41), "$0.41");
     assert_eq!(money(1.1), "$1.10");
-    assert_eq!(money(0.004), "<$0.01");
-    assert_eq!(money(0.005), "$0.01");
+    assert_eq!(money(0.004), "$0.0040");
+    assert_eq!(money(0.005), "$0.0050");
     assert_eq!(money(0.0), "$0.00");
     assert_eq!(money(12.345_67), "$12.35");
+}
+
+#[test]
+fn money_formats_two_significant_digits_below_one_cent() {
+    assert_eq!(money(0.000_001), "$0.0000010");
+    assert_eq!(money(0.000_001_8), "$0.0000018");
+    assert_eq!(money(0.00099), "$0.00099");
+    assert_eq!(money(0.0009999), "$0.0010");
+    assert_eq!(money(0.0018), "$0.0018");
+    assert_eq!(money(0.004), "$0.0040");
+    assert_eq!(money(0.00994), "$0.0099");
+    assert_eq!(money(0.00996), "$0.010");
+    assert_eq!(money(0.009999), "$0.010");
+    assert_eq!(money(0.01), "$0.01");
+    assert_eq!(money(0.01001), "$0.01");
+    assert_eq!(money(0.0), "$0.00");
+}
+
+#[test]
+fn money_formats_the_smallest_subnormal_with_two_significant_digits() {
+    let formatted = money(f64::from_bits(1));
+    assert_eq!(formatted.len(), 328);
+    assert!(formatted.ends_with("49"));
+}
+
+#[test]
+fn money_carries_at_a_high_precision_rounding_boundary() {
+    let formatted = money(9.95e-309);
+    assert_eq!(formatted.len(), 312);
+    assert!(formatted.ends_with("010"));
 }
 
 #[test]

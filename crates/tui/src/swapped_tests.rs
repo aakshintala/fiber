@@ -1520,6 +1520,7 @@ fn chromed(rows: usize, top: usize) -> Frame {
                 )]
             })
             .collect(),
+        top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
         draft: None,
         footer: Vec::new(),
     });
@@ -2175,6 +2176,7 @@ fn split_chrome_and_notes_stop_at_the_footer_boundary() {
     let mut shown = split_test_frame();
     shown.chrome = Some(Chrome {
         top: vec![vec![("too low".to_owned(), Style::default())]],
+        top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
         draft: None,
         footer: Vec::new(),
     });
@@ -2194,6 +2196,7 @@ fn split_chrome_and_notes_stop_at_the_footer_boundary() {
     let mut fits = split_test_frame();
     fits.chrome = Some(Chrome {
         top: vec![vec![("top row".to_owned(), Style::default())]],
+        top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
         draft: None,
         footer: Vec::new(),
     });
@@ -2210,6 +2213,7 @@ fn split_inline_fields_draw_on_the_last_shown_row_but_not_at_or_after_the_bounda
         let mut shown = split_test_frame();
         shown.chrome = Some(Chrome {
             top: Vec::new(),
+            top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
             draft: Some(Inline {
                 row,
                 column: 6,

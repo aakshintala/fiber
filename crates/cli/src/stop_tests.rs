@@ -216,6 +216,7 @@ fn ok() -> Ran {
     Ran {
         success: true,
         code: Some(0),
+        stdout: String::new(),
         stderr: String::new(),
     }
 }
@@ -693,6 +694,7 @@ fn no() -> Ran {
     Ran {
         success: false,
         code: Some(113),
+        stdout: String::new(),
         stderr: "Could not find service\n".to_owned(),
     }
 }

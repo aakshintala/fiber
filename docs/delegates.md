@@ -18,6 +18,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   completion, and is listed, waited for and stopped with `jobs`. A delegate
   always runs in the background; no call blocks until a delegate finishes. A
   parent that needs the answer at once calls `jobs wait`.
+- A parent omits `timeout_ms` unless the person asked for a deadline: delegate
+  work often runs past an hour, and `jobs` checks or stops it.
 - A delegate is its own session, with its own `session_id` and its own log. Its
   `session_started` records the parent's `session_id` and its delegate id. That
   is how any code tells a delegate from a top-level session.
@@ -31,8 +33,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms` | Starts a delegate. Returns a receipt with the delegate id and the output path. |
-| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms` | Starts a Fiber delegate from the parent's conversation. No model or thinking level: see "Forks". |
+| `delegate_spawn` | `description`, `prompt`, `model`, `isolation`, `workspace`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate. Returns a receipt with the delegate id and the output path. |
+| `delegate_fork` | `description`, `prompt`, `isolation`, `timeout_ms`, `reviewer` (optional `"auto"` or `"yolo"`) | Starts a delegate from the parent's conversation. No model or thinking level: see "Forks". |
 | `delegate_message` | `id`, `message` | Steers a running delegate, or resumes a finished one. |
 | `delegate_models` | `filter` (optional) | Returns the session's own model first, then the configured roles, what each maps to now, the references available grouped by provider with counts, and the quota of each provider credential label (`docs/tools.md`, "Provider quota"). `filter` keeps only references containing it. |
 | `jobs` | as `docs/tools.md` | Lists, waits for and stops delegates. |
@@ -52,9 +54,9 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   stopped like any job and ends `failed` with code `timeout`. A delegate has no
   other deadline: its shell commands carry their own `timeout_ms`.
 - The output path is the delegate's own `events.jsonl`.
-- A Fiber delegate's final message is in its own session's `artifacts/final.md`,
+- A delegate's final message is in its own session's `artifacts/final.md`,
   and the wake and `jobs wait` name that path.
-- If a Fiber delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
+- If a delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
 - Every tool is declared from the first request of a session and never removed.
   A tool that cannot be used, such as a delegate tool at the depth cap, fails
   its call with a stable code.
@@ -107,7 +109,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 - `delegate_message` to a running delegate sends a steering message. It joins
   the delegate's turn at its next step boundary.
-- To a finished delegate, it resumes it. A Fiber delegate exits as soon as
+- To a finished delegate, it resumes it. A delegate exits as soon as
   its run finishes ("Lifetime"), so most messages to a finished delegate are
   resumes.
 - The receipt says which of these happened.
@@ -132,7 +134,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 ## Results
 
-- When a delegate finishes, the parent is woken as for any job. A Fiber
+- When a delegate finishes, the parent is woken as for any job. A
   delegate's final message is written whole, whatever its length, to
   `artifacts/final.md` in the delegate's own session directory, and the wake
   and the `jobs wait` result both name that file by its absolute path. The wake
@@ -157,7 +159,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 
 The `job_*` kinds are unchanged. A delegate adds two kinds keyed by `job_id`, as
 `job_line` is for monitors: `delegate_started`, naming the delegate's session,
-harness, model, workspace and worktree, and `delegate_finished`, carrying its
+model, workspace and worktree, and `delegate_finished`, carrying its
 final message, any questions, usage totals and worktree state. Their keys are
 `docs/events.md`, "Jobs".
 
@@ -190,17 +192,26 @@ final message, any questions, usage totals and worktree state. Their keys are
 
 ## Permissions
 
-- Every delegate runs in `auto`, as every session does (`docs/permissions.md`).
-- `delegate_spawn`, `delegate_fork` and `delegate_message` declare `executes`
-  and `always_reviewed` (`docs/tools.md`, "What a tool declares"), so they are
-  always judged by the parent's reviewer: no fast path, session grant or
-  standing allow skips them. The parent's reviewer judges what the parent's
-  model tells a delegate against the parent's own person's messages, because
-  the delegate's reviewer reads that prompt and those messages as the human's.
-- A delegate has its own reviewer. An escalation from it is a block, as
-  for any unattended run, and the delegate carries on. No model answers a
-  delegate's approval, its parent's included, and nothing relays it to a
-  person.
+- A delegate inherits its parent's reviewer mode by default. `delegate_spawn`
+  and `delegate_fork` accept an optional `reviewer` value: `"auto"` enables
+  the reviewer, and `"yolo"` disables it. Omission inherits the parent's mode.
+  The choice is saved in the delegate's session and stays in effect when that
+  session resumes.
+- The parent's calls to `delegate_spawn`, `delegate_fork` and
+  `delegate_message` declare `executes` and `always_reviewed`
+  (`docs/tools.md`, "What a tool declares"). With the parent reviewer enabled,
+  its reviewer normally judges those calls. When an enabled parent explicitly
+  requests `reviewer: "yolo"`, Fiber asks the person to approve if the parent
+  session can be answered. An unanswerable parent gets the existing denial
+  instead. The reviewer cannot answer the approval, and the person cannot save
+  it as a session grant or a standing rule. Credential and standing denies
+  still apply first.
+- A delegate with reviewer enabled has its own reviewer. An ordinary reviewer
+  escalation is a block because no person can answer it through the reviewer.
+  A tool-mandated person approval in a delegate uses the existing unanswerable
+  denial; neither the delegate's reviewer nor its parent can answer it.
+- A delegate with reviewer disabled allows calls that reach reviewer fallback
+  after the earlier permission checks. Mandatory person approval still applies.
 
 ## Limits
 
@@ -216,9 +227,10 @@ final message, any questions, usage totals and worktree state. Their keys are
 ## Lifetime
 
 - A delegate survives cancellation of its parent's turn, as every job does.
-  A delegate never waits on a person: an escalation is a block and an
-  `ask_user` question ends its turn ("Results").
-- A Fiber delegate exits as soon as its run finishes: its final answer is
+  A reviewer escalation blocks the call and ends its turn. A tool-mandated
+  person approval in a delegate gets the existing unanswerable denial instead.
+  An `ask_user` question still ends its turn ("Results").
+- A delegate exits as soon as its run finishes: its final answer is
   written and its own jobs are done. It does not wait for `session.idle_exit_ms`
   (`docs/invocation.md`, "Lifecycle").
 - A delegate that finishes its task with jobs of its own still running follows
@@ -229,11 +241,11 @@ final message, any questions, usage totals and worktree state. Their keys are
   every descendant. Its keeper waits for it to exit, up to the shutdown
   bound, before sending SIGKILL.
 - Every delegate is a child process of its parent session's keeper
-  (`docs/tools.md`, "The keeper"). A Fiber delegate runs the internal
+  (`docs/tools.md`, "The keeper"). A delegate runs the internal
   session command ([ADR 0009](adr/0009-each-session-is-one-process.md)). Its
   parent is an ordinary client over its socket and drives it only through the
   driver commands and events, so no delegate has a path a supervisor lacks.
-- A Fiber delegate's stdin is a Unix socketpair lifeline created by the
+- A delegate's stdin is a Unix socketpair lifeline created by the
   keeper. The keeper holds its peer open and sends no delegate input on it.
   It answers only the fixed lifeline query, and only while its session-control
   connection is live; the reply carries the keeper's pid or `none`. The
@@ -243,15 +255,22 @@ final message, any questions, usage totals and worktree state. Their keys are
   takes the existing SIGHUP shutdown path (`docs/invocation.md`, "Shutdown").
   A dropped socket connection is only a client leaving: the parent reconnects
   and the delegate carries on.
+- Each delegate carries the parent's `-c` entries into its own run layer,
+  in their original order. A fresh `delegate_spawn` always omits `model`; it
+  also omits `providers.<provider>.credential` when it supplies a role
+  credential. The spawn's `model` argument and any role credential override
+  take precedence for the child. Fiber forwards every other entry, then appends
+  the live sandbox snapshot last. A `/sandbox` change therefore beats a stale
+  `sandbox.*` entry; forks and resumes also receive the parent's run layer.
 - After `fiber_exited`, the runner starts no further watch.
-- A Fiber delegate starts its own MCP servers and process extensions, as
+- A delegate starts its own MCP servers and process extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a
   repository's offer: code its repository declares loads only if a person
   already approved that content, and is otherwise skipped, or fails the
   delegate when marked `required` (`docs/extensions.md`, "Code a repository
   ships").
-- How a stopped Fiber delegate is ended is the stop rule above.
-- If a parent's process dies without a shutdown, each Fiber delegate carries
+- How a stopped delegate is ended is the stop rule above.
+- If a parent's process dies without a shutdown, each delegate carries
   on and finishes its task, as it would with its parent connected. When it
   exits, the parent's keeper writes its `job_completed` in the parent's log.
   A delegate still running when the keeper's 2 hours pass is stopped as a
@@ -298,18 +317,20 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   run boundary from the delegate's project, including when `workspace` selected
   a different repository from the parent's. A removed worktree starts from its
   recorded repository, then is recreated at the same path and branch before
-  `fiber_started`. The resumed session removes a clean recreated worktree and
-  keeps a dirty one; the parent reports its state without removing it again.
+  `fiber_started`: on the surviving branch at its tip, or on a new branch from
+  repository HEAD if that branch is gone. The resumed session removes a clean
+  recreated worktree and keeps a dirty one; the parent reports its state
+  without removing it again.
 - If neither the workspace nor its recorded repository is available, resume
   fails before launch with `io_failed`, naming the missing workspace. Without
   a recorded worktree, a missing workspace fails the same way. An unreadable
   worktree record or run boundary fails closed with `tool_error`. A message to
   a live delegate steers it without checking workspace or repository existence.
 - `worktree` outside a git repository fails with `invalid_arguments`.
-- Each Fiber delegate inherits the parent's effective sandbox settings at
+- Each delegate inherits the parent's effective sandbox settings at
   launch. Fresh spawns, forks and resumes take a new snapshot, including
-  settings changed during the session. Delegate tool calls stay reviewed
-  ("Permissions").
+  settings changed during the session. Delegate tool calls follow the parent's
+  reviewer setting ("Permissions").
 - A confined delegate can commit and create local branches in its worktree.
   Git grants cover its git directory and the shared `objects/`, `refs/`
   and `logs/` subdirectories, even outside the delegate workspace. All of
@@ -326,7 +347,7 @@ path is `invalid_arguments` and a git failure is `io_failed`.
 
 ## Forks
 
-- `delegate_fork` starts a Fiber delegate whose history is its parent's
+- `delegate_fork` starts a delegate whose history is its parent's
   conversation up to the fork, then its own events.
 - It is recorded as a pointer: `forked_from { session_id, seq }` on the
   delegate's `session_started`. The fork's history is the parent's log folded to

@@ -1191,6 +1191,7 @@ fn inputs_during_the_wait_are_handled_after_the_frame_in_order() {
             | Input::Feedback(_)
             | Input::Viewed { .. }
             | Input::KittyFailed => "other".to_owned(),
+            Input::Hub(Line::PreSessionExit(_)) => "other".to_owned(),
             Input::Converted { .. } => "other".to_owned(),
             Input::Resize => "resize".to_owned(),
         })

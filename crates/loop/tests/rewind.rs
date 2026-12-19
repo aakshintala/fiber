@@ -160,6 +160,28 @@ fn start_b_with_summary(
     script: Vec<Scripted>,
     summary: Option<String>,
 ) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
+    start_b_with_continuation(
+        session,
+        id,
+        from,
+        worktree,
+        Continuation::Rewind {
+            note,
+            summary,
+            name: r#loop::latest_name(&session.dir),
+        },
+        script,
+    )
+}
+
+fn start_b_with_continuation(
+    session: &Session,
+    id: &str,
+    from: Point,
+    worktree: Option<Worktree>,
+    how: Continuation,
+    script: Vec<Scripted>,
+) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
     let log = Arc::new(Log::create(&home, support::fixture_id(id), clock.clone()).unwrap());
@@ -209,11 +231,7 @@ fn start_b_with_summary(
             factory: None,
             from,
             worktree,
-            how: Continuation::Rewind {
-                note,
-                summary,
-                name: r#loop::latest_name(&session.dir),
-            },
+            how,
         },
     )
     .unwrap();
@@ -245,8 +263,149 @@ fn session_started(lines: &[Envelope]) -> &Envelope {
         .unwrap()
 }
 
+fn high_thinking_parent() -> Session {
+    let mut session = Session::with_thinking(
+        vec![Scripted::text("one-done"), Scripted::text("two-done")],
+        Some(contract::ThinkingLevel::High),
+    );
+    session.inbox.send(delivery("one")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    session.inbox.send(delivery("two")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    session
+}
+
+fn assert_inherited_preamble(dir: &std::path::Path) {
+    let lines = log::read(dir).unwrap();
+    let built: Vec<_> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PreambleBuilt)
+        .collect();
+    assert_eq!(built.len(), 1, "the child logs one inherited preamble");
+    assert_eq!(built[0].payload["model"], MODEL);
+    assert_eq!(built[0].payload["thinking"], "high");
+    assert_eq!(built[0].payload["credential"], "work");
+}
+
+fn assert_high_request(provider: &ScriptedProvider) {
+    assert_eq!(
+        provider.requests()[0].thinking,
+        Some(contract::ThinkingLevel::High)
+    );
+}
+
 #[test]
-fn a_rewound_session_holds_only_its_own_first_line_before_its_prompt() {
+fn rewound_child_fork_inherits_thinking_and_credential() {
+    let session = high_thinking_parent();
+    let lines = log::read(&session.dir).unwrap();
+    let from = Point {
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        seq: Seq(point(&lines)),
+        project: None,
+    };
+    let parent = Parent {
+        session_id: from.session_id.clone(),
+        delegate_id: JobId("j_fork".into()),
+    };
+    let (b, tx, provider, dir) = start_b_with_continuation(
+        &session,
+        "s_7265776f756e6431",
+        from,
+        None,
+        Continuation::Fork {
+            parent: Some(parent),
+            name: None,
+        },
+        vec![Scripted::text("fork-done")],
+    );
+    assert_inherited_preamble(&dir);
+    let _b = run_turn(b, &tx, "fork");
+    assert_high_request(&provider);
+}
+
+#[test]
+fn rewound_child_without_summary_inherits_thinking_and_credential() {
+    let session = high_thinking_parent();
+    let lines = log::read(&session.dir).unwrap();
+    let at = point(&lines);
+    let note = rewind_note(&session.dir, Seq(at)).unwrap();
+    let (b, tx, provider, dir) = start_b(
+        &session,
+        "s_7265776f756e6432",
+        Point {
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            seq: Seq(at),
+            project: None,
+        },
+        note,
+        None,
+        vec![Scripted::text("rewind-done")],
+    );
+    assert_inherited_preamble(&dir);
+    let _b = run_turn(b, &tx, "rewound");
+    assert_high_request(&provider);
+}
+
+#[test]
+fn rewound_child_with_summary_inherits_thinking_and_credential() {
+    let session = high_thinking_parent();
+    let lines = log::read(&session.dir).unwrap();
+    let at = point(&lines);
+    let note = rewind_note(&session.dir, Seq(at)).unwrap();
+    let (b, tx, provider, dir) = start_b_with_summary(
+        &session,
+        "s_7265776f756e6433",
+        Point {
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            seq: Seq(at),
+            project: None,
+        },
+        note,
+        None,
+        vec![Scripted::text("summary-rewind-done")],
+        Some("the summary".into()),
+    );
+    assert_inherited_preamble(&dir);
+    let _b = run_turn(b, &tx, "rewound with summary");
+    assert_high_request(&provider);
+}
+
+#[test]
+fn rewound_child_reopen_inherits_thinking_and_credential() {
+    let session = high_thinking_parent();
+    let lines = log::read(&session.dir).unwrap();
+    let at = point(&lines);
+    let note = rewind_note(&session.dir, Seq(at)).unwrap();
+    let child_id = "s_7265776f756e6434";
+    let (b, _tx, _provider, dir) = start_b(
+        &session,
+        child_id,
+        Point {
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            seq: Seq(at),
+            project: None,
+        },
+        note,
+        None,
+        vec![],
+    );
+    drop(b);
+    assert_inherited_preamble(&dir);
+    let folded = r#loop::resumed(&dir).unwrap();
+    assert_eq!(folded.model.as_deref(), Some(MODEL));
+    assert_eq!(folded.thinking.as_deref(), Some("high"));
+    assert_eq!(folded.credential.as_deref(), Some("work"));
+    let (b, tx, provider) = resume_existing_with_recorded_settings(
+        &session,
+        child_id,
+        vec![Scripted::text("resumed-done")],
+    );
+    let _b = run_turn(b, &tx, "after reopening");
+    assert_high_request(&provider);
+}
+
+#[test]
+fn a_rewound_session_logs_its_start_and_inherited_preamble_before_its_prompt() {
     let session = run_a();
     let lines = log::read(&session.dir).unwrap();
     let at = point(&lines);
@@ -266,7 +425,7 @@ fn a_rewound_session_holds_only_its_own_first_line_before_its_prompt() {
     let lines = log::read(&dir).unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(["session_started"].map(EventKind::from_name)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -325,7 +484,7 @@ fn a_job_the_old_session_left_running_is_no_orphan_in_the_new_one() {
     let lines = log::read(&dir).unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(["session_started"].map(EventKind::from_name)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -496,13 +655,18 @@ fn a_rewound_sessions_first_request_matches_the_olds_at_the_point() {
         &first.conversation[k + 1],
         Input::User { text, .. } if text == "three"
     ));
-    // The new session builds nothing of its own.
+    // The child records the inherited build but does not build a new one.
     let lines = log::read(&dir).unwrap();
+    let inherited: Vec<_> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PreambleBuilt)
+        .collect();
+    assert_eq!(inherited.len(), 1, "the child logs one inherited build");
+    assert_eq!(inherited[0].payload, built.payload);
     assert!(
         lines
             .iter()
-            .all(|line| line.kind() != EventKind::PreambleBuilt
-                && line.kind() != EventKind::OpeningMessage)
+            .all(|line| line.kind() != EventKind::OpeningMessage)
     );
 }
 
@@ -594,7 +758,7 @@ fn a_summary_follows_history_before_the_note_live_and_resumed() {
     let logged = log::read(&dir).unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&logged)),
-        &(["session_started"].map(EventKind::from_name)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -1515,6 +1679,59 @@ fn resume_existing(
             },
         },
         r#loop::resumed(&dir).unwrap(),
+    )
+    .unwrap();
+    (looped, tx, provider)
+}
+
+fn resume_existing_with_recorded_settings(
+    session: &Session,
+    id: &str,
+    script: Vec<Scripted>,
+) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>) {
+    let home = session.dir.parent().unwrap().to_path_buf();
+    let log = Arc::new(Log::open(&home, support::fixture_id(id), session.clock.clone()).unwrap());
+    let dir = log.dir().to_path_buf();
+    r#loop::fiber_started(&log, "0.0.1", true).unwrap();
+    let folded = r#loop::resumed(&dir).unwrap();
+    let model = folded.model.clone().unwrap_or_else(|| MODEL.to_owned());
+    let mut prompt = PromptInputs::new(
+        home,
+        "/bin/sh".into(),
+        dir.join("events.jsonl").display().to_string(),
+        session.clock.clone(),
+        fakes::CONTEXT_WINDOW,
+    );
+    prompt.credential = folded.credential.clone();
+    prompt.thinking = folded
+        .thinking
+        .as_deref()
+        .and_then(|level| level.parse().ok());
+    let provider = Arc::new(ScriptedProvider::new(script));
+    let (tx, rx) = mpsc::channel();
+    let looped = Loop::resume(
+        r#loop::Session {
+            log,
+            provider: provider.clone(),
+            model: Model {
+                reference: model,
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: vec![
+                ("builtin".into(), write_tool()),
+                ("builtin".into(), exec_tool()),
+            ],
+            permissions: Permissions {
+                workspace: session.workspace.display().to_string(),
+                credentials: session.credentials.clone(),
+                credential_files: vec![],
+                rules: session.rules.clone(),
+            },
+        },
+        folded,
     )
     .unwrap();
     (looped, tx, provider)
@@ -2652,13 +2869,14 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
         &support::kinds(&b_lines),
         ("session_started", "session_named"),
         fakes::event_kinds::Relation::After,
-        "The new session's first lines after `session_started` include the parent's latest `session_named`, unchanged, when there is one. (`docs/events.md`, \"Rewind\")",
+        "The child's first lines after `session_started` include the source name with a provisional `fork of ` prefix when there is one.",
     );
     let named = b_lines
         .iter()
         .find(|line| line.kind() == EventKind::SessionNamed)
         .unwrap();
-    assert_eq!(named.payload["name"], json!("fork-name"));
+    assert_eq!(named.payload["name"], json!("fork of fork-name"));
+    assert_eq!(named.payload["by"], json!("fork"));
     assert!(
         b_lines.iter().all(|line| line.kind() != EventKind::Rewound),
         "the child holds no line from after the point"
@@ -3889,7 +4107,7 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
     fakes::event_kinds::assert_kinds_multiset(
         &kinds(&lines),
         &[
-            &["session_started", "turn_started"],
+            &["session_started", "preamble_built", "turn_started"],
             support::STEP,
             &[
                 "assistant_message_started",

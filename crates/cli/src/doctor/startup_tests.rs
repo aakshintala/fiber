@@ -837,6 +837,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
     let workspace = setup.workspace();
     for window in [None, Some(0)] {
         let provider = ProviderData {
+            recommended: Vec::new(),
             name: "fake".to_owned(),
             credential_from: config::CredentialFrom::Stored {
                 credential: None,

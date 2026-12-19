@@ -11,7 +11,7 @@ use contract::shapes::{DeclaredEffects, Effect};
 use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool};
 use serde_json::{Map, Value, json};
 
-use super::{DelegateFork, check_effects_arguments, receipt};
+use super::{DelegateFork, TIMEOUT_MS_DESCRIPTION, check_effects_arguments, receipt};
 
 impl Tool for DelegateFork {
     fn definition(&self) -> ToolDefinition {
@@ -22,8 +22,11 @@ impl Tool for DelegateFork {
                  when its run ends. Returns at once with the fork's job id and \
                  log path; wait for it with `jobs wait`. The point is read \
                  from the calling action when the call is made. Optional \
-                 `timeout_ms` stops the fork at its deadline, failed with code \
-                 `timeout`; there is no default."
+                 `reviewer` selects `auto` or `yolo`; omission inherits the \
+                 parent's mode, and choosing `yolo` from an auto session asks \
+                 the person to approve. Optional `timeout_ms` stops the fork \
+                 at its deadline, failed with code `timeout`; there is no \
+                 default."
                 .to_owned(),
             input_schema: json!({
                 "type": "object",
@@ -40,7 +43,12 @@ impl Tool for DelegateFork {
                     "timeout_ms": {
                         "type": "integer",
                         "minimum": 1,
-                        "description": "Stops the fork after this many milliseconds; it then ends failed with code timeout. Optional, with no default."
+                        "description": TIMEOUT_MS_DESCRIPTION
+                    },
+                    "reviewer": {
+                        "type": "string",
+                        "enum": ["auto", "yolo"],
+                        "description": "The fork's reviewer mode. Defaults to the parent's mode. Choosing yolo from an auto session asks the person to approve."
                     }
                 },
                 "required": ["description", "prompt"],
@@ -72,6 +80,10 @@ impl Tool for DelegateFork {
             review_when_confined: false,
             hosts: None,
         })
+    }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        super::requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
     fn run(

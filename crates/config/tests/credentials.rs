@@ -17,6 +17,7 @@ use fakes::Deadline;
 
 fn acme(credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: "acme".into(),
         credential_name: None,
         headers: Default::default(),
@@ -32,6 +33,7 @@ fn acme(credential: Option<CredentialSource>) -> ProviderData {
 
 fn shared(name: &str, stored: &str, credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: name.into(),
         credential_name: Some(stored.into()),
         headers: Default::default(),
@@ -49,6 +51,7 @@ fn shared(name: &str, stored: &str, credential: Option<CredentialSource>) -> Pro
 /// so its sentences must not advise `fiber login`.
 fn bedrock() -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: "bedrock".into(),
         credential_name: None,
         headers: Default::default(),

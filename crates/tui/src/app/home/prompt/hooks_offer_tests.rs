@@ -95,6 +95,11 @@ fn accepted(id: &str, session: &str) -> Line {
 
 /// An idle `session_status` for `session`, so `/clear` sends its start.
 fn status(session: &str) -> Line {
+    status_in_workspace(session, "/w")
+}
+
+/// A session status with a chosen workspace.
+fn status_in_workspace(session: &str, workspace: &str) -> Line {
     Line::Session({
         crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::SessionStatus,
@@ -104,7 +109,7 @@ fn status(session: &str) -> Line {
             None,
             None,
             json!({
-                "name": "old work", "workspace": "/w", "project": "-w",
+                "name": "old work", "workspace": workspace, "project": "-w",
                 "state": "idle", "started": 0, "calls": 0, "since": 0,
                 "spend": {"tokens": {"input": 1, "cache_read": 0,
                     "cache_write": {}, "output": 2},
@@ -292,7 +297,7 @@ fn empty_names_and_query_errors_settle_the_original_refusal() {
         let ticket = match job {
             crate::install_worker::HooksJob::Query(query) => {
                 assert_eq!(query.workspace, PathBuf::from("/w"));
-                assert!(query.overrides.is_empty());
+                assert_eq!(query.overrides, vec!["reviewer.enabled=true".to_owned()]);
                 query.ticket
             }
             crate::install_worker::HooksJob::Install(_) => panic!("the refusal queues names"),
@@ -610,7 +615,12 @@ fn accepting_resends_the_retained_start_unchanged() {
             assert_eq!(query.workspace, PathBuf::from("/w"));
             assert_eq!(
                 query.overrides,
-                vec!["z=1".to_owned(), "a=2".to_owned(), "z=1".to_owned()]
+                vec![
+                    "z=1".to_owned(),
+                    "a=2".to_owned(),
+                    "z=1".to_owned(),
+                    "reviewer.enabled=true".to_owned(),
+                ]
             );
             query.ticket
         }
@@ -1564,7 +1574,231 @@ fn intercepting_a_tracked_start_keeps_its_typed_args() {
         Some(super::Prompt::HooksOffer(state)) => state.clone(),
         _ => panic!("the tracked start opens the offer"),
     };
-    assert_eq!(state.args.workspace, "/w");
-    assert_eq!(state.args.overrides, None);
+    assert!(matches!(&state.target, super::Target::Start(_)));
+    let super::Target::Start(args) = &state.target else {
+        panic!("the tracked start is retained");
+    };
+    assert_eq!(args.workspace, "/w");
+    assert_eq!(
+        args.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
     assert_eq!(state.refused_id, id);
+}
+
+fn resume_before_missing_hooks(credential: Option<&str>) -> (App, contract::SessionId, String) {
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut app = home(fake());
+    app.home.launch.open_at =
+        crate::OpenAt::Session(session.clone(), credential.map(str::to_owned));
+    let lines = app.on_line(hello());
+    let id = lines
+        .iter()
+        .find_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line.get("command").and_then(Value::as_str) == Some("subscribe"))
+                .then(|| line["id"].as_str().unwrap().to_owned())
+        })
+        .expect("resuming sends a subscribe");
+    assert_eq!(
+        app.home
+            .opening_retry
+            .as_ref()
+            .map(|(opening_id, _, _, _)| opening_id.as_str()),
+        Some(id.as_str()),
+        "the opening subscribe keeps its resume context"
+    );
+    assert_eq!(app.session(), Some(&session));
+    assert_eq!(
+        app.outbox.waiting(&id),
+        Some(Waiting::Subscribe {
+            session: session.clone(),
+            level: contract::commands::SubscribeLevel::Summary,
+        })
+    );
+    (app, session, id)
+}
+
+fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::SessionId, String, u64) {
+    let (mut app, session, id) = resume_before_missing_hooks(credential);
+    app.on_line(refused(&id, "extension_missing", MISSING));
+
+    assert!(app.hooks_offer_open(), "resume refusal opens the offer");
+    assert!(
+        notices(&app).is_empty(),
+        "the held refusal is not shown yet"
+    );
+    let job = app.take_hooks_job().expect("the offer queries hook names");
+    let ticket = match job {
+        crate::install_worker::HooksJob::Query(query) => {
+            assert_eq!(query.workspace, PathBuf::from("/w"));
+            assert!(query.overrides.is_empty());
+            query.ticket
+        }
+        crate::install_worker::HooksJob::Install(_) => panic!("the offer queries first"),
+    };
+    (app, session, id, ticket)
+}
+
+#[test]
+fn a_resume_hooks_refusal_requires_both_opening_id_and_session_to_match() {
+    // The opening id is recorded, but the app is attached to another session.
+    let (mut app, session, id) = resume_before_missing_hooks(None);
+    let other = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    app.phase = Phase::Attached {
+        session: other.clone(),
+        busy: false,
+    };
+    assert_ne!(app.session(), Some(&session));
+    assert_eq!(app.session(), Some(&other));
+    app.on_line(refused(&id, "extension_missing", MISSING));
+    assert!(!app.hooks_offer_open());
+    assert_eq!(app.outbox.waiting(&id), None);
+    assert_eq!(
+        notices(&app),
+        [("extension_missing".to_owned(), MISSING.to_owned())]
+    );
+    assert!(app.take_hooks_job().is_none());
+
+    // The session matches, but the refusal id is not the opening subscribe id.
+    let (mut app, session, id) = resume_before_missing_hooks(None);
+    app.home.opening_retry.as_mut().unwrap().0 = "c_other-opening".to_owned();
+    assert_eq!(app.session(), Some(&session));
+    app.on_line(refused(&id, "extension_missing", MISSING));
+    assert!(!app.hooks_offer_open());
+    assert_eq!(app.outbox.waiting(&id), None);
+    assert_eq!(
+        notices(&app),
+        [("extension_missing".to_owned(), MISSING.to_owned())]
+    );
+    assert!(app.take_hooks_job().is_none());
+}
+
+#[test]
+fn a_resume_hooks_query_uses_the_session_row_workspace() {
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut app = home(fake());
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    let lines = app.on_line(hello());
+    let id = lines
+        .iter()
+        .find_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line.get("command").and_then(Value::as_str) == Some("subscribe"))
+                .then(|| line["id"].as_str().unwrap().to_owned())
+        })
+        .expect("resuming sends a subscribe");
+    app.on_line(status_in_workspace(&session.0, "/row-workspace"));
+    app.on_line(refused(&id, "extension_missing", MISSING));
+
+    let Some(crate::install_worker::HooksJob::Query(query)) = app.take_hooks_job() else {
+        panic!("the resume refusal queries hook names");
+    };
+    assert_eq!(query.workspace, PathBuf::from("/row-workspace"));
+    assert!(query.overrides.is_empty());
+}
+
+#[test]
+fn a_normal_resume_subscribe_answer_clears_its_retry_context() {
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut app = home(fake());
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    let lines = app.on_line(hello());
+    let id = lines
+        .iter()
+        .find_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line.get("command").and_then(Value::as_str) == Some("subscribe"))
+                .then(|| line["id"].as_str().unwrap().to_owned())
+        })
+        .expect("resuming sends a subscribe");
+    assert!(app.home.opening_retry.is_some());
+
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        &session.0,
+        "command_accepted",
+        json!({"command_id": id}),
+    )));
+    assert!(app.home.opening_retry.is_none());
+}
+
+#[test]
+fn a_resumed_session_missing_hooks_opens_the_install_offer_before_subscribing() {
+    let (app, _, _, _) = resume_with_missing_hooks(None);
+    assert!(app.hooks_offer_open());
+}
+
+#[test]
+fn accepting_a_resume_offer_retries_the_subscribe_with_its_credential() {
+    let (mut app, session, refused_id, ticket) = resume_with_missing_hooks(Some("work"));
+    app.on_hooks_offer_names(ticket, Ok(vec!["guard".to_owned()]));
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(matches!(
+        app.take_hooks_job(),
+        Some(crate::install_worker::HooksJob::Install(_))
+    ));
+
+    let lines = app.on_hooks_installed(ticket, Ok(()));
+    assert_eq!(lines.len(), 1);
+    let retry: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(retry["command"], "subscribe");
+    assert_eq!(retry["session_id"], session.0);
+    assert_eq!(retry["args"]["credential"], "work");
+    assert_ne!(retry["id"], refused_id);
+    assert_eq!(
+        app.outbox.waiting(retry["id"].as_str().unwrap()),
+        Some(Waiting::Subscribe {
+            session,
+            level: contract::commands::SubscribeLevel::Summary,
+        })
+    );
+    assert!(!app.hooks_offer_open());
+    assert!(notices(&app).is_empty());
+}
+
+#[test]
+fn declining_a_resume_offer_settles_its_refusal_once() {
+    let (mut app, _, refused_id, ticket) = resume_with_missing_hooks(None);
+    app.on_hooks_offer_names(ticket, Ok(vec!["guard".to_owned()]));
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert!(!app.hooks_offer_open());
+    assert!(app.session().is_none());
+    assert_eq!(app.outbox.waiting(&refused_id), None);
+    assert_eq!(
+        notices(&app),
+        [("extension_missing".to_owned(), MISSING.to_owned())]
+    );
+    assert!(app.on_hooks_installed(ticket, Ok(())).is_empty());
+    assert_eq!(notices(&app).len(), 1);
+}
+
+#[test]
+fn a_resume_install_failure_replaces_the_original_refusal() {
+    let (mut app, _, refused_id, ticket) = resume_with_missing_hooks(None);
+    app.on_hooks_offer_names(ticket, Ok(vec!["guard".to_owned()]));
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(matches!(
+        app.take_hooks_job(),
+        Some(crate::install_worker::HooksJob::Install(_))
+    ));
+
+    assert!(
+        app.on_hooks_installed(
+            ticket,
+            Err(ConfigureError {
+                code: ErrorCode::ExtensionFailed,
+                message: "no network".to_owned(),
+            }),
+        )
+        .is_empty()
+    );
+    assert_eq!(app.outbox.waiting(&refused_id), None);
+    assert!(app.session().is_none());
+    assert_eq!(
+        notices(&app),
+        [(
+            "extension_failed".to_owned(),
+            "no network. Run `fiber extension install hooks`.".to_owned()
+        )]
+    );
 }

@@ -791,9 +791,9 @@ fn a_rewound_loop_drops_its_logged_preamble_for_the_late_step() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(calls.load(Ordering::SeqCst), 1, "one preparation");
     assert_eq!(installed.load(Ordering::SeqCst), 1, "one installation");
-    // The logged preamble stays in A's log; B writes one preamble, after
-    // the late set, before its first request. B inherits the opening, so
-    // it writes none. The late notice is ephemeral, pinned below.
+    // B records A's inherited preamble, then writes one fresh preamble
+    // after the late set and before its first request. B inherits the
+    // opening, so it writes none. The late notice is ephemeral, pinned below.
     let kinds: Vec<EventKind> = log::read(&dir)
         .unwrap()
         .into_iter()
@@ -803,6 +803,7 @@ fn a_rewound_loop_drops_its_logged_preamble_for_the_late_step() {
         &(without_set_aside(kinds.iter().cloned())),
         &([
             EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
             EventKind::RepositoryCodeOffered,
             EventKind::RepositoryCodeResolved,
             EventKind::ExtensionsLoaded,

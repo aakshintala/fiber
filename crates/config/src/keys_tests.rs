@@ -88,6 +88,35 @@ fn a_repository_may_set_cache_diagnostics() {
 }
 
 #[test]
+fn reviewer_enabled_defaults_to_true_and_is_a_person_boolean_key() {
+    let key = KEYS
+        .iter()
+        .find(|key| key.path == "reviewer.enabled")
+        .expect("reviewer.enabled is registered");
+    assert!(matches!(key.kind, Kind::Bool));
+    assert_eq!(
+        key.scope,
+        WriteScope::GlobalOrRun,
+        "reviewer.enabled is person-only and accepts a run override"
+    );
+    assert!(
+        !key.scope.repo(),
+        "a repository cannot set reviewer.enabled"
+    );
+    assert_eq!(
+        defaults().pointer("/reviewer/enabled"),
+        Some(&serde_json::json!(true)),
+        "the built-in default keeps review enabled"
+    );
+    for value in [serde_json::json!(true), serde_json::json!(false)] {
+        assert!(key.kind.accepts(&value), "accepts {value}");
+    }
+    for value in [serde_json::json!("false"), serde_json::Value::Null] {
+        assert!(!key.kind.accepts(&value), "rejects {value}");
+    }
+}
+
+#[test]
 fn thinking_key_values_match_the_contract_levels() {
     let names = contract::ThinkingLevel::ALL.map(contract::ThinkingLevel::as_str);
     // Both thinking keys accept exactly the contract's names: nothing
@@ -355,6 +384,7 @@ const TABBED: &[(SettingsTab, &[&str])] = &[
     (
         SettingsTab::Permissions,
         &[
+            "reviewer.enabled",
             "reviewer.model",
             "reviewer.block_limits.consecutive",
             "reviewer.block_limits.session",
@@ -479,14 +509,17 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 16] = [
+    let cases: [(Kind, SettingControl); 19] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
         (Kind::Bool, SettingControl::Boolean),
         (Kind::Count, SettingControl::Number),
         (Kind::CountBelow(12), SettingControl::Number),
+        (Kind::PositiveCount, SettingControl::Number),
         (Kind::Number, SettingControl::Number),
+        (Kind::NonNegative, SettingControl::Number),
+        (Kind::Fraction, SettingControl::Number),
         (
             Kind::OneOf(&["b", "a"]),
             SettingControl::Fixed(vec!["b".into(), "a".into()]),
@@ -537,6 +570,41 @@ fn fixed_choices_keep_the_schemas_order() {
 }
 
 #[test]
+fn fraction_has_an_open_zero_and_closed_one_boundary() {
+    for value in [
+        serde_json::json!(0.0001),
+        serde_json::json!(0.5),
+        serde_json::json!(0.9999),
+        serde_json::json!(1),
+    ] {
+        assert!(Kind::Fraction.accepts(&value), "accepts {value}");
+    }
+    for value in [
+        serde_json::json!(0),
+        serde_json::json!(-0.0001),
+        serde_json::json!(-0.2),
+        serde_json::json!(1.0001),
+        serde_json::json!(1.5),
+        serde_json::json!("0.5"),
+        serde_json::json!(true),
+        serde_json::Value::Null,
+    ] {
+        assert!(!Kind::Fraction.accepts(&value), "rejects {value}");
+    }
+    assert_eq!(Kind::Fraction.expected(), "a number in (0, 1]");
+    for path in [
+        "compaction.window_fraction",
+        "models.*.compaction.window_fraction",
+    ] {
+        let key = KEYS
+            .iter()
+            .find(|key| key.path == path)
+            .unwrap_or_else(|| panic!("the `{path}` key is registered"));
+        assert!(matches!(key.kind, Kind::Fraction), "{path}");
+    }
+}
+
+#[test]
 fn model_and_theme_keys_are_not_plain_text() {
     assert_eq!(control_of("model"), SettingControl::Model);
     assert_eq!(control_of("reviewer.model"), SettingControl::Model);
@@ -578,6 +646,7 @@ fn scalar_keys_get_boolean_number_and_text_controls() {
     );
     assert_eq!(control_of("hub.port"), SettingControl::Number);
     assert_eq!(control_of("session.keep_exited"), SettingControl::Number);
+    assert_eq!(control_of("budget.usd"), SettingControl::Number);
     assert_eq!(
         control_of("model_lists.refresh_after"),
         SettingControl::Text
@@ -610,4 +679,58 @@ fn panel_cards_description_names_unnamed_widgets() {
         "{}",
         key.metadata.description
     );
+}
+
+#[test]
+fn negative_budget_is_rejected_on_config_load() {
+    let root = fakes::TempDir::new("fiber-negative-budget-config");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).expect("create Fiber home");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let load = |value: &str| {
+        std::fs::write(
+            home.join("config.json"),
+            format!(r#"{{"budget":{{"usd":{value}}}}}"#),
+        )
+        .expect("write global config");
+        Config::load(Sources {
+            home: home.clone(),
+            workspace: workspace.clone(),
+            project: ProjectKey::new("-budget").expect("valid project key"),
+            overrides: Vec::new(),
+        })
+    };
+
+    for value in ["0", "0.0001", "0.25"] {
+        assert!(load(value).is_ok(), "budget.usd={value} is accepted");
+    }
+    let error = load("-0.0001").expect_err("a negative budget must be refused");
+    assert!(
+        matches!(&error, crate::ConfigError::WrongType { key, .. } if key == "budget.usd"),
+        "the error names budget.usd: {error:?}"
+    );
+    assert!(error.to_string().contains("budget.usd"), "{error}");
+    let key = KEYS
+        .iter()
+        .find(|key| key.path == "budget.usd")
+        .expect("the budget key is registered");
+    assert!(matches!(key.kind, Kind::NonNegative));
+    assert_eq!(key.kind.expected(), "a non-negative number");
+}
+
+#[test]
+fn a_positive_count_is_a_whole_number_above_zero() {
+    let kind = Kind::PositiveCount;
+    for (value, accepted) in [
+        (serde_json::json!(0), false),
+        (serde_json::json!(1), true),
+        (serde_json::json!(2), true),
+        (serde_json::json!(-1), false),
+        (serde_json::json!(1.5), false),
+        (serde_json::json!("1"), false),
+    ] {
+        assert_eq!(kind.accepts(&value), accepted, "{value}");
+    }
+    assert_eq!(kind.expected(), "a whole number above 0");
 }

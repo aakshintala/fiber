@@ -184,6 +184,46 @@ fn start_accepted_sends_subscribe_full() {
 }
 
 #[test]
+fn startup_subscribe_rejections_end_progress_only_for_the_matching_session() {
+    for name in ["closing", "session_not_found"] {
+        for (refused_session, should_end) in [(S_A, true), ("s_bbbbbbbbbbbbbbbb", false)] {
+            let clock = fakes::clock::FakeClock::new();
+            let now = clock.now();
+            let mut app = app();
+            app.set_now(now, 0);
+            let start_id = started(&mut app, now);
+            let subscribe = accept_start_lines(&mut app, &start_id, S_A)
+                .iter()
+                .map(|line| parse(line))
+                .find(|line| line["command"] == "subscribe")
+                .unwrap_or_else(|| panic!("the start did not send its subscribe"))["id"]
+                .as_str()
+                .expect("the startup subscribe id")
+                .to_owned();
+            let waiting = app
+                .outbox
+                .waiting(&subscribe)
+                .expect("the startup subscribe owns its wait");
+            assert!(app.outbox.startup_mcp.is_some());
+
+            app.rejected_session(
+                &subscribe,
+                contract::ErrorCode::from_name(name),
+                "the hub refused the startup subscribe".to_owned(),
+                Some(contract::SessionId(refused_session.to_owned())),
+                Some(waiting),
+            );
+
+            assert_eq!(
+                app.outbox.startup_mcp.is_none(),
+                should_end,
+                "{name} naming {refused_session} must match the subscribed session"
+            );
+        }
+    }
+}
+
+#[test]
 fn enter_idle_sends_prompt() {
     let clock = fakes::clock::FakeClock::new();
     let now = clock.now();
@@ -2332,6 +2372,81 @@ fn until_waited_needs_the_sessions_own_until_pass() {
     app.passes
         .push((session.clone(), Pass::Until(contract::Seq(7))));
     assert!(app.until_waited(&session), "its own boundary waits");
+}
+
+#[test]
+fn a_replayed_fiber_exit_does_not_stop_the_attached_session() {
+    use super::Pass;
+
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    attach(&mut app, now, S_A);
+    let session = contract::SessionId(S_A.to_owned());
+    let call = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::from_name("tool_call_requested"),
+        session.clone(),
+        0,
+        None,
+        Some(contract::ActionId("a_1".to_owned())),
+        None,
+        serde_json::json!({"name": "shell", "arguments": {"command": "npm test"}})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(call));
+    let request = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::from_name("permission_requested"),
+        session.clone(),
+        0,
+        None,
+        Some(contract::ActionId("a_1".to_owned())),
+        None,
+        serde_json::json!({
+            "request_id": "r_1",
+            "effects": ["executes"],
+            "reversible": true,
+            "step": "review",
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(request));
+    assert!(app.panel().is_some(), "the session has an approval request");
+    app.passes
+        .push((session.clone(), Pass::Until(contract::Seq(2))));
+    let exit = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::FiberExited,
+        session,
+        0,
+        None,
+        None,
+        Some(contract::Seq(2)),
+        serde_json::json!({
+            "exit_code": 0,
+            "usage": contract::shapes::Usage::default(),
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    );
+    app.on_line(Line::Session(exit));
+    assert!(
+        app.panel().is_some(),
+        "replaying the exit leaves the session's request in the queue"
+    );
+    app.disconnected();
+
+    assert_eq!(
+        app.next_retry(),
+        Some(Duration::from_millis(500)),
+        "a replayed exit is not the attached process's final live event"
+    );
+    assert_eq!(
+        app.banner().as_deref(),
+        Some("Connection lost · reconnecting (attempt 1)…")
+    );
 }
 
 /// The borrowed `read_ref` seam reads `payload` exactly as the cloning

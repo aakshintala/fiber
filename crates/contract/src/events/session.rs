@@ -394,6 +394,8 @@ pub enum NamedBy {
     Person,
     /// The model's `name_session`.
     Model,
+    /// Fiber's provisional name for a fork or rewind child; it does not pin.
+    Fork,
 }
 
 /// `session_named`: the latest is the session's name.

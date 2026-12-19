@@ -10,13 +10,13 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use support::lock;
 
-use contract::events::TextCompleted;
+use contract::events::{TextCompleted, ToolCallRequested};
 use contract::provider::{
     CallError, CallUsage, Delta, Finish, InputSize, ModelCall, ModelRequest, Provider, Reply,
-    ReplyAction, ToolDefinition,
+    ReplyAction, ToolChoiceSupport, ToolDefinition,
 };
 use contract::shapes::{Failure, Tokens};
-use contract::{ErrorCode, GenerationId};
+use contract::{ErrorCode, GenerationId, ThinkingLevel};
 use serde_json::{Map, Value};
 
 /// One scripted model call: the fragments it streams, then how it ends.
@@ -40,6 +40,24 @@ impl Scripted {
                 .map(|part| Delta::Text(contract::events::TextDelta { text: part.into() }))
                 .collect(),
             end: Ok(reply(text)),
+        }
+    }
+
+    /// A reply that is one call to the tool `name` with `arguments`, no text,
+    /// with the counts `text` reports.
+    pub fn tool_call(name: &str, arguments: Value) -> Self {
+        let mut end = reply("");
+        end.actions.push(ReplyAction::ToolCall(ToolCallRequested {
+            name: name.into(),
+            arguments,
+            provider_id: None,
+            repair: None,
+            ran_by: None,
+            provider_item: None,
+        }));
+        Self {
+            deltas: Vec::new(),
+            end: Ok(end),
         }
     }
 
@@ -171,6 +189,7 @@ pub struct ScriptedProvider {
     calls: AtomicUsize,
     before: Mutex<Option<BeforeHook>>,
     after: Mutex<Option<AfterHook>>,
+    tool_choice_support: Option<fn(Option<ThinkingLevel>) -> ToolChoiceSupport>,
 }
 
 /// What a before-call hook runs: it sees the request, then the script
@@ -218,7 +237,19 @@ impl ScriptedProvider {
             calls: AtomicUsize::new(0),
             before: Mutex::default(),
             after: Mutex::default(),
+            tool_choice_support: None,
         }
+    }
+
+    /// Reports `by(thinking)` as the route's `tool_choice` support. Without
+    /// it the provider reports `Ignored`, as a provider that does not say.
+    #[must_use]
+    pub fn with_tool_choice_support(
+        mut self,
+        by: fn(Option<ThinkingLevel>) -> ToolChoiceSupport,
+    ) -> Self {
+        self.tool_choice_support = Some(by);
+        self
     }
 
     /// Every request it was given, in order.
@@ -292,6 +323,11 @@ impl ScriptedProvider {
 impl Provider for ScriptedProvider {
     fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         wire_tools(tools)
+    }
+
+    fn tool_choice_support(&self, thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.tool_choice_support
+            .map_or(ToolChoiceSupport::Ignored, |by| by(thinking))
     }
 
     fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {

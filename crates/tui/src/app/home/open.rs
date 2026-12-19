@@ -30,6 +30,12 @@ pub(super) struct Subscriptions {
     /// carrying the path, cleared by leave, go-home and reset like the
     /// opening state.
     unwritable: Option<(SessionId, String)>,
+    /// The session a rewind opened from an attachment this connection held
+    /// at `full`: the hub subscribed the connection to it at that level, so
+    /// the open's own `full` raise is refused for holding it already
+    /// (`docs/invocation.md`, "What each command does").
+    /// Replaced by the next open, cleared by reset.
+    rewound_full: Option<SessionId>,
     /// Lowering lines reconciliation queued, sent from `on_line`'s tail.
     outbox: Vec<String>,
 }
@@ -66,6 +72,11 @@ impl Subscriptions {
             .or_else(|| self.levels.accepted_level(session))
     }
 
+    /// The accepted level for `session`, excluding any pending subscribe.
+    pub(super) fn accepted_level(&self, session: &SessionId) -> Option<SubscribeLevel> {
+        self.levels.accepted_level(session)
+    }
+
     /// Records `level` as accepted for `session`.
     pub(super) fn accept(&mut self, session: SessionId, level: SubscribeLevel) {
         self.levels.accept(session, level);
@@ -97,6 +108,7 @@ impl Subscriptions {
     /// and the raise goes out after the first frame draws, once the
     /// preview is up. Until the raise's acknowledgement the gate holds.
     pub(super) fn gate(&mut self, session: SessionId, ack: Option<String>, held: bool) {
+        self.rewound_full = None;
         self.opening = Some(match ack {
             Some(ack) => Opening::Summary { session, ack, held },
             None => Opening::Due { session, held },
@@ -115,6 +127,24 @@ impl Subscriptions {
             }
         };
         self.opening = Some(Opening::Raised { session, ack: id });
+    }
+
+    /// Marks the open just gated for `session` as a rewind from an
+    /// attachment held at `full`.
+    pub(super) fn note_rewound_full(&mut self, session: SessionId) {
+        self.rewound_full = Some(session);
+    }
+
+    /// Whether the refusal answering `id`, sent for `session`, is the
+    /// `full` raise of the open `note_rewound_full` marked: the connection
+    /// already holds `full` there, so the refusal counts as its
+    /// acceptance. Any other refusal stays one.
+    pub(super) fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
+        self.rewound_full.as_ref() == Some(session)
+            && matches!(
+                &self.opening,
+                Some(Opening::Raised { session: opening, ack }) if opening == session && ack == id
+            )
     }
 
     /// The session opening, if any.
@@ -152,6 +182,7 @@ impl Subscriptions {
         self.levels = Subs::default();
         self.opening = None;
         self.unwritable = None;
+        self.rewound_full = None;
     }
 
     /// Records `session` as read only with the hub's missing workspace
@@ -287,6 +318,16 @@ impl App {
     /// `subscribe`).
     pub(in crate::app) fn subscribed_level(&self, session: &SessionId) -> Option<SubscribeLevel> {
         self.home.subs.expected(&self.outbox, session)
+    }
+
+    /// The accepted level this connection holds for `session`, if any;
+    /// unlike `subscribed_level`, a request still waiting in the outbox
+    /// does not count as accepted.
+    pub(in crate::app) fn accepted_subscribed_level(
+        &self,
+        session: &SessionId,
+    ) -> Option<SubscribeLevel> {
+        self.home.subs.accepted_level(session)
     }
 
     /// Records `session` as read only with the hub's missing workspace
@@ -591,6 +632,14 @@ impl App {
             return None;
         }
         self.outbox.settled(id);
+        if self
+            .home
+            .opening_retry
+            .as_ref()
+            .is_some_and(|(opening_id, _, _, _)| opening_id == id)
+        {
+            self.home.opening_retry = None;
+        }
         if accepted {
             self.home.subs.accept(session.clone(), level);
             // A hub-line accept answers the read-only retry: live

@@ -304,7 +304,6 @@ fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.to_owned()),
         delegate_session_id: crate::test_world::fixture_id(session),
-        harness: "fiber".to_owned(),
         model: "fake/model-1".to_owned(),
         workspace: "/w".to_owned(),
         worktree: None,
@@ -512,6 +511,16 @@ fn fold_own(name: &str, events: &[Event]) -> Resumed {
     for (index, event) in events.iter().enumerate() {
         lines.push(envelope(A, index as u64 + 1, None, None, event));
     }
+    write_log(&sessions, A, &lines);
+    resumed(&sessions.join(A)).unwrap()
+}
+
+/// Folds raw durable lines after `session_started`, for cases where unknown
+/// payload fields must remain visible to the raw history reader.
+fn fold_own_lines(name: &str, events: &[Envelope]) -> Resumed {
+    let (_home, sessions) = sessions(name);
+    let mut lines = vec![envelope(A, 0, None, None, &started("/w", None))];
+    lines.extend_from_slice(events);
     write_log(&sessions, A, &lines);
     resumed(&sessions.join(A)).unwrap()
 }
@@ -3539,6 +3548,102 @@ fn restored_block_reviewer_failed_unreadable_error_counts() {
         &[envelope(A, 0, None, None, &started("/w", None)), raise],
     );
     let folded = resumed(&sessions.join(A)).unwrap();
+    assert_eq!(folded.session_blocks, 1);
+}
+
+#[test]
+fn restored_block_attended_no_model_exemption_requires_no_model_error() {
+    let mut raise = envelope(
+        A,
+        1,
+        None,
+        None,
+        &requested_review("r_1", reviewer_failed_escalation()),
+    );
+    raise.payload["escalation"]["error"]["code"] = json!("connection_failed");
+    let answered = envelope(A, 2, None, None, &settled("r_1", DecidedBy::Person));
+    let folded = fold_own_lines("restored-failed-other-error-answered", &[raise, answered]);
+
+    // A person answering a counted non-`no_model` failure does not erase its
+    // block: the session block value remains 1 (and would become 0 if the
+    // failure-code check were widened from AND to OR).
+    assert_eq!(folded.session_blocks, 1);
+}
+
+#[test]
+fn restored_block_attended_no_model_cancel_keeps_block() {
+    let folded = fold_own(
+        "restored-failed-cancel",
+        &[
+            requested_review("r_1", reviewer_failed_escalation()),
+            settled("r_1", DecidedBy::Cancel),
+        ],
+    );
+
+    // A cancel is not a person's answer: the provisional no-model block
+    // remains 1 (and would become 0 if the person/decision rejection used
+    // AND instead of OR).
+    assert_eq!(folded.session_blocks, 1);
+}
+
+#[test]
+fn restored_block_no_model_raise_requires_permission_requested_kind() {
+    let counted = envelope(
+        A,
+        1,
+        None,
+        None,
+        &requested_review("r_block", consecutive_blocks()),
+    );
+    let raise = envelope(
+        A,
+        2,
+        None,
+        None,
+        &requested_review("r_ghost", reviewer_failed_escalation()),
+    );
+    let mut unrelated_turn = envelope(A, 2, None, None, &turn());
+    for field in ["request_id", "step", "escalation"] {
+        unrelated_turn
+            .payload
+            .insert(field.to_owned(), raise.payload.get(field).unwrap().clone());
+    }
+    let answered = envelope(A, 3, None, None, &settled("r_ghost", DecidedBy::Person));
+    let folded = fold_own_lines(
+        "restored-failed-spoofed-raise-kind",
+        &[counted, unrelated_turn, answered],
+    );
+
+    // A durable `turn_started` carrying unknown review fields is not a raise:
+    // the unrelated block remains 1 (the wrong-kind durable line would be
+    // staged if the kind check's AND became OR).
+    assert_eq!(folded.session_blocks, 1);
+}
+
+#[test]
+fn restored_block_no_model_answer_requires_permission_resolved_kind() {
+    let raise = envelope(
+        A,
+        1,
+        None,
+        None,
+        &requested_review("r_1", reviewer_failed_escalation()),
+    );
+    let answer = envelope(A, 2, None, None, &settled("r_1", DecidedBy::Person));
+    let mut unrelated_turn = envelope(A, 2, None, None, &turn());
+    for field in ["request_id", "decision", "decided_by"] {
+        unrelated_turn
+            .payload
+            .insert(field.to_owned(), answer.payload.get(field).unwrap().clone());
+    }
+    let folded = fold_own_lines(
+        "restored-failed-spoofed-answer-kind",
+        &[raise, unrelated_turn],
+    );
+
+    // A durable `turn_started` carrying unknown person-answer fields is not
+    // an answer: its no-model block remains 1 (the wrong-kind durable line
+    // would remove it if the kind check's AND became OR).
     assert_eq!(folded.session_blocks, 1);
 }
 

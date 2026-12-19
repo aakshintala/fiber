@@ -22,6 +22,7 @@ use config::{
 
 fn acme(credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: "acme".into(),
         credential_name: None,
         headers: Default::default(),
@@ -37,6 +38,7 @@ fn acme(credential: Option<CredentialSource>) -> ProviderData {
 
 fn shared(name: &str, stored: &str, credential: Option<CredentialSource>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: name.into(),
         credential_name: Some(stored.into()),
         headers: Default::default(),
@@ -52,6 +54,7 @@ fn shared(name: &str, stored: &str, credential: Option<CredentialSource>) -> Pro
 
 fn function(name: &str, paths: Vec<CredentialPath>) -> ProviderData {
     ProviderData {
+        recommended: Vec::new(),
         name: name.into(),
         credential_name: None,
         headers: Default::default(),

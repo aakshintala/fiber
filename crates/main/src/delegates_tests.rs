@@ -97,27 +97,112 @@ fn sandbox_overrides_follow_the_credential_for_spawn_fork_and_resume() {
         }),
         ..launched()
     };
+    let parent_run_layer = vec![
+        "model=parent/m".to_owned(),
+        "reviewer.model=scripted/reviewer.json".to_owned(),
+        "reviewer.block_limits.session=2".to_owned(),
+        "providers.fake.credential=\"parent\"".to_owned(),
+        "sandbox.enabled=false".to_owned(),
+        "malformed-parent-override".to_owned(),
+    ];
     for mut launch in [spawn, fork, resumed()] {
+        let is_spawn = matches!(&launch.start, jobs::Start::Fresh(jobs::Fresh::Spawn { .. }));
+        launch.run_layer = parent_run_layer.clone();
         launch.sandbox = super::sandbox_snapshot_reader(&sandbox_handle(true))().unwrap();
-        let argv: Vec<_> = launcher(std::path::Path::new("/bin/fiber"))(&launch)
-            .get_args()
-            .map(|arg| arg.to_str().unwrap().to_owned())
+        let run_layer = parent_run_layer.clone();
+        let argv: Vec<_> = super::launcher_with_run_layer(
+            std::path::Path::new("/bin/fiber"),
+            Arc::new(move || run_layer.clone()),
+        )(&launch)
+        .get_args()
+        .map(|arg| arg.to_str().unwrap().to_owned())
+        .collect();
+        let overrides: Vec<_> = argv
+            .windows(2)
+            .filter(|pair| pair[0] == "-c")
+            .map(|pair| pair[1].clone())
             .collect();
+        let mut expected = Vec::new();
+        if is_spawn {
+            expected.push("providers.fake.credential=\"personal\"".to_owned());
+            expected.extend([
+                "reviewer.model=scripted/reviewer.json".to_owned(),
+                "reviewer.block_limits.session=2".to_owned(),
+                "sandbox.enabled=false".to_owned(),
+                "malformed-parent-override".to_owned(),
+            ]);
+        } else {
+            expected.extend(parent_run_layer.iter().cloned());
+        }
+        expected.extend([
+            "sandbox.enabled=true".to_owned(),
+            "sandbox.allow_write=[\"/grant with spaces\"]".to_owned(),
+            "sandbox.deny_read=[\"/secret\"]".to_owned(),
+            "reviewer.enabled=true".to_owned(),
+        ]);
+        assert_eq!(overrides, expected);
+    }
+}
+
+#[test]
+fn reviewer_choice_is_shared_by_spawn_and_fork_wiring() {
+    let root = fakes::TempDir::new("delegate-reviewer-setting");
+    let delegates = delegates_for(&root, "s_parent").with_reviewer_enabled(false);
+    assert!(!delegates.tool().wiring.reviewer_enabled);
+    assert!(!delegates.fork().wiring.reviewer_enabled);
+}
+
+#[test]
+fn live_spawn_forwards_person_approval_requirement() {
+    let root = fakes::TempDir::new("delegate-person-approval");
+    let delegates = delegates_for(&root, "s_parent");
+    let tool = delegates.tool();
+    let arguments = json!({"reviewer": "yolo"}).as_object().unwrap().clone();
+
+    assert!(contract::tool::Tool::requires_person_approval(
+        &tool, &arguments
+    ));
+}
+
+#[test]
+fn reviewer_setting_is_last_for_spawn_fork_and_resume_launches() {
+    let fork = jobs::Launched {
+        start: jobs::Start::Fresh(jobs::Fresh::Fork {
+            from: jobs::Forking {
+                point: contract::shapes::Point {
+                    project: None,
+                    session_id: SessionId("s_parent".into()),
+                    seq: contract::Seq(1),
+                },
+                model: "fiber:fake/m".into(),
+            },
+        }),
+        ..launched()
+    };
+    for mut launch in [launched(), fork, resumed()] {
+        launch.reviewer_enabled = false;
+        launch.run_layer = vec!["reviewer.enabled=true".into()];
+        let snapshot = launch.run_layer.clone();
+        let argv: Vec<_> = super::launcher_with_run_layer(
+            std::path::Path::new("/bin/fiber"),
+            Arc::new(move || snapshot.clone()),
+        )(&launch)
+        .get_args()
+        .map(|arg| arg.to_str().unwrap().to_owned())
+        .collect();
         let overrides: Vec<_> = argv
             .windows(2)
             .filter(|pair| pair[0] == "-c")
             .map(|pair| pair[1].as_str())
             .collect();
-        let mut expected = Vec::new();
-        if matches!(launch.start, jobs::Start::Fresh(jobs::Fresh::Spawn { .. })) {
-            expected.push("providers.fake.credential=\"personal\"");
-        }
-        expected.extend([
-            "sandbox.enabled=true",
-            "sandbox.allow_write=[\"/grant with spaces\"]",
-            "sandbox.deny_read=[\"/secret\"]",
-        ]);
-        assert_eq!(overrides, expected);
+        assert_eq!(overrides.last(), Some(&"reviewer.enabled=false"));
+        assert_eq!(
+            overrides
+                .iter()
+                .filter(|value| value.starts_with("reviewer.enabled="))
+                .count(),
+            2
+        );
     }
 }
 
@@ -743,6 +828,8 @@ fn launched() -> jobs::Launched {
         prompt: "scan the tree".to_owned(),
         workspace: std::path::PathBuf::from("/w"),
         added: Vec::new(),
+        run_layer: Vec::new(),
+        reviewer_enabled: true,
         sandbox: Vec::new(),
         start: jobs::Start::Fresh(jobs::Fresh::Spawn {
             model: "fake/m:high".to_owned(),
@@ -772,6 +859,8 @@ fn isolated_launch_carries_the_precreated_workspace_and_worktree_flag() {
             "--id=s_child",
             "--workspace=/fiber/worktrees/s_child",
             "--model=fake/m:high",
+            "-c",
+            "reviewer.enabled=true",
             "--prompt=scan the tree",
             "--worktree",
             "--parent=s_parent",
@@ -957,6 +1046,7 @@ fn worktree_creator_holds_the_baseline_lock_across_git_add() {
                     credential: Arc::new(|_| Ok(None)),
                 },
                 sandbox_handle(false),
+                Vec::new(),
             )
             .with_protection(protection)
             .wiring()
@@ -1082,6 +1172,8 @@ fn the_launch_runs_the_child_session_with_its_ids_model_and_prompt() {
             "--id=s_child",
             "--workspace=/w",
             "--model=fake/m:high",
+            "-c",
+            "reviewer.enabled=true",
             "--prompt=scan the tree",
             "--parent=s_parent",
             "--delegate-id=j_1",
@@ -1126,6 +1218,8 @@ fn launch_carries_inherited_roots_as_added_flags() {
             "--id=s_child",
             "--workspace=/w",
             "--model=fake/m:high",
+            "-c",
+            "reviewer.enabled=true",
             "--prompt=scan the tree",
             "--parent=s_parent",
             "--delegate-id=j_1",
@@ -1164,6 +1258,8 @@ fn fork_launch_carries_inherited_roots_as_added_flags() {
             "session",
             "--id=s_child",
             "--workspace=/w",
+            "-c",
+            "reviewer.enabled=true",
             "--prompt=-go",
             "--forked-from=s_parent",
             "--forked-seq=41",
@@ -1200,6 +1296,7 @@ fn delegates_for(root: &fakes::TempDir, id: &str) -> super::Delegates {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
 }
 
@@ -1355,6 +1452,7 @@ fn tool_depth() -> u32 {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
     .tool()
     .wiring
@@ -1497,6 +1595,8 @@ fn resumed() -> jobs::Launched {
         prompt: "- also check Y".to_owned(),
         workspace: std::path::PathBuf::from("/w"),
         added: Vec::new(),
+        run_layer: Vec::new(),
+        reviewer_enabled: true,
         sandbox: Vec::new(),
         start: jobs::Start::Resume,
     }
@@ -1518,6 +1618,8 @@ fn a_resume_builds_the_resume_argv_with_the_message_whole_and_no_model() {
             "session",
             "--id=s_child",
             "--workspace=/w",
+            "-c",
+            "reviewer.enabled=true",
             "--resume",
             "--prompt=- also check Y",
             "--parent=s_parent",
@@ -1552,7 +1654,7 @@ fn a_fork_builds_the_fork_argv_with_no_model_or_credential() {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     // One `--forked-from` and one `--forked-seq` in `to_argv` order,
-    // with the delegate's ids and no `--model`, `-c` or `--credential`:
+    // with the delegate's ids and no `--model` or credential override:
     // a fork continues its point on the parent's build.
     assert_eq!(
         argv,
@@ -1560,6 +1662,8 @@ fn a_fork_builds_the_fork_argv_with_no_model_or_credential() {
             "session",
             "--id=s_child",
             "--workspace=/w",
+            "-c",
+            "reviewer.enabled=true",
             "--prompt=-go",
             "--forked-from=s_parent",
             "--forked-seq=41",
@@ -1602,7 +1706,11 @@ fn a_fork_builds_the_fork_argv_with_no_model_or_credential() {
         !fork_argv.iter().any(|arg| arg.starts_with("--model")),
         "{fork_argv:?}"
     );
-    assert!(!fork_argv.iter().any(|arg| arg == "-c"), "{fork_argv:?}");
+    assert!(fork_argv.iter().any(|arg| arg == "-c"), "{fork_argv:?}");
+    assert!(
+        fork_argv.iter().any(|arg| arg == "reviewer.enabled=true"),
+        "{fork_argv:?}"
+    );
     assert!(
         !fork_argv.iter().any(|arg| arg.starts_with("--credential")),
         "{fork_argv:?}"
@@ -2146,6 +2254,7 @@ fn message_rig() -> (super::Delegates, Arc<jobs::Registry>) {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     );
     (delegates, jobs)
 }
@@ -2297,8 +2406,8 @@ fn a_repository_layer_role_credential_is_ignored() {
     }
     assert_eq!((resolve.credential)("fast"), Ok(None));
     assert_eq!((resolve.credential)("odd"), Ok(None));
-    // The launch then passes no `-c`: the child reads the provider's
-    // configured label.
+    // The launch carries no credential override: the child reads the
+    // provider's configured label.
     let mut launch = launched();
     let jobs::Start::Fresh(jobs::Fresh::Spawn { credential, .. }) = &mut launch.start else {
         panic!("a new launch is a fresh spawn");
@@ -2308,7 +2417,12 @@ fn a_repository_layer_role_credential_is_ignored() {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    assert!(!argv.iter().any(|arg| arg == "-c"), "{argv:?}");
+    let overrides: Vec<_> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(overrides, ["reviewer.enabled=true"]);
 }
 
 #[test]
@@ -2378,16 +2492,19 @@ fn a_label_that_parses_as_json_is_still_a_string() {
 #[test]
 fn a_resume_launch_passes_no_credential_override() {
     // A resume carries no credential: the type makes one
-    // unrepresentable, so the recorded session keeps its label and no
-    // `-c` may travel.
+    // unrepresentable, so the recorded session keeps its label.
     let launch = resumed();
     let command = launcher(std::path::Path::new("/bin/fiber"))(&launch);
     let argv: Vec<_> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    // A resume continues the recorded session: no `-c` may change its label.
-    assert!(!argv.iter().any(|arg| arg == "-c"), "{argv:?}");
+    let overrides: Vec<_> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(overrides, ["reviewer.enabled=true"]);
 }
 
 fn quota_row(provider: &str, credential: &str, entry: QuotaEntry, pending: bool) -> LabelQuota {
@@ -2646,6 +2763,7 @@ fn models_rig(catalogue: &str) -> super::Delegates {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     )
 }
 
@@ -2844,6 +2962,7 @@ fn service_rig(depth: u32) -> ServiceRig {
             credential: Arc::new(|_| Ok(None)),
         },
         sandbox_handle(false),
+        Vec::new(),
     );
     delegates.launch = launch;
     delegates.depth = depth;

@@ -1,7 +1,12 @@
-use contract::events::TextDelta;
-use contract::provider::{CallError, CallUsage, Delta, InputSize, ModelRequest, Provider};
+use contract::ThinkingLevel;
+use contract::events::{TextDelta, ToolCallRequested};
+use contract::provider::{
+    CallError, CallUsage, Delta, Finish, InputSize, ModelRequest, Provider, ReplyAction,
+    ToolChoiceSupport,
+};
 use contract::shapes::Failure;
 use contract::{ErrorCode, events::CacheLifetime};
+use serde_json::json;
 
 use super::{Scripted, ScriptedProvider, reply};
 
@@ -448,4 +453,69 @@ fn both_fake_providers_wire_tools_the_same_way() {
     let want = super::wire_tools(&tools);
     assert_eq!(ScriptedProvider::new([]).wire_tools(&tools), want);
     assert_eq!(crate::BlockingProvider::default().wire_tools(&tools), want);
+}
+
+fn by_level(thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    match thinking {
+        None => ToolChoiceSupport::AutoOnly,
+        Some(ThinkingLevel::Minimal) => ToolChoiceSupport::AutoOrNone,
+        Some(_) => ToolChoiceSupport::Forced,
+    }
+}
+
+#[test]
+fn tool_choice_support_is_the_configured_function_of_the_thinking_asked_about() {
+    let provider = ScriptedProvider::new([]).with_tool_choice_support(by_level);
+    assert_eq!(
+        provider.tool_choice_support(None),
+        ToolChoiceSupport::AutoOnly
+    );
+    assert_eq!(
+        provider.tool_choice_support(Some(ThinkingLevel::Minimal)),
+        ToolChoiceSupport::AutoOrNone
+    );
+    assert_eq!(
+        provider.tool_choice_support(Some(ThinkingLevel::Max)),
+        ToolChoiceSupport::Forced
+    );
+}
+
+#[test]
+fn a_provider_with_no_configured_tool_choice_support_ignores_tools() {
+    let provider = ScriptedProvider::new([]);
+    for thinking in [None, Some(ThinkingLevel::Minimal), Some(ThinkingLevel::Max)] {
+        assert_eq!(
+            provider.tool_choice_support(thinking),
+            ToolChoiceSupport::Ignored
+        );
+    }
+}
+
+#[test]
+fn a_scripted_tool_call_is_one_call_with_no_text_and_the_counts_of_a_text_reply() {
+    let arguments = json!({"reason": "git status only reads.", "verdict": "allow"});
+    let scripted = Scripted::tool_call("verdict", arguments.clone());
+    assert!(scripted.deltas.is_empty());
+    let got = scripted.end.unwrap();
+    assert_eq!(got.text(), "");
+    assert_eq!(got.finish, Finish::Completed);
+    let calls: Vec<&ToolCallRequested> = got
+        .actions
+        .iter()
+        .filter_map(|action| match action {
+            ReplyAction::ToolCall(call) => Some(call),
+            ReplyAction::Text(_)
+            | ReplyAction::Reasoning(_)
+            | ReplyAction::Hosted(_)
+            | ReplyAction::HostedResult { .. } => None,
+        })
+        .collect();
+    assert_eq!(got.actions.len(), 1);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].name, "verdict");
+    assert_eq!(calls[0].arguments, arguments);
+    let text = reply("x");
+    assert_eq!(got.tokens, text.tokens);
+    assert_eq!(got.input_size, text.input_size);
+    assert_eq!(got.generation_id, text.generation_id);
 }

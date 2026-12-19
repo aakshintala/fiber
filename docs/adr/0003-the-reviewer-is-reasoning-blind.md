@@ -93,7 +93,9 @@ honestly. For extension-supplied tools this adds no exposure: an extension
 already runs with the account's full rights, so a false declaration buys it
 nothing it could not do directly.
 
-Per-call rather than per-tool classification was necessary, not incidental. A
-tool classified once at registration makes every shell call as dangerous as
-the worst shell call, and the only escape from that noise is the mode with no
-protection at all.
+On 2026-12-16 (#6282), the owner added `reviewer.enabled`. It defaults to
+`true`, and only the person can set it. When it is off, calls that reach step 7
+are allowed, including calls marked `always_reviewed`; the credential deny,
+standing denies and asks, fast paths, hooks and the sandbox remain in force.
+Compaction makes no reviewer call when it is off. See `docs/permissions.md` for
+the rules.

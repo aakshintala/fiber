@@ -131,6 +131,16 @@ pub trait Tool: Send + Sync {
     /// `tool_error`, and it never runs.
     fn effects(&self, arguments: &Map<String, Value>) -> Result<Effects, EffectsError>;
 
+    /// A person must approve this call. No automatic answer applies: not the
+    /// fast path, a session grant, an allow rule, or the reviewer.
+    /// The declaration can only make this call stricter: it cannot grant permission, bypass a check, or change another call.
+    /// The arguments have
+    /// passed the schema and hooks, so the decision names the exact call that
+    /// will run. The default declares no such boundary.
+    fn requires_person_approval(&self, _arguments: &Map<String, Value>) -> bool {
+        false
+    }
+
     /// Runs the call, blocking until it ends. `cancel` is how the call sees
     /// that Fiber has stopped it. `emit` carries its `tool_call_delta` lines:
     /// only that event is accepted through it, and it is borrowed for the

@@ -27,6 +27,7 @@ fn fold_tracks_the_latest_session_named() {
         (vec![(Some("Mine"), NamedBy::Person)], true),
         (vec![(None, NamedBy::Person)], false),
         (vec![(Some("Old"), NamedBy::Model)], false),
+        (vec![(Some("fork of Mine"), NamedBy::Fork)], false),
         (
             vec![(Some("Mine"), NamedBy::Person), (None, NamedBy::Person)],
             false,
@@ -140,6 +141,66 @@ fn judge_writes_only_a_completed_call_with_a_name() {
             retry_after_ms: None,
             provider: None,
         }
+    );
+}
+
+#[test]
+fn person_and_model_names_clean_controls_bidi_marks_and_zero_width_formatting() {
+    let raw = "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
+    let clean = "one  two[31mend";
+    assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(clean));
+
+    let Named::Write(model) =
+        Naming::default().judge(CallStatus::Completed, Some(&control_with(Some(raw))))
+    else {
+        panic!("an unpinned model name is written");
+    };
+    assert_eq!(model.name.as_deref(), Some(clean));
+}
+
+#[test]
+fn person_names_at_79_and_80_scalars_stay_whole_and_81_keeps_a_word_boundary() {
+    let first_word = "é".repeat(74);
+    let name_79 = format!("{first_word} {}", "a".repeat(4));
+    let name_80 = format!("{first_word} {}", "a".repeat(5));
+    let name_81 = format!("{first_word} {}", "a".repeat(6));
+
+    assert_eq!(name_79.chars().count(), 79);
+    assert_eq!(name_80.chars().count(), 80);
+    assert_eq!(name_81.chars().count(), 81);
+    assert_eq!(
+        by_person(name_79.clone()).name.as_deref(),
+        Some(name_79.as_str())
+    );
+    assert_eq!(
+        by_person(name_80.clone()).name.as_deref(),
+        Some(name_80.as_str())
+    );
+    assert_eq!(
+        by_person(name_81).name.as_deref(),
+        Some(format!("{first_word}…").as_str())
+    );
+}
+
+#[test]
+fn name_cleaning_removes_formatting_at_range_edges_and_keeps_adjacent_text() {
+    let raw = "\u{200a}a\u{200b}b\u{200f}\u{2010}c\u{2029}d\u{202a}e\u{202e}\u{202f}f\u{205f}g\u{2060}h\u{206f}\u{2070}";
+    let expected = "\u{200a}ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
+    assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
+}
+
+#[test]
+fn a_long_single_word_is_still_bounded_when_no_word_boundary_exists() {
+    let raw = "x".repeat(81);
+    let expected = format!("{}…", "x".repeat(79));
+    let Some(actual) = by_person(raw).name else {
+        panic!("a non-empty person name remains present after cleaning");
+    };
+    assert!(
+        actual == expected,
+        "the single-word fallback is capped at {} scalars, got {}",
+        expected.chars().count(),
+        actual.chars().count()
     );
 }
 

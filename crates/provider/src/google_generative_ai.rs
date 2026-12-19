@@ -6,8 +6,9 @@
 //! carrying the candidate's `finishReason`
 //! (`research/google-generative-ai-probe`).
 
+use contract::ThinkingLevel;
 use contract::diag::PrefixHashes;
-use contract::provider::{ModelCall, ModelRequest, Provider, ToolDefinition};
+use contract::provider::{ModelCall, ModelRequest, Provider, ToolChoiceSupport, ToolDefinition};
 use serde_json::{Map, Value};
 
 pub use crate::call::Call;
@@ -109,6 +110,10 @@ impl Provider for Gemini {
 
     fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         wire_tools(tools)
+    }
+
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        self.endpoint.compat.tool_choice_support()
     }
 }
 

@@ -406,6 +406,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             parent,
             args.depth.unwrap_or(0),
             prompt,
+            args.overrides,
             args.added,
             adopted,
             clock,
@@ -664,7 +665,7 @@ pub(crate) fn run_new(
             }
             .map_err(|error| failed(error.code(), error))?;
             let mut composed = parts_with_session(
-                Vec::new(),
+                overrides,
                 folded.model.as_deref(),
                 folded.credential.as_deref(),
                 thinking,
@@ -918,6 +919,7 @@ pub(crate) fn assemble_session(
         model,
         prompt: mut prompt_inputs,
         reviewer,
+        reviewer_enabled,
         limits,
         reviewer_notes,
         budget,
@@ -1091,6 +1093,9 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // A resumed process keeps the mode in the session's initial events;
+    // only a fresh seed writes a new reviewer-disabled marker.
+    let write_reviewer_disabled = matches!(&seed, Seed::Fresh(_));
     let log = match &seed {
         Seed::Resume { log, .. } => Some(Arc::clone(log)),
         Seed::Fresh(_) => None,
@@ -1133,7 +1138,9 @@ pub(crate) fn assemble_session(
         Arc::clone(&clock),
         resolve,
         Arc::clone(&sandbox),
+        sources.overrides.clone(),
     )
+    .with_reviewer_enabled(reviewer_enabled)
     .with_quota(model_quota)
     .with_protection(Arc::clone(&protection));
     // Before the log exists: a failure here, such as not finding the running
@@ -1641,6 +1648,9 @@ pub(crate) fn assemble_session(
                                 session.state_setter(),
                             ))
                     }),
+                    &log,
+                    reviewer_enabled,
+                    write_reviewer_disabled,
                     budget,
                     idle,
                     warm,
@@ -2092,6 +2102,9 @@ pub(crate) fn assemble_session(
                             session.state_setter(),
                         ))
                 }),
+                &log,
+                reviewer_enabled,
+                write_reviewer_disabled,
                 budget,
                 idle,
                 warm,

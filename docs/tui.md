@@ -66,8 +66,8 @@ its own. From the top:
    ("The session list")
 3. the input box, at the bottom where a session's input box sits, so widening
    from a session never moves it. Its bottom row carries the workspace chip,
-   the new worktree switch, the model and thinking chips and "Enter starts a
-   session".
+   the new worktree switch, the model and thinking chips, the reviewer chip,
+   and "Enter starts a session".
 
 Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
@@ -147,6 +147,10 @@ repository the switch is not shown.
 
 **The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
+**The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
+`[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
+press Enter while it is focused, to toggle the mode for the next session.
+
 **The keyboard reaches every part of home.** Focus runs top to bottom: the
 session list, the entry bar, the chip row. Widening from a session focuses
 that session's row; `/new`, and launching `fiber`, focus the entry bar;
@@ -158,7 +162,8 @@ focuses the chip row, on the chip focused there last, the workspace chip at
 first, and ↑ goes back. ← and → move between the chips and stop at the ends. → or Esc goes back to the session home came from when the box is empty and nothing is open; Esc also goes back with a chip focused. Esc is `close_or_interrupt`'s bound key.
 Enter on a focused chip does what a click does: the workspace chip opens the
 workspace picker, the new worktree switch toggles, the model chip opens the
-model picker, and the thinking chip opens it at the model's thinking chips.
+model picker, the thinking chip opens it at the model's thinking chips, and the
+reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
 and so does Backspace on a chip; Backspace on a row acts as "The session
@@ -214,7 +219,7 @@ accent gradient, the version dim.
   image replaces the pixel letters in exactly the same cells: a smooth wave
   and the name set in JetBrains Mono ExtraBold, in the gradient. Detection
   never delays the first frame. The pixel logo draws first, and the image
-  replaces it when the terminal's reply arrives. When the terminal reports a cell larger than 64 × 128 pixels, or of zero size, the pixel logo stays.
+  replaces it when the terminal's reply arrives. When the terminal reports a cell larger than 64 × 128 pixels, or of zero size, the pixel logo stays. Inside tmux or screen (`TMUX` or `STY` set), a Sixel reply is the multiplexer's, not the terminal's, so the pixel logo stays.
 - **The image is an alpha mask built from the font with `cargo xtask logo-mask` and checked in,** tinted
   with the theme's accents at run time. Fiber bundles no font, and the logo
   follows any theme.
@@ -554,7 +559,11 @@ cut with "…". The cards draw:
 ```
 
 - **Session status.** The title is "Session status" in bold, with the
-  permission mode right-aligned in `attention`. Then the working directory;
+  permission mode right-aligned in `attention`. It reads `auto` by default.
+  A `reviewer_disabled` event after the latest `fiber_started` whose
+  `resumed` is `false` changes it to `yolo`. A later `fiber_started` whose
+  `resumed` is `false` resets it to `auto`; one whose `resumed` is `true`
+  keeps the restored mode. Then the working directory;
   "git" dim and the branch
   in `secondary`; the model in `accent`, with the thinking level
   right-aligned in `attention` and a dim "∴" after it while the model thinks.
@@ -617,7 +626,7 @@ With the rail hidden and sessions waiting, the Session status card ends with "! 
 waiting · hidden · show" in `attention`, the "!" bold; a click on it
 shows the rail.
 
-While a Fiber delegate's view is open the Session status card follows
+While a delegate's view is open the Session status card follows
 that delegate's figures: its title reads "◆ <description>", from the
 open job record, and every figure below it reads the delegate's own
 `session_status`, `preamble_built`, `model_changed`, `turn_completed`
@@ -739,20 +748,19 @@ shared frame. The terminal draws its title row and `Esc close` footer; the
 extension renderer supplies the body. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A delegate's status card gives harness, model,
-  calls, elapsed time and session. The transcript uses the same turn cards
-  as the conversation, and the input box sends steering messages to that
-  delegate. The breadcrumb is bold. The status card is a `surface` slab.
-  For a delegate it reads "harness <name>", then " · model <model> ·
-  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
-  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
-  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
-  working line shows in the view as it does in the conversation, ending
-  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
-  or " · click to interrupt" with none): a click on either interrupts the
-  delegate's turn, not the delegate. Both disappear while the delegate is
-  idle or finished. The footer's "Esc close" label closes the view; the
-  transcript ends above it. The input box's hint reads
+  ("main › ◆ review: …"). A delegate's status card gives the model, thinking
+  level, calls, elapsed time and session. The transcript uses the same turn
+  cards as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab. Its
+  first row reads "model <model>" and, when available, " · <level>", dim; under
+  it, dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session
+  id>" in `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
+  comes before the stop target, and the working line shows in the view as it
+  does in the conversation, ending " · ⌥I or click to interrupt" (the first
+  key bound to `interrupt_turn`, or " · click to interrupt" with none): a click
+  on either interrupts the delegate's turn, not the delegate. Both disappear
+  while the delegate is idle or finished. The footer's "Esc close" label
+  closes the view; the transcript ends above it. The input box's hint reads
   "steering goes to ◆ <description>", dim. A delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
@@ -771,7 +779,7 @@ extension renderer supplies the body. The views are:
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
-While a Fiber delegate's view is open, the Session status card, the
+While a delegate's view is open, the Session status card, the
 input box's status row and the status line's cost and cache segments
 follow that delegate's figures; changed files, Delegates, Jobs and Quota
 keep the attached session's. A value the delegate has not sent yet reads
@@ -842,6 +850,17 @@ leaves the picker open; it installs only a row ↓ or a click has focused.
 Ctrl+L opens it, as `/model` does. It draws from the cached
 model lists at once and refreshes stale ones in the background; its refresh
 button refreshes every list (`docs/model-routing.md`, "Model discovery").
+
+With an empty query, a provider that names recommended models lists those
+first, then one dim `Other… (type to filter)` line, and the count reads
+"4 of 5 models". The line is a focus stop after the provider's last
+recommended row: ↑↓ walk onto it, and Enter or a click opens that
+provider's full list in place, recommended models first, with the focus on
+the first model it held back; the line goes, and chooses nothing. Typing
+lists every model that matches, recommended ones first in each provider, and
+erasing the query returns to the short list, except for a provider whose line
+was opened. The on-screen model keeps its row (`docs/model-routing.md`,
+"Recommended models").
 
 The mouse wheel over the list scrolls it 3 displayed rows a step, counting headings, count rows and blank rows. A step that scrolls the focused row out of view moves the focus to the nearest focusable row still in view, the upper one on a tie; with no focusable row in view, the focus stays where it is. On a screen too short for two list rows, when there is no model for the list to keep, the list drops a provider's left-out count row together with its heading and separator, so a count never shows without its provider.
 
@@ -980,6 +999,8 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  Nonzero costs below one cent use two significant digits, such as `$0.0018`;
+  zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
   subscription · nothing billed", "nothing on subscription" or "nothing
   billed · nothing on subscription". A zero in a kept column reads "–". An
@@ -1043,7 +1064,7 @@ install still running.
     model       codex/gpt-6-luna · thinking medium
     credential  <label>
     context     <bar>  10k of 272k tokens · 4%
-    spend       <$0.01 on subscription · nothing billed
+    spend       $0.0018 on subscription · nothing billed
 
   Fiber
     permissions auto
@@ -1110,10 +1131,12 @@ install still running.
   sizes are approximate.
 
   The breakdown is indented two columns: "268k tokens" bold, then
-  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
-  one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction point, with "compaction 400k" in
-  `attention` right-aligned under the marker. Each category row shows "■ "
+  " · 26% of the 1M window · automatic compaction at 400k" dim. When the
+  context total is over the window, " · over the window" follows the percentage in
+  `attention`, as in "135k tokens · 105% of the 128k window · over the window".
+  The bar, one █ run per category in its colour, ▁ in `rule` for the room
+  left, and │ in `attention` at the compaction point, with "compaction 400k"
+  in `attention` right-aligned under the marker. Each category row shows "■ "
   in its colour, the name padded to 20 columns, its size and share dim; tool
   results use `error`. The view then shows "Largest tool results" bold and
   one dim row per result, with its tool, call summary and size.
@@ -1175,10 +1198,13 @@ install still running.
     the summed "+N" and "−N" in the figures' column.
   - **Figures:** a row's figures are git's for that path, so they match its
     hunks: one `git diff --numstat HEAD` limited to the listed paths, run
-    when the view opens, and, for a path git does not track, its line
-    count as added. Until that answers, the rows show the Changed files
-    card's figures, which sum Fiber's own edits (`docs/tools.md`, "write"
-    and "edit").
+    when the view opens, and, for a path git does not track, its line count
+    as added. Until that answers, the rows show the Changed files card's
+    figures, which sum Fiber's own edits (`docs/tools.md`, "write" and
+    "edit"). If the pre-send check finds git unavailable or the workspace
+    is not a repository, the view shows one plain line: "Git and a
+    repository are needed to show Changed files." It sends no git queries,
+    and its rows keep the Changed files card's figures.
   - **Hunks:** under the chosen file's row, its path bold, then "Open in
     editor ›" in `secondary`, right-aligned, then its hunks in the diff
     format an opened edit uses ("Tool groups and the ledger"), with git's
@@ -1316,7 +1342,7 @@ install still running.
     dim, then the tab bar: Appearance, Notifications, Models, Permissions,
     Sessions, Advanced. The open tab is bold on an `accent` fill with the
     `background` colour for its text; the other tabs are dim. ←→ moves
-    between tabs and wraps from the last tab to the first and back. The
+    between tabs from any row, never changes a value, and wraps from the last tab to the first and back. The
     view opens on Appearance.
   - **Tabs:** each key with no `*` in its path belongs to exactly one tab,
     named in its `KEYS` entry, unless a screen row covers it: then that row
@@ -1383,8 +1409,9 @@ install still running.
       "Default ($EDITOR: nvim)", or reads "Default (none set)" dim when
       neither is set.
     - A number with a natural range is a slider, `▕████░░░░▏` in `info`
-      followed by the value and its unit. ←→ on the focused row, and Enter,
-      move it one step; Enter steps up and wraps from the top of the range to the bottom.
+      followed by the value and its unit. Enter steps it up one step and
+      wraps from the top of the range to the bottom. ←→ never change it:
+      they move between tabs.
 
       | Key | Range | Step | Shown as |
       |---|---|---|---|
@@ -1395,19 +1422,19 @@ install still running.
       | `cache.warm_cap` | 0–11 | 1 | "2 cache lifetimes" |
       | `retry.attempts` | 0–10 | 1 | "3 retries" |
 
-      An off-range slider fills or empties its bar at the bound it passes, arrows step to the nearest in-range tick in their direction (from above the maximum, ← lands on the maximum), and Enter steps up or, from above the maximum, wraps to the minimum.
+      An off-range slider fills or empties its bar at the bound it passes, and Enter steps up to the next in-range tick or, from the maximum or above it, wraps to the minimum.
 
       The column count for a width is what the share gives on the current
       screen, after the rail's 22–48 and the panel's 30–60 column limits.
     - A number with no natural top is a list of values that Enter steps
-      through, wrapping at the end; ←→ step back and forward.
+      through, wrapping at the end; ←→ never change it.
 
       | Key | Values |
       |---|---|
       | `compaction.tokens` | 100k, 200k, 400k, 600k, 800k, 1M tokens |
       | `budget.usd` | No limit, $1, $5, $10, $25, $50, $100 |
       | `reviewer.block_limits.consecutive` | 1, 2, 3, 5, 10 blocks |
-      | `reviewer.block_limits.session` | 5, 10, 20, 50, 100 blocks |
+      | `reviewer.block_limits.session` | No limit, 5, 10, 20, 50, 100 blocks |
       | `retry.initial_delay_ms` | 0.5 s, 1 s, 2 s, 5 s, 10 s |
       | `retry.max_delay_ms` | 10 s, 30 s, 1 min, 2 min, 5 min |
       | `hub.idle_exit_ms`, `session.idle_exit_ms` | 5 min, 15 min, 30 min, 1 h, 2 h |
@@ -1416,7 +1443,10 @@ install still running.
 
       Each list holds the key's default. A value a file sets that is not
       in the list shows with "(custom)" after it, and the next step goes
-      to the nearest listed value in that direction.
+      to the nearest listed value above it.
+      The "No limit" of `reviewer.block_limits.session` writes 0, which turns
+      the session limit off while the key's default stays 20, and shows as
+      "No limit" (`docs/permissions.md`, "What happens on a block").
     - `tui.panel.cards` ends in " ›" and opens a checklist of the panel's
       cards and the installed extensions' widgets, in the panel's order,
       the ticked ones first. Each row is marked `[x]` when ticked and
@@ -1518,6 +1548,7 @@ install still running.
     Enter/Space change, Tab layer, Delete reset, Ctrl+G open file and Esc
     close. Field editors instead name Type edit, Backspace erase, Enter save
     and Esc cancel. Page controls name the actions active on that page.
+    Only Enter and Space change a value; ←→ only change the tab.
 
   ```
   Settings  /settings
@@ -1662,6 +1693,10 @@ A session that exits while on screen stays on screen until the connection is
 lost, because its conversation is its log. Sending a prompt resumes it
 through the hub, with no banner. On reconnect the terminal reopens the
 attached session; it resumes idle and takes nothing until a prompt.
+
+After an explicit `fiber stop`, the attached terminal keeps the conversation
+and draft and shows `Fiber was stopped · send a prompt to start it again`;
+only a prompt starts the hub and resumes the attached session.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
@@ -2123,8 +2158,11 @@ completion row.
 `/name <text>` names the session with the `name` driver command. The name is
 written to the log as `session_named`, so every client sees it. The session
 list, the rail card and the terminal title show it in place of the first prompt.
-The model keeps the name current with `name_session` until a person's name
-pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each control character replaced by a space, in the session list, the header, the rail and the terminal title.
+A name is drawn with each control character replaced by a space, in the session
+list, the header, the rail and the terminal title. The model keeps the name
+current with `name_session` until a person's name pins it
+(`docs/tools.md`, "Naming the session"), which also defines the cleaned name
+shown by session views.
 
 ### Rewind
 
@@ -2144,14 +2182,23 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   with the step's summary. The default is the start of the latest turn that is
   not a rewind's summary.
 - For the chosen point it shows the files Fiber's tools wrote since, the calls
-  that may have changed files, and that none of it is undone. It lists every
-  job that still runs, all of which stop.
+  that may have changed files, and that none of it is undone. It lists every job
+  that still runs, all of which stop, and under "Not stopped by rewind (detached)"
+  every detached job the session started, which rewind leaves alone; Fiber does
+  not know whether those still run.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
+  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox. At the end-of-log point, the checkbox is off and disabled.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
-  ⟲ line names the new session and says what was not restored and which jobs
-  stopped. The new session waits for a prompt.
+  ⟲ line names the new session, says what was not restored and lists only the
+  jobs that actually stopped. When none stopped, it omits the `jobs stopped:` segment. A
+  rewound session keeps the point session's latest name at or before the fork
+  point, or the rewound session's latest name when the point has none.
+  The new session waits for a prompt. When the rewind carried a summary, the ⟲
+  line ends with `▸ summary`, closed: a click, or Enter on the focused line,
+  opens the summary text under it and the same action closes it, as `▸ note`
+  does in a compaction band; with no summary there is no `▸ summary`, and the
+  model is sent the same either way.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.
@@ -2182,7 +2229,8 @@ An approval request is a panel at the bottom that replaces the input box
   allows, the one the request offers (`docs/permissions.md`, "What a rule
   matches"). A request that offers no rule shows neither.
 - The panel says why it asked: the standing rule that asked, the reviewer's
-  reason when the reviewer escalated, or that the reviewer failed.
+  reason when the reviewer escalated, that the reviewer failed, or that the
+  tool requires person approval.
 - The panel's tint follows why it asked. A reviewer's escalation gets the
   alert tint; a standing ask gets the normal approval tint. A call that
   declares itself irreversible says "irreversible" in the panel's header, as
@@ -2242,8 +2290,8 @@ A review that offers a rule shows the remembering choices:
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
   ask rule matches it", "it would leave readonly", "the reviewer failed",
-  "the reviewer blocked the last calls: <reason>" or "the reviewer has
-  blocked too many calls: <reason>".
+  "the tool requires person approval", "the reviewer blocked the last calls:
+  <reason>" or "the reviewer has blocked too many calls: <reason>".
 - After a blank row, the choices, numbered: "▸ " in `attention` on the
   focused one and two spaces on the others, the number dim, the label bold
   when focused. The remembering choices end with the rule's prefix and " *"
@@ -2592,7 +2640,11 @@ status row, in every layout, and the status line after them while the panel
 is not shown ("The narrow layout"). The rule is ─ in `rule` from the
 stripe's next column to one column short of the slab's right edge. The
 status row has two sides. On the left: the working directory, then the
-permission mode in `attention`. Right-aligned, ending one column short of
+permission mode in `attention`, `auto` by default. A `reviewer_disabled`
+event after the latest `fiber_started` whose `resumed` is `false` changes
+it to `yolo`. A later `fiber_started` whose `resumed` is `false` resets it
+to `auto`; one whose `resumed` is `true` keeps the restored mode.
+Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
 of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
@@ -2855,7 +2907,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/home` | Goes home, focused on the session on screen's row. |
 | `/new` | Goes home with the cursor in the input box, to pick the workspace, worktree, model and thinking level for a new session. The session left keeps running. |
 | `/resume` | Goes home, focused on the first exited row. |
-| `/model` | Opens the model picker. |
+| `/model` | Opens the model picker. Sent while a turn runs, the choice applies when the turn ends. |
 | `/thinking [<level>]`, `/effort [<level>]` | Sets the thinking level for the session's model, saving `models."<model>".thinking`; the default model is unchanged. Sent while a turn runs, the choice applies when the turn ends. The notice appears when the choice is sent; if the session rejects the choice, the rejection's notice replaces it. With no level, opens the model picker on the model's chips: Enter saves the level, Ctrl+S applies it to this session only. |
 | `/credential [<label>]` | With no label, opens the credential picker ("Swapped views"): Enter switches to the chosen label and saves it as the provider's `credential`, Ctrl+S switches for this session only and saves nothing. With a label, switches to it and saves it. The label is saved under the provider the session accepted the switch on. The terminal first says the switch rebuilds the cache, with its size (`docs/model-routing.md`, "Which credential a session uses"). |
 | `/scoped-models` | Opens the model picker as a checklist over every installed model: each row starts marked from `scoped_models`. Typing filters the list as it does in the picker, Space included in the query. Enter or a click on the mark toggles the focused row's mark, and Ctrl+S, `session_only`'s key, saves the marked list as `scoped_models` instead. Esc clears the query first and closes on the next press, saving nothing. Marks survive a query change. Each row carries its mark between the gutter and the id: `[x]` marked, `[ ]` not, bold on the focused row and dim when unmarked. The count row reads ` {m} of {n} marked ` unfiltered and ` {v} of {n} models · {m} marked ` filtered, with no show-all toggle and no refresh button. The row below each model is its thinking row, dim with nothing to choose. Ctrl+S saves and closes. The footer is "↑↓ move · Enter toggle · Ctrl+S save · Esc close", keys bold. Marking none saves `[]`, which means every model; a saved entry that is not installed is kept. |
@@ -2976,7 +3028,9 @@ the extension credentials under "Secrets", the first row focused. Providers
 with a usable credential come first, each marked "✓ <label>" in `success`
 with its default label, or the variable's name for a key read from the
 environment. The rest follow in the text color. Every row can be picked,
-so a signed-in provider can be signed in again or under another label.
+so a signed-in provider can be signed in again or under another label. The
+/login list leaves out providers whose credential is credential(), such as
+Bedrock and Vertex.
 Footer on the list: "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close". From 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc close". Enter and Space act on the selected row.
 Within the body and footer, only the drawn provider name, tag, saved mark and
 Esc label take clicks; other footer entries remain keyboard hints. Esc or the ✕
@@ -3083,6 +3137,9 @@ footer entries remain keyboard hints.
     (`docs/invocation.md`, "Lifecycle").
   - "Close all" sends each working session `close` with `now`. The prompt says how many of them are also
     open elsewhere: a session's `clients` on its `session_status`, less the terminal's own `full` connection to it when it holds one.
+    After choosing Close all, the terminal keeps the quit overlay open with
+    `closing…` until every close request is answered or the 2-second
+    unanswered-request deadline expires, then exits.
 - **Stopping one session** is `/close`, the ✕ on its live home row, or Delete on
   its focused home row or rail card. It sends `close` with `now`, which ends
   its turn, stops its jobs and delegates, and exits it
@@ -4075,7 +4132,7 @@ five-file cut does, and the replacement inherits the cap.
 
 | Field | What it holds |
 |---|---|
-| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `harness`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
+| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
 
 `card:jobs` draws the jobs card:
 

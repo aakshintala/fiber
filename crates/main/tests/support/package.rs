@@ -33,6 +33,26 @@ pub(crate) fn copy_package(name: &str, to: &Path, origin: &str, url: &str) -> Pa
     to.to_path_buf()
 }
 
+/// Adds Ministral 3 8B to the copied bedrock package at `to`: the Converse
+/// replays were recorded from it, and their cost and `maxTokens` assertions
+/// follow its declared prices and output limit.
+pub(crate) fn add_bedrock_ministral(to: &Path, url: &str) {
+    let file = to.join("providers/bedrock.json");
+    let mut data: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    data["models"].as_array_mut().unwrap().push(json!({
+        "base_url": url,
+        "context_window": 128000,
+        "cost": {"input": 0.15, "output": 0.15},
+        "id": "mistral.ministral-3-8b-instruct",
+        "input": ["text", "image"],
+        "max_output_tokens": 4096,
+        "name": "Ministral 3 8B",
+        "protocol": "bedrock-converse",
+        "thinking_levels": []
+    }));
+    write_json(&file, &data);
+}
+
 /// The recorded OpenRouter listing `models()` serves in the `ask` tests:
 /// the reply body of `models-from-the-recording.json`'s scripted request.
 pub(crate) fn openrouter_listing() -> Vec<u8> {

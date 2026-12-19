@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use contract::events::CacheLifetime;
 use contract::provider::{
     CallError, CallUsage, Delta, InputSize, ModelCall, ModelRequest, Provider, Reply,
-    ToolDefinition,
+    ToolChoiceSupport, ToolDefinition,
 };
 use serde_json::{Map, Value};
 
@@ -139,6 +139,9 @@ pub(crate) fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
 pub(crate) struct Inner {
     pub(crate) calls: AtomicUsize,
     pub(crate) warms: bool,
+    /// What the provider reports for `tool_choice`; none reports the trait
+    /// default.
+    pub(crate) tool_choice: Option<ToolChoiceSupport>,
 }
 
 pub(crate) struct Idle;
@@ -165,6 +168,10 @@ impl Provider for Inner {
 
     fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         fakes::wire_tools(tools)
+    }
+
+    fn tool_choice_support(&self, _thinking: Option<contract::ThinkingLevel>) -> ToolChoiceSupport {
+        self.tool_choice.unwrap_or(ToolChoiceSupport::Ignored)
     }
 }
 

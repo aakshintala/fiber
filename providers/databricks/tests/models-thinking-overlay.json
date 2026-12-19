@@ -36,7 +36,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"models\":[{\"model_name\":\"gpt-oss-120b\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":131072,\"max_output\":65536}},{\"model_name\":\"glm-5-2\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":200000,\"max_output\":128000}},{\"model_name\":\"claude-fable-5-1\",\"mode\":\"chat\",\"provider_type\":\"ANTHROPIC\",\"context_window\":{\"max_input\":200000,\"max_output\":32000}},{\"model_name\":\"gpt-6-astra\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":400000,\"max_output\":160000}}]}"
+          "body": "{\"models\":[{\"model_name\":\"gpt-oss-120b\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":131072,\"max_output\":65536}},{\"model_name\":\"glm-5-2\",\"mode\":\"chat\",\"provider_type\":\"ZHIPU\",\"context_window\":{\"max_input\":200000,\"max_output\":128000}},{\"model_name\":\"claude-fable-5-1\",\"mode\":\"chat\",\"provider_type\":\"ANTHROPIC\",\"context_window\":{\"max_input\":200000,\"max_output\":32000}},{\"model_name\":\"gpt-6-astra\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":400000,\"max_output\":160000}}]}"
         }
       },
       {
@@ -78,23 +78,13 @@
     },
     {
       "id": "databricks-gpt-6-astra",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ],
+      "thinking_levels": null,
       "thinking_default": null
     },
     {
       "id": "databricks-gpt-oss-120b",
-      "thinking_levels": [
-        "low",
-        "medium",
-        "high"
-      ],
-      "thinking_default": "medium"
+      "thinking_levels": null,
+      "thinking_default": null
     }
   ]
 }

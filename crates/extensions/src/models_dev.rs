@@ -181,7 +181,11 @@ fn retained_rows(
 fn requested_rows(models: &[ModelData], meta: &CatalogMeta) -> BTreeMap<String, BTreeSet<String>> {
     models.iter().fold(BTreeMap::new(), |mut requested, model| {
         let (source, id) = resolve(&model.id, meta);
-        requested.entry(source).or_default().insert(id);
+        let ids = requested.entry(source).or_default();
+        ids.insert(id.to_owned());
+        if let Some(alias) = canonical_catalog_id(&id) {
+            ids.insert(alias.to_owned());
+        }
         requested
     })
 }
@@ -506,6 +510,10 @@ pub fn spawn_if_due(
     }
 }
 
+pub(crate) fn retain_by_name(models: Vec<ModelData>) -> Vec<ModelData> {
+    retain_capable_models(models, &[], &CatalogMeta::default(), &Value::Null)
+}
+
 /// Merge the cached catalog into rows before provider admission validates them.
 pub fn merge_admission(
     home: &Path,
@@ -515,7 +523,7 @@ pub fn merge_admission(
     enabled: bool,
 ) -> Vec<ModelData> {
     let Some(metadata) = provider_metadata(extension_dir, provider) else {
-        return cautious(models);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let catalog = load_catalog(home, enabled, &models, &meta);
@@ -556,13 +564,14 @@ pub(crate) fn merge_admission_prepared(
     catalog: Option<&Value>,
 ) -> Vec<ModelData> {
     let Some(metadata) = metadata else {
-        return cautious(models);
+        return retain_by_name(cautious(models));
     };
     let meta = metadata.catalog_meta();
     let empty = Value::Object(Default::default());
     let catalog = catalog.unwrap_or(&empty);
     retain_capable_models(
         enrich(models, &metadata.generated, &meta, catalog),
+        &metadata.generated,
         &meta,
         catalog,
     )
@@ -570,6 +579,7 @@ pub(crate) fn merge_admission_prepared(
 
 fn retain_capable_models(
     models: Vec<ModelData>,
+    generated: &[ModelData],
     meta: &CatalogMeta,
     catalog: &Value,
 ) -> Vec<ModelData> {
@@ -577,18 +587,50 @@ fn retain_capable_models(
         .into_iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            let Some(entry) = catalog.get(&source).and_then(|provider| provider.get(&id)) else {
-                return true;
+            let Some(entry) = catalog_entry(catalog, &source, &id) else {
+                let generated = generated.iter().any(|known| known.id == model.id);
+                return generated || !is_non_chat_model(&model.id);
             };
-            let outputs_text = entry
+            let output = entry
                 .get("modalities")
                 .and_then(|modalities| modalities.get("output"))
-                .and_then(Value::as_array)
-                .is_none_or(|output| output.iter().any(|kind| kind == "text"));
-            let calls_tools = entry.get("tool_call").and_then(Value::as_bool) != Some(false);
-            outputs_text && calls_tools
+                .and_then(Value::as_array);
+            let calls_tools = entry.get("tool_call").and_then(Value::as_bool);
+            let outputs_text =
+                output.is_some_and(|output| output.iter().any(|kind| kind == "text"));
+            if output.is_some() && !outputs_text || calls_tools == Some(false) {
+                return false;
+            }
+            let complete = output.is_some() && calls_tools.is_some();
+            complete || !is_non_chat_model(&model.id)
         })
         .collect()
+}
+
+const NON_CHAT_MODEL_MARKERS: &[&str] = &[
+    "tts",
+    "whisper",
+    "transcribe",
+    "realtime",
+    "audio",
+    "image",
+    "moderation",
+    "lyria",
+    "deep-research",
+    "nano-banana",
+    "embedding",
+    "embed",
+    "rerank",
+];
+
+fn is_non_chat_model(id: &str) -> bool {
+    if id == "sam-3.1" {
+        return true;
+    }
+    let id = id.to_ascii_lowercase();
+    NON_CHAT_MODEL_MARKERS
+        .iter()
+        .any(|marker| id.contains(marker))
 }
 
 fn generated_models(file: &Value) -> Vec<ModelData> {
@@ -653,35 +695,71 @@ fn enrich(
 ) -> Vec<ModelData> {
     models
         .into_iter()
-        .map(|mut model| {
-            let table = generated.iter().find(|known| known.id == model.id);
-            let (source, id) = resolve(&model.id, meta);
-            let fetched = catalog.get(&source).and_then(|value| value.get(&id));
+        .map(|discovered| {
+            let table = generated.iter().find(|known| known.id == discovered.id);
+            let (source, id) = resolve(&discovered.id, meta);
+            let fetched = catalog_entry(catalog, &source, &id);
             if table.is_none() && fetched.is_none() {
-                return cautious_model(model);
+                return cautious_model(discovered);
             }
-            model.is_new = false;
-            if let Some(table) = table {
-                if model.name.is_none() {
-                    model.name.clone_from(&table.name);
+            let mut model = if let Some(table) = table {
+                let mut model = table.clone();
+                model.is_new = false;
+                // A discovered Some, non-empty, or true value wins; unset values keep the package value.
+                model.id = discovered.id;
+                model.protocol = discovered.protocol;
+                model.base_url = discovered.base_url;
+                if discovered.wire_model.is_some() {
+                    model.wire_model = discovered.wire_model;
                 }
-                if model.context_window.is_none_or(|value| value == 0) {
-                    model.context_window = table.context_window;
+                if discovered.name.is_some() {
+                    model.name = discovered.name;
                 }
-                if model.max_output_tokens.is_none_or(|value| value == 0) {
-                    model.max_output_tokens = table.max_output_tokens;
+                if !discovered.compat.is_empty() {
+                    model.compat = discovered.compat;
                 }
-                if model.input.is_empty() {
-                    model.input.clone_from(&table.input);
+                if discovered.deferred_tools {
+                    model.deferred_tools = true;
                 }
-                if model.cost.is_none() {
-                    model.cost.clone_from(&table.cost);
+                if !discovered.extra_body.is_empty() {
+                    model.extra_body = discovered.extra_body;
                 }
-                if model.thinking_levels.is_empty() {
-                    model.thinking_levels.clone_from(&table.thinking_levels);
-                    model.thinking_default = table.thinking_default;
+                if discovered.context_window.is_some_and(|value| value != 0) {
+                    model.context_window = discovered.context_window;
                 }
-            }
+                if discovered.max_output_tokens.is_some_and(|value| value != 0) {
+                    model.max_output_tokens = discovered.max_output_tokens;
+                }
+                if !discovered.input.is_empty() {
+                    model.input = discovered.input;
+                }
+                if discovered.cost.is_some() {
+                    model.cost = discovered.cost;
+                }
+                if discovered.subscription {
+                    model.subscription = true;
+                }
+                if discovered.web_search.is_some() {
+                    model.web_search = discovered.web_search;
+                }
+                if !discovered.thinking_levels.is_empty() {
+                    model.thinking_levels = discovered.thinking_levels;
+                }
+                if discovered.thinking_default.is_some() {
+                    model.thinking_default = discovered.thinking_default;
+                }
+                if discovered.prompt_addendum.is_some() {
+                    model.prompt_addendum = discovered.prompt_addendum;
+                }
+                if discovered.omit_reason.is_some() {
+                    model.omit_reason = discovered.omit_reason;
+                }
+                model
+            } else {
+                let mut model = discovered;
+                model.is_new = false;
+                model
+            };
             if fetched.is_some()
                 && let Some(merged) = merge(vec![model.clone()], meta, catalog).into_iter().next()
             {
@@ -993,9 +1071,7 @@ fn count_matches(
         .iter()
         .filter(|model| {
             let (source, id) = resolve(&model.id, meta);
-            rows.get(&source)
-                .and_then(|source| source.get(&id))
-                .is_some()
+            catalog_entry(rows, &source, &id).is_some()
         })
         .count();
     MatchCount {
@@ -1070,18 +1146,17 @@ pub fn apply(
         if fresh {
             for model in &data.models {
                 let (source, id) = resolve(&model.id, meta);
-                if projected
-                    .get(&source)
-                    .and_then(|provider| provider.get(&id))
-                    .and_then(|entry| entry.get("status"))
-                    .and_then(Value::as_str)
-                    == Some("deprecated")
-                {
+                if catalog_status(projected, &source, &id) == Some("deprecated") {
                     applied.deprecated.insert(format!("{name}/{}", model.id));
                 }
             }
         }
-        data.models = enrich(data.models, &metadata.generated, meta, projected);
+        data.models = retain_capable_models(
+            enrich(data.models, &metadata.generated, meta, projected),
+            &metadata.generated,
+            meta,
+            projected,
+        );
         updates.push((name, data.models));
     }
     for (name, models) in updates {
@@ -1100,7 +1175,7 @@ pub fn merge(models: Vec<ModelData>, meta: &CatalogMeta, catalog: &Value) -> Vec
         .into_iter()
         .map(|mut model| {
             let (source, id) = resolve(&model.id, meta);
-            let Some(fetched) = catalog.get(&source).and_then(|v| v.get(&id)) else {
+            let Some(fetched) = catalog_entry(catalog, &source, &id) else {
                 return model;
             };
             let pins = meta.pins.get(&model.id);
@@ -1207,37 +1282,81 @@ fn pinned(pins: Option<&Vec<String>>, field: &str) -> bool {
 }
 
 fn resolve(id: &str, meta: &CatalogMeta) -> (String, String) {
-    if let Some(source) = meta.source.as_ref() {
-        return (source.clone(), id.to_owned());
-    }
-    if let Some(source) = meta.source_aliases.get(id)
+    let (source, id) = if let Some(source) = meta.source.as_ref() {
+        (source.clone(), id.to_owned())
+    } else if let Some(source) = meta.source_aliases.get(id)
         && let Some(prefix) = meta.strip_prefix.as_deref()
     {
-        return (
+        (
             source.clone(),
             id.strip_prefix(prefix).unwrap_or(id).to_owned(),
-        );
-    }
-    if let Some(source) = meta.source_aliases.get(id) {
+        )
+    } else if let Some(source) = meta.source_aliases.get(id) {
         if meta.split_source {
-            return (
+            (
                 source.clone(),
                 id.split_once('/').map_or(id, |(_, tail)| tail).to_owned(),
-            );
+            )
+        } else {
+            (source.clone(), id.to_owned())
         }
-        return (source.clone(), id.to_owned());
-    }
-    if meta.split_source
+    } else if meta.split_source
         && let Some((source, tail)) = id.split_once('/')
     {
-        return (source.to_owned(), tail.to_owned());
+        (source.to_owned(), tail.to_owned())
+    } else {
+        let bare = meta
+            .strip_prefix
+            .as_deref()
+            .and_then(|prefix| id.strip_prefix(prefix))
+            .unwrap_or(id);
+        (String::new(), bare.to_owned())
+    };
+    (source, id)
+}
+
+// Prefer a source's exact discovered ID; models.dev's undated row is the fallback.
+fn catalog_entry<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a Value> {
+    let models = catalog.get(source)?;
+    models
+        .get(id)
+        .or_else(|| canonical_catalog_id(id).and_then(|alias| models.get(alias)))
+}
+
+fn canonical_catalog_id(id: &str) -> Option<&str> {
+    let suffix_start = id.len().checked_sub(11)?;
+    let base = id.get(..suffix_start)?;
+    let suffix = id.get(suffix_start..)?;
+    let bytes = suffix.as_bytes();
+    (bytes.first() == Some(&b'-')
+        && bytes.get(5) == Some(&b'-')
+        && bytes.get(8) == Some(&b'-')
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 0 | 5 | 8) || byte.is_ascii_digit()))
+    .then_some(base)
+}
+
+// A deprecated undated row applies to dated snapshots, even when a snapshot has its own row.
+fn catalog_status<'a>(catalog: &'a Value, source: &str, id: &str) -> Option<&'a str> {
+    let entry = catalog_entry(catalog, source, id)?;
+    let status = status_of(entry);
+    if status == Some("deprecated") {
+        return status;
     }
-    let bare = meta
-        .strip_prefix
-        .as_deref()
-        .and_then(|prefix| id.strip_prefix(prefix))
-        .unwrap_or(id);
-    (String::new(), bare.to_owned())
+    if catalog.get(source)?.get(id).is_some() {
+        return canonical_catalog_id(id)
+            .and_then(|base| catalog.get(source).and_then(|models| models.get(base)))
+            .and_then(status_of)
+            .filter(|status| *status == "deprecated")
+            .or(status);
+    }
+    status
+}
+
+fn status_of(entry: &Value) -> Option<&str> {
+    entry.get("status").and_then(Value::as_str)
 }
 
 /// Parse provider metadata tolerantly; malformed or absent metadata has no overlay.

@@ -266,6 +266,68 @@ fn a_search_never_returns_session_search_own_calls_or_results() {
         Some(ActionId("a_2".into())),
     )
     .unwrap();
+    // An active codemode search excludes its source action as well as its
+    // inner `session_search` call.
+    // No code under test waits on the clock here; it stamps data (ruling 6179406086).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on the clock (ruling 6179406086)"
+    )]
+    clock.advance(Duration::from_secs(1));
+    log.append(
+        &event(
+            "tool_call_requested",
+            json!({"name": "codemode", "arguments": {"code": "host.tool('session_search', {text: 'retry budget'})"}}),
+        ),
+        None,
+        Some(ActionId("a_3".into())),
+    )
+    .unwrap();
+    // No code under test waits on the clock here; it stamps data (ruling 6179406086).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on the clock (ruling 6179406086)"
+    )]
+    clock.advance(Duration::from_secs(1));
+    log.append(
+        &event(
+            "tool_call_requested",
+            json!({"name": "session_search", "arguments": {"text": "retry budget"}, "ran_by": {"extension": "codemode", "outer_action_id": "a_3"}}),
+        ),
+        None,
+        Some(ActionId("a_4".into())),
+    )
+    .unwrap();
+    // No code under test waits on the clock here; it stamps data (ruling 6179406086).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on the clock (ruling 6179406086)"
+    )]
+    clock.advance(Duration::from_secs(1));
+    log.append(
+        &event(
+            "tool_call_completed",
+            json!({"status": "completed", "content": [{"type": "text", "text": "session_search found retry budget"}]}),
+        ),
+        None,
+        Some(ActionId("a_4".into())),
+    )
+    .unwrap();
+    // No code under test waits on the clock here; it stamps data (ruling 6179406086).
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on the clock (ruling 6179406086)"
+    )]
+    clock.advance(Duration::from_secs(1));
+    log.append(
+        &event(
+            "tool_call_completed",
+            json!({"status": "completed", "content": [{"type": "text", "text": "codemode output for retry budget"}]}),
+        ),
+        None,
+        Some(ActionId("a_3".into())),
+    )
+    .unwrap();
     drop(log);
     let scan = SessionScan::new(home.path(), Path::new("/proj"), identity());
     let found = search(&scan, "retry budget", false);

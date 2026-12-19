@@ -42,8 +42,6 @@ pub(crate) enum Spot {
 pub(super) struct DelegateRun {
     /// The delegate's session.
     session: SessionId,
-    /// The harness, such as `fiber`.
-    harness: String,
     /// The model reference.
     model: String,
     /// The `delegate_started` envelope's `ts`.
@@ -118,8 +116,6 @@ pub(crate) struct ItemView {
     pub(crate) glyph: String,
     /// The status word.
     pub(crate) word: String,
-    /// The harness, or `"—"` when unavailable.
-    pub(crate) harness: String,
     /// The model, or `"—"` when unavailable.
     pub(crate) model: String,
     /// The delegate's thinking level; `None` with no held status or no
@@ -290,26 +286,17 @@ impl App {
                 .and_then(|row| row.status.as_ref())
                 .and_then(|status| status.thinking.clone())
         });
-        let (kind_glyph, harness, model, calls, started_ts, session_label, has_transcript) =
+        let (kind_glyph, model, calls, started_ts, session_label, has_transcript) =
             match &record.delegate {
                 Some(delegate) => (
                     "◆",
-                    delegate.harness.clone(),
                     delegate.model.clone(),
                     Some(delegate.calls),
                     delegate.started_ts,
                     Some(delegate.session.0.clone()),
                     !refused,
                 ),
-                None => (
-                    "▸",
-                    "—".to_owned(),
-                    "—".to_owned(),
-                    None,
-                    record.started_ts,
-                    None,
-                    false,
-                ),
+                None => ("▸", "—".to_owned(), None, record.started_ts, None, false),
             };
         let (glyph, word) = if running {
             match record.delegate.as_ref() {
@@ -343,7 +330,6 @@ impl App {
             description: record.description.clone(),
             glyph,
             word,
-            harness,
             model,
             level,
             calls,
@@ -791,7 +777,6 @@ impl App {
                         let record = self.items.record(&started.job_id);
                         record.delegate = Some(DelegateRun {
                             session: started.delegate_session_id,
-                            harness: started.harness,
                             model: started.model,
                             started_ts: envelope.ts,
                             calls: record.delegate.as_ref().map_or(0, |run| run.calls),

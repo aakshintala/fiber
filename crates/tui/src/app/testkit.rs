@@ -93,6 +93,7 @@ pub(crate) fn launch() -> Launch {
         version: "0.0.1".to_owned(),
         model: Some("test/model".to_owned()),
         thinking: None,
+        reviewer_enabled: true,
         logo_glyph: "⌇".to_owned(),
         keys: crate::KeysSetup::default(),
         rail_share: 15.0,

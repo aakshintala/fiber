@@ -179,7 +179,7 @@ _Avoid_: invite, one-time password
 
 ### Fork
 
-A Fiber delegate whose history begins as its parent's conversation up to a
+A delegate whose history begins as its parent's conversation up to a
 point, shared rather than copied.
 _Avoid_: clone, branch
 

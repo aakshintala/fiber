@@ -37,6 +37,7 @@ use support::{
 const FORK: &str = "s_666f726b00000000";
 const FORK_TURN: &[EventKind] = &[
     EventKind::SessionStarted,
+    EventKind::PreambleBuilt,
     EventKind::TurnStarted,
     EventKind::StepStarted,
     EventKind::AssistantMessageStarted,
@@ -205,6 +206,7 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
                         .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
                 }),
+                name: None,
             },
             factory: None,
         },
@@ -212,9 +214,11 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
     )
     .unwrap();
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(["session_started"].map(EventKind::from_name)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -243,6 +247,7 @@ fn fork(
         from,
         Continuation::Fork {
             parent: Some(parent),
+            name: None,
         },
         None,
         tools,
@@ -325,15 +330,18 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
                         .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
                 }),
+                name: None,
             },
             worktree.clone(),
             Vec::new(),
             vec![Scripted::text("fork-done")],
         );
         let lines = log::read(&dir).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
         fakes::event_kinds::assert_kinds_multiset(
             &(kinds(&lines)),
-            &(["session_started"].map(EventKind::from_name)),
+            &(["session_started", "preamble_built"].map(EventKind::from_name)),
             &[],
             None,
             fakes::event_kinds::COUNT_DOC,
@@ -353,10 +361,13 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
         );
         let _b = turn(b, &tx, &task());
         let lines = log::read(&dir).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
         fakes::event_kinds::assert_kinds_multiset(
             &(kinds(&lines)),
             &([
                 "session_started",
+                "preamble_built",
                 "turn_started",
                 "step_started",
                 "assistant_message_started",
@@ -428,6 +439,8 @@ fn a_forks_first_request_is_the_parents_through_its_history_then_its_first_turn(
     );
     assert_eq!(first.tools, vec![own_definition]);
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
         FORK_TURN,
@@ -490,10 +503,13 @@ fn a_session_start_context_sits_between_the_prefix_and_fork_task() {
     assert_eq!(user(&first.conversation[k]), "hook says hi");
     assert_eq!(user(&first.conversation[k + 1]), task());
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
         &([
             "session_started",
+            "preamble_built",
             "context_added",
             "turn_started",
             "step_started",
@@ -508,9 +524,9 @@ fn a_session_start_context_sits_between_the_prefix_and_fork_task() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(lines[1].payload["hook"], "session_start");
-    assert_eq!(lines[1].payload["text"], "hook says hi");
-    assert_eq!(lines[2].payload["input"][0]["content"][0]["text"], task());
+    assert_eq!(lines[2].payload["hook"], "session_start");
+    assert_eq!(lines[2].payload["text"], "hook says hi");
+    assert_eq!(lines[3].payload["input"][0]["content"][0]["text"], task());
 }
 
 #[test]
@@ -541,10 +557,13 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
     assert_eq!(user(&first.conversation[k]), "hook says hi");
     assert_eq!(user(&first.conversation[k + 1]), task);
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
         &([
             "session_started",
+            "preamble_built",
             "context_added",
             "turn_started",
             "step_started",
@@ -559,7 +578,7 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(lines[2].payload["input"][0]["content"][0]["text"], task);
+    assert_eq!(lines[3].payload["input"][0]["content"][0]["text"], task);
 }
 
 struct MessageHooks(Mutex<Option<BeforeMessageAnswer>>);
@@ -656,6 +675,8 @@ fn a_before_message_replacement_replaces_the_fork_task() {
     assert_eq!(first.conversation.len(), k + 1);
     assert_eq!(user(&first.conversation[k]), "replaced task");
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
         FORK_TURN,
@@ -726,9 +747,12 @@ fn a_before_message_refusal_sends_nothing_and_logs_nothing() {
             .unwrap(),
         None
     );
+    let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
-        &(kinds(&log::read(&dir).unwrap())),
-        &(["session_started"].map(EventKind::from_name)),
+        &(kinds(&lines)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -770,15 +794,20 @@ fn a_job_the_parent_left_running_is_no_orphan_in_the_fork() {
         Vec::new(),
         vec![Scripted::text("fork-done")],
     );
+    let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
-        &(kinds(&log::read(&dir).unwrap())),
-        &(["session_started"].map(EventKind::from_name)),
+        &(kinds(&lines)),
+        &(["session_started", "preamble_built"].map(EventKind::from_name)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     let _b = turn(b, &tx, &task());
     let lines = log::read(&dir).unwrap();
+    assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+    assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
         FORK_TURN,
@@ -907,10 +936,12 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
         );
         assert_eq!(first.tools, vec![own_definition]);
         let lines = log::read(&dir).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
         fakes::event_kinds::assert_kinds_multiset(
             &support::kinds(&lines),
             &[
-                &["session_started", "turn_started"],
+                &["session_started", "preamble_built", "turn_started"],
                 support::STEP,
                 &[
                     "assistant_message_started",
@@ -953,7 +984,10 @@ fn a_hub_fork_starts_with_a_parentless_forked_from_record() {
         &parent,
         FORK,
         from.clone(),
-        Continuation::Fork { parent: None },
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
         None,
         Vec::new(),
         Vec::new(),

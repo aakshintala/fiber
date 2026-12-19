@@ -9,7 +9,7 @@ use crate::app::testkit::{
     SESSION, attached, long_turns, now, sent, session_line, session_line_in_turn,
 };
 use crate::app::{App, Effect, SessionView};
-use crate::changed_files_view::{diff_command, numstat_command, ranked};
+use crate::changed_files_view::{NEEDS_GIT, diff_command, numstat_command, ranked};
 use crate::editor::OpenFile;
 use crate::keys::{Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
@@ -22,6 +22,10 @@ use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
+
+fn assert_git_needed(shown: &str) {
+    assert_eq!(shown.matches(NEEDS_GIT).count(), 1, "{shown}");
+}
 
 fn home_attached(width: u16, height: u16) -> App {
     let mut app = App::new(PathBuf::from("/w"));
@@ -1411,6 +1415,14 @@ fn the_narrow_context_segment_opens_the_view_and_keeps_the_draft() {
 }
 
 fn files_attached(width: u16, height: u16) -> App {
+    files_attached_with_repository(width, height, true)
+}
+
+fn files_outside_repo_attached(width: u16, height: u16) -> App {
+    files_attached_with_repository(width, height, false)
+}
+
+fn files_attached_with_repository(width: u16, height: u16, in_repository: bool) -> App {
     let mut app = App::new(PathBuf::from("/w"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
@@ -1436,6 +1448,15 @@ fn files_attached(width: u16, height: u16) -> App {
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
+    if in_repository {
+        let mut status = crate::app::testkit::status(SESSION);
+        if let Line::Session(envelope) = &mut status {
+            envelope
+                .payload
+                .insert("git".to_owned(), json!({"branch": "main"}));
+        }
+        app.on_line(status);
+    }
     app
 }
 
@@ -1468,6 +1489,160 @@ fn many_changes(app: &mut App, count: usize) {
         .map(|(path, added, removed)| (path.as_str(), *added, *removed))
         .collect();
     app.on_line(changes_line(&borrowed));
+}
+
+#[test]
+fn changed_files_outside_repository_sends_no_git_commands() {
+    let mut app = files_outside_repo_attached(120, 35);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None
+    );
+}
+
+#[test]
+fn changed_files_probe_failure_sends_no_git_commands() {
+    let mut app = files_attached(120, 35);
+    app.set_git_available_for_test(false);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None,
+        "a failed shared availability probe sends no numstat or tracking query"
+    );
+    assert_eq!(app.open_changed_file(0), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("kept.rs"), "{shown}");
+    assert!(shown.contains("+4"), "{shown}");
+    assert!(shown.contains("−2"), "{shown}");
+}
+
+#[test]
+fn changed_files_without_a_repository_while_disconnected_shows_the_git_notice() {
+    let mut app = files_outside_repo_attached(120, 35);
+    many_changes(&mut app, 1);
+    app.disconnected();
+
+    assert_eq!(
+        app.open_session_view(SessionView::ChangedFiles),
+        Effect::None
+    );
+    let shown = screen(&app, 120, 35).0;
+    assert_git_needed(&shown);
+    assert!(shown.contains("file-0.rs"), "{shown}");
+    assert!(shown.contains("+1"), "{shown}");
+    assert!(shown.contains("−0"), "{shown}");
+}
+
+#[test]
+fn choosing_a_file_with_git_while_disconnected_says_not_connected_and_sends_nothing() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    app.disconnected();
+
+    assert_eq!(app.open_changed_file(0), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert!(shown.contains("Not connected."), "{shown}");
+    assert!(
+        !shown.contains(crate::changed_files_view::NEEDS_GIT),
+        "{shown}"
+    );
+    assert!(shown.contains("file-0.rs"), "{shown}");
+    assert!(shown.contains("+1"), "{shown}");
+    assert!(shown.contains("−0"), "{shown}");
+}
+
+#[test]
+fn a_failed_numstat_answer_keeps_card_figures_without_a_git_notice() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    let (numstat_id, _) = open_figures(&mut app, 120, 35);
+    app.on_line(accepted_figures(
+        &numstat_id,
+        "fatal: not a git repository",
+        128,
+        None,
+        false,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+}
+
+#[test]
+fn a_failed_tracking_answer_restores_card_figures_without_a_git_notice() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
+    app.on_line(accepted_figures(
+        &numstat_id,
+        "fatal: not a git repository",
+        128,
+        None,
+        false,
+    ));
+    app.on_line(accepted_figures(
+        &tracking_id,
+        "fatal: not a git repository",
+        128,
+        None,
+        false,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("+5"), "{shown}");
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+}
+
+#[test]
+fn a_failed_diff_shows_the_error_then_restores_card_figures() {
+    let mut app = files_attached(120, 35);
+    many_changes(&mut app, 1);
+    open_figures(&mut app, 120, 35);
+    let request = command(app.on_key(Key::Enter, now()));
+    let diff_id = request["id"].as_str().unwrap_or_default();
+    app.on_line(accepted_diff_exited(
+        diff_id,
+        "fatal: not a git repository",
+        128,
+    ));
+
+    let shown = screen(&app, 120, 35).0;
+    assert!(shown.contains("The diff could not be read."), "{shown}");
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
+    assert!(!shown.contains("fatal: not a git repository"), "{shown}");
+    assert_eq!(app.on_edit(Edit::Left), Effect::None);
+    let shown = screen(&app, 120, 35).0;
+    assert!(!shown.contains(NEEDS_GIT), "{shown}");
+    assert!(shown.contains("    M  file-0.rs  +1 −0"), "{shown}");
+    assert!(!shown.contains("+5"), "{shown}");
+}
+
+#[test]
+fn changed_files_no_git_shows_plain_line_and_card_figures() {
+    let mut app = files_outside_repo_attached(120, 35);
+    app.on_line(changes_line(&[("src/kept.rs", 4, 2)]));
+
+    let effect = app.open_session_view(SessionView::ChangedFiles);
+    let shown = screen(&app, 120, 35).0;
+
+    assert!(shown.contains(NEEDS_GIT), "{shown}");
+    assert_eq!(
+        effect,
+        Effect::None,
+        "a non-repository sends no git shell lines"
+    );
+    assert!(shown.contains("kept.rs"), "{shown}");
+    assert!(shown.contains("+4"), "{shown}");
+    assert!(shown.contains("−2"), "{shown}");
 }
 
 fn command(effect: Effect) -> Value {
@@ -1568,9 +1743,9 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     let frame = app.session_view_screen(0).expect("changed-files frame");
     // `docs/tui.md`, "Swapped views" Changed files Folders promises this
     // order: one folder row with its files under it in name order, then
-    // the rule above the totals. The count follows: one folder, seven
-    // files, one rule.
-    assert_eq!(frame.rows.len(), 9);
+    // the rule and totals row. The count is one folder, seven files, one
+    // rule and one totals row.
+    assert_eq!(frame.rows.len(), 10);
     let rows: Vec<String> = frame
         .rows
         .iter()
@@ -1583,6 +1758,7 @@ fn the_totals_row_opens_every_changed_file_in_grouped_order() {
     assert_eq!(rows[0], "src/");
     assert_eq!(&rows[1..8], expected.as_slice());
     assert!(rows[8].chars().all(|cell| cell == '─'));
+    assert_eq!(rows.last().map(|row| row.trim()), Some("7 files    +28 −0"),);
     // The view opens with a file row focused, never the folder.
     assert_eq!(frame.list.selected(), 1);
 }
@@ -3557,6 +3733,16 @@ fn files_attached_in(root: &std::path::Path, width: u16, height: u16) -> App {
         schema_version: contract::SCHEMA_VERSION,
         payload: serde_json::Map::new(),
     }));
+    let mut status = crate::app::testkit::status(SESSION);
+    if let Line::Session(envelope) = &mut status {
+        envelope
+            .payload
+            .insert("workspace".to_owned(), json!(root.display().to_string()));
+        envelope
+            .payload
+            .insert("git".to_owned(), json!({"branch": "main"}));
+    }
+    app.on_line(status);
     app
 }
 
@@ -3716,7 +3902,16 @@ fn an_empty_numstat_answer_with_exit_zero_counts_untracked_lines() {
     ));
     let shown = screen(&app, 120, 35).0;
     assert!(shown.contains("    A  file-0.rs  +4 −0"), "{shown}");
-    assert!(shown.contains("1 file  +4 −0"), "{shown}");
+    let rows: Vec<_> = shown.lines().collect();
+    let rule_at = rows
+        .iter()
+        .position(|row| row.trim_start().starts_with('─'))
+        .expect("the totals rule is drawn");
+    let totals_at = rows
+        .iter()
+        .position(|row| row.contains("1 file") && row.contains("+4 −0"))
+        .expect("the totals row keeps the count and figures");
+    assert_eq!(totals_at, rule_at + 1, "{shown}");
 }
 
 #[test]
@@ -4003,6 +4198,7 @@ fn files_remote_scripted() -> (App, RemoteScript) {
             "spend": {"tokens": {"input": 1, "cache_read": 0,
                 "cache_write": {}, "output": 2}, "cost": 0.0, "subscription_cost": 0.0},
             "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            "git": {"branch": "main"},
         }),
         Some("a_1"),
     ));

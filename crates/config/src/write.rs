@@ -53,6 +53,11 @@ pub fn set(
     value: Value,
 ) -> Result<PathBuf, ConfigError> {
     refuse_overlapping_repository(home, workspace, layer)?;
+    if layer == Layer::Global && key == "hub.port" && value.is_null() {
+        let file = global_config_file(home);
+        let _replaced = replace_global(home, key, None)?;
+        return Ok(file);
+    }
     // An extension's own setting never lives in `config.json`: route
     // every `extensions.<name>.settings` shape, the empty rest included,
     // to the settings write, which holds every gate in one order.
@@ -537,7 +542,9 @@ fn refused_why(segments: &[String], source: &Source) -> &'static str {
             "a repository may not set it"
         }
         Some(found) => match found.scope {
-            keys::WriteScope::GlobalOnly => "only Fiber home's `config.json` may set it",
+            keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
+                "only Fiber home's `config.json` may set it"
+            }
             keys::WriteScope::PersonFiles => {
                 "only Fiber home's `config.json` or the project's `config.json` in Fiber home may set it"
             }
@@ -795,9 +802,14 @@ pub fn get_global(home: &Path, key: &str) -> Result<Option<Value>, ConfigError> 
     Ok(read(&global_config_file(home))?.and_then(|root| path::get(&root, &segments).cloned()))
 }
 
-/// Deletes an extension's settings in the global and every per-project layer
-/// (`fiber extension remove`).
+/// Deletes an extension's settings and `extensions."<name>".enabled` in the
+/// global and every per-project layer (`fiber extension remove`).
 pub fn remove_extension_settings(home: &Path, extension: &str) -> Result<(), ConfigError> {
+    let enabled_key = vec![
+        "extensions".to_owned(),
+        crate::short_name(extension).to_owned(),
+        "enabled".to_owned(),
+    ];
     let mut dirs = vec![home.to_path_buf()];
     match fs::read_dir(home.join("projects")) {
         Ok(entries) => {
@@ -824,6 +836,33 @@ pub fn remove_extension_settings(home: &Path, extension: &str) -> Result<(), Con
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(source) => return Err(ConfigError::Io { file, source }),
         }
+        let config_file = dir.join("config.json");
+        match fs::metadata(&config_file) {
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(source) => {
+                return Err(ConfigError::Io {
+                    file: config_file,
+                    source,
+                });
+            }
+        }
+        let _lock = locked(&config_file)?;
+        let Some(mut root) = read(&config_file)? else {
+            continue;
+        };
+        if path::remove(&mut root, &enabled_key).is_none() {
+            continue;
+        }
+        for prefix in [enabled_key.get(..2), enabled_key.get(..1)]
+            .into_iter()
+            .flatten()
+        {
+            if matches!(path::get(&root, prefix), Some(Value::Object(map)) if map.is_empty()) {
+                path::remove(&mut root, prefix);
+            }
+        }
+        write_root(&config_file, &root)?;
     }
     Ok(())
 }

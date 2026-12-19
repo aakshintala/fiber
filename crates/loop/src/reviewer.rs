@@ -19,9 +19,12 @@ use crate::calls::{Asked, Decided};
 use crate::cancel::TurnCancel;
 use crate::{Error, Loop, Model};
 
+mod answer;
 mod request;
 mod selection;
 mod shown;
+
+pub(crate) use answer::{Ask, Channel, read_first_reply, read_second_reply, reask_note, shown};
 
 pub(crate) use shown::summary_turn;
 /// What the reviewer is shown, and how the loop renders it
@@ -32,11 +35,15 @@ pub use shown::{
     PendingAsks, Reviewed, Shown, render_reviewed, render_tool_call_text, summary_skips,
 };
 
-/// What a `no_model` escalation and notice say: nothing chose the
-/// reviewer's model, so every reviewed call goes to a person
+/// What a `no_model` escalation says when a person can answer: nothing chose
+/// the reviewer's model, so every reviewed call goes to a person
 /// (`docs/permissions.md`, "How it runs").
 pub const NO_MODEL_MESSAGE: &str =
     "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.";
+
+/// What a `no_model` notice says when no person can answer.
+const NO_MODEL_HEADLESS_MESSAGE: &str =
+    "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
 
 /// What judges a reviewed call (`docs/permissions.md`, "How it runs").
 pub struct Reviewer {
@@ -60,7 +67,7 @@ pub struct Reviewer {
 pub struct BlockLimits {
     /// Consecutive blocks before a person is asked.
     pub consecutive: u64,
-    /// Blocks in a session before a person is asked.
+    /// Blocks in a session before a person is asked; `0` is no session limit.
     pub session: u64,
 }
 
@@ -316,6 +323,19 @@ pub(crate) struct ReviewEndpoint {
     pub(crate) second_thinking: Option<contract::ThinkingLevel>,
 }
 
+impl ReviewEndpoint {
+    /// The channel `ask` uses on this route, at the level the ask's request
+    /// carries. The route reports what it takes at that level, so the first
+    /// and second stage can differ on one model.
+    pub(crate) fn channel(&self, ask: Ask) -> Channel {
+        let thinking = match ask {
+            Ask::First => self.thinking,
+            Ask::Second => self.second_thinking,
+        };
+        answer::channel(ask, self.provider.tool_choice_support(thinking))
+    }
+}
+
 /// What one full stage (with its one re-ask) said.
 enum StageReply<T> {
     Read(T),
@@ -393,7 +413,8 @@ impl Loop {
             endpoint.thinking,
             |id| ReviewerUse::Stage1 { action_id: id },
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
-            read_first,
+            Ask::First,
+            read_first_reply,
         )? {
             StageReply::Read(First::Allow) => self.second_allow(&under, &endpoint, 1, None),
             StageReply::Read(First::Check) => match self.ask_stage(
@@ -404,7 +425,8 @@ impl Loop {
                 endpoint.second_thinking,
                 |id| ReviewerUse::Stage2 { action_id: id },
                 None,
-                read_second,
+                Ask::Second,
+                read_second_reply,
             )? {
                 StageReply::Read(Second::Allow { reason }) => {
                     self.second_allow(&under, &endpoint, 2, reason)
@@ -436,7 +458,8 @@ impl Loop {
 
     /// Asks one stage, once more when its verdict does not read and once
     /// more when a transient failure interrupts it, in whatever order the
-    /// two arise. `parse` reads a verdict, or says what was wrong.
+    /// two arise. `parse` reads a verdict from the reply on the channel
+    /// the ask uses, or says what was wrong.
     #[allow(
         clippy::too_many_arguments,
         reason = "the call under review, the endpoint, the prompts, how the stage marks its usage, the cap, and the verdict reader are one ask"
@@ -450,9 +473,11 @@ impl Loop {
         thinking: Option<contract::ThinkingLevel>,
         make_reviewer: fn(ActionId) -> ReviewerUse,
         max_output_tokens: Option<u64>,
-        parse: fn(&str) -> Result<T, String>,
+        ask: Ask,
+        parse: fn(&Reply, Channel) -> Result<T, String>,
     ) -> Result<StageReply<T>, Error> {
         let reviewer = make_reviewer(under.id.clone());
+        let channel = endpoint.channel(ask);
         let mut note: Option<String> = None;
         let mut why = String::new();
         let mut last = String::new();
@@ -493,30 +518,25 @@ impl Loop {
                 under.turn,
                 endpoint,
                 thinking,
+                ask,
                 reviewer.clone(),
                 shared,
                 conversation,
                 previous,
                 max_output_tokens,
             )? {
-                Ok(reply) => {
-                    let text = reply.text();
-                    match parse(&text) {
-                        Ok(reading) => return Ok(StageReply::Read(reading)),
-                        Err(unread) => {
-                            why = unread;
-                            last = text;
-                            if reasked {
-                                break;
-                            }
-                            reasked = true;
-                            note = Some(format!(
-                                "Your reply could not be read: {why}. Reply in the form the \
-                                 instructions give."
-                            ));
+                Ok(reply) => match parse(&reply, channel) {
+                    Ok(reading) => return Ok(StageReply::Read(reading)),
+                    Err(unread) => {
+                        why = unread;
+                        last = shown(&reply, channel);
+                        if reasked {
+                            break;
                         }
+                        reasked = true;
+                        note = Some(reask_note(&why, ask, channel));
                     }
-                }
+                },
                 Err(CallError::Failed {
                     failure,
                     should_retry,
@@ -594,7 +614,7 @@ impl Loop {
             Escalation::ConsecutiveBlocks {
                 reason: reason.clone(),
             }
-        } else if self.session_blocks >= self.limits.session {
+        } else if self.session_limit_reached() {
             Escalation::SessionBlocks {
                 reason: reason.clone(),
             }
@@ -603,6 +623,12 @@ impl Loop {
             return Ok(Err(completed));
         };
         self.escalate(under, cause, reason, reviewer)
+    }
+
+    /// Whether the session's blocks reached its limit. A limit of `0` is off,
+    /// and only the consecutive limit then sends a block to a person.
+    fn session_limit_reached(&self) -> bool {
+        self.limits.session != 0 && self.session_blocks >= self.limits.session
     }
 
     /// A reviewer failure: counted and escalated. Never an allow. `reviewer`
@@ -614,8 +640,13 @@ impl Loop {
         failure: Failure,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Decided, Error> {
-        self.consecutive += 1;
-        self.session_blocks += 1;
+        // A `no_model` failure is not a block when a person can answer.
+        // Other reviewer failures still count, and a headless `no_model`
+        // denial still consumes the block budget.
+        if failure.code != ErrorCode::NoModel || self.no_answer_possible() {
+            self.consecutive += 1;
+            self.session_blocks += 1;
+        }
         let reason = failure.message.clone();
         let escalation = Escalation::ReviewerFailed { error: failure };
         self.escalate(under, escalation, reason, reviewer)
@@ -815,6 +846,7 @@ impl Loop {
             conversation,
             previous_end,
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
+            Ask::First,
         );
         BuiltStage1 {
             request,
@@ -846,6 +878,7 @@ impl Loop {
             turn,
             endpoint,
             endpoint.thinking,
+            Ask::First,
             reviewer,
             shared,
             conversation,
@@ -863,6 +896,7 @@ impl Loop {
         turn: &TurnId,
         endpoint: &ReviewEndpoint,
         thinking: Option<contract::ThinkingLevel>,
+        ask: Ask,
         reviewer: ReviewerUse,
         shared: &str,
         conversation: Vec<Input>,
@@ -876,6 +910,7 @@ impl Loop {
             conversation,
             previous_end,
             max_output_tokens,
+            ask,
         );
         self.send_snapshot(endpoint, reviewer, request, turn)
     }
@@ -898,7 +933,14 @@ impl Loop {
     /// One reviewer request's bytes: the shared instructions with the
     /// person's notes, the stage's conversation, and the cursor the cache
     /// chain extends from. One builder serves the serial send and every
-    /// batch request, so the two match byte for byte.
+    /// batch request, so the two match byte for byte. Every request declares
+    /// the `verdict` tool where the route takes a declared tool, so the tool
+    /// prefix is the same in both chains; `ask` picks the `tool_choice`
+    /// (`docs/permissions.md`, "How it runs").
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the endpoint, the stage level, the prompt, the conversation, its cursor, the cap and the ask are one request"
+    )]
     fn review_request(
         &self,
         endpoint: &ReviewEndpoint,
@@ -907,12 +949,14 @@ impl Loop {
         conversation: Vec<Input>,
         previous_end: Option<usize>,
         max_output_tokens: Option<u64>,
+        ask: Ask,
     ) -> ModelRequest {
+        let channel = endpoint.channel(ask);
         ModelRequest {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
-            tools: Vec::new(),
+            tools: answer::tools(channel),
             thinking,
-            tool_choice: "auto".to_owned(),
+            tool_choice: channel.choice().to_owned(),
             cache_lifetime: endpoint.cache_lifetime,
             cache_key: self.reviewer_key.clone(),
             conversation: conversation.into(),
@@ -1019,16 +1063,17 @@ impl Loop {
             return self.review_cancelled(under.id, under.turn);
         }
         let reply = self.recorded_reply(sent, reviewer_use, endpoint, turn)?;
+        let channel = endpoint.channel(Ask::First);
         match reply {
             Err(error) => self.failed_stage(error, 1, under, endpoint),
-            Ok(first) => match read_first(&first.text()) {
+            Ok(first) => match read_first_reply(&first, channel) {
                 Ok(First::Allow) => self.second_allow(under, endpoint, 1, None),
                 Ok(First::Check) => self.apply_stored_stage2(under, endpoint, second, turn),
                 // A re-ask the pre-send could not read fails here, as the
                 // serial path's second unreadable reply does.
                 Err(unread) => self.review_failure(
                     under,
-                    unreadable(&format!("{unread}, but got {:?}", first.text())),
+                    unreadable(&format!("{unread}, but got {:?}", shown(&first, channel))),
                     Some(reviewer_ref(endpoint, 1)),
                 ),
             },
@@ -1074,6 +1119,7 @@ impl Loop {
             conversation,
             (!chain.is_empty()).then_some(chain.len()),
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
+            Ask::First,
         );
         let chain = request.conversation.to_vec();
         (self.send_only(endpoint, request), chain)
@@ -1105,16 +1151,17 @@ impl Loop {
             action_id: under.id.clone(),
         };
         let reply = self.recorded_reply(sent, reviewer, endpoint, turn)?;
+        let channel = endpoint.channel(Ask::Second);
         match reply {
             Err(error) => self.failed_stage(error, 2, under, endpoint),
-            Ok(first) => match read_second(&first.text()) {
+            Ok(first) => match read_second_reply(&first, channel) {
                 Ok(Second::Allow { reason }) => self.second_allow(under, endpoint, 2, reason),
                 Ok(Second::Block { reason }) => self.second_block(under, endpoint, reason),
                 // A re-ask the pre-send could not read fails here, as the
                 // serial path's second unreadable reply does.
                 Err(unread) => self.review_failure(
                     under,
-                    unreadable(&format!("{unread}, but got {:?}", first.text())),
+                    unreadable(&format!("{unread}, but got {:?}", shown(&first, channel))),
                     Some(reviewer_ref(endpoint, 2)),
                 ),
             },
@@ -1144,6 +1191,7 @@ impl Loop {
             conversation,
             previous_end,
             None,
+            Ask::Second,
         );
         self.send_only(endpoint, request)
     }
@@ -1183,7 +1231,7 @@ impl Loop {
 
     /// Denies the call with no `permission_requested`: no answer is
     /// possible. With a reviewer it is the reviewer's block; with none, none
-    /// could be set up, and the denial is `no_reviewer`. Past the session
+    /// could be set up, and the denial is `no_reviewer`. Past the block
     /// limit, the turn ends `failed` with code `blocked` once the step's
     /// calls complete.
     fn reviewer_deny(
@@ -1210,11 +1258,13 @@ impl Loop {
         Ok(blocked(&reason))
     }
 
-    /// When the session limit is reached with no person to answer, the
-    /// turn ends `failed` with code `blocked` once the step's calls
-    /// complete.
+    /// When either the session limit is reached, or the consecutive limit is
+    /// reached in a session with no person to answer, the turn ends
+    /// `failed` with code `blocked` once the step's calls complete.
     fn check_block_end(&mut self) {
-        if self.session_blocks >= self.limits.session {
+        if self.session_limit_reached()
+            || (self.no_answer_possible() && self.consecutive >= self.limits.consecutive)
+        {
             self.turn_blocked = Some(Failure {
                 code: ErrorCode::Blocked,
                 message: format!(
@@ -1272,14 +1322,23 @@ impl Loop {
     }
 
     /// The `no_model` notice, once per session, before the escalation it
-    /// explains.
+    /// explains. A failure carrying `NO_MODEL_MESSAGE` means nothing names
+    /// a reviewer, and gets the fixed text for who can answer; any other
+    /// `no_model` failure is a named reviewer that did not resolve, and its
+    /// own message says which and why.
     fn no_model_notice(&mut self, turn: &TurnId, failure: &Failure) -> Result<(), Error> {
         if failure.code == ErrorCode::NoModel && !self.no_model_noticed {
             self.no_model_noticed = true;
             self.append(
                 &Event::Notice(Notice {
                     code: ErrorCode::NoModel,
-                    message: NO_MODEL_MESSAGE.to_owned(),
+                    message: if failure.message != NO_MODEL_MESSAGE {
+                        failure.message.clone()
+                    } else if self.no_answer_possible() {
+                        NO_MODEL_HEADLESS_MESSAGE.to_owned()
+                    } else {
+                        NO_MODEL_MESSAGE.to_owned()
+                    },
                     extension: None,
                 }),
                 turn,

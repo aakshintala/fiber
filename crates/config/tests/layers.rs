@@ -380,6 +380,44 @@ fn an_unknown_key_is_a_notice_and_is_otherwise_ignored() {
 }
 
 #[test]
+fn a_top_level_hooks_key_names_the_extension_settings_file_only() {
+    let setup = Setup::new();
+    setup.write(
+        &setup.global(),
+        r#"{"hooks": {"before_tool": [], "order": {"before_tool": ["fmt"]}}, "compaction": {"tokens": 5, "hooks": true}, "frobnicate": 1, "model": "a/b"}"#,
+    );
+    let config = setup.load(&[]).unwrap();
+    let global = setup.global().display().to_string();
+    assert_eq!(
+        config
+            .notices()
+            .iter()
+            .map(|notice| notice.message.clone())
+            .collect::<Vec<_>>(),
+        [
+            format!("{global}: ignored `compaction.hooks`, which this Fiber does not know."),
+            format!("{global}: ignored `frobnicate`, which this Fiber does not know."),
+            format!(
+                "{global}: ignored `hooks.before_tool`, which belongs to the `hooks` extension. Put it in `config/hooks.json`."
+            ),
+        ]
+    );
+    assert!(
+        config
+            .notices()
+            .iter()
+            .all(|notice| notice.code == ErrorCode::ConfigKeyIgnored)
+    );
+    let merged = config.merged(None);
+    assert!(merged["hooks"].get("before_tool").is_none());
+    assert_eq!(merged["hooks"]["order"]["before_tool"], json!(["fmt"]));
+    assert!(merged["compaction"].get("hooks").is_none());
+    assert_eq!(merged["compaction"]["tokens"], json!(5));
+    assert_eq!(merged.get("frobnicate"), None);
+    assert_eq!(merged["model"], json!("a/b"));
+}
+
+#[test]
 fn a_key_with_a_dot_is_quoted_when_named() {
     let setup = Setup::new();
     setup.write(

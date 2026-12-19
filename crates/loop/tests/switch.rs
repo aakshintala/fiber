@@ -128,6 +128,7 @@ const REASONING_REPLY: &[&str] = &[
     "assistant_message_completed",
 ];
 const SWITCHED_OPENING: &[&str] = &["model_changed", "preamble_built", "turn_started"];
+const PENDING_SWITCH_OPENING: &[&str] = &["preamble_built", "turn_started"];
 /// Whether the case switches the model or the credential label: the two
 /// halves of every switch pair in the table below.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,7 +143,7 @@ enum Switch {
 enum Shape {
     /// One turn, the switch, another turn.
     BetweenTurns,
-    /// The switch arrives while the first turn runs and applies after it.
+    /// The switch arrives while the first turn runs and applies at its end.
     DuringTurn,
     /// The switch's prepare rejects, so nothing changes.
     Rejected,
@@ -150,7 +151,7 @@ enum Shape {
     NoSwitcher,
     /// The switch arrives after close, so it is closing.
     AfterClose,
-    /// The switch arrives during an approval wait and applies after the turn.
+    /// The switch arrives during an approval wait and applies at the turn's end.
     ApprovalWait,
     /// The switch names what is already set, so nothing changes.
     Noop,
@@ -361,8 +362,7 @@ fn run_switch_case(case: &Case) {
                         prepare_to(Arc::clone(&next), NEW_MODEL, Arc::clone(&recorded)),
                         switchable(),
                     );
-                    // The first turn runs on the old provider; the switch it took waits
-                    // in `pending`.
+                    // The first turn runs on the old provider; the accepted switch applies at its end.
                 }
                 Switch::Credential => {
                     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
@@ -371,8 +371,7 @@ fn run_switch_case(case: &Case) {
                         prepare_keeping_model(Arc::clone(&next), Arc::clone(&seen)),
                         switchable(),
                     );
-                    // The first turn runs on the old label; the switch it took waits in
-                    // `pending`.
+                    // The first turn runs on the old label; the accepted switch applies at its end.
                 }
             }
             session.inbox.send(delivery("hi")).unwrap();
@@ -381,7 +380,7 @@ fn run_switch_case(case: &Case) {
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
             fakes::event_kinds::assert_kinds_multiset(
                 &kinds(&first),
-                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[OPENING, STEP, REPLY, &["model_changed"] as &[&str], ENDED].concat(),
                 &[],
                 None,
                 fakes::event_kinds::COUNT_DOC,
@@ -392,6 +391,33 @@ fn run_switch_case(case: &Case) {
                 fakes::event_kinds::Relation::After,
                 "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
             );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("model_changed", "turn_completed"),
+                fakes::event_kinds::Relation::After,
+                "an accepted switch applies before `turn_completed`",
+            );
+            let changed = of_kind(&first, "model_changed");
+            assert_eq!(changed.len(), 1, "case {name}");
+            match case.switch {
+                Switch::Model => {
+                    assert_eq!(changed[0].payload["before"]["model"], MODEL, "case {name}");
+                    assert_eq!(
+                        changed[0].payload["after"]["model"], NEW_MODEL,
+                        "case {name}"
+                    );
+                }
+                Switch::Credential => {
+                    assert_eq!(
+                        changed[0].payload["before"]["credential"], "work",
+                        "case {name}"
+                    );
+                    assert_eq!(
+                        changed[0].payload["after"]["credential"], "home",
+                        "case {name}"
+                    );
+                }
+            }
             assert_eq!(session.requests().len(), 1, "case {name}");
             assert!(next.requests().is_empty(), "case {name}");
 
@@ -399,29 +425,18 @@ fn run_switch_case(case: &Case) {
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
             fakes::event_kinds::assert_kinds_multiset(
                 &kinds(&lines),
-                &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+                &[PENDING_SWITCH_OPENING, STEP, REPLY, ENDED].concat(),
                 &[],
                 None,
                 fakes::event_kinds::COUNT_DOC,
             );
             fakes::event_kinds::assert_order(
                 &kinds(&lines),
-                ("model_changed", "preamble_built"),
+                ("preamble_built", "turn_started"),
                 fakes::event_kinds::Relation::After,
-                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+                "turn-start checks write `preamble_built` before `turn_started` (`docs/events.md`, `Lines the turn-start checks write`)",
             );
-            if case.switch == Switch::Credential {
-                let changed = of_kind(&lines, "model_changed");
-                assert_eq!(changed.len(), 1, "case {name}");
-                assert_eq!(
-                    changed[0].payload["before"]["credential"], "work",
-                    "case {name}"
-                );
-                assert_eq!(
-                    changed[0].payload["after"]["credential"], "home",
-                    "case {name}"
-                );
-            }
+            assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
             assert_eq!(next.requests().len(), 1, "case {name}");
         }
         Shape::Rejected => {
@@ -729,7 +744,7 @@ fn run_switch_case(case: &Case) {
             answered.join().unwrap();
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
             let lines = session.lines();
-            // Accepted during the wait, applied after the turn: no `model_changed` yet.
+            // The accepted switch applies at the turn boundary, before completion.
             fakes::event_kinds::assert_kinds_multiset(
                 &kinds(&lines),
                 &[
@@ -749,6 +764,7 @@ fn run_switch_case(case: &Case) {
                     ],
                     STEP,
                     REPLY,
+                    &["model_changed"] as &[&str],
                     ENDED,
                 ]
                 .concat(),
@@ -762,7 +778,33 @@ fn run_switch_case(case: &Case) {
                 fakes::event_kinds::Relation::After,
                 "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
             );
-            assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("model_changed", "turn_completed"),
+                fakes::event_kinds::Relation::After,
+                "an accepted switch applies before `turn_completed`",
+            );
+            let changed = of_kind(&lines, "model_changed");
+            assert_eq!(changed.len(), 1, "case {name}");
+            match switch {
+                Switch::Model => {
+                    assert_eq!(changed[0].payload["before"]["model"], MODEL, "case {name}");
+                    assert_eq!(
+                        changed[0].payload["after"]["model"], NEW_MODEL,
+                        "case {name}"
+                    );
+                }
+                Switch::Credential => {
+                    assert_eq!(
+                        changed[0].payload["before"]["credential"], "work",
+                        "case {name}"
+                    );
+                    assert_eq!(
+                        changed[0].payload["after"]["credential"], "home",
+                        "case {name}"
+                    );
+                }
+            }
             let what = match switch {
                 Switch::Model => "the model is answered",
                 Switch::Credential => "the credential is answered",
@@ -778,31 +820,18 @@ fn run_switch_case(case: &Case) {
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
             fakes::event_kinds::assert_kinds_multiset(
                 &kinds(&lines),
-                &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+                &[PENDING_SWITCH_OPENING, STEP, REPLY, ENDED].concat(),
                 &[],
                 None,
                 fakes::event_kinds::COUNT_DOC,
             );
             fakes::event_kinds::assert_order(
                 &kinds(&lines),
-                ("model_changed", "preamble_built"),
+                ("preamble_built", "turn_started"),
                 fakes::event_kinds::Relation::After,
-                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+                "turn-start checks write `preamble_built` before `turn_started` (`docs/events.md`, `Lines the turn-start checks write`)",
             );
-            if switch == Switch::Credential {
-                let changed = of_kind(&lines, "model_changed");
-                assert_eq!(changed.len(), 1, "case {name}");
-                assert_eq!(changed[0].payload["before"]["model"], MODEL, "case {name}");
-                assert_eq!(changed[0].payload["after"]["model"], MODEL, "case {name}");
-                assert_eq!(
-                    changed[0].payload["before"]["credential"], "work",
-                    "case {name}"
-                );
-                assert_eq!(
-                    changed[0].payload["after"]["credential"], "home",
-                    "case {name}"
-                );
-            }
+            assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
             assert_eq!(next.requests().len(), 1, "case {name}");
         }
         Shape::Noop => {
@@ -952,14 +981,131 @@ fn model_then_prompt_in_one_batch_runs_the_prompt_on_the_new_model() {
 }
 
 const DURING_TURN_MODEL: Case = Case {
-    name: "during_a_turn_applies_after_turn_completed",
+    name: "during_a_turn_applies_before_turn_completed",
     switch: Switch::Model,
     shape: Shape::DuringTurn,
 };
 
 #[test]
-fn during_a_turn_applies_after_turn_completed() {
+fn during_a_turn_applies_before_turn_completed() {
     run_switch_case(&DURING_TURN_MODEL);
+}
+
+#[test]
+fn mid_turn_model_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("New.")]);
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![model(NEW_MODEL, None)],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_to(Arc::clone(&next), NEW_MODEL, Arc::clone(&recorded)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(recorded.lock().unwrap().as_slice(), [None]);
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+    assert!(
+        next.requests().is_empty(),
+        "the first turn uses the old model"
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    assert_eq!(next.requests().len(), 1, "the next turn uses the new model");
+}
+
+#[test]
+fn mid_turn_thinking_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("Thinking.")]);
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![model(NEW_MODEL, Some("high"))],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_to(Arc::clone(&next), NEW_MODEL, Arc::clone(&recorded)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(recorded.lock().unwrap().as_slice(), [None]);
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+    assert_eq!(changed[0].payload["after"]["thinking"], "high");
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    let requests = next.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].thinking, Some(ThinkingLevel::High));
+}
+
+#[test]
+fn mid_turn_credential_applies_at_turn_end() {
+    let next = new_provider(vec![Scripted::text("Credential.")]);
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::with_tools_injecting(
+        vec![Scripted::text("Old.")],
+        vec![support::credential("home")],
+        Vec::new(),
+    );
+    with_switch(
+        &mut session,
+        prepare_keeping_model(Arc::clone(&next), Arc::clone(&seen)),
+        switchable(),
+    );
+
+    let (outcome, first) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let changed = of_kind(&first, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], MODEL);
+    assert_eq!(changed[0].payload["before"]["credential"], "work");
+    assert_eq!(changed[0].payload["after"]["credential"], "home");
+    fakes::event_kinds::assert_order(
+        &kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "a queued switch applies before `turn_completed`",
+    );
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [(MODEL.to_owned(), Some("home".to_owned()))]
+    );
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    assert_eq!(next.requests().len(), 1);
 }
 
 const REJECTED_MODEL: Case = Case {
@@ -1020,13 +1166,13 @@ fn ask_rule() -> StandingRules {
 }
 
 const APPROVAL_WAIT_MODEL: Case = Case {
-    name: "during_an_approval_wait_is_accepted_and_applied_after_the_turn",
+    name: "during_an_approval_wait_is_accepted_and_applied_at_turn_end",
     switch: Switch::Model,
     shape: Shape::ApprovalWait,
 };
 
 #[test]
-fn during_an_approval_wait_is_accepted_and_applied_after_the_turn() {
+fn during_an_approval_wait_is_accepted_and_applied_at_turn_end() {
     run_switch_case(&APPROVAL_WAIT_MODEL);
 }
 
@@ -1141,7 +1287,7 @@ fn an_idle_deadline_in_an_approval_wait_writes_no_model_changed() {
 }
 
 #[test]
-fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
+fn shutdown_after_turn_keeps_switch_applied_and_starts_no_turn() {
     let next = new_provider(vec![Scripted::text("New.")]);
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_tools_injecting(
@@ -1160,7 +1306,7 @@ fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
     let first = session.lines();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&first),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[OPENING, STEP, REPLY, &["model_changed"] as &[&str], ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -1171,7 +1317,13 @@ fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    // A shutdown requested with the switch pending.
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "an accepted switch applies before `turn_completed`",
+    );
+    // Shutdown after the switch applies at the turn boundary.
     session.cancel.shutdown(143);
     let outcome = session.turn();
     assert_eq!(outcome, None, "no next turn starts");
@@ -1211,7 +1363,7 @@ fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
 }
 
 #[test]
-fn close_applies_after_the_closing_turn() {
+fn close_after_turn_keeps_the_switch_applied() {
     let next = new_provider(vec![Scripted::text("New.")]);
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let mut session = Session::with_tools_injecting(
@@ -1230,7 +1382,7 @@ fn close_applies_after_the_closing_turn() {
     let first = session.lines();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&first),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[OPENING, STEP, REPLY, &["model_changed"] as &[&str], ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -1240,6 +1392,12 @@ fn close_applies_after_the_closing_turn() {
         ("session_started", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "an accepted switch applies before `turn_completed`",
     );
     let (close_tx, close_rx) = mpsc::channel::<Answer>();
     session
@@ -1523,8 +1681,8 @@ fn a_new_model_lacking_the_chosen_level_is_invalid_arguments() {
 }
 
 #[test]
-fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
-    let provider = new_provider(vec![]);
+fn reviewer_collision_is_allowed_and_changes_the_model() {
+    let provider = new_provider(vec![Scripted::text("New.")]);
     let review_provider = new_provider(vec![]);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         Ok(Prepared {
@@ -1562,39 +1720,92 @@ fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
         .inbox
         .send(support::model_reported(NEW_MODEL, None, tx))
         .unwrap();
-    let (outcome, first) = run(&mut session, "hi");
+    let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
-        &support::kinds(&first),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &support::kinds(&lines),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     fakes::event_kinds::assert_order(
-        &support::kinds(&first),
-        ("session_started", "preamble_built"),
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    let rejected = Deadline::after(DEADLINE)
+    let accepted = Deadline::after(DEADLINE)
         .recv(&rx)
-        .expect("the model is answered")
-        .unwrap_err();
-    assert_eq!(rejected.code, ErrorCode::InvalidArguments);
-    assert!(rejected.message.contains(NEW_MODEL));
-    let (outcome, lines) = run(&mut session, "again");
+        .expect("the model is answered");
+    assert!(accepted.is_ok(), "the model switch is accepted");
+    let changed = of_kind(&lines, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+}
+
+#[test]
+fn credential_switch_to_reviewer_model_is_allowed() {
+    let provider = new_provider(vec![Scripted::text("New.")]);
+    let prepare_provider = Arc::clone(&provider);
+    let prepare: Prepare = Arc::new(move |args, label, _| {
+        let reference = args.model.clone();
+        Ok(Prepared {
+            provider: Arc::clone(&prepare_provider) as Arc<dyn Provider>,
+            model: model_of(&reference),
+            thinking: None,
+            chosen: None,
+            credential: Some(label.unwrap_or("home").to_owned()),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: fakes::CONTEXT_WINDOW,
+            addendum: None,
+            compaction: CompactionSettings::default(),
+            reviewer: Ok(Reviewer {
+                provider: Arc::clone(&prepare_provider) as Arc<dyn Provider>,
+                model: model_of(&reference),
+                cache_lifetime: CacheLifetime::OneHour,
+                context_window: fakes::CONTEXT_WINDOW,
+                thinking_levels: Vec::new(),
+            }),
+            web_search: Hosted::Keep,
+            notice: None,
+            applied: None,
+            credential_files: Vec::new(),
+            observe: None,
+            reviewer_observe: None,
+        })
+    });
+    let mut session = Session::new(vec![Scripted::text("Old.")], None);
+    with_switch(&mut session, prepare, switchable());
+    let (tx, rx) = mpsc::channel::<Answer>();
+    session
+        .inbox
+        .send(support::credential_reported("home", tx))
+        .unwrap();
+    let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert!(of_kind(&lines, "model_changed").is_empty());
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    let accepted = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .expect("the credential is answered");
+    assert!(accepted.is_ok(), "the credential switch is accepted");
+    let changed = of_kind(&lines, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["after"]["credential"], "home");
 }
-
 /// A tool the provider hosts, of the vendor type `kind`.
 struct HostedFake(&'static str);
 
@@ -1799,8 +2010,7 @@ fn applied_runs_once_when_the_switch_applies() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(applied.load(Ordering::SeqCst), 1);
 
-    // Admitted during a turn: it runs after `turn_completed`, when the
-    // next turn applies the switch.
+    // Admitted during a turn: the switch and its callback run at that turn's end.
     let applied = Arc::new(AtomicUsize::new(0));
     let next = new_provider(vec![Scripted::text("New.")]);
     let mut session = Session::with_tools_injecting(
@@ -1817,41 +2027,37 @@ fn applied_runs_once_when_the_switch_applies() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&first),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[OPENING, STEP, REPLY, &["model_changed"] as &[&str], ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     fakes::event_kinds::assert_order(
         &support::kinds(&first),
-        ("session_started", "preamble_built"),
+        ("model_changed", "turn_completed"),
         fakes::event_kinds::Relation::After,
-        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+        "an accepted switch applies before `turn_completed`",
     );
-    assert_eq!(applied.load(Ordering::SeqCst), 0, "not before the boundary");
+    assert_eq!(applied.load(Ordering::SeqCst), 1, "applied at the boundary");
+
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[PENDING_SWITCH_OPENING, STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    fakes::event_kinds::assert_order(
-        &support::kinds(&lines),
-        ("model_changed", "preamble_built"),
-        fakes::event_kinds::Relation::After,
-        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
-    );
-    assert_eq!(applied.load(Ordering::SeqCst), 1);
+    assert!(of_kind(&lines, "model_changed").is_empty());
+    assert_eq!(applied.load(Ordering::SeqCst), 1, "not applied twice");
 }
 
 #[test]
-fn applied_never_runs_for_a_rejected_or_noop_switch() {
-    // Rejected by the loop's own check: the new reviewer is the new model.
+fn applied_runs_for_a_reviewer_collision_and_not_a_noop_switch() {
+    // The loop admits a reviewer that names the model being selected.
     let applied = Arc::new(AtomicUsize::new(0));
-    let provider = new_provider(vec![]);
+    let provider = new_provider(vec![Scripted::text("New.")]);
     let count = Arc::clone(&applied);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         let count = Arc::clone(&count);
@@ -1893,23 +2099,22 @@ fn applied_never_runs_for_a_rejected_or_noop_switch() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[OPENING, &["model_changed"] as &[&str], STEP, REPLY, ENDED].concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
     );
     fakes::event_kinds::assert_order(
         &support::kinds(&lines),
-        ("session_started", "preamble_built"),
+        ("model_changed", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    let rejected = Deadline::after(DEADLINE)
+    let accepted = Deadline::after(DEADLINE)
         .recv(&rx)
-        .expect("the model is answered")
-        .unwrap_err();
-    assert_eq!(rejected.code, ErrorCode::InvalidArguments);
-    assert_eq!(applied.load(Ordering::SeqCst), 0);
+        .expect("the model is answered");
+    assert!(accepted.is_ok(), "the model switch is accepted");
+    assert_eq!(applied.load(Ordering::SeqCst), 1);
 
     // A no-op: the same model, thinking, credential and lifetime.
     let applied = Arc::new(AtomicUsize::new(0));
@@ -2603,6 +2808,7 @@ fn a_file_a_switch_read_is_denied_from_the_same_turn() {
             &["permission_resolved", "tool_call_completed"],
             STEP,
             REPLY,
+            &["model_changed"] as &[&str],
             ENDED,
         ]
         .concat(),
@@ -2616,9 +2822,15 @@ fn a_file_a_switch_read_is_denied_from_the_same_turn() {
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
-    assert!(
-        of_kind(&lines, "model_changed").is_empty(),
-        "not applied yet"
+    let changed = of_kind(&lines, "model_changed");
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["before"]["model"], MODEL);
+    assert_eq!(changed[0].payload["after"]["model"], NEW_MODEL);
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "an accepted switch applies before `turn_completed`",
     );
     assert_eq!(
         decisions(&lines),
@@ -2716,13 +2928,13 @@ fn credential_between_turns_switches_before_the_next_turn_started() {
 }
 
 const DURING_TURN_CREDENTIAL: Case = Case {
-    name: "credential_during_a_turn_applies_after_turn_completed",
+    name: "credential_during_a_turn_applies_before_turn_completed",
     switch: Switch::Credential,
     shape: Shape::DuringTurn,
 };
 
 #[test]
-fn credential_during_a_turn_applies_after_turn_completed() {
+fn credential_during_a_turn_applies_before_turn_completed() {
     run_switch_case(&DURING_TURN_CREDENTIAL);
 }
 
@@ -2773,7 +2985,14 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
     let event_kinds = support::kinds(&event_lines);
     fakes::event_kinds::assert_kinds_multiset(
         &event_kinds,
-        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[
+            OPENING,
+            STEP,
+            REPLY,
+            &["model_changed", "model_changed", "model_changed"] as &[&str],
+            ENDED,
+        ]
+        .concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -2783,6 +3002,12 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
         ("session_started", "preamble_built"),
         fakes::event_kinds::Relation::After,
         "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("model_changed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        "each accepted switch applies before `turn_completed`",
     );
 
     // Each resolves against the settings queued before it: the credential
@@ -2795,36 +3020,7 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
             ("fake/n".to_owned(), None),
         ]
     );
-
-    let (outcome, lines) = run(&mut session, "again");
-    assert_eq!(outcome, Some(TurnOutcome::Completed));
-    fakes::event_kinds::assert_kinds_multiset(
-        &support::kinds(&lines),
-        &[
-            &[
-                "model_changed",
-                "model_changed",
-                "model_changed",
-                "preamble_built",
-                "turn_started",
-            ] as &[&str],
-            STEP,
-            REPLY,
-            ENDED,
-        ]
-        .concat(),
-        &[],
-        None,
-        fakes::event_kinds::COUNT_DOC,
-    );
-    fakes::event_kinds::assert_order(
-        &support::kinds(&lines),
-        ("model_changed", "preamble_built"),
-        fakes::event_kinds::Relation::After,
-        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
-    );
-
-    let changed = of_kind(&lines, "model_changed");
+    let changed = of_kind(&event_lines, "model_changed");
     assert_eq!(changed.len(), 3);
     assert_eq!(changed[0].payload["after"]["model"], "fake/mid");
     assert_eq!(changed[0].payload["after"]["credential"], "work");
@@ -2834,6 +3030,26 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
     assert_eq!(changed[2].payload["before"]["credential"], "home");
     assert_eq!(changed[2].payload["after"]["model"], "fake/n");
     assert_eq!(changed[2].payload["after"]["credential"], "work");
+
+    let (outcome, lines) = run(&mut session, "again");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[PENDING_SWITCH_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "turn-start checks write `preamble_built` before `turn_started` (`docs/events.md`, `Lines the turn-start checks write`)",
+    );
+    assert!(
+        of_kind(&lines, "model_changed").is_empty(),
+        "switches are not applied a second time"
+    );
     assert_eq!(next.requests().len(), 1);
 }
 
@@ -2860,13 +3076,13 @@ fn credential_after_close_is_closing_and_prepare_is_not_called() {
 }
 
 const APPROVAL_WAIT_CREDENTIAL: Case = Case {
-    name: "credential_during_an_approval_wait_is_accepted_and_applied_after_the_turn",
+    name: "credential_during_an_approval_wait_is_accepted_and_applied_at_turn_end",
     switch: Switch::Credential,
     shape: Shape::ApprovalWait,
 };
 
 #[test]
-fn credential_during_an_approval_wait_is_accepted_and_applied_after_the_turn() {
+fn credential_during_an_approval_wait_is_accepted_and_applied_at_turn_end() {
     run_switch_case(&APPROVAL_WAIT_CREDENTIAL);
 }
 

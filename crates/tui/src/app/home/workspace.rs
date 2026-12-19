@@ -529,11 +529,19 @@ impl App {
                 {
                     home.launch.thinking = chip.thinking;
                 }
+                if !Self::override_names("reviewer.enabled", &overrides) {
+                    home.launch.reviewer_enabled = chip.reviewer_enabled;
+                }
                 home.launch.scoped_models = chip.scoped.clone();
                 home.chooser.chip_read = ChipRead::Answered;
                 self.model_picker.adopt_scoped(chip.scoped);
             }
             Err(error) => {
+                // A remote read cannot use the client's default: keep the
+                // reviewer on unless a per-run override names its setting.
+                if !Self::override_names("reviewer.enabled", &self.launch_overrides) {
+                    self.home.launch.reviewer_enabled = true;
+                }
                 self.home.chooser.chip_read = ChipRead::Failed;
                 self.push_notice(error.code.clone(), error.message);
             }

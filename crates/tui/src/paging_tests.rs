@@ -1377,6 +1377,7 @@ fn part() -> Part {
         aside_start: 0,
         joins_next: false,
         joins_previous: false,
+        streamed: Vec::new(),
     }
 }
 
@@ -4196,6 +4197,88 @@ fn reloading_a_rewind_page_keeps_stopped_jobs_from_earlier_pages() {
     );
 }
 
+/// A page cut through a running detached job retains its classification when
+/// the rewind page is reloaded (`docs/tui.md`, "Rewind").
+#[test]
+fn reloading_a_rewind_page_keeps_detached_jobs_out_of_the_stopped_list() {
+    let mut stream = Stream::new(false);
+    stream.turn(0, 30);
+    stream.durable(
+        "job_started",
+        None,
+        json!({"job_id": "j_detached", "description": "sleep 300", "output_path": "/tmp/out",
+            "kind": "detached"}),
+    );
+    let detached_start = stream
+        .lines
+        .last()
+        .expect("the detached start")
+        .seq
+        .expect("durable");
+    stream.durable(
+        "job_started",
+        None,
+        json!({"job_id": "j_regular", "description": "build docs", "output_path": "/tmp/out",
+            "kind": "job"}),
+    );
+    stream.turn(1, 30);
+    stream.durable(
+        "job_completed",
+        None,
+        json!({"job_id": "j_regular", "status": "cancelled"}),
+    );
+    stream.durable(
+        "rewound",
+        None,
+        json!({"new_session_id": "s_ccc", "seq": 12}),
+    );
+    let rewound_seq = stream
+        .lines
+        .last()
+        .expect("the rewind line")
+        .seq
+        .expect("durable");
+    stream.turn(2, 30);
+    let lines = stream.lines;
+    let mut pages = pages_at(&lines, 80);
+    let session = SessionId(SESSION.to_owned());
+    let at = pages
+        .index()
+        .page_of(&session, rewound_seq)
+        .expect("the rewind line is in the page index");
+    let detached_at = pages
+        .index()
+        .page_of(&session, detached_start)
+        .expect("the detached start is in the page index");
+    assert!(detached_at < at, "the detached start is on an earlier page");
+    let before = pages
+        .page_text_open(at)
+        .expect("the rewind page is resident");
+    let rewind_line = texts(&before.0)
+        .into_iter()
+        .find(|line| line.trim_start().starts_with("⟲"))
+        .expect("the rewind line is visible");
+    assert_eq!(
+        rewind_line.trim_start(),
+        "⟲ s_ccc · nothing restored · jobs stopped: build docs"
+    );
+    assert!(!rewind_line.contains("sleep 300"), "{rewind_line}");
+
+    pages.trim(0, 0);
+    assert!(pages.part(at).is_none(), "the rewind page was dropped");
+    reload(&mut pages, &lines);
+    let after = pages.page_text_open(at).expect("the rewind page reloads");
+    let rewind_line = texts(&after.0)
+        .into_iter()
+        .find(|line| line.trim_start().starts_with("⟲"))
+        .expect("the reloaded rewind line is visible");
+    assert_eq!(
+        rewind_line.trim_start(),
+        "⟲ s_ccc · nothing restored · jobs stopped: build docs"
+    );
+    assert!(!rewind_line.contains("sleep 300"), "{rewind_line}");
+}
+
 /// An orphaned job whose start is on an earlier page keeps its
 /// description when its page reloads.
 #[test]
@@ -4323,7 +4406,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
             pages.page_text_open(at).is_some_and(|(rows, _)| {
                 texts(&rows)
                     .iter()
-                    .any(|line| line.contains("jobs stopped:"))
+                    .any(|line| line.contains("⟲ s_ccc · nothing restored"))
             })
         })
         .expect("a page contains the rewind line");
@@ -4337,7 +4420,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&before.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the live stop line drops the broken run: {before:?}"
     );
 
@@ -4348,7 +4431,7 @@ fn a_cut_between_the_stop_and_rewound_drops_the_stop_on_reload() {
     assert!(
         texts(&after.0)
             .iter()
-            .any(|line| line.contains("jobs stopped: none")),
+            .any(|line| line.trim_start() == "⟲ s_ccc · nothing restored"),
         "the reloaded stop line drops the broken run: {after:?}"
     );
     assert!(
@@ -6818,4 +6901,168 @@ fn click_shown_keeps_row_texts_aligned_with_lines() {
     let text = shown.texts.first().expect("one shown line");
     assert_eq!(text.clicks, Vec::new());
     assert!(!text.decoration);
+}
+
+/// A reply that streamed `text` under `message` and never got a
+/// `text_completed`.
+fn streaming(stream: &mut Stream, message: &str, text: &str) {
+    stream.durable("step_started", None, json!({}));
+    stream.durable("assistant_message_started", Some(message), json!({}));
+    stream.ephemeral(
+        "assistant_message_delta",
+        Some(message),
+        json!({"text": text}),
+    );
+}
+
+/// What the page lifecycle must keep: the live rows, then the same rows
+/// after every closed page is dropped and loaded again from the durable
+/// lines, which hold no deltas.
+fn reloaded_rows(lines: &[Envelope]) -> (Vec<Row>, Vec<Row>) {
+    let mut pages = Pages::new(60);
+    for line in lines {
+        pages.apply(line);
+    }
+    assert!(pages.index().pages().len() > 1, "the page closed");
+    let live = pages.rows();
+    drop_all(&mut pages);
+    let got = joined(&mut pages, lines);
+    (live, got)
+}
+
+/// What an interrupted turn's reply showed stays shown when its closed page
+/// is dropped and loaded again.
+#[test]
+fn interrupted_reply_survives_page_reload() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    streaming(&mut stream, "a_m1", "Its source\n\nrises in the hills\n\n");
+    stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    let shown = texts(&live);
+    assert!(
+        shown.contains(&" rises in the hills".to_owned()),
+        "{shown:?}"
+    );
+    assert!(
+        shown.contains(&" ▣ interrupted · 2s".to_owned()),
+        "{shown:?}"
+    );
+    assert_eq!(differs(&got, &live), None);
+}
+
+/// Each interrupted turn on a page gets back its own reply, once.
+#[test]
+fn each_interrupted_turns_reply_returns_to_its_own_turn() {
+    let mut stream = Stream::new(true);
+    for (turn, text) in [("first", "alpha\n\n"), ("second", "beta\n\n")] {
+        begun(&mut stream, turn);
+        streaming(&mut stream, &format!("a_{turn}"), text);
+        stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    }
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    let count =
+        |rows: &[Row], text: &str| texts(rows).iter().filter(|row| row.contains(text)).count();
+    assert_eq!((count(&live, "alpha"), count(&live, "beta")), (1, 1));
+    assert_eq!(differs(&got, &live), None);
+}
+
+/// A model call that failed after streaming text gets that text back at
+/// its own `assistant_message_completed`, and its retry's reply stays.
+#[test]
+fn a_failed_calls_streamed_reply_survives_page_reload() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    streaming(&mut stream, "a_m1", "Its source\n\n");
+    stream.durable(
+        "assistant_message_completed",
+        Some("a_m1"),
+        json!({"outcome": "failed", "error": {"code": "rate_limited",
+            "message": "slow down", "retry_after_ms": 1}}),
+    );
+    stream.durable("assistant_message_started", Some("a_m2"), json!({}));
+    stream.text("a_m2", "The rest\n\n");
+    stream.durable(
+        "assistant_message_completed",
+        Some("a_m2"),
+        json!({"outcome": "completed"}),
+    );
+    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    let shown = texts(&live);
+    assert!(shown.contains(&" Its source".to_owned()), "{shown:?}");
+    assert!(shown.contains(&" The rest".to_owned()), "{shown:?}");
+    assert_eq!(differs(&got, &live), None);
+}
+
+/// A short session never cuts a page: the interrupted reply and its marker
+/// stay in the live rows when the next prompt starts.
+#[test]
+fn short_interrupted_reply_remains_visible_without_paging() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    streaming(&mut stream, "a_m1", "Its source\n\nrises in the hills\n\n");
+    stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    begun(&mut stream, "again");
+    let mut pages = Pages::new(60);
+    for line in &stream.lines {
+        pages.apply(line);
+    }
+    assert_eq!(pages.index().pages().len(), 1, "no page closed");
+    let shown = texts(&pages.rows());
+    for want in [" Its source", " rises in the hills", " ▣ interrupted · 2s"] {
+        assert!(shown.contains(&want.to_owned()), "{want:?} in {shown:?}");
+    }
+}
+
+/// A failed call's streamed reply goes back at its own
+/// `assistant_message_completed`, after the thinking the call showed
+/// first, not where the call began.
+#[test]
+fn a_failed_calls_streamed_reply_returns_after_its_thinking() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    stream.durable("step_started", None, json!({}));
+    stream.durable("assistant_message_started", Some("a_m1"), json!({}));
+    stream.think("a_m1", "weighing sources");
+    stream.ephemeral(
+        "assistant_message_delta",
+        Some("a_m1"),
+        json!({"text": "Its source\n\n"}),
+    );
+    stream.durable(
+        "assistant_message_completed",
+        Some("a_m1"),
+        json!({"outcome": "failed", "error": {"code": "rate_limited",
+            "message": "slow down", "retry_after_ms": 1}}),
+    );
+    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    assert_eq!(differs(&got, &live), None);
+}
+
+/// An interrupted turn's streamed reply goes back where the turn ends,
+/// after the call its earlier step made, not at the turn's first line.
+#[test]
+fn interrupted_reply_returns_after_the_turns_earlier_calls() {
+    let mut stream = Stream::new(true);
+    begun(&mut stream, "write about rivers");
+    stream.durable("step_started", None, json!({}));
+    stream.durable("assistant_message_started", Some("a_m1"), json!({}));
+    stream.request("a_m1", 0, "c1", "read_file", "src/lib.rs");
+    stream.complete("c1", false);
+    streaming(&mut stream, "a_m2", "Its source\n\n");
+    stream.durable("turn_completed", None, json!({"outcome": "interrupted"}));
+    pad(&mut stream);
+    begun(&mut stream, "again");
+    let (live, got) = reloaded_rows(&stream.lines);
+    assert_eq!(differs(&got, &live), None);
 }

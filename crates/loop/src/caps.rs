@@ -99,6 +99,10 @@ impl Tool for Capped {
     fn review_note(&self, arguments: &Map<String, Value>) -> Option<String> {
         self.inner.review_note(arguments)
     }
+
+    fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
+        self.inner.requires_person_approval(arguments)
+    }
 }
 
 /// The loop's cut for a tool whose declared bound is `declared` under a

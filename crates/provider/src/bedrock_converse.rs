@@ -4,7 +4,8 @@
 //! reply is AWS event-stream framing whose events end with `metadata`, after
 //! `messageStop` (`docs/model-routing.md`, "Bedrock Converse wire facts").
 
-use contract::provider::{ModelCall, ModelRequest, Provider, ToolDefinition};
+use contract::ThinkingLevel;
+use contract::provider::{ModelCall, ModelRequest, Provider, ToolChoiceSupport, ToolDefinition};
 use serde_json::{Map, Value};
 
 use crate::Endpoint;
@@ -92,6 +93,18 @@ impl Provider for Converse {
 
     fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         wire_tools(tools)
+    }
+
+    /// Converse has no `none` (`docs/model-routing.md`, "Bedrock Converse
+    /// wire facts"): `toolChoice` is left out for it, so a model declared
+    /// `none` is offered the tool with `auto`.
+    fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
+        let declared = self.endpoint.compat.tool_choice_support();
+        if declared == ToolChoiceSupport::AutoOrNone {
+            ToolChoiceSupport::AutoOnly
+        } else {
+            declared
+        }
     }
 
     fn warms(&self, request: &ModelRequest) -> bool {

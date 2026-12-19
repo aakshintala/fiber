@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/panel/delegates_tests.rs
+assertion_line: 1016
 expression: "crate::view::text(&buf)"
 ---
 
@@ -24,7 +25,7 @@ expression: "crate::view::text(&buf)"
    ● task 1
      0 calls · 0s · $0.00
    ● write the docs
-     claude · sonnet
+     sonnet
    ● task 3
-     fiber · test/model
+     test/model
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

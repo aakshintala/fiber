@@ -83,6 +83,8 @@ pub(crate) struct ModelOffer {
     pub(crate) reference: String,
     /// Its thinking levels, in the provider data's order.
     pub(crate) levels: Vec<String>,
+    /// Whether its provider's data recommends it.
+    pub(crate) recommended: bool,
 }
 
 /// The installed providers as rows, in login-menu order with each live
@@ -174,29 +176,137 @@ fn reviewer_reference(config: &Config, provider: &ProviderData) -> Option<String
         .map(|id| format!("{}/{}", provider.name, id))
 }
 
-/// The switched-on providers' model references, in provider-name order
-/// with each provider's model order. Presence does not acquire credentials.
-pub(crate) fn model_offers(
-    providers: &Providers,
-    config: &Config,
-) -> Result<Vec<ModelOffer>, CliError> {
-    let mut offers = Vec::new();
-    for name in providers.switched_on(config) {
-        let Some(data) = providers.get(name) else {
-            continue;
-        };
-        for model in &data.models {
-            offers.push(ModelOffer {
-                reference: format!("{}/{}", name, model.id),
-                levels: model
-                    .thinking_levels
+/// The switched-on providers' model references, one group per provider in
+/// provider-name order, each in its provider's model order. Presence does
+/// not acquire credentials.
+pub(crate) fn model_groups(providers: &Providers, config: &Config) -> Vec<Vec<ModelOffer>> {
+    providers
+        .switched_on(config)
+        .filter_map(|name| {
+            let data = providers.get(name)?;
+            Some(
+                data.models
                     .iter()
-                    .map(ToString::to_string)
+                    .map(|model| ModelOffer {
+                        reference: format!("{}/{}", name, model.id),
+                        levels: model
+                            .thinking_levels
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect(),
+                        recommended: data.recommended.contains(&model.id),
+                    })
                     .collect(),
-            });
+            )
+        })
+        .collect()
+}
+
+/// What the numbers of a model prompt name (`docs/model-routing.md`,
+/// "Recommended models"): each provider's recommended models, or all of
+/// its models when it recommends none or every one, then one `Other…` row
+/// while any model waits behind it. Naming a model, or typing text that
+/// matches some, reaches every model whether or not a row shows it. Setup
+/// and the login reviewer prompt share it.
+pub(crate) struct ModelList {
+    /// Every model, the rows first and then the ones behind `Other…`.
+    full: Vec<String>,
+    /// The models the numbers name now, in order.
+    shown: Vec<String>,
+    /// Whether the `Other…` row follows `shown`.
+    other: bool,
+}
+
+/// What an answer to a model prompt did.
+pub(crate) enum Answer {
+    /// It named this model.
+    Picked(String),
+    /// It changed the numbered rows: print them again.
+    Listed,
+    /// It named nothing the prompt offers.
+    Unknown,
+}
+
+impl ModelList {
+    /// The list over `groups`, one per provider in order, each in the
+    /// provider's model order; `recommended` marks a model its provider
+    /// recommends. `pinned` names a model that keeps its row once a
+    /// provider's list splits, as the saved reviewer does.
+    pub(crate) fn new(
+        groups: Vec<Vec<String>>,
+        recommended: impl Fn(&str) -> bool,
+        pinned: Option<&str>,
+    ) -> Self {
+        let mut shown = Vec::new();
+        let mut hidden = Vec::new();
+        for group in groups {
+            let splits = contract::provider::split_recommended(group.clone(), |id| recommended(id))
+                .is_some();
+            let rows = |id: &str| recommended(id) || (splits && pinned == Some(id));
+            match contract::provider::split_recommended(group.clone(), |id| rows(id)) {
+                Some((rows, rest)) => {
+                    shown.extend(rows);
+                    hidden.extend(rest);
+                }
+                None => shown.extend(group),
+            }
         }
+        let other = !hidden.is_empty();
+        let mut full = shown.clone();
+        full.extend(hidden);
+        Self { full, shown, other }
     }
-    Ok(offers)
+
+    /// The numbered rows, in order: the models, then `Other…` when it
+    /// stands.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = &str> {
+        self.shown
+            .iter()
+            .map(String::as_str)
+            .chain(self.other.then_some(contract::provider::OTHER_ROW))
+    }
+
+    /// Takes one typed answer: a model's whole name, a row's number,
+    /// `Other…` while it stands, else text matching part of a model's name
+    /// without regard to case, which narrows the rows to those models.
+    pub(crate) fn answer(&mut self, text: &str) -> Answer {
+        if let Some(id) = self.full.iter().find(|id| *id == text) {
+            return Answer::Picked(id.clone());
+        }
+        if let Ok(number) = text.parse::<usize>() {
+            return match number.checked_sub(1) {
+                Some(at) if at < self.shown.len() => self
+                    .shown
+                    .get(at)
+                    .map_or(Answer::Unknown, |id| Answer::Picked(id.clone())),
+                Some(at) if self.other && at == self.shown.len() => self.open(),
+                _ => Answer::Unknown,
+            };
+        }
+        let lower = text.to_lowercase();
+        if self.other && matches!(lower.trim_end_matches('…'), "other") {
+            return self.open();
+        }
+        let found: Vec<String> = self
+            .full
+            .iter()
+            .filter(|id| id.to_lowercase().contains(&lower))
+            .cloned()
+            .collect();
+        if found.is_empty() {
+            return Answer::Unknown;
+        }
+        self.shown = found;
+        self.other = false;
+        Answer::Listed
+    }
+
+    /// Shows every model.
+    fn open(&mut self) -> Answer {
+        self.shown.clone_from(&self.full);
+        self.other = false;
+        Answer::Listed
+    }
 }
 
 /// Whether the terminal import question offers `source`: its directory
@@ -279,6 +389,35 @@ fn run(
     locks: &Arc<dyn PathLock>,
     run: config::Runner<'_>,
 ) -> Result<i32, CliError> {
+    if let Some(model) = flags.model.as_deref() {
+        let (_, project) = crate::project_of(home, workspace)?;
+        let mut sink = io::sink();
+        let _notices = crate::config::check_model(
+            home,
+            workspace,
+            &project,
+            model,
+            &mut sink,
+            clock.as_ref(),
+        )?;
+    }
+    if let Some(thinking) = flags.thinking.as_deref() {
+        if let Err(message) = thinking.parse::<contract::ThinkingLevel>() {
+            writeln!(io::stderr(), "fiber: setup model failed: {message}")
+                .map_err(CliError::StandardError)?;
+            return Ok(1);
+        }
+        if flags.model.is_none()
+            && !matches!(config::get_global(home, "model")?, Some(Value::String(_)))
+        {
+            writeln!(
+                io::stderr(),
+                "fiber: setup model failed: --thinking needs a model: pass --model <model> first"
+            )
+            .map_err(CliError::StandardError)?;
+            return Ok(1);
+        }
+    }
     if io::stdin().is_terminal() {
         let mut stdin = io::stdin().lock();
         let mut err = io::stderr();
@@ -558,8 +697,13 @@ fn step_model(
         }
         return Ok(0);
     }
+    let current = config::get_global(home, "model")
+        .map_err(CliError::Config)?
+        .and_then(|value| value.as_str().map(str::to_owned));
     let (Some(stdin), Some(providers)) = (stdin, providers) else {
-        skipped_to(err, "model", "run fiber setup --model <model>");
+        if current.is_none() {
+            skipped_to(err, "model", "run fiber setup --model <model>");
+        }
         return Ok(0);
     };
     let workspace = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
@@ -570,29 +714,38 @@ fn step_model(
         project,
         overrides: Vec::new(),
     })?;
-    let models = model_offers(providers, &config)?;
+    let groups = model_groups(providers, &config);
+    let models = groups.concat();
     if models.is_empty() {
-        skipped_to(err, "model", "run fiber setup --model <model>");
+        if current.is_none() {
+            skipped_to(err, "model", "run fiber setup --model <model>");
+        }
         return Ok(0);
     }
-    let current = config::get_global(home, "model")
-        .map_err(CliError::Config)?
-        .and_then(|value| value.as_str().map(str::to_owned));
     match &current {
         Some(model) => {
             writeln!(err, "Default model (current: {model}):").map_err(CliError::StandardError)?
         }
         None => writeln!(err, "Default model:").map_err(CliError::StandardError)?,
     }
-    for (index, offer) in models.iter().enumerate() {
-        writeln!(err, "  {}) {}", index + 1, offer.reference).map_err(CliError::StandardError)?;
-    }
-    let names: Vec<String> = models.iter().map(|offer| offer.reference.clone()).collect();
-    let picked = pick_one(
+    let mut list = ModelList::new(
+        groups
+            .iter()
+            .map(|group| group.iter().map(|offer| offer.reference.clone()).collect())
+            .collect(),
+        |reference| {
+            models
+                .iter()
+                .any(|offer| offer.recommended && offer.reference == reference)
+        },
+        None,
+    );
+    write_rows(err, &list)?;
+    let picked = pick_model(
         stdin,
         err,
         "Pick the default model by number or name (blank keeps current): ",
-        &names,
+        &mut list,
     )?;
     let Some(reference) = picked.clone().or(current) else {
         return Ok(0);
@@ -801,6 +954,37 @@ fn pick_one(
     }
 }
 
+/// The numbered rows of `list`, one per line.
+fn write_rows(err: &mut dyn Write, list: &ModelList) -> Result<(), CliError> {
+    for (index, row) in list.rows().enumerate() {
+        writeln!(err, "  {}) {row}", index + 1).map_err(CliError::StandardError)?;
+    }
+    Ok(())
+}
+
+/// One model of `list`: asks until an answer names one or is blank, which
+/// picks none. A row's number, `Other…` and typed text change what the
+/// numbers name, and the rows print again.
+fn pick_model(
+    stdin: &mut dyn BufRead,
+    err: &mut dyn Write,
+    prompt: &str,
+    list: &mut ModelList,
+) -> Result<Option<String>, CliError> {
+    loop {
+        let answer = ask_line(stdin, err, prompt)?;
+        if answer.is_empty() {
+            return Ok(None);
+        }
+        match list.answer(&answer) {
+            Answer::Picked(id) => return Ok(Some(id)),
+            Answer::Listed => write_rows(err, list)?,
+            Answer::Unknown => writeln!(err, "`{answer}` is not listed; choose a number or name.")
+                .map_err(CliError::StandardError)?,
+        }
+    }
+}
+
 /// Any of `names` by 1-based number or exact name, comma- or
 /// space-separated; a blank line picks none. Anything else names the
 /// problem and asks again.
@@ -907,13 +1091,15 @@ fn finish_setup(
 }
 
 fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Result<(), String> {
+    let thinking = thinking
+        .map(|level| {
+            level
+                .parse::<contract::ThinkingLevel>()
+                .map_err(|error| error.to_string())
+        })
+        .transpose()?;
     let reference = match model {
-        Some(reference) => {
-            let value = Value::String(reference.to_owned());
-            config::replace_global(home, "model", Some(value))
-                .map_err(|e| format!("writing the default model: {e}"))?;
-            reference.to_owned()
-        }
+        Some(reference) => reference.to_owned(),
         None => match config::get_global(home, "model")
             .map_err(|e| format!("reading the default model: {e}"))?
         {
@@ -923,9 +1109,13 @@ fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Resu
             }
         },
     };
+    if let Some(model) = model {
+        config::replace_global(home, "model", Some(Value::String(model.to_owned())))
+            .map_err(|e| format!("writing the default model: {e}"))?;
+    }
     if let Some(level) = thinking {
         let key = format!("models.\"{reference}\".thinking");
-        config::replace_global(home, &key, Some(Value::String(level.to_owned())))
+        config::replace_global(home, &key, Some(Value::String(level.as_str().to_owned())))
             .map_err(|e| format!("writing the thinking level: {e}"))?;
     }
     Ok(())

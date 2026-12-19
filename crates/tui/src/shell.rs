@@ -82,9 +82,16 @@ pub(crate) fn ran(line: &ShellCommand) -> String {
 }
 
 /// The single transcript row for a shell run: `! <command>`, the kind
-/// note, the output verbatim, then how it ended. Unlike `item()`, the
-/// row always names a successful exit.
+/// note, the output without its matching shell exit sentence, then how it
+/// ended. Unlike `item()`, the row always names a successful exit.
 pub(crate) fn row(command: &str, note: &str, output: &str, process: &Process) -> String {
+    // The shell tool includes its exit sentence in output; item renders the
+    // same process end separately. Keep signal output intact.
+    let output = if process.signal.is_none() {
+        crate::changed_files_view::numstat_body(output, process.exit_code)
+    } else {
+        output
+    };
     let body = item(command, output, process);
     let head = format!("! {command}");
     let rest = body.strip_prefix(head.as_str()).unwrap_or_default();

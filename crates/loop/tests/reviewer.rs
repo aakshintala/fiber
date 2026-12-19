@@ -19,7 +19,7 @@ use std::time::Duration;
 use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::events::{CacheLifetime, Decision, EventKind, TurnOutcome};
 use contract::inbox::Delivery;
-use contract::provider::{CallError, Input, ModelRequest};
+use contract::provider::{CallError, Input, ModelRequest, ToolChoiceSupport};
 use contract::rules::{Rule, RuleDecision, StandingRules};
 use contract::shapes::{Effect, Failure};
 use contract::tool::Tool;
@@ -836,10 +836,7 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "no_model");
-    assert_eq!(
-        notices[0].payload["message"],
-        "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model."
-    );
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
     assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
     let resolved: Vec<&Envelope> = lines
         .iter()
@@ -861,6 +858,334 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
     }
     assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
     assert!(tool.ran().is_empty());
+}
+
+const HEADLESS_NO_MODEL_NOTICE: &str =
+    "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
+
+fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
+    let end = line(lines, "turn_completed");
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 3 calls and no person can answer."
+    );
+
+    let notices: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::Notice)
+        .collect();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].payload["code"], "no_model");
+    assert_eq!(notices[0].payload["message"], HEADLESS_NO_MODEL_NOTICE);
+
+    let resolved: Vec<&Envelope> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 3);
+    for line in resolved {
+        assert_eq!(line.payload["decision"], "deny");
+        assert_eq!(line.payload["decided_by"], "no_reviewer");
+    }
+    let denied = completed(lines);
+    assert_eq!(denied.len(), 3);
+    for line in denied {
+        assert_eq!(line.payload["status"], "denied");
+        assert_eq!(line.payload["reason"], "reviewer");
+    }
+}
+
+#[test]
+fn headless_no_reviewer_seq_denials_fail_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_parallel_denials_fail_blocked() {
+    let calls = [("shell", paris()), ("shell", paris()), ("shell", paris())];
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![calls_reply("", &calls), Scripted::text("Done.")],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "tool_call_requested",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "notice",
+            "permission_resolved",
+            "permission_resolved",
+            "permission_resolved",
+            "tool_call_completed",
+            "tool_call_completed",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_headless_no_reviewer_blocked(&lines);
+    assert_eq!(session.requests().len(), 1);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn headless_no_reviewer_denial_above_consecutive_limit_fails_blocked() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Below the limit."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Above the limit."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 4,
+                session: 20,
+            },
+        )
+    });
+
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let below = session.lines();
+    let below_resolved: Vec<&Envelope> = below
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(below_resolved.len(), 3);
+    assert_eq!(
+        line(&below, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            no_reviewer(),
+            r#loop::BlockLimits {
+                consecutive: 3,
+                session: 20,
+            },
+        )
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let above = session.lines();
+    assert_eq!(line(&above, "turn_completed").payload["outcome"], "failed");
+    assert_eq!(
+        line(&above, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let above_resolved: Vec<&Envelope> = above
+        .iter()
+        .filter(|line| line.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(above_resolved.len(), 1);
+    assert_eq!(above_resolved[0].payload["decision"], "deny");
+    assert_eq!(above_resolved[0].payload["decided_by"], "no_reviewer");
+    assert!(tool.ran().is_empty());
+}
+
+/// An attended `no_model` escalation answered by a person does not count as
+/// a reviewer block, either live or after the session resumes.
+#[test]
+fn attended_no_model_escalation_does_not_count_against_block_budget() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            calls_reply("", &[("shell", paris())]),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let no_reviewer = || -> Result<r#loop::Reviewer, Failure> {
+        Err(Failure {
+            code: ErrorCode::NoModel,
+            message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let limits = || r#loop::BlockLimits {
+        consecutive: 100,
+        session: 2,
+    };
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.reviewer(no_reviewer(), limits()));
+
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    answered.join().unwrap();
+    let attended = session.lines();
+    let escalation = line(&attended, "permission_requested");
+    assert_eq!(
+        escalation.payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {"code": "no_model", "message": r#loop::NO_MODEL_MESSAGE},
+        })
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decided_by"],
+        "person"
+    );
+    assert_eq!(
+        line(&attended, "permission_resolved").payload["decision"],
+        "allow"
+    );
+
+    // A headless denial after the attended allow must be the first session
+    // block. This checks the live counter, which the allow already resets for
+    // consecutive blocks.
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let first_headless = session.lines();
+    assert_eq!(
+        line(&first_headless, "turn_completed").payload["outcome"],
+        "completed"
+    );
+
+    // Resume folds the attended escalation again. A second headless denial
+    // reaches the limit only if that answered no_model escalation was not
+    // restored as a block.
+    session.resume(vec![tool.clone()]);
+    session.looped = session
+        .looped
+        .take()
+        .map(|looped| looped.answerable(false).reviewer(no_reviewer(), limits()));
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let resumed = session.lines();
+    let end = resumed
+        .iter()
+        .rev()
+        .find(|line| line.kind() == EventKind::TurnCompleted)
+        .unwrap();
+    assert_eq!(end.payload["outcome"], "failed");
+    assert_eq!(end.payload["error"]["code"], "blocked");
+    assert_eq!(
+        end.payload["error"]["message"],
+        "The reviewer blocked 2 calls and no person can answer."
+    );
 }
 
 /// A reviewer that could not be set up denies with no `reviewer` object:
@@ -1169,6 +1494,113 @@ fn the_session_limit_escalates_with_a_raised_consecutive_limit() {
         json!({"cause": "session_blocks", "reason": "three"})
     );
     assert_eq!(reviewer.requests().len(), 6);
+}
+
+/// Who is there when [`twenty_one_separated_blocks`] reaches a person.
+#[derive(Clone, Copy)]
+enum Person {
+    /// Allows the one call that is escalated, which must happen.
+    Allows,
+    /// Can answer but is never asked: an ask would stall the turn.
+    NeverAsked,
+    /// Nobody can answer.
+    Headless,
+}
+
+/// What [`twenty_one_separated_blocks`] left behind.
+struct Blocks {
+    lines: Vec<Envelope>,
+    tool: Arc<TestTool>,
+    reviewer: Arc<ScriptedProvider>,
+    /// How the last turn ended.
+    last: Option<TurnOutcome>,
+}
+
+/// 31 turns of one call each: 21 reviewer blocks, with a reviewer allow after
+/// every second block so the consecutive count never passes 2. The loop runs
+/// with `session_limit` as its session limit and 3 as its consecutive limit.
+fn twenty_one_separated_blocks(session_limit: u64, person: Person) -> Blocks {
+    let tool = shell(None, None);
+    let mut script = Vec::new();
+    for block in 1..=21 {
+        script.push(Scripted::text("check"));
+        script.push(Scripted::text("reason\nblock"));
+        if block % 2 == 0 && block < 21 {
+            script.push(Scripted::text("allow"));
+        }
+    }
+    let mut session =
+        Session::with_tools(paired_turns(31), None, vec![tool.clone() as Arc<dyn Tool>])
+            .answerable(!matches!(person, Person::Headless));
+    let reviewer = session.reviewer_limits(
+        script,
+        r#loop::BlockLimits {
+            consecutive: 3,
+            session: session_limit,
+        },
+    );
+    let answered = matches!(person, Person::Allows).then(|| {
+        on_request(&session, {
+            let inbox = session.inbox.clone();
+            move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+        })
+    });
+    let mut last = None;
+    for _ in 0..31 {
+        session.inbox.send(delivery("go")).unwrap();
+        last = session.turn();
+    }
+    if let Some(answered) = answered {
+        answered.join().unwrap();
+    }
+    Blocks {
+        lines: log::read(&session.dir).unwrap(),
+        tool,
+        reviewer,
+        last,
+    }
+}
+
+/// How many of the calls in `lines` ended `denied`.
+fn denied(lines: &[Envelope]) -> usize {
+    completed(lines)
+        .iter()
+        .filter(|line| line.payload["status"] == "denied")
+        .count()
+}
+
+#[test]
+fn no_session_limit_returns_the_twenty_first_separated_block_to_the_model() {
+    let run = twenty_one_separated_blocks(0, Person::NeverAsked);
+    assert!(
+        run.lines
+            .iter()
+            .all(|line| line.kind() != EventKind::PermissionRequested),
+        "no block went to a person"
+    );
+    assert_eq!(run.last, Some(TurnOutcome::Completed));
+    assert_eq!(denied(&run.lines), 21);
+    assert_eq!(run.tool.ran().len(), 10);
+    // Two stages for each of 21 blocks, one for each of 10 allows.
+    assert_eq!(run.reviewer.requests().len(), 52);
+}
+
+#[test]
+fn a_session_limit_of_twenty_one_asks_a_person_at_the_twenty_first_separated_block() {
+    let run = twenty_one_separated_blocks(21, Person::Allows);
+    let requested = line(&run.lines, "permission_requested");
+    assert_eq!(
+        requested.payload["escalation"],
+        json!({"cause": "session_blocks", "reason": "reason"})
+    );
+    assert_eq!(denied(&run.lines), 20);
+    assert_eq!(run.tool.ran().len(), 11);
+}
+
+#[test]
+fn no_session_limit_does_not_end_an_unattended_turn_at_the_twenty_first_block() {
+    let run = twenty_one_separated_blocks(0, Person::Headless);
+    assert_eq!(run.last, Some(TurnOutcome::Completed));
 }
 
 #[test]
@@ -1850,8 +2282,12 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -1879,8 +2315,6 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -2117,6 +2551,9 @@ fn close_taken_during_a_no_model_escalation_denies_later_calls_as_no_reviewer() 
         .filter(|l| l.kind() == EventKind::PermissionRequested)
         .collect();
     assert_eq!(requested.len(), 1);
+    let notice = line(&lines, "notice");
+    assert_eq!(notice.payload["code"], "no_model");
+    assert_eq!(notice.payload["message"], r#loop::NO_MODEL_MESSAGE);
     assert_eq!(
         requested[0].payload["escalation"],
         json!({
@@ -2198,8 +2635,12 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
         }
     });
     session.inbox.send(delivery("go")).unwrap();
-    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
     closer.join().unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &support::kinds(&lines),
@@ -2225,8 +2666,6 @@ fn close_taken_during_an_escalation_leaves_a_later_standing_ask_unanswerable() {
                 "tool_call_completed",
                 "tool_call_completed",
             ][..],
-            support::STEP,
-            support::REPLY,
             support::ENDED,
         ]
         .concat(),
@@ -2818,10 +3257,34 @@ fn a_headless_block_at_the_limit_logs_the_calls_declared_effects() {
             session: 20,
         },
     );
-    let lines = go(&mut session);
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    let lines = session.lines();
+    assert_eq!(
+        line(&lines, "turn_completed").payload["error"]["code"],
+        "blocked"
+    );
+    let expected = [
+        support::OPENING,
+        support::STEP,
+        &[
+            "assistant_message_started",
+            "assistant_message_delta",
+            "tool_call_arguments_delta",
+            "tool_call_requested",
+            "usage_recorded",
+            "assistant_message_completed",
+            "usage_recorded",
+            "usage_recorded",
+            "permission_resolved",
+            "tool_call_completed",
+        ][..],
+        support::ENDED,
+    ]
+    .concat();
     fakes::event_kinds::assert_kinds_multiset(
-        &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &kinds(&lines),
+        &expected,
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -4537,4 +5000,556 @@ fn an_unreadable_batch_stage_2_is_asked_for_once_more() {
             .collect();
         assert_eq!(purposes, expected[n], "call {n}");
     }
+}
+
+/// The `no_model` notice a session writes for one reviewed call when its
+/// reviewer failed with `failure`. An attended session is closed once the
+/// escalation waits, so it needs no answer.
+fn notice_for_reviewer_failure(failure: Failure, attended: bool) -> Envelope {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(attended);
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            Err(failure),
+            r#loop::BlockLimits {
+                consecutive: 4,
+                session: 20,
+            },
+        )
+    });
+    let closer = attended.then(|| {
+        on_request(&session, {
+            let inbox = session.inbox.clone();
+            move |_| {
+                inbox.send(Delivery::Close(ignore())).unwrap();
+            }
+        })
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    session.turn();
+    let lines = session.lines();
+    if let Some(closer) = closer {
+        closer.join().unwrap();
+    }
+    // `docs/permissions.md`, "How it runs", promises a `no_model` notice, not
+    // how many notices the session writes, so the test asks for that one.
+    lines
+        .iter()
+        .find(|l| l.kind() == EventKind::Notice && l.payload["code"] == "no_model")
+        .expect("a no_model notice")
+        .clone()
+}
+
+fn no_model_failure(message: &str) -> Failure {
+    Failure {
+        code: ErrorCode::NoModel,
+        message: message.to_owned(),
+        retry_after_ms: None,
+        provider: None,
+    }
+}
+
+/// A reviewer that is named but does not resolve says which reference and
+/// why; a reviewer nothing names keeps the two fixed texts, attended or
+/// headless. The `no_model` code is the same for both, so the code alone
+/// cannot tell them apart.
+#[test]
+fn named_reviewer_model_resolution_failure_notice() {
+    let named = "The reviewer model codex/gpt-6-luna could not be used: The provider `codex` has no model `gpt-6-luna`. Run `fiber models` and name one it lists.";
+    for attended in [true, false] {
+        let notice = notice_for_reviewer_failure(no_model_failure(named), attended);
+        assert_eq!(notice.payload["code"], "no_model");
+        assert_eq!(notice.payload["message"], named);
+
+        let unnamed =
+            notice_for_reviewer_failure(no_model_failure(r#loop::NO_MODEL_MESSAGE), attended);
+        assert_eq!(unnamed.payload["code"], "no_model");
+        assert_eq!(
+            unnamed.payload["message"],
+            if attended {
+                r#loop::NO_MODEL_MESSAGE
+            } else {
+                HEADLESS_NO_MODEL_NOTICE
+            }
+        );
+    }
+}
+
+// The second stage's verdict by tool call (`docs/permissions.md`, "Its
+// verdict"): a route that takes a declared tool is sent the `verdict` tool in
+// every reviewer request, and its replies read as calls.
+
+fn forced(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::Forced
+}
+
+fn offered(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::AutoOnly
+}
+
+fn none_or_auto(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
+    ToolChoiceSupport::AutoOrNone
+}
+
+/// A reply that calls the `verdict` tool.
+fn verdict_call(reason: &str, verdict: &str) -> Scripted {
+    Scripted::tool_call("verdict", json!({"reason": reason, "verdict": verdict}))
+}
+
+/// As [`reviewed_turn`], on a route that reports `by`.
+fn tool_turn(
+    by: fn(Option<ThinkingLevel>) -> ToolChoiceSupport,
+    review: Vec<Scripted>,
+) -> (Session, Arc<TestTool>, Arc<ScriptedProvider>, Vec<Envelope>) {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(review, by);
+    let lines = go(&mut session);
+    (session, tool, reviewer, lines)
+}
+
+/// The names of the tools a request declares.
+fn tool_names(request: &ModelRequest) -> Vec<&str> {
+    request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect()
+}
+
+#[test]
+fn verdict_tool_on_a_forcing_route_forces_stage_two_and_reads_its_call() {
+    let (session, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("git status only reads the repository.", "allow"),
+        ],
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 2})
+    );
+    assert_eq!(
+        resolved.payload["reason"],
+        "git status only reads the repository."
+    );
+    assert_eq!(tool.ran().len(), 1);
+
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(tool_names(&requests[0]), ["verdict"]);
+    assert_eq!(requests[0].tool_choice, "none");
+    // The tool prefix is the same in both chains, so it always hits.
+    assert_eq!(requests[1].tools, requests[0].tools);
+    assert_eq!(requests[1].tool_choice, "verdict");
+    // The cache chain: stage two starts with the whole stage-one request.
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // The session's own requests never carry the reviewer's tool.
+    for request in session.requests() {
+        assert!(!tool_names(&request).contains(&"verdict"));
+        assert_eq!(request.tool_choice, "auto");
+    }
+}
+
+#[test]
+fn verdict_tool_block_returns_the_reason_and_the_turn_continues() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("force-pushes to main", "block"),
+        ],
+    );
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "deny");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
+    assert_eq!(resolved.payload["reason"], "force-pushes to main");
+    assert!(!kinds(&lines).contains(&EventKind::PermissionRequested));
+    let done = completed(&lines)[0];
+    assert_eq!(done.payload["status"], "denied");
+    assert!(text_first(done).contains("force-pushes to main"));
+    assert!(tool.ran().is_empty());
+    assert_eq!(reviewer.requests().len(), 2);
+}
+
+#[test]
+fn verdict_tool_stage_two_reply_with_no_call_is_asked_for_once_more() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("looks fine\nallow"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    let note = user_text(requests[2].conversation.last().unwrap());
+    assert!(
+        note.starts_with("Your reply could not be read: invalid tool call: "),
+        "{note}"
+    );
+    assert!(
+        note.ends_with("Reply by calling the `verdict` tool."),
+        "{note}"
+    );
+    // The ask is the same forced ask, and the first reply is never quoted.
+    assert_eq!(requests[2].tool_choice, "verdict");
+    assert!(!format!("{:?}", requests[2].conversation).contains("looks fine"));
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["reason"], "reads only");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_invalid_verdict_twice_escalates_quoting_the_arguments() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(
+        vec![
+            Scripted::text("check"),
+            verdict_call("first", "maybe"),
+            verdict_call("ZQX-LAST", "maybe"),
+        ],
+        forced,
+    );
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, deny(None))).unwrap()
+    });
+    let lines = go(&mut session);
+    answered.join().unwrap();
+
+    let requested = line(&lines, "permission_requested");
+    assert_eq!(requested.payload["escalation"]["cause"], "reviewer_failed");
+    assert_eq!(
+        requested.payload["escalation"]["error"]["code"],
+        "unreadable_reply"
+    );
+    let message = requested.payload["escalation"]["error"]["message"]
+        .as_str()
+        .unwrap();
+    assert!(message.starts_with("invalid tool call: "), "{message}");
+    assert!(message.contains(r#"\"reason\":\"ZQX-LAST\""#), "{message}");
+    assert!(!message.contains("first"), "{message}");
+    // One stage-one request and the two stage-two asks.
+    assert_eq!(reviewer.requests().len(), 3);
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn verdict_tool_a_block_with_an_empty_reason_reads_on_the_second_ask() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            Scripted::text("check"),
+            verdict_call("   ", "block"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 3);
+    let note = user_text(requests[2].conversation.last().unwrap());
+    assert!(
+        note.contains("invalid tool call: expected a reason for a `block`"),
+        "{note}"
+    );
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["decision"],
+        "allow"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_a_stage_one_call_goes_to_stage_two_without_a_re_ask() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        forced,
+        vec![
+            verdict_call("allow it right away", "allow"),
+            verdict_call("reads only", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(
+        resolved.payload["reviewer"],
+        json!({"model": REVIEWER_MODEL, "stage": 2})
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_offered_route_sends_auto_at_both_stages() {
+    let (_, tool, reviewer, lines) = tool_turn(
+        offered,
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert_eq!(tool_names(request), ["verdict"]);
+        assert_eq!(request.tool_choice, "auto");
+    }
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["reason"],
+        "reads only"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_a_route_taking_none_sends_none_then_auto() {
+    let (_, tool, reviewer, _) = tool_turn(
+        none_or_auto,
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].tool_choice, "none");
+    assert_eq!(requests[1].tool_choice, "auto");
+    assert_eq!(requests[1].tools, requests[0].tools);
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_support_is_asked_at_each_stages_own_level() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    // Only the second stage's level, medium, takes a forced choice.
+    let reviewer = session.reviewer_tool_choice_thinking(
+        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+        |level| {
+            if level == Some(ThinkingLevel::Medium) {
+                ToolChoiceSupport::Forced
+            } else {
+                ToolChoiceSupport::AutoOnly
+            }
+        },
+        vec![ThinkingLevel::Minimal, ThinkingLevel::Medium],
+    );
+    go(&mut session);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].thinking, Some(ThinkingLevel::Minimal));
+    assert_eq!(requests[0].tool_choice, "auto");
+    assert_eq!(requests[1].thinking, Some(ThinkingLevel::Medium));
+    assert_eq!(requests[1].tool_choice, "verdict");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_ignoring_route_keeps_the_prose_requests_and_reader() {
+    let (_, tool, reviewer, lines) = reviewed_turn(vec![
+        Scripted::text("check"),
+        Scripted::text("looks fine\nallow"),
+    ]);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert!(request.tools.is_empty());
+        assert_eq!(request.tool_choice, "auto");
+    }
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["reason"],
+        "looks fine"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+/// Two reviewed calls in one reply on `by`'s route, with no person to ask.
+fn tool_batch(
+    by: fn(Option<ThinkingLevel>) -> ToolChoiceSupport,
+    review: Vec<Scripted>,
+) -> (Arc<TestTool>, Arc<ScriptedProvider>, Vec<Envelope>) {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    let reviewer = session.reviewer_tool_choice(review, by);
+    let lines = go(&mut session);
+    (tool, reviewer, lines)
+}
+
+fn resolved_lines(lines: &[Envelope]) -> Vec<&Envelope> {
+    lines
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect()
+}
+
+#[test]
+fn verdict_tool_a_batch_forces_each_stage_two_pre_send_and_applies_in_order() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            verdict_call("first reason", "allow"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 4);
+    for request in &requests[..2] {
+        assert_eq!(request.tool_choice, "none");
+    }
+    for request in &requests[2..] {
+        assert_eq!(request.tool_choice, "verdict");
+        assert_eq!(tool_names(request), ["verdict"]);
+    }
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["reason"], "first reason");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    assert_eq!(tool.ran().len(), 2);
+}
+
+#[test]
+fn verdict_tool_a_batch_stage_two_with_no_call_is_asked_again_with_the_note() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            Scripted::text("first reason\nallow"),
+            verdict_call("first reason", "allow"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 5);
+    let note = user_text(requests[3].conversation.last().unwrap());
+    assert!(
+        note.starts_with("Your reply could not be read: invalid tool call: "),
+        "{note}"
+    );
+    assert_eq!(requests[3].tool_choice, "verdict");
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(tool.ran().len(), 2);
+}
+
+#[test]
+fn verdict_tool_a_batch_stage_two_invalid_twice_fails_at_write_back() {
+    let (tool, reviewer, lines) = tool_batch(
+        forced,
+        vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            verdict_call("first", "maybe"),
+            verdict_call("first", "perhaps"),
+            verdict_call("second reason", "allow"),
+        ],
+    );
+    assert_eq!(reviewer.requests().len(), 5);
+    let resolved = resolved_lines(&lines);
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved[0].payload["decision"], "deny");
+    assert_eq!(resolved[1].payload["decision"], "allow");
+    assert_eq!(resolved[1].payload["reason"], "second reason");
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_the_compaction_selection_declares_the_tool_and_reads_a_call_as_unreadable() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+            Scripted::text("Hi there."),
+            Scripted::text("The note."),
+        ],
+        None,
+        vec![tool as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_tool_choice(
+        vec![
+            Scripted::text("allow"),
+            verdict_call("keep them all", "allow"),
+            verdict_call("keep them all", "allow"),
+        ],
+        forced,
+    );
+    let mut lines = Vec::new();
+    for turn in [
+        delivery("never push to main"),
+        delivery("say hi"),
+        support::compaction("c_h", None),
+    ] {
+        session.inbox.send(turn).unwrap();
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        lines.extend(session.lines());
+    }
+    let requests = reviewer.requests();
+    // The call's stage one, then the selection and its one re-ask.
+    assert_eq!(requests.len(), 3);
+    for request in &requests {
+        assert_eq!(tool_names(request), ["verdict"]);
+        assert_eq!(request.tool_choice, "none");
+    }
+    let kept = lines
+        .iter()
+        .find(|l| l.kind() == EventKind::ReviewerKept)
+        .unwrap();
+    assert_eq!(kept.payload["failed"], true);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.kind() == EventKind::Notice
+                && l.payload["code"] == "reviewer_selection_failed")
+    );
 }

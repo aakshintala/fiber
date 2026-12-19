@@ -11,7 +11,7 @@ use std::time::Duration;
 use config::Secret;
 use contract::GenerationId;
 use contract::clock::Clock;
-use contract::provider::{Provider, ToolDefinition};
+use contract::provider::{Provider, ToolChoiceSupport, ToolDefinition};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use serde_json::json;
@@ -338,5 +338,32 @@ fn costed_forwards_whether_the_inner_provider_defers() {
         .unwrap();
         assert!(wrapped.cost_lookup().is_some());
         assert_eq!(wrapped.defers(), defers);
+    }
+}
+
+#[test]
+fn costed_forwards_the_inner_provider_s_tool_choice_support() {
+    for support in [ToolChoiceSupport::Forced, ToolChoiceSupport::AutoOrNone] {
+        let root = fakes::TempDir::new("fiber-lua-cost");
+        let (lua, _) = provider_on(
+            &root,
+            "fiber.provider(\"p\", { cost = { timeout = 1000, run = function() return 0 end } })\n",
+            FakeClock::new(),
+        );
+        let inner: Arc<dyn Provider> = Arc::new(Inner {
+            tool_choice: Some(support),
+            ..Inner::default()
+        });
+        let wrapped = fakes::within(
+            "lua.costed",
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            move || lua.costed(inner, "http://h/v1", None),
+        )
+        .unwrap();
+        assert_eq!(wrapped.tool_choice_support(None), support);
+        assert_eq!(
+            wrapped.tool_choice_support(Some(contract::ThinkingLevel::Max)),
+            support
+        );
     }
 }
