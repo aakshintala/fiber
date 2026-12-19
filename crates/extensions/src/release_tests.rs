@@ -922,6 +922,30 @@ fn latest_stable_tag_returns_none_for_releases_without_a_tag() {
     assert_eq!(tag, None);
 }
 
+#[test]
+fn latest_stable_tag_returns_none_for_repository_releases_path() {
+    let path = "/aakshintala/fiber";
+    let mut redirect = fakes::Response::status(302, "");
+    redirect
+        .headers
+        .push(("location".into(), format!("{path}/releases")));
+    let server = fakes::ProviderServer::start_routed(
+        [
+            ("/aakshintala/fiber/releases/latest", redirect),
+            (
+                "/aakshintala/fiber/releases",
+                fakes::Response::status(200, ""),
+            ),
+        ],
+        fakes::Response::status(404, "not found"),
+    )
+    .unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    let web_base = format!("{}{path}", server.url());
+    let tag = latest_stable_tag_observed(&web_base, &silent(&clock)).unwrap();
+    assert_eq!(tag, None);
+}
+
 /// An observed stable-tag lookup writes a line for both the redirect
 /// request and the final request.
 #[test]
