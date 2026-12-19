@@ -173,7 +173,7 @@ pub fn latest_stable_tag_observed(
 /// The exact commit behind the release tag `tag`, fetched from GitHub's
 /// repository API. The endpoint and response failures are
 /// [`Error::Download`]s named by their URL; `observe` records the GET.
-pub(crate) fn fetch_tag_commit_observed(
+pub fn fetch_tag_commit_observed(
     api_base: &str,
     tag: &str,
     observe: &Observe<'_>,

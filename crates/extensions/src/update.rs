@@ -290,6 +290,27 @@ pub fn stage_update_observed<'c>(
     binaries: BinaryDestinations<'_>,
     observe: &Observe<'_>,
 ) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed_with_commit(
+        home, release, origin, clock, stage_docs, binaries, None, observe,
+    )
+}
+
+/// As [`stage_update_observed`], using the already-resolved release commit
+/// when supplied. A missing commit keeps the standalone staging fallback.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the optional release commit keeps standalone staging compatible"
+)]
+pub fn stage_update_observed_with_commit<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    binaries: BinaryDestinations<'_>,
+    release_commit: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedUpdate<'c>, Error> {
     // Both entries map the same way: a Linux build stages its
     // architecture's musl archive, and an unlisted platform fails before
     // any download.
@@ -360,7 +381,10 @@ pub fn stage_update_observed<'c>(
             if archive_installed.is_empty() {
                 return Ok(());
             }
-            let commit = fetch_tag_commit_observed(&release.api, &tag, observe)?;
+            let commit = match release_commit {
+                Some(commit) => commit.to_owned(),
+                None => fetch_tag_commit_observed(&release.api, &tag, observe)?,
+            };
             for (archive_member, installed_member) in archive_installed {
                 plan.adopt(
                     home,
@@ -422,6 +446,21 @@ pub fn stage_extensions_update_observed<'c>(
     name: Option<&str>,
     observe: &Observe<'_>,
 ) -> Result<StagedExtensionsUpdate<'c>, Error> {
+    stage_extensions_update_observed_with_commit(home, release, origin, clock, name, None, observe)
+}
+
+/// As [`stage_extensions_update_observed`], using the already-resolved
+/// release commit when supplied. A missing commit keeps the standalone
+/// staging fallback.
+pub fn stage_extensions_update_observed_with_commit<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    name: Option<&str>,
+    release_commit: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedExtensionsUpdate<'c>, Error> {
     let scratch = Scratch::in_fetch_dir(home, "fiber-update")?;
     let archives = Release {
         base: release.base.clone(),
@@ -431,7 +470,10 @@ pub fn stage_extensions_update_observed<'c>(
     let compatible = compat(&release.version);
     let members = stage_archive_members(&scratch, &archives, &compatible, observe)?;
     let tag = format!("v{}", release.version);
-    let commit = fetch_tag_commit_observed(&release.api, &tag, observe)?;
+    let commit = match release_commit {
+        Some(commit) => commit.to_owned(),
+        None => fetch_tag_commit_observed(&release.api, &tag, observe)?,
+    };
     let plan = plan_extension_update(
         home,
         &compatible,
