@@ -571,8 +571,27 @@ fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble(
     );
     assert_initial_reviewer_disabled(&setup, &fork_of_fork);
 
-    hubbed.close("mode_close_fork_of_fork", &fork_of_fork, None);
-    hubbed.close("mode_close_fork", &forked, None);
+    fork_of_fork_client.send(&command(
+        "mode_close_fork_of_fork",
+        Some(&fork_of_fork),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(
+        &fork_of_fork_client,
+        &fork_of_fork_sub,
+        "the fiber_exited",
+        |line| line["kind"] == "fiber_exited" && line["session_id"] == fork_of_fork,
+    );
+    forked_client.send(&command(
+        "mode_close_fork",
+        Some(&forked),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(&forked_client, &forked_sub, "the fiber_exited", |line| {
+        line["kind"] == "fiber_exited" && line["session_id"] == forked
+    });
     hubbed.close("mode_close_rewind", &rewound, None);
     hubbed.finish();
 }
