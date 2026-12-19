@@ -37,6 +37,3 @@ docs/testing/fakes.md:283-283	fiber-6279	plan	2026-12-17T03:19:06Z	roundhouse-1:
 crates/main/tests/hub_daemon/hub_resume.rs:1546-1547	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/main/tests/tool_calls/mcp.rs:999-1000	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 docs/mcp.md:227-227	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
-.github/workflows/release.yml	fiber-6309	grant	2026-12-19T04:14:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6309-stable-publish	
-docs/releasing.md	fiber-6309	grant	2026-12-19T04:14:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6309-stable-publish	
-docs/ci.md	fiber-6309	grant	2026-12-19T04:14:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6309-stable-publish	
