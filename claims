@@ -70,3 +70,6 @@ crates/main/tests/commands/update.rs:649-650	fiber-6306	plan	2026-12-19T16:26:39
 crates/main/tests/commands/update.rs:664-664	fiber-6306	plan	2026-12-19T16:26:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 crates/main/tests/commands/update.rs:665-666	fiber-6306	plan	2026-12-19T16:26:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
 docs/releasing.md:322-322	fiber-6306	plan	2026-12-19T16:26:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6306-same-tag-nightly	
+crates/main/src/resume.rs	fiber-6304	grant	2026-12-19T16:56:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
+crates/main/src/resume_tests.rs	fiber-6304	grant	2026-12-19T16:56:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
+crates/main/src/rewind_tests.rs	fiber-6304	grant	2026-12-19T16:56:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
