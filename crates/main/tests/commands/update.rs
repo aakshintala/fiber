@@ -45,6 +45,7 @@ const MARKER: &[u8] = b"binary-from-the-fixture-release";
 /// mean the directory holding it.
 struct Github {
     key: String,
+    commit: String,
 }
 
 impl Github {
@@ -81,8 +82,10 @@ impl Github {
         for version in tags {
             fakes::git::git(&repo, &["tag", &format!("v{version}")]);
         }
+        let commit = fakes::git::git(&repo, &["rev-list", "-n", "1", &format!("v{}", tags[0])]);
         Self {
             key: format!("url.file://{}/.insteadOf", base.display()),
+            commit,
         }
     }
 }
@@ -242,14 +245,14 @@ fn binary_archive() -> String {
 }
 
 /// The fixture releases for `versions`: docs, extensions and binary
-/// archives per version, the `/releases/latest` redirect at `latest`, and
-/// the nightly list naming `nightlies` as pre-releases. When set,
-/// `release_commit` is served for each version's `/commits/<tag>` route.
+/// archives per version, the `/releases/latest` redirect at `latest`, the
+/// nightly list naming `nightlies` as pre-releases, and the commit behind
+/// each served tag.
 fn serve_versions(
     versions: &[&str],
     latest: &str,
     nightlies: &[&str],
-    release_commit: Option<&str>,
+    release_commit: &str,
 ) -> fakes::ProviderServer {
     let manifest = |version: &str| {
         json!({
@@ -289,12 +292,10 @@ fn serve_versions(
                 ));
             }
         }
-        if let Some(commit) = release_commit {
-            routes.push((
-                format!("/commits/v{version}"),
-                ok(json!({ "sha": commit }).to_string().into_bytes()),
-            ));
-        }
+        routes.push((
+            format!("/commits/v{version}"),
+            ok(json!({ "sha": release_commit }).to_string().into_bytes()),
+        ));
     }
     let mut latest_response = fakes::Response::status(302, "");
     latest_response
@@ -330,21 +331,22 @@ fn serve_versions(
 
 /// The fixture releases: docs, extensions and binary archives for
 /// [`VERSION`] and [`NIGHTLY`], the `/releases/latest` redirect at the
-/// stable tag, and the nightly list naming [`NIGHTLY`].
-fn serve() -> fakes::ProviderServer {
-    serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], None)
+/// stable tag, the nightly list naming [`NIGHTLY`], and the repository
+/// commit behind both tags.
+fn serve(github: &Github) -> fakes::ProviderServer {
+    serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], &github.commit)
 }
 
 /// The fixture releases for the nightly pair: docs, extensions and binary
 /// archives for [`NIGHTLY`] and [`NIGHTLY_NEXT`], with the nightly list
 /// naming both as pre-releases, so the nightly channel moves to
 /// [`NIGHTLY_NEXT`].
-fn serve_nightly_pair() -> fakes::ProviderServer {
+fn serve_nightly_pair(github: &Github) -> fakes::ProviderServer {
     serve_versions(
         &[NIGHTLY, NIGHTLY_NEXT],
         NIGHTLY_NEXT,
         &[NIGHTLY, NIGHTLY_NEXT],
-        None,
+        &github.commit,
     )
 }
 
@@ -401,8 +403,8 @@ fn update_across_filesystems_replaces_the_running_copy() {
     let dir = copy_binary_other_filesystem();
     let copy = dir.join("fiber");
     let setup = Setup::new();
-    let server = serve();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let run = setup.run_update(&copy, &server, &github, &["update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(fs::read(&copy).unwrap(), MARKER);
@@ -462,8 +464,8 @@ fn stable_update_without_a_release_keeps_home_and_binary_unchanged() {
 #[test]
 fn stable_update_replaces_the_running_copy_and_installs_docs() {
     let setup = Setup::new();
-    let server = serve();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let copy = copy_binary(&setup);
     let run = setup.run_update(&copy, &server, &github, &["update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
@@ -475,8 +477,8 @@ fn stable_update_replaces_the_running_copy_and_installs_docs() {
 #[test]
 fn nightly_update_takes_the_newest_pre_release() {
     let setup = Setup::new();
-    let server = serve();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let copy = copy_binary(&setup);
     let run = setup.run_update(
         &copy,
@@ -500,7 +502,7 @@ fn nightly_update_with_an_installed_extension_replaces_the_running_copy() {
     let github = Github::new(&setup);
     let repo = setup.root.path().join("gh/aakshintala/fiber");
     let commit = fakes::git::git(&repo, &["rev-list", "-n", "1", &format!("v{NIGHTLY}")]);
-    let server = serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], Some(&commit));
+    let server = serve_versions(&[VERSION, NIGHTLY], VERSION, &[NIGHTLY], &commit);
     // The manifest plus the install record the nightly install writes:
     // the version from the record, requested, and the release tag's
     // commit as the source.
@@ -563,7 +565,7 @@ fn nightly_update_moves_a_nightly_floored_extension_to_the_newest_nightly() {
         &[NIGHTLY, NIGHTLY_NEXT],
         NIGHTLY_NEXT,
         &[NIGHTLY, NIGHTLY_NEXT],
-        Some(&commit),
+        &commit,
     );
     // The version from the record, the nightly floor, and the release
     // tag's commit as the source.
@@ -606,8 +608,8 @@ fn nightly_update_moves_a_nightly_floored_extension_to_the_newest_nightly() {
 #[test]
 fn nightly_update_keeps_a_stable_floored_extension_outside_the_archive() {
     let setup = Setup::new();
-    let server = serve_nightly_pair();
     let github = Github::with_tags(&setup, &[NIGHTLY, NIGHTLY_NEXT]);
+    let server = serve_nightly_pair(&github);
     let sidecar = Sidecar::new(&setup);
     install_git_record(
         &setup,
@@ -640,13 +642,14 @@ fn nightly_update_keeps_a_stable_floored_extension_outside_the_archive() {
 #[test]
 fn upgrade_runs_the_same_update_as_update() {
     let setup = Setup::new();
-    let server = serve();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let first = copy_binary(&setup);
     let updated = setup.run_update(&first, &server, &github, &["update"], None);
     assert_eq!(updated.code, Some(0), "{}", updated.stderr);
     let setup = Setup::new();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let second = copy_binary(&setup);
     let upgraded = setup.run_update(&second, &server, &github, &["upgrade"], None);
     assert_eq!(
@@ -661,8 +664,8 @@ fn a_restarted_hub_keeps_its_sessions() {
     let setup = Setup::new();
     let model = fakes::ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&model);
-    let server = serve();
     let github = Github::new(&setup);
+    let server = serve(&github);
     let slot = Arc::new(Mutex::new(None));
     let (client, hello) = support::connect_hub(&setup, &slot);
     assert_eq!(hello["kind"], "hub_hello");

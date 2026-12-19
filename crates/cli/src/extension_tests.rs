@@ -2162,6 +2162,7 @@ fn run_release_extension_update(
         name,
         ExtensionUpdateContext {
             fiber_version: FIBER_VERSION,
+            running_commit: None,
             channel: Channel::Stable,
             bases,
             origin,
