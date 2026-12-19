@@ -984,9 +984,7 @@ fn latest_stable_tag_preserves_a_tag_named_releases() {
     let path = "/aakshintala/fiber";
     let target = format!("{path}/releases/tag/releases");
     let mut redirect = fakes::Response::status(302, "");
-    redirect
-        .headers
-        .push(("location".into(), target.clone()));
+    redirect.headers.push(("location".into(), target.clone()));
     let latest = format!("{path}/releases/latest");
     let server = fakes::ProviderServer::start_routed(
         [

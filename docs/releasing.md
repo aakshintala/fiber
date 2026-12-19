@@ -308,6 +308,9 @@ There is no Homebrew formula and no `cargo install`.
 credentials, sessions, rules, approvals, pinned copies or extension data
 (`docs/state.md`).
 
+If the stable channel has no release yet, `fiber update` reports: "The stable
+channel has no release yet. Run `fiber update --channel nightly`."
+
 It:
 
 1. finds the newest version on its channel: on stable by requesting

@@ -128,11 +128,11 @@ pub fn install_docs_if_missing_observed(
 }
 
 /// The newest stable release tag: the tag `releases/latest` redirects
-/// to. Returns `None` when that redirect ends at `/releases`, with no
-/// version component. A fetch failure is [`Error::Download`] naming the URL.
-/// The redirect target is read, never the body. The observed entry carries
-/// one line per actual request, including each redirect; [`latest_stable_tag`]
-/// stays silent.
+/// to. Returns `None` when that redirect path matches the configured
+/// `web_base` path joined to `/releases`, with no tag. A fetch failure is
+/// [`Error::Download`] naming the URL. The redirect target is read, never
+/// the body. The observed entry carries one line per actual request,
+/// including each redirect; [`latest_stable_tag`] stays silent.
 pub fn latest_stable_tag(web_base: &str) -> Result<Option<String>, Error> {
     latest_stable_tag_observed(
         web_base,
@@ -160,7 +160,11 @@ pub fn latest_stable_tag_observed(
         true,
     );
     let path = observed.url.path();
-    if path.trim_end_matches('/').ends_with("/releases") {
+    let no_release_path = web_base
+        .parse::<ureq::http::Uri>()
+        .ok()
+        .map(|base| format!("{}/releases", base.path().trim_end_matches('/')));
+    if no_release_path.as_deref() == Some(path.trim_end_matches('/')) {
         return Ok(None);
     }
     Ok(Some(path.rsplit('/').next().unwrap_or_default().to_owned()))
