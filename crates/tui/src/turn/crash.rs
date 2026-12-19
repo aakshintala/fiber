@@ -163,7 +163,7 @@ impl Aside {
                     .collect(),
             },
             Self::Rewind { line, .. } => crate::ext::TurnAside::Line {
-                text: summary_line(line),
+                text: summary_line(line, false),
             },
             Self::Warning { message } => crate::ext::TurnAside::Warning { message },
             Self::Orphans { jobs, open, .. } => crate::ext::TurnAside::Orphans {
@@ -198,7 +198,10 @@ impl Aside {
                 summary,
                 open,
             } => {
-                out.push((Line::raw(summary_line(line)), Some(Target::Summary(*id))));
+                out.push((
+                    Line::raw(summary_line(line, *open)),
+                    Some(Target::Summary(*id)),
+                ));
                 if out.open_scope(Target::Summary(*id), *open) {
                     format::opened(summary, "  ", out);
                 }
@@ -233,8 +236,9 @@ impl Aside {
 }
 
 /// A rewound session's ⟲ line with its summary toggle at the end.
-fn summary_line(line: &str) -> String {
-    format!("{line} · ▸ summary")
+fn summary_line(line: &str, open: bool) -> String {
+    let glyph = if open { "▾" } else { "▸" };
+    format!("{line} · {glyph} summary")
 }
 
 impl Turn {

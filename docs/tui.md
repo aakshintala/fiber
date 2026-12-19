@@ -2196,9 +2196,10 @@ shown by session views.
   point, or the rewound session's latest name when the point has none.
   The new session waits for a prompt. When the rewind carried a summary, the ⟲
   line ends with `▸ summary`, closed: a click, or Enter on the focused line,
-  opens the summary text under it and the same action closes it, as `▸ note`
-  does in a compaction band; with no summary there is no `▸ summary`, and the
-  model is sent the same either way.
+  opens the summary text under it and changes the indicator to `▾ summary`; the
+  same action closes it again and restores `▸ summary`, as `▸ note` does in a
+  compaction band. With no summary there is no toggle, and the model is sent
+  the same either way.
 - `session_held` shows as the error in place of the Rewind button.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.
