@@ -38,3 +38,4 @@ crates/main/tests/hub_daemon/hub_resume.rs:1546-1547	fiber-6283	plan	2026-12-17T
 crates/main/tests/tool_calls/mcp.rs:999-1000	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 docs/mcp.md:227-227	fiber-6283	plan	2026-12-17T03:51:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6283-resume-required-mcp	
 crates/main/tests/main_journeys.rs	fiber-6313	grant	2026-12-19T08:45:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6313-journey-nightly-pair	
+crates/tui/src/event_loop_reconnect_tests.rs	fiber-6307	grant	2026-12-19T08:48:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6307-reconnect-flake	
