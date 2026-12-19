@@ -43,6 +43,7 @@ fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
             log.append(&Event::ReviewerDisabled(Empty {}), None, None)
                 .unwrap();
         }
+        append_reviewer_mode_preamble(&log);
         log.append(
             &Event::FiberExited(FiberExited {
                 exit_code: 0,
@@ -78,30 +79,12 @@ fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
 }
 
 #[test]
-fn resume_reviewer_mode_is_fixed_at_the_first_preamble() {
+fn resume_reviewer_mode_ignores_disabled_marker_after_initial_preamble() {
     let home = fakes::TempDir::new("main-resume-reviewer-preamble");
     let sessions = home.path().join("sessions");
     let dir = sessions.join("s_0123456789abcdef");
     let log = reviewer_mode_session(&dir);
-    log.append(
-        &Event::PreambleBuilt(contract::events::PreambleBuilt {
-            reason: contract::events::PreambleReason::Start,
-            model: "scripted/test".to_owned(),
-            context_window: 1,
-            trigger_at: None,
-            budget: None,
-            thinking: None,
-            tool_choice: "auto".to_owned(),
-            cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
-            credential: None,
-            system_prompt: String::new(),
-            tools: Vec::new(),
-            replaced: Vec::new(),
-        }),
-        None,
-        None,
-    )
-    .unwrap();
+    append_reviewer_mode_preamble(&log);
     log.append(&Event::ReviewerDisabled(Empty {}), None, None)
         .unwrap();
 
@@ -135,6 +118,28 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
         overrides.last().map(String::as_str),
         Some("reviewer.enabled=true")
     );
+}
+
+fn append_reviewer_mode_preamble(log: &Log) {
+    log.append(
+        &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            reason: contract::events::PreambleReason::Start,
+            model: "scripted/test".to_owned(),
+            context_window: 1,
+            trigger_at: None,
+            budget: None,
+            thinking: None,
+            tool_choice: "auto".to_owned(),
+            cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
+            credential: None,
+            system_prompt: String::new(),
+            tools: Vec::new(),
+            replaced: Vec::new(),
+        }),
+        None,
+        None,
+    )
+    .unwrap();
 }
 
 fn reviewer_mode_session(dir: &Path) -> Log {

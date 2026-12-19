@@ -657,11 +657,10 @@ pub(crate) fn run_new(
             // The fresh terminal has no child on disk yet, so its kind
             // comes from the continuation: a fork folds `Latest` as of the
             // point, a rewind at the parent's end.
-            let seed = match &start.how {
-                r#loop::Continuation::Fork { .. } => crate::resume::fork_seed(&sessions, &segments),
-                r#loop::Continuation::Rewind { .. } => {
-                    crate::resume::chain_seed(&sessions, &segments)
-                }
+            let seed = if start.how.is_fork() {
+                crate::resume::fork_seed(&sessions, &segments)
+            } else {
+                crate::resume::chain_seed(&sessions, &segments)
             }
             .map_err(|error| failed(error.code(), error))?;
             let mut composed = parts_with_session(
@@ -677,13 +676,10 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: match &start.how {
-                        r#loop::Continuation::Fork { .. } => {
-                            contract::events::ExtensionReason::Fork
-                        }
-                        r#loop::Continuation::Rewind { .. } => {
-                            contract::events::ExtensionReason::Rewind
-                        }
+                    reason: if start.how.is_fork() {
+                        contract::events::ExtensionReason::Fork
+                    } else {
+                        contract::events::ExtensionReason::Rewind
                     },
                     event_cursor: 0,
                     env: Vec::new(),
@@ -1093,9 +1089,10 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
-    // A resumed process keeps the mode in the session's initial events;
-    // only a fresh seed writes a new reviewer-disabled marker.
-    let write_reviewer_disabled = matches!(&seed, Seed::Fresh(_));
+    // A resumed process keeps the mode in the session's initial events. A
+    // continuation loop writes its inherited preamble itself, so it records
+    // a disabled mode before that preamble rather than here after construction.
+    let write_reviewer_disabled = matches!(&seed, Seed::Fresh(fresh) if fresh.rewound.is_none());
     let log = match &seed {
         Seed::Resume { log, .. } => Some(Arc::clone(log)),
         Seed::Fresh(_) => None,
@@ -1582,8 +1579,9 @@ pub(crate) fn assemble_session(
                 };
                 let started = match signals.commit(|| {
                     let started = match (rewound, parent) {
-                        (Some(start), _) => {
-                            let is_fork = matches!(&start.how, r#loop::Continuation::Fork { .. });
+                        (Some(mut start), _) => {
+                            let is_fork = start.how.is_fork();
+                            start.how = start.how.with_reviewer_enabled(reviewer_enabled);
                             if is_fork {
                                 Loop::fork_with_added(loop_session, start, worktree, inherited)
                             } else {
@@ -2026,9 +2024,9 @@ pub(crate) fn assemble_session(
                     // delegate opens through `Loop::delegate`, naming its parent.
                     match signals.commit(|| {
                         let started = match (rewound, parent) {
-                            (Some(start), _) => {
-                                let is_fork =
-                                    matches!(&start.how, r#loop::Continuation::Fork { .. });
+                            (Some(mut start), _) => {
+                                let is_fork = start.how.is_fork();
+                                start.how = start.how.with_reviewer_enabled(reviewer_enabled);
                                 if is_fork {
                                     Loop::fork_with_added(loop_session, start, worktree, inherited)
                                 } else {
