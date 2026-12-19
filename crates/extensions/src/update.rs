@@ -297,6 +297,10 @@ pub fn stage_update_observed<'c>(
 
 /// As [`stage_update_observed`], using the already-resolved release commit
 /// when supplied. A missing commit keeps the standalone staging fallback.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the optional release commit keeps standalone staging compatible"
+)]
 pub fn stage_update_observed_with_commit<'c>(
     home: &Path,
     release: &Target,
