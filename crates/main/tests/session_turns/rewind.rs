@@ -82,6 +82,44 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
         .unwrap()
 }
 
+const REVIEWER_DISABLED_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
+
+fn assert_initial_reviewer_disabled(setup: &Setup, id: &str) {
+    let path = session_log_path(setup, id);
+    fakes::wait_until(
+        &format!("{id}'s first preamble"),
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&path)
+                .map(|text| {
+                    complete_lines(&text)
+                        .iter()
+                        .any(|line| line["kind"] == "preamble_built")
+                })
+                .unwrap_or(false)
+        },
+    );
+    let lines = session_log(setup, id);
+    let markers: Vec<_> = lines
+        .iter()
+        .filter(|line| line["kind"] == "reviewer_disabled")
+        .collect();
+    assert_eq!(markers.len(), 1, "{id}: {lines:?}");
+    assert_eq!(markers[0]["payload"], json!({}));
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("session_started", "reviewer_disabled"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("reviewer_disabled", "preamble_built"),
+        Relation::After,
+        REVIEWER_DISABLED_ORDER_DOC,
+    );
+}
+
 /// Waits for the ordered event kinds after `mark` in the durable session log.
 fn wait_session_events_after(
     setup: &Setup,
@@ -220,6 +258,12 @@ impl Hubbed {
         guard.wait_gone();
         hub.lock().unwrap().take().expect("the hub ran").stop();
     }
+}
+
+fn subscribe_session(setup: &Setup, command_id: &str, session: &str) -> (Socket, Subscribed) {
+    let client = Socket::connect(setup.deadline, &setup.hub_socket());
+    let subscription = subscribe_as(&client, command_id, session);
+    (client, subscription)
 }
 
 #[test]
@@ -457,6 +501,86 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
     );
 
     hubbed.close("c1_close", &next, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["reviewer"] = json!({"enabled": false});
+    support::write_json(&config_path, &config);
+
+    let hubbed = Hubbed::new(&setup);
+    let (original, _) = hubbed.start("mode_start", "mode_sub", "one");
+    assert_initial_reviewer_disabled(&setup, &original);
+    hubbed.prompt("mode_two", &original, "two");
+
+    let rewound = rewind_latest(&hubbed, "mode_rewind", &original);
+    assert_initial_reviewer_disabled(&setup, &rewound);
+
+    hubbed.client().send(&command(
+        "mode_fork_rewind",
+        Some(&rewound),
+        "fork",
+        json!({"workspace": hubbed.workspace}),
+    ));
+    let ack = until_ack(
+        hubbed.client(),
+        "the fork of the rewind child",
+        "mode_fork_rewind",
+    );
+    let forked = ack.last().unwrap()["payload"]["result"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (forked_client, forked_sub) = subscribe_session(&setup, "mode_forked_sub", &forked);
+    assert_initial_reviewer_disabled(&setup, &forked);
+
+    hubbed.client().send(&command(
+        "mode_fork_fork",
+        Some(&forked),
+        "fork",
+        json!({"workspace": hubbed.workspace}),
+    ));
+    let ack = until_ack(
+        hubbed.client(),
+        "the fork of the first fork",
+        "mode_fork_fork",
+    );
+    let fork_of_fork = ack.last().unwrap()["payload"]["result"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (fork_of_fork_client, fork_of_fork_sub) =
+        subscribe_session(&setup, "mode_fork_of_fork_sub", &fork_of_fork);
+    assert_initial_reviewer_disabled(&setup, &fork_of_fork);
+
+    fork_of_fork_client.send(&command(
+        "mode_close_fork_of_fork",
+        Some(&fork_of_fork),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(
+        &fork_of_fork_client,
+        &fork_of_fork_sub,
+        "the fiber_exited",
+        |line| line["kind"] == "fiber_exited" && line["session_id"] == fork_of_fork,
+    );
+    forked_client.send(&command(
+        "mode_close_fork",
+        Some(&forked),
+        "close",
+        json!({}),
+    ));
+    until_after_reopen(&forked_client, &forked_sub, "the fiber_exited", |line| {
+        line["kind"] == "fiber_exited" && line["session_id"] == forked
+    });
+    hubbed.close("mode_close_rewind", &rewound, None);
     hubbed.finish();
 }
 
