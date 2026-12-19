@@ -201,6 +201,16 @@ pub(crate) fn fetch_tag_commit_observed(
     Ok(commit.to_owned())
 }
 
+/// The commit behind a selected Fiber release tag, writing the lookup to
+/// `observe`.
+pub fn fetch_release_tag_commit_observed(
+    api_base: &str,
+    tag: &str,
+    observe: &Observe<'_>,
+) -> Result<String, Error> {
+    fetch_tag_commit_observed(api_base, tag, observe)
+}
+
 /// The newest nightly release tag the release list names: the maximum
 /// over (base version, date) across entries whose tag matches
 /// `vMAJOR.MINOR.PATCH-nightly.YYYYMMDD` with `prerelease` true and

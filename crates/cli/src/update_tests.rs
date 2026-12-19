@@ -53,18 +53,57 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
 
     let below = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
     assert_eq!(
-        super::release_version("0.1.0", Channel::Stable, &below.bases(), &observe).unwrap(),
-        ("0.2.0".to_owned(), false)
+        super::release_version(
+            "0.1.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &below.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            false
+        )
     );
     let equal = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
     assert_eq!(
-        super::release_version("0.2.0", Channel::Stable, &equal.bases(), &observe).unwrap(),
-        ("0.2.0".to_owned(), true)
+        super::release_version(
+            "0.2.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &equal.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            true
+        )
     );
     let older = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
     assert_eq!(
-        super::release_version("0.3.0", Channel::Stable, &older.bases(), &observe).unwrap(),
-        ("0.3.0".to_owned(), true)
+        super::release_version(
+            "0.3.0",
+            Some(TAG_COMMIT),
+            Channel::Stable,
+            &older.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.3.0".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            true
+        )
     );
 
     let nightly_list = serde_json::json!([
@@ -78,8 +117,21 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
         OLD_BINARY,
     );
     assert_eq!(
-        super::release_version("0.1.0", Channel::Nightly, &nightly.bases(), &observe).unwrap(),
-        ("0.2.0-nightly.20240102".to_owned(), false)
+        super::release_version(
+            "0.1.0",
+            Some(TAG_COMMIT),
+            Channel::Nightly,
+            &nightly.bases(),
+            &observe,
+        )
+        .unwrap(),
+        (
+            super::SelectedRelease {
+                version: "0.2.0-nightly.20240102".to_owned(),
+                commit: Some(TAG_COMMIT.to_owned()),
+            },
+            false
+        )
     );
 }
 
@@ -168,6 +220,23 @@ fn serve(
             format!("/commits/v{version}"),
             ok(format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
         ));
+    }
+    if let Some(entries) = nightly.as_ref().and_then(serde_json::Value::as_array) {
+        for tag in entries
+            .iter()
+            .filter_map(|entry| entry.get("tag_name").and_then(serde_json::Value::as_str))
+        {
+            let path = format!("/commits/{tag}");
+            if !routes.iter().any(|(route, _)| route == &path) {
+                routes.push((
+                    path,
+                    fakes::Response::status(
+                        200,
+                        format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes(),
+                    ),
+                ));
+            }
+        }
     }
     let repository_releases = redirect == "/aakshintala/fiber/releases";
     let empty_release = redirect == "/releases" || repository_releases;
@@ -341,6 +410,7 @@ impl World {
         let result = super::run(
             &self.home,
             running,
+            Some(self.running_commit.as_str()),
             TRIPLE,
             channel,
             &self.bases(),
@@ -424,6 +494,7 @@ impl World {
         let result = super::run(
             &self.home,
             running,
+            Some(self.running_commit.as_str()),
             TRIPLE,
             channel,
             &self.bases(),
@@ -540,7 +611,7 @@ fn stable_full_update_replaces_both_binaries_moves_members_and_installs_docs() {
 
 #[test]
 fn stable_same_tag_with_a_different_commit_replaces_binary_and_aligns_extensions() {
-    let mut world = World::new("0.2.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let mut world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
     world.running_commit = RUNNING_COMMIT.to_owned();
     assert_ne!(world.running_commit, TAG_COMMIT);
 
@@ -551,6 +622,16 @@ fn stable_same_tag_with_a_different_commit_replaces_binary_and_aligns_extensions
     let record = fs::read_to_string(world.home.join("extensions/anthropic/.fiber.json")).unwrap();
     let record: serde_json::Value = serde_json::from_str(&record).unwrap();
     assert_eq!(record["source"]["commit"], TAG_COMMIT);
+    assert_eq!(
+        world
+            .server
+            .requests()
+            .iter()
+            .filter(|request| request.path == "/commits/v0.2.0")
+            .count(),
+        1,
+        "release selection resolves its commit once and staging reuses it"
+    );
 }
 
 #[test]
@@ -809,6 +890,7 @@ fn nightly_list_failure_names_the_url() {
     let result = super::run(
         &home,
         "0.1.0",
+        None,
         TRIPLE,
         Channel::Nightly,
         &ReleaseBases {
@@ -950,6 +1032,7 @@ fn unwritable_binary_directory_names_it_before_any_rename() {
     let result = super::run(
         &world.home,
         "0.1.0",
+        Some(world.running_commit.as_str()),
         TRIPLE,
         Channel::Stable,
         &world.bases(),
@@ -1025,6 +1108,7 @@ fn update_returns_zero_without_touching_the_binary_when_already_newest() {
     let code = super::update(
         &world.home,
         "0.2.0",
+        Some(world.running_commit.as_str()),
         TRIPLE,
         Channel::Stable,
         &world.bases(),
@@ -1063,6 +1147,7 @@ fn update_maps_a_failed_tag_fetch_to_exit_one() {
     let code = super::update(
         &home,
         "0.1.0",
+        None,
         TRIPLE,
         Channel::Stable,
         &bases,
@@ -1089,6 +1174,7 @@ fn unlisted_platform_fails_before_any_download() {
     let result = super::run(
         &world.home,
         "0.1.0",
+        Some(world.running_commit.as_str()),
         "x86_64-apple-darwin",
         Channel::Stable,
         &world.bases(),

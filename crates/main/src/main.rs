@@ -319,6 +319,7 @@ fn run() -> i32 {
                 ::cli::extension_update_with_bases(
                     name.as_deref(),
                     env!("CARGO_PKG_VERSION"),
+                    option_env!("FIBER_COMMIT"),
                     &bases,
                     clock.as_ref(),
                 )
@@ -444,6 +445,7 @@ fn run() -> i32 {
             ::cli::update(
                 &home,
                 env!("CARGO_PKG_VERSION"),
+                option_env!("FIBER_COMMIT"),
                 env!("FIBER_TARGET"),
                 channel,
                 &bases,

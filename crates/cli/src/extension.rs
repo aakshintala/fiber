@@ -174,11 +174,18 @@ pub fn extension_install(
 /// extensions are planned together when any first-party archive member is
 /// installed.
 pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clock) -> i32 {
-    extension_update_with_bases(name, fiber_version, &ReleaseBases::production(), clock)
+    extension_update_with_bases(
+        name,
+        fiber_version,
+        None,
+        &ReleaseBases::production(),
+        clock,
+    )
 }
 
 struct ExtensionUpdateContext<'a> {
     fiber_version: &'a str,
+    running_commit: Option<&'a str>,
     channel: Channel,
     bases: &'a ReleaseBases,
     origin: &'a Origin,
@@ -190,6 +197,7 @@ struct ExtensionUpdateContext<'a> {
 pub fn extension_update_with_bases(
     name: Option<&str>,
     fiber_version: &str,
+    running_commit: Option<&str>,
     bases: &ReleaseBases,
     clock: &dyn Clock,
 ) -> i32 {
@@ -213,6 +221,7 @@ pub fn extension_update_with_bases(
                 name,
                 ExtensionUpdateContext {
                     fiber_version,
+                    running_commit,
                     channel,
                     bases,
                     origin: &Origin::github(),
@@ -239,6 +248,7 @@ fn update_from_channel(
 ) -> Result<i32, CliError> {
     let ExtensionUpdateContext {
         fiber_version,
+        running_commit,
         channel,
         bases,
         origin,
@@ -275,8 +285,10 @@ fn update_from_channel(
         debug: writer,
         clock,
     };
-    let (version, _) = crate::update::release_version(fiber_version, channel, bases, &observe)?;
-    let staged = extensions::stage_extensions_update_observed(
+    let (selected, _) =
+        crate::update::release_version(fiber_version, running_commit, channel, bases, &observe)?;
+    let crate::update::SelectedRelease { version, commit } = selected;
+    let staged = extensions::stage_extensions_update_observed_with_commit(
         home,
         &extensions::Target {
             base: format!("{}/releases", bases.web.trim_end_matches('/')),
@@ -288,6 +300,7 @@ fn update_from_channel(
         origin,
         clock,
         name,
+        commit.as_deref(),
         &observe,
     )?;
     for hit in staged.plan().damaged() {
