@@ -704,9 +704,7 @@ fn muse_non_chat_models_are_filtered_by_shared_admission() {
             "muse-wonder-1.0",
             "muse-spark-1.1",
             "muse-spark-1.2",
-            "muse-spark-1.2-contributor",
             "muse-spark-1.3",
-            "muse-spark-1.3-contributor",
         ]
         .into_iter()
         .collect()
@@ -723,35 +721,25 @@ fn muse_catalog_non_chat_models_are_filtered_by_shared_admission() {
         "muse-wonder-1.0",
         "muse-spark-1.1",
         "muse-spark-1.2",
-        "muse-spark-1.2-contributor",
         "muse-spark-1.3",
-        "muse-spark-1.3-contributor",
         "muse-voice-transcribe-1.0",
         "muse-image-1.0",
         "sam-3.1",
     ];
-    // The package no longer lists the contributor ids, so the vendor list
-    // here carries their input modes itself; the other ids take theirs from
-    // the package.
     let models = ids.map(|id| {
-        let mut model = json!({
+        serde_json::from_value(json!({
             "id": id,
             "protocol": "openai-responses",
             "base_url": "https://api.meta.ai/v1"
-        });
-        if id.ends_with("-contributor") {
-            model["input"] = json!(["text", "image"]);
-        }
-        serde_json::from_value(model).unwrap()
+        }))
+        .unwrap()
     });
     let rows = json!({
         "muse-ember-1.0": {"limit":{"context":1048576,"output":524288},"modalities":{"output":["text"]},"tool_call":true},
         "muse-wonder-1.0": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-spark-1.1": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-spark-1.2": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-        "muse-spark-1.2-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-spark-1.3": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
-        "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "muse-voice-transcribe-1.0": {"modalities":{"output":["audio"]},"tool_call":true},
         "muse-image-1.0": {"modalities":{"output":["image"]},"tool_call":true}
     });
@@ -771,8 +759,8 @@ fn muse_catalog_non_chat_models_are_filtered_by_shared_admission() {
 
     // The vendor list is the source of offered models; catalog admission and
     // metadata follow `docs/model-routing.md`, "Which models exist, and what Fiber knows about them".
-    assert_eq!(admitted.len(), 7);
-    for (index, id) in ids[..7].iter().enumerate() {
+    assert_eq!(admitted.len(), 5);
+    for (index, id) in ids[..5].iter().enumerate() {
         let model = admitted.iter().find(|model| model.id == *id).unwrap();
         assert!(!model.is_new, "{id}");
         assert_eq!(model.context_window, Some(1_048_576), "{id}");

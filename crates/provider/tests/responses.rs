@@ -2671,12 +2671,12 @@ fn generated_opencode_go_model(id: &str) -> Value {
 }
 
 #[test]
-fn an_opencode_go_muse_request_sends_store_false() {
+fn an_opencode_go_minimax_m4_request_sends_store_false() {
     // The endpoint's compat comes from the generated opencode-go file's
-    // muse-spark entry, not from a hand-set flag, so the capture fails
-    // when the table stops declaring store:false there.
-    let model = generated_opencode_go_model("muse-spark-1.3-contributor");
-    assert_eq!(model["protocol"], "openai-responses");
+    // MiniMax M4 entry, not from a hand-set flag, so the capture fails
+    // when the generated compat stops declaring store:false.
+    let model = generated_opencode_go_model("minimax-m4");
+    assert_eq!(model["protocol"], "openai-completions");
     let server = ProviderServer::start([Response::stream(stream(&[completed(
         "completed",
         json!({}),

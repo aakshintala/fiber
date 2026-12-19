@@ -106,23 +106,6 @@ fn the_muse_1_3_entries_declare_the_thinking_levels_their_routes_accept() {
         assert_eq!(model.thinking_default, None, "{id}");
     }
     let opencode = config::read_providers(&package("opencode")).unwrap();
-    let go = opencode.iter().find(|p| p.name == "opencode-go").unwrap();
-    let model = go
-        .models
-        .iter()
-        .find(|m| m.id == "muse-spark-1.3-contributor")
-        .unwrap();
-    assert_eq!(model.thinking_levels, levels);
-    assert_eq!(model.thinking_default, None);
-    let old = go
-        .models
-        .iter()
-        .find(|m| m.id == "muse-spark-1.2-contributor")
-        .unwrap();
-    // The Go route takes minimal through xhigh here
-    // (research/opencode-thinking/raw/go-muse-spark-1.2-contributor.json).
-    assert_eq!(old.thinking_levels, vec![Minimal, Low, Medium, High, Xhigh]);
-    assert_eq!(old.thinking_default, None);
     let zen = opencode.iter().find(|p| p.name == "opencode-zen").unwrap();
     let model = zen
         .models
