@@ -1,21 +1,24 @@
 name: Release
 
-# docs/releasing.md, "Cutting a release", and docs/ci.md, "Releases". A push
-# to main that changes the fiber version builds the three unsigned target
-# archives from that commit, runs the release gate against those exact
-# artifacts, signs and notarises the macOS binaries after the gate, then
-# creates the GitHub Release as a draft and publishes it last, which creates
-# the tag `v<version>`. The Linux x86_64 benchmark report also gates a stable
-# release; arm64 and macOS measurements are advisory.
-# No tag is created until every earlier job passes. The publish job creates
+# docs/releasing.md, "Cutting a release", and docs/ci.md, "Releases". Every
+# push to main reaches preflight. When its head package version is stable and
+# its tag is absent, the stable jobs build the three unsigned target archives
+# from that commit, run the release gate against those exact artifacts, sign
+# and notarise the macOS binaries after the gate, then create the GitHub
+# Release as a draft and publish it last, which creates the tag `v<version>`.
+# The Linux x86_64 benchmark report also gates a stable release; arm64 and
+# macOS measurements are advisory.
+# No tag is created before every earlier job passes. The publish job creates
 # a draft after those jobs and deletes it, including its tag, if an upload
 # fails. The release-lower job runs after publication, writes any ceiling
-# lowering as a patch artifact plus a job summary, and cannot roll a
-# release back. Re-run a failed run from the Actions tab on the same commit.
+# lowering as a patch artifact plus a job summary, and cannot roll a release
+# back. A failed stable release leaves no tag behind; the next push to main
+# releases that version again while its tag remains absent. Re-run a failed
+# run only when nothing in the repository caused it.
 # A failed nightly's pause ends only when a later nightly re-executes that
-# scope; a green run that skips it does not end the pause. The preflight job
-# compares the fiber crate's version at the push's base and head; every
-# release job runs only when it changed.
+# scope; a green run that skips it does not end the pause. Stable preflight
+# validates the head version and selects from tag absence, not a comparison
+# with the push's base.
 # A daily schedule builds a nightly pre-release instead, when main moved
 # since the last nightly: the nightly preflight computes the next nightly
 # version and every later nightly job runs only when it publishes. A manual
@@ -31,9 +34,6 @@ name: Release
 on:
   push:
     branches: [main]
-    paths:
-      - crates/main/Cargo.toml
-      - CHANGELOG.md
   schedule:
     # The nightly pre-release (docs/releasing.md, "Cutting a release").
     - cron: '0 5 * * *'
