@@ -372,11 +372,6 @@ const MUSE: Package = Package {
     by_model: &[],
     thinking: &[
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        (
-            "muse-spark-1.3-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
         ("muse-ember-1.0", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("muse-wonder-1.0", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
     ],
@@ -538,12 +533,6 @@ const OPENCODE_GO: Package = Package {
         (
             "muse-spark-1.2-contributor",
             MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
-            None,
-        ),
-        // Same levels as the vendor muse package's row for this id.
-        (
-            "muse-spark-1.3-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         // research/opencode-thinking/raw/go-qwen3.7-plus.json

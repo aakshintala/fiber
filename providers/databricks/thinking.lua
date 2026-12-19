@@ -82,7 +82,6 @@ return {
   ["kimi-k3-1-pro"] = { levels = { "off", "low", "high", "max" }, default = "max" },
   ["muse-ember-1-0"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
   ["muse-spark-1-3"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
-  ["muse-spark-1-3-contributor"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
   ["muse-wonder-1-0"] = { levels = { "minimal", "low", "medium", "high", "xhigh", "max" } },
   ["qwen3-next-80b-a3b-instruct"] = { levels = { "low", "medium", "high" } },
   ["qwen35-122b-a10b"] = { levels = { "low", "medium", "high" } },
