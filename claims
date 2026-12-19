@@ -50,3 +50,8 @@ crates/main/src/session_command.rs:2029-2031	fiber-6304	plan	2026-12-19T21:32:07
 crates/main/tests/session_turns/rewind.rs:84-85	fiber-6304	plan	2026-12-19T21:32:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
 crates/main/tests/session_turns/rewind.rs:224-225	fiber-6304	plan	2026-12-19T21:32:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
 crates/main/tests/session_turns/rewind.rs:462-463	fiber-6304	plan	2026-12-19T21:32:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6304-fork-of-rewind-yolo	
+crates/loop/src/status_tests.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/commands/name_session.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/delegation/ask.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/screens/journeys.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/session_turns/sessions.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
