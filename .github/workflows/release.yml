@@ -732,7 +732,15 @@ jobs:
   publish:
     name: Publish
     needs: [preflight, build, assets, release-gate, linux-x86_64-benchmarks, macos-sign]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.build.result == 'success' &&
+      needs.assets.result == 'success' &&
+      needs.release-gate.result == 'success' &&
+      needs.linux-x86_64-benchmarks.result == 'success' &&
+      needs.macos-sign.result == 'success'
     runs-on: ubuntu-24.04
     # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
     timeout-minutes: 15
@@ -775,7 +783,12 @@ jobs:
   release-lower:
     name: Lower performance ceilings from the release commit
     needs: [preflight, publish, linux-x86_64-benchmarks]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.publish.result == 'success' &&
+      needs.linux-x86_64-benchmarks.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -823,7 +836,11 @@ jobs:
   site:
     name: Site
     needs: [preflight, publish]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.publish.result == 'success'
     runs-on: ubuntu-24.04
     # A new job gets a generous bound: a cold xtask build and the Pages upload (docs/ci.md, "Job time limits").
     timeout-minutes: 20
