@@ -13,13 +13,12 @@
 
 use crate::support;
 
-use fakes::{ProviderServer, Response};
+use fakes::Response;
 use serde_json::{Value, json};
 use support::Setup;
 
 #[test]
 fn opencode_go_completions_request_sends_store_false() {
-    let quota = support::package::opencode_quota();
     let chunks = [
         json!({"id":"chatcmpl-test","object":"chat.completion.chunk","choices":[
             {"index":0,"delta":{"role":"assistant","content":"Hi"},"finish_reason":null}]}),
@@ -34,17 +33,7 @@ fn opencode_go_completions_request_sends_store_false() {
         .collect();
     body.push_str("data: [DONE]\n\n");
     let completion = Response::stream(body);
-    let server = ProviderServer::start_responding(move |request| {
-        match request.path.split('?').next().unwrap_or_default() {
-            "/zen/go/v1/usage" => Response::status(200, quota.clone()),
-            "/zen/go/v1/chat/completions" => completion.clone(),
-            _ => Response::status(
-                500,
-                r#"{"error":"fakes: no scripted response for this request"}"#,
-            ),
-        }
-    })
-    .unwrap();
+    let server = support::package::opencode_go_ask_server(vec![completion]);
     let setup = Setup::new();
     let to = setup.root.path().join("pkg-opencode");
     support::package::copy_package("opencode", &to, "https://opencode.ai", &server.url());

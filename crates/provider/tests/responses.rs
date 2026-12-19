@@ -34,6 +34,7 @@ use contract::provider::{
 };
 use contract::{ActionId, ErrorCode, GenerationId, ProviderCallId};
 use fakes::{ProviderServer, Response};
+use provider::openai_completions::Completions;
 use provider::openai_responses::{Responses, decode};
 use provider::{Compat, Endpoint};
 use serde_json::{Value, json};
@@ -2671,26 +2672,23 @@ fn generated_opencode_go_model(id: &str) -> Value {
 }
 
 #[test]
-fn an_opencode_go_minimax_m4_request_sends_store_false() {
+fn an_opencode_go_minimax_m4_completions_request_sends_store_false() {
     // The endpoint's compat comes from the generated opencode-go file's
     // MiniMax M4 entry, not from a hand-set flag, so the capture fails
     // when the generated compat stops declaring store:false.
     let model = generated_opencode_go_model("minimax-m4");
     assert_eq!(model["protocol"], "openai-completions");
-    let server = ProviderServer::start([Response::stream(stream(&[completed(
-        "completed",
-        json!({}),
-    )]))])
-    .unwrap();
+    let server = ProviderServer::start([harness::completions_completed()]).unwrap();
     let endpoint = Endpoint {
         model: model["id"].as_str().unwrap().into(),
         base_url: format!("{}/zen/go/v1", server.url()),
         compat: Compat::from_data(model["compat"].as_object().unwrap()),
         ..harness::endpoint("opencode", &server)
     };
-    run(Box::new(Responses::new(endpoint).request(&request())))
+    run(Box::new(Completions::new(endpoint).request(&request())))
         .0
         .unwrap();
+    assert_eq!(server.requests()[0].path, "/zen/go/v1/chat/completions");
     assert_eq!(sent_body(&server, 0)["store"], false);
 }
 

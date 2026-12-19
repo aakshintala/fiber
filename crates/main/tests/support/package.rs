@@ -186,14 +186,11 @@ pub(crate) fn install_test_provider_with_headers(
     .unwrap();
 }
 
-/// A fake opencode-go server answering by path, for the `ask` tests: the
-/// M4 requests use `/zen/go/v1/chat/completions` with the same queued replies.
-/// background `quota()` fetch races the turn's own requests, so serving
-/// by order would hand the quota request a queued reply meant for another
-/// path. `/zen/go/v1/usage` always answers the recorded quota reply, and
-/// `/zen/go/v1/responses` answers `responses` in order, counting the hits
-/// in the closure. Anything else gets the fake's scripted-response 500,
-/// as an unrouted request would.
+/// The background `quota()` fetch races requests to
+/// `/zen/go/v1/chat/completions` and `/zen/go/v1/responses`, so the fake
+/// OpenCode Go `ask` server serves `/zen/go/v1/usage` the recorded quota reply
+/// and both request paths consume the same queued responses in order.
+/// Unrouted paths get the scripted-response 500.
 pub(crate) fn opencode_go_ask_server(responses: Vec<Response>) -> ProviderServer {
     let quota = opencode_quota();
     let responses = Arc::new(responses);
@@ -202,16 +199,7 @@ pub(crate) fn opencode_go_ask_server(responses: Vec<Response>) -> ProviderServer
         let target = request.path.split('?').next().unwrap_or_default();
         match target {
             "/zen/go/v1/usage" => Response::status(200, quota.clone()),
-            "/zen/go/v1/chat/completions" => {
-                let index = next.fetch_add(1, Ordering::SeqCst);
-                responses.get(index).cloned().unwrap_or_else(|| {
-                    Response::status(
-                        500,
-                        r#"{"error":"fakes: no scripted response left for this request"}"#,
-                    )
-                })
-            }
-            "/zen/go/v1/responses" => {
+            "/zen/go/v1/chat/completions" | "/zen/go/v1/responses" => {
                 let index = next.fetch_add(1, Ordering::SeqCst);
                 responses.get(index).cloned().unwrap_or_else(|| {
                     Response::status(

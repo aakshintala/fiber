@@ -2350,6 +2350,9 @@ fn the_providers_reviewer_model_decides_a_reviewed_call() {
                 .to_owned()
         })
         .collect();
+    // `docs/loop.md`, "One step": step 4 sends the main request; step 5
+    // checks tool-call permission with the reviewer; the next step sends the
+    // main request again.
     assert_eq!(
         requested_models,
         ["muse-spark-1.3", "muse-ember-1.0", "muse-spark-1.3"]
