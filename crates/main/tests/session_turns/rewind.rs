@@ -85,6 +85,20 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
 const REVIEWER_DISABLED_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
 
 fn assert_initial_reviewer_disabled(setup: &Setup, id: &str) {
+    let path = session_log_path(setup, id);
+    fakes::wait_until(
+        &format!("{id}'s first preamble"),
+        setup.deadline.start_wait(),
+        move || {
+            fs::read_to_string(&path)
+                .map(|text| {
+                    complete_lines(&text)
+                        .iter()
+                        .any(|line| line["kind"] == "preamble_built")
+                })
+                .unwrap_or(false)
+        },
+    );
     let lines = session_log(setup, id);
     let markers: Vec<_> = lines
         .iter()
@@ -505,21 +519,7 @@ fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble(
     assert_initial_reviewer_disabled(&setup, &original);
     hubbed.prompt("mode_two", &original, "two");
 
-    hubbed
-        .client()
-        .send(&rewind("mode_rewind", &original, json!({})));
-    let ack = until_ack(hubbed.client(), "the yolo rewind", "mode_rewind");
-    let rewound = ack.last().unwrap()["payload"]["result"]["new_session_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let (rewound_client, rewound_sub) = subscribe_session(&setup, "mode_rewound_sub", &rewound);
-    until_after(
-        &rewound_client,
-        &rewound_sub,
-        "the rewind child's extensions",
-        |line| line["session_id"] == rewound && line["kind"] == "extensions_loaded",
-    );
+    let rewound = rewind_latest(&hubbed, "mode_rewind", &original);
     assert_initial_reviewer_disabled(&setup, &rewound);
 
     hubbed.client().send(&command(
@@ -538,12 +538,6 @@ fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble(
         .unwrap()
         .to_owned();
     let (forked_client, forked_sub) = subscribe_session(&setup, "mode_forked_sub", &forked);
-    until_after(
-        &forked_client,
-        &forked_sub,
-        "the first fork's extensions",
-        |line| line["session_id"] == forked && line["kind"] == "extensions_loaded",
-    );
     assert_initial_reviewer_disabled(&setup, &forked);
 
     hubbed.client().send(&command(
@@ -563,12 +557,6 @@ fn a_disabled_rewind_and_its_fork_descendants_keep_the_mode_before_the_preamble(
         .to_owned();
     let (fork_of_fork_client, fork_of_fork_sub) =
         subscribe_session(&setup, "mode_fork_of_fork_sub", &fork_of_fork);
-    until_after(
-        &fork_of_fork_client,
-        &fork_of_fork_sub,
-        "the second fork's extensions",
-        |line| line["session_id"] == fork_of_fork && line["kind"] == "extensions_loaded",
-    );
     assert_initial_reviewer_disabled(&setup, &fork_of_fork);
 
     fork_of_fork_client.send(&command(
