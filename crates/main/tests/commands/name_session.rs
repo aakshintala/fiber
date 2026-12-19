@@ -182,7 +182,7 @@ fn model_names_are_cleaned_before_the_durable_event_is_written() {
         .unwrap();
     assert_eq!(
         named["payload"],
-        json!({"name": "one  two[31mend", "by": "model"})
+        json!({"name": "one  twoend", "by": "model"})
     );
 }
 

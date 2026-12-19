@@ -312,7 +312,7 @@ fn sessions_json_reports_the_cleaned_first_prompt_fallback() {
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .find(|row| row["id"].as_str() == Some(id.as_str()))
         .unwrap_or_else(|| panic!("fiber sessions --json lists {id}: {stdout}"));
-    assert_eq!(row["name"], "one  two[31mend");
+    assert_eq!(row["name"], "one  twoend");
     until_hub_gone(&setup);
 }
 

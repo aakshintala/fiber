@@ -2556,9 +2556,9 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     // A click opens it and a second click closes it.
     let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
     run.wait_screen(clicked, "the opened summary", |screen| {
-        shows(screen, REWIND_SUMMARY)
+        shows(screen, REWIND_SUMMARY) && shows(screen, "▾ summary")
     });
-    let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
+    let clicked = run.click_where("the summary control", |grid| grid.text_at("▾ summary"));
     run.wait_screen(clicked, "the closed summary", |screen| {
         !shows(screen, REWIND_SUMMARY) && shows(screen, "▸ summary")
     });
@@ -2567,7 +2567,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     run.write(b"\x1b[Z");
     let entered = run.write(b"\r");
     run.wait_screen(entered, "the summary opened by Enter", |screen| {
-        shows(screen, REWIND_SUMMARY)
+        shows(screen, REWIND_SUMMARY) && shows(screen, "▾ summary")
     });
     let entered = run.write(b"\r");
     run.wait_screen(entered, "the summary closed by Enter", |screen| {
@@ -2598,7 +2598,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     run.wait_bytes_any(MOTION, "mouse motion enabled");
     let clicked = run.click_where("the summary control", |grid| grid.text_at("▸ summary"));
     run.wait_screen(clicked, "the reopened summary opened", |screen| {
-        shows(screen, REWIND_SUMMARY)
+        shows(screen, REWIND_SUMMARY) && shows(screen, "▾ summary")
     });
     quit_terminal(run);
     // Display only: the model was asked twice. The turn's reply has no tool

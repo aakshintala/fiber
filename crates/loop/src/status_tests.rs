@@ -828,7 +828,7 @@ fn a_first_prompt_replaces_controls_and_directional_formatting() {
     let mut w = world();
     w.start();
     w.prompt("one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end");
-    assert_eq!(w.status().name, "one  two[31mend");
+    assert_eq!(w.status().name, "one  twoend");
 }
 
 #[test]

@@ -4400,7 +4400,10 @@ fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
     let resolved = resolved(&run);
     assert_eq!(resolved["payload"]["decision"], "deny");
     assert_eq!(resolved["payload"]["decided_by"], "no_reviewer");
-    assert_eq!(resolved["payload"]["reason"], r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(
+        resolved["payload"]["reason"],
+        "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule."
+    );
     // The once-per-session notice before the escalation it explains.
     let notices: Vec<_> = run
         .lines
