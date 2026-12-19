@@ -1084,9 +1084,9 @@ fn every_committed_set_loads_with_explicit_legacy_disclosure() {
             1,
         ),
         (
-            // 90 coverage rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 93 coverage rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            90,
+            93,
             "false",
             0,
         ),
@@ -1490,9 +1490,9 @@ fn committed_current_call_metadata_rebuilds_without_duplication() {
             38,
         ),
         (
-            // 88 annotated rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 91 annotated rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
-            88,
+            91,
         ),
     ] {
         let mut annotated = 0;
