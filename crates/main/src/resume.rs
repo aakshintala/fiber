@@ -722,9 +722,10 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
 
 /// Appends the session's initial reviewer mode as the last per-run setting,
 /// so neither resume flags nor the fresh process configuration can change it.
-/// `reviewer_disabled` is written before the first preamble when the session
-/// starts with reviewer mode off; later resumed-process markers are outside
-/// that initial segment and do not rewrite the choice.
+/// A rewind or fork can write its inherited `preamble_built` before the new
+/// process writes `reviewer_disabled`, so that preamble is not the mode boundary.
+/// Later resumed-process markers are outside the initial segment and do not
+/// rewrite the choice.
 pub(crate) fn reviewer_mode_overrides(
     dir: &Path,
     mut overrides: Vec<String>,
@@ -745,7 +746,7 @@ pub(crate) fn reviewer_mode_overrides(
         if kind == EventKind::ReviewerDisabled {
             enabled = false;
         }
-        if matches!(kind, EventKind::PreambleBuilt | EventKind::FiberExited) {
+        if kind == EventKind::FiberExited {
             break;
         }
     }

@@ -78,7 +78,7 @@ fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
 }
 
 #[test]
-fn resume_reviewer_mode_is_fixed_at_the_first_preamble() {
+fn resume_reviewer_mode_includes_disabled_marker_after_initial_preamble() {
     let home = fakes::TempDir::new("main-resume-reviewer-preamble");
     let sessions = home.path().join("sessions");
     let dir = sessions.join("s_0123456789abcdef");
@@ -108,7 +108,7 @@ fn resume_reviewer_mode_is_fixed_at_the_first_preamble() {
     let overrides = reviewer_mode_overrides(&dir, Vec::new()).unwrap();
     assert_eq!(
         overrides.last().map(String::as_str),
-        Some("reviewer.enabled=true")
+        Some("reviewer.enabled=false")
     );
 }
 
