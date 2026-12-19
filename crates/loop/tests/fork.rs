@@ -92,6 +92,13 @@ fn point(dir: &std::path::Path, request: usize) -> Point {
     }
 }
 
+struct StartOptions {
+    worktree: Option<Worktree>,
+    tools: Vec<Arc<dyn Tool>>,
+    script: Vec<Scripted>,
+    reviewer_enabled: bool,
+}
+
 fn start(
     session: &Session,
     id: &str,
@@ -101,6 +108,33 @@ fn start(
     tools: Vec<Arc<dyn Tool>>,
     script: Vec<Scripted>,
 ) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
+    start_with_reviewer(
+        session,
+        id,
+        from,
+        how,
+        StartOptions {
+            worktree,
+            tools,
+            script,
+            reviewer_enabled: true,
+        },
+    )
+}
+
+fn start_with_reviewer(
+    session: &Session,
+    id: &str,
+    from: Point,
+    how: Continuation,
+    options: StartOptions,
+) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
+    let StartOptions {
+        worktree,
+        tools,
+        script,
+        reviewer_enabled,
+    } = options;
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock: Arc<dyn contract::clock::Clock> = session.clock.clone();
     let log = Arc::new(log::Log::create(&home, support::fixture_id(id), clock.clone()).unwrap());
@@ -141,11 +175,115 @@ fn start(
             factory: None,
             from,
             worktree,
-            how,
+            how: how.with_reviewer_enabled(reviewer_enabled),
         },
     )
     .unwrap();
     (looped, tx, provider, dir)
+}
+
+const REVIEWER_DISABLED_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
+
+#[test]
+fn rewind_and_fork_record_disabled_mode_exactly_when_disabled() {
+    let source = parent();
+    let cases = [
+        (
+            "point-fork",
+            Continuation::Fork {
+                parent: None,
+                name: None,
+            },
+        ),
+        (
+            "point-rwnd",
+            Continuation::Rewind {
+                note: String::new(),
+                summary: None,
+                name: None,
+            },
+        ),
+    ];
+
+    for (id, how) in cases {
+        let (_, _, _, dir) = start_with_reviewer(
+            &source,
+            id,
+            point(&source.dir, 1),
+            how,
+            StartOptions {
+                worktree: None,
+                tools: Vec::new(),
+                script: Vec::new(),
+                reviewer_enabled: false,
+            },
+        );
+        let lines = log::read(&dir).unwrap();
+        let event_kinds = kinds(&lines);
+        fakes::event_kinds::assert_kinds_multiset(
+            &event_kinds,
+            &["session_started", "reviewer_disabled", "preamble_built"].map(EventKind::from_name),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
+        fakes::event_kinds::assert_order(
+            &event_kinds,
+            ("session_started", "reviewer_disabled"),
+            fakes::event_kinds::Relation::After,
+            REVIEWER_DISABLED_ORDER_DOC,
+        );
+        fakes::event_kinds::assert_order(
+            &event_kinds,
+            ("reviewer_disabled", "preamble_built"),
+            fakes::event_kinds::Relation::After,
+            REVIEWER_DISABLED_ORDER_DOC,
+        );
+        let marker = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ReviewerDisabled)
+            .unwrap();
+        assert!(marker.payload.is_empty());
+    }
+
+    let enabled_cases = [
+        (
+            "on-fork",
+            Continuation::Fork {
+                parent: None,
+                name: None,
+            },
+        ),
+        (
+            "on-rwnd",
+            Continuation::Rewind {
+                note: String::new(),
+                summary: None,
+                name: None,
+            },
+        ),
+    ];
+    for (id, how) in enabled_cases {
+        let (_, _, _, dir) = start_with_reviewer(
+            &source,
+            id,
+            point(&source.dir, 1),
+            how,
+            StartOptions {
+                worktree: None,
+                tools: Vec::new(),
+                script: Vec::new(),
+                reviewer_enabled: true,
+            },
+        );
+        fakes::event_kinds::assert_kinds_multiset(
+            &kinds(&log::read(&dir).unwrap()),
+            &["session_started", "preamble_built"].map(EventKind::from_name),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
+    }
 }
 
 #[test]

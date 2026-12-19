@@ -21,13 +21,7 @@ fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> Stri
     if let Some((session, seq, project)) = parent {
         payload["forked_from"] = json!({"session_id": session, "seq": seq, "project": project});
     }
-    format!(
-        "{}\n",
-        json!({
-            "kind": "session_started", "session_id": id, "seq": 0,
-            "ts": 0, "schema_version": 1, "payload": payload
-        })
-    )
+    event_line(id, 0, "session_started", payload)
 }
 
 #[test]
@@ -94,8 +88,8 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    // Rewinding starts a new session from the original's mode. Its inherited
-    // preamble is written before the fresh process writes reviewer_disabled.
+    // The continuation writes its disabled marker before the inherited
+    // preamble, as the event contract requires.
     let rewind_mode = crate::resume::reviewer_mode_overrides(original.path(), Vec::new()).unwrap();
     assert_eq!(
         rewind_mode.last().map(String::as_str),
@@ -110,8 +104,8 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
             "{}{}{}{}",
             started(&rewind_id.0, "/source", None),
             event_line(&rewind_id.0, 1, "fiber_started", json!({"resumed": false}),),
-            event_line(&rewind_id.0, 2, "preamble_built", json!({})),
-            event_line(&rewind_id.0, 3, "reviewer_disabled", json!({})),
+            event_line(&rewind_id.0, 2, "reviewer_disabled", json!({})),
+            event_line(&rewind_id.0, 3, "preamble_built", json!({})),
         ),
     )
     .unwrap();
@@ -122,21 +116,20 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
         Some("reviewer.enabled=false"),
         "a fork of the rewind child inherits its disabled reviewer mode"
     );
-    let first_fork_disabled =
-        first_fork_mode.last().map(String::as_str) == Some("reviewer.enabled=false");
     let fork_id = SessionId("s_cccccccccccccccc".into());
     let fork_child = log::SessionDir::new(&sessions, &fork_id);
     fs::create_dir_all(fork_child.path()).unwrap();
-    let mut fork_history = format!(
-        "{}{}{}",
-        started(&fork_id.0, "/source", None),
-        event_line(&fork_id.0, 1, "fiber_started", json!({"resumed": false}),),
-        event_line(&fork_id.0, 2, "preamble_built", json!({})),
-    );
-    if first_fork_disabled {
-        fork_history.push_str(&event_line(&fork_id.0, 3, "reviewer_disabled", json!({})));
-    }
-    fs::write(fork_child.events(), fork_history).unwrap();
+    fs::write(
+        fork_child.events(),
+        format!(
+            "{}{}{}{}",
+            started(&fork_id.0, "/source", None),
+            event_line(&fork_id.0, 1, "fiber_started", json!({"resumed": false}),),
+            event_line(&fork_id.0, 2, "reviewer_disabled", json!({})),
+            event_line(&fork_id.0, 3, "preamble_built", json!({})),
+        ),
+    )
+    .unwrap();
 
     let second_fork_mode = fork_mode_overrides(&fork_child, None, Vec::new()).unwrap();
     assert_eq!(

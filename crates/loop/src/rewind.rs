@@ -96,6 +96,58 @@ pub enum Continuation {
         /// The effective source name before the child prefix.
         name: Option<SessionNamed>,
     },
+    /// The continuation's resolved reviewer mode, set by the main session
+    /// startup before the loop writes the inherited preamble.
+    ReviewerMode {
+        /// The rewind or fork being started.
+        continuation: Box<Continuation>,
+        /// Whether reviewer fallback remains enabled in the new session.
+        enabled: bool,
+    },
+}
+
+impl Continuation {
+    /// Carries the session's effective reviewer setting into the continuation
+    /// writer, which must record it before the inherited preamble.
+    pub fn with_reviewer_enabled(self, enabled: bool) -> Self {
+        match self {
+            Self::ReviewerMode { continuation, .. } => Self::ReviewerMode {
+                continuation,
+                enabled,
+            },
+            continuation @ Self::Rewind { .. } | continuation @ Self::Fork { .. } => {
+                Self::ReviewerMode {
+                    continuation: Box::new(continuation),
+                    enabled,
+                }
+            }
+        }
+    }
+
+    /// Whether this continuation starts a fork, including when its reviewer
+    /// mode has already been attached by session startup.
+    pub fn is_fork(&self) -> bool {
+        match self {
+            Self::Rewind { .. } => false,
+            Self::Fork { .. } => true,
+            Self::ReviewerMode { continuation, .. } => continuation.is_fork(),
+        }
+    }
+
+    fn reviewer_mode(self) -> (Self, bool) {
+        match self {
+            Self::ReviewerMode {
+                continuation,
+                enabled,
+            } => {
+                let (continuation, _) = continuation.reviewer_mode();
+                (continuation, enabled)
+            }
+            continuation @ Self::Rewind { .. } | continuation @ Self::Fork { .. } => {
+                (continuation, true)
+            }
+        }
+    }
 }
 
 impl Loop {
@@ -119,7 +171,8 @@ impl Loop {
         start: Rewound,
         worktree: Option<Worktree>,
     ) -> Result<Self, Error> {
-        let (parent, rewind, source_name, reason) = match start.how {
+        let (how, reviewer_enabled) = start.how.reviewer_mode();
+        let (parent, rewind, source_name, reason) = match how {
             Continuation::Rewind {
                 note,
                 summary,
@@ -132,6 +185,9 @@ impl Loop {
             ),
             Continuation::Fork { parent, name } => {
                 (parent, None, name, contract::hook::StartReason::Fork)
+            }
+            Continuation::ReviewerMode { .. } => {
+                unreachable!("reviewer mode is unwrapped before continuation startup")
             }
         };
         let name = fork_name(source_name);
@@ -149,6 +205,13 @@ impl Loop {
             None,
             None,
         )?;
+        if !reviewer_enabled {
+            session.log.append(
+                &Event::ReviewerDisabled(contract::events::Empty {}),
+                None,
+                None,
+            )?;
+        }
         // The source name is recorded as a provisional `by: fork` name;
         // the child's first driver prompt can replace it in status.
         if let Some(named) = name {
