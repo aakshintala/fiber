@@ -367,6 +367,14 @@ A fork, rewind or moved child starts with the source name when one exists. The
 child's first lines after `session_started` include the source name with a
 provisional `fork of ` prefix when there is one.
 
+#### `reviewer_disabled`
+
+Durable. Written when a session starts with `reviewer.enabled=false`. The
+payload is `{}`. A new session writes it after `session_started` and before
+its first `preamble_built`. On resume, its presence in the session's initial
+events means yolo; its absence means auto. Resume-time configuration does not
+change this recorded mode and writes no replacement marker.
+
 #### `workspace_identified`
 
 Durable. A new session writes this event after `session_started` from a
@@ -833,7 +841,7 @@ Durable. The envelope's `action_id` is the tool call.
 | `paths` | array of strings | no | as in "Declared effects" |
 | `always_reviewed` | boolean | no | as in "Declared effects" |
 | `confined` | boolean | no | as in "Declared effects" |
-| `step` | string | yes | which step of `docs/permissions.md`, "The order a call is judged in", raised it: `standing_ask` (3) or `review` (7); a closed set |
+| `step` | string | yes | which step of `docs/permissions.md`, "The order a call is judged in", raised it: `standing_ask` (3), `review` (7), or `approval` (a tool-mandated person approval); a closed set |
 | `standing_rule` | object | no | on `standing_ask`, the rule that asked: `scope` (`global` or `project`) and `prefix` (string) |
 | `escalation` | object | no | on `review`, why the reviewer handed the call to a person: `cause`, which is `consecutive_blocks`, `session_blocks` or `reviewer_failed`, a closed set; `reason` (string), the reviewer's reason for blocking this call, on the two block causes; `error` (`error`), on `reviewer_failed` |
 | `rule` | object | no | on `review`, the rule an allow can remember: `subject` (string), the call's primary argument as its tool reads it, and `prefix` (string), the widening the tool offers, which `subject` starts with (`docs/permissions.md`, "What a rule matches"). Absent when no rule can match the call |
@@ -848,7 +856,7 @@ Durable. The envelope's `action_id` is the tool call.
 |---|---|---|---|
 | `request_id` | string | no | the request it answers; absent when the decision raised none |
 | `decision` | string | yes | `allow` or `deny`; a closed set |
-| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
+| `decided_by` | string | yes | `credential_deny`, `person`, `standing_rule`, `session_grant`, `reviewer`, `no_reviewer`, a reviewed call denied when no reviewer could be set up, such as with no reviewer model (`no_model`; `docs/permissions.md`, "How it runs"), and no person could answer, `reviewer_disabled`, a call that reached reviewer fallback but was allowed without a model review because `reviewer.enabled` is false, `budget`, a call that needed review once the spend reached `budget.usd`, denied without another reviewer request (`docs/loop.md`, "Spending budget"), `hook`, a call whose request was pending when the session exited, refused by a `before_tool` hook on resume, stopped by that hook's failure, or stopped because the arguments it rewrote no longer fit the tool, before permission was decided again; `reason` names the extension, or `cancel`, the turn cancelled (`docs/architecture.md`, "Cancellation"), the session closing on `close` (`docs/invocation.md`) or a resumed session with nobody to answer, while the request was pending, with `reason` saying which; a closed set |
 | `reason` | string | no | why, in words, such as the reviewer's reason |
 | `feedback` | string | no | what the person typed with a denial, which the model receives |
 | `grant` | object | no | on a person's `allow` that added a session grant: `tool` and `prefix` (strings), the later calls it allows (`docs/permissions.md`, "What a rule matches") |
@@ -1246,7 +1254,8 @@ Durable. The person's messages the reviewer keeps across a compaction, each with
 | `kept` | array | yes | the kept messages, oldest first, after the window cap: `{seq, item}` naming the `turn_started` or `steering_applied` line holding each message |
 | `failed` | boolean | no | `true` when the selection request failed, so every earlier person message was kept |
 
-Written after a completed compaction when the session has a reviewer (`docs/permissions.md`, "At a compaction").
+Written after a completed compaction when the session has a reviewer and
+`reviewer.enabled` is true (`docs/permissions.md`, "At a compaction").
 
 A compaction that fails or is cancelled leaves the model's context as it was. A
 cancelled compaction means the turn was cancelled, by a person or a shutdown, and
@@ -1469,7 +1478,6 @@ Durable. Written after `job_started`, for each run.
 |---|---|---|---|
 | `job_id` | string | yes | the delegate's job |
 | `delegate_session_id` | string | yes | the delegate's `session_id` |
-| `harness` | string | yes | the harness, such as `fiber` |
 | `model` | string | yes | the model reference, with any role resolved |
 | `workspace` | string | yes | the delegate's workspace |
 | `worktree` | object | no | when isolated: `path` and `branch` (strings) |

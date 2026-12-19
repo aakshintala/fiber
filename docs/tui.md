@@ -66,8 +66,8 @@ its own. From the top:
    ("The session list")
 3. the input box, at the bottom where a session's input box sits, so widening
    from a session never moves it. Its bottom row carries the workspace chip,
-   the new worktree switch, the model and thinking chips and "Enter starts a
-   session".
+   the new worktree switch, the model and thinking chips, the reviewer chip,
+   and "Enter starts a session".
 
 Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
@@ -147,6 +147,10 @@ repository the switch is not shown.
 
 **The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
+**The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
+`[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
+press Enter while it is focused, to toggle the mode for the next session.
+
 **The keyboard reaches every part of home.** Focus runs top to bottom: the
 session list, the entry bar, the chip row. Widening from a session focuses
 that session's row; `/new`, and launching `fiber`, focus the entry bar;
@@ -158,7 +162,8 @@ focuses the chip row, on the chip focused there last, the workspace chip at
 first, and ↑ goes back. ← and → move between the chips and stop at the ends. → or Esc goes back to the session home came from when the box is empty and nothing is open; Esc also goes back with a chip focused. Esc is `close_or_interrupt`'s bound key.
 Enter on a focused chip does what a click does: the workspace chip opens the
 workspace picker, the new worktree switch toggles, the model chip opens the
-model picker, and the thinking chip opens it at the model's thinking chips.
+model picker, the thinking chip opens it at the model's thinking chips, and the
+reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
 and so does Backspace on a chip; Backspace on a row acts as "The session
@@ -554,7 +559,11 @@ cut with "…". The cards draw:
 ```
 
 - **Session status.** The title is "Session status" in bold, with the
-  permission mode right-aligned in `attention`. Then the working directory;
+  permission mode right-aligned in `attention`. It reads `auto` by default.
+  A `reviewer_disabled` event after the latest `fiber_started` whose
+  `resumed` is `false` changes it to `yolo`. A later `fiber_started` whose
+  `resumed` is `false` resets it to `auto`; one whose `resumed` is `true`
+  keeps the restored mode. Then the working directory;
   "git" dim and the branch
   in `secondary`; the model in `accent`, with the thinking level
   right-aligned in `attention` and a dim "∴" after it while the model thinks.
@@ -739,20 +748,19 @@ shared frame. The terminal draws its title row and `Esc close` footer; the
 extension renderer supplies the body. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
-  ("main › ◆ review: …"). A delegate's status card gives harness, model,
-  calls, elapsed time and session. The transcript uses the same turn cards
-  as the conversation, and the input box sends steering messages to that
-  delegate. The breadcrumb is bold. The status card is a `surface` slab.
-  For a delegate it reads "harness <name>", then " · model <model> ·
-  <level>" dim; under it, dim, the calls, "elapsed <time>" and "session
-  <id>"; then "■ stop <session id>" in `error`. While the delegate's turn
-  runs, "⏸ interrupt" in `attention` comes before the stop target, and the
-  working line shows in the view as it does in the conversation, ending
-  " · ⌥I or click to interrupt" (the first key bound to `interrupt_turn`,
-  or " · click to interrupt" with none): a click on either interrupts the
-  delegate's turn, not the delegate. Both disappear while the delegate is
-  idle or finished. The footer's "Esc close" label closes the view; the
-  transcript ends above it. The input box's hint reads
+  ("main › ◆ review: …"). A delegate's status card gives the model, thinking
+  level, calls, elapsed time and session. The transcript uses the same turn
+  cards as the conversation, and the input box sends steering messages to that
+  delegate. The breadcrumb is bold. The status card is a `surface` slab. Its
+  first row reads "model <model>" and, when available, " · <level>", dim; under
+  it, dim, the calls, "elapsed <time>" and "session <id>"; then "■ stop <session
+  id>" in `error`. While the delegate's turn runs, "⏸ interrupt" in `attention`
+  comes before the stop target, and the working line shows in the view as it
+  does in the conversation, ending " · ⌥I or click to interrupt" (the first
+  key bound to `interrupt_turn`, or " · click to interrupt" with none): a click
+  on either interrupts the delegate's turn, not the delegate. Both disappear
+  while the delegate is idle or finished. The footer's "Esc close" label
+  closes the view; the transcript ends above it. The input box's hint reads
   "steering goes to ◆ <description>", dim. A delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
@@ -2221,7 +2229,8 @@ An approval request is a panel at the bottom that replaces the input box
   allows, the one the request offers (`docs/permissions.md`, "What a rule
   matches"). A request that offers no rule shows neither.
 - The panel says why it asked: the standing rule that asked, the reviewer's
-  reason when the reviewer escalated, or that the reviewer failed.
+  reason when the reviewer escalated, that the reviewer failed, or that the
+  tool requires person approval.
 - The panel's tint follows why it asked. A reviewer's escalation gets the
   alert tint; a standing ask gets the normal approval tint. A call that
   declares itself irreversible says "irreversible" in the panel's header, as
@@ -2281,8 +2290,8 @@ A review that offers a rule shows the remembering choices:
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
   ask rule matches it", "it would leave readonly", "the reviewer failed",
-  "the reviewer blocked the last calls: <reason>" or "the reviewer has
-  blocked too many calls: <reason>".
+  "the tool requires person approval", "the reviewer blocked the last calls:
+  <reason>" or "the reviewer has blocked too many calls: <reason>".
 - After a blank row, the choices, numbered: "▸ " in `attention` on the
   focused one and two spaces on the others, the number dim, the label bold
   when focused. The remembering choices end with the rule's prefix and " *"
@@ -2631,7 +2640,11 @@ status row, in every layout, and the status line after them while the panel
 is not shown ("The narrow layout"). The rule is ─ in `rule` from the
 stripe's next column to one column short of the slab's right edge. The
 status row has two sides. On the left: the working directory, then the
-permission mode in `attention`. Right-aligned, ending one column short of
+permission mode in `attention`, `auto` by default. A `reviewer_disabled`
+event after the latest `fiber_started` whose `resumed` is `false` changes
+it to `yolo`. A later `fiber_started` whose `resumed` is `false` resets it
+to `auto`; one whose `resumed` is `true` keeps the restored mode.
+Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
 of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
@@ -4119,7 +4132,7 @@ five-file cut does, and the replacement inherits the cap.
 
 | Field | What it holds |
 |---|---|
-| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `harness`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
+| `delegates` | Running delegates in start order first, then finished ones in start order, each with `job_id`, `description`, `model`, `calls`, `step` and `started`; a finished one also carries `outcome` and `ended`; each has `cost` when spend was reported, with `billed` (number or null) and `subscription` (number) copied from its spend |
 
 `card:jobs` draws the jobs card:
 

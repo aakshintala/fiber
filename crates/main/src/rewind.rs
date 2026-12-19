@@ -39,6 +39,21 @@ pub(crate) fn fork_source_dir(home: &Path, sessions: &Path, from: &mut Point) ->
     log::SessionDir::new(&source_sessions, &from.session_id)
 }
 
+/// A terminal fork takes its source session's reviewer mode. A delegate
+/// fork already carries the caller's resolved or explicit mode in its
+/// launch overrides, so the source history must not replace it.
+fn fork_mode_overrides(
+    source: &log::SessionDir,
+    parent: Option<&Parent>,
+    overrides: Vec<String>,
+) -> Result<Vec<String>, log::Error> {
+    if parent.is_some() {
+        Ok(overrides)
+    } else {
+        crate::resume::reviewer_mode_overrides(source.path(), overrides)
+    }
+}
+
 /// The process context both session starts share: one reads for the
 /// process with its cancel guard, and the sessions dir. Home and current
 /// directory failures report before any session line is written, exactly
@@ -97,6 +112,7 @@ pub(crate) fn session_forked(
     parent: Option<Parent>,
     depth: u32,
     prompt: Option<String>,
+    overrides: Vec<String>,
     inherited: Vec<PathBuf>,
     adopted: Option<contract::shapes::Worktree>,
     clock: Arc<dyn contract::clock::Clock>,
@@ -158,6 +174,10 @@ pub(crate) fn session_forked(
             ),
         ));
     }
+    let overrides = match fork_mode_overrides(&from_dir, parent.as_ref(), overrides) {
+        Ok(overrides) => overrides,
+        Err(error) => return ask_failed(failed(error.code(), error)),
+    };
     let name = r#loop::Rewound::effective_name(from_dir.path(), from.seq, from_dir.path());
     let worktree = folded.worktree.clone();
     // The fork runs in the inherited worktree it did not create: it
@@ -220,7 +240,7 @@ pub(crate) fn session_forked(
         });
     match super::session_command::run_new(
         new,
-        Vec::new(),
+        overrides,
         Vec::new(),
         task,
         parent.is_some(),
@@ -401,9 +421,13 @@ pub(crate) fn session_rewound(
     // Prefer the selected-point name; otherwise use the continuation's
     // latest non-null name or cleaned first-prompt fallback.
     let name = r#loop::Rewound::effective_name(&dir, point.seq, old_dir.path());
+    let overrides = match crate::resume::reviewer_mode_overrides(old_dir.path(), Vec::new()) {
+        Ok(overrides) => overrides,
+        Err(error) => return ask_failed(failed(error.code(), error)),
+    };
     match super::session_command::run_new(
         new,
-        Vec::new(),
+        overrides,
         Vec::new(),
         None,
         false,
@@ -509,9 +533,13 @@ fn session_moved(
     }
     // Use the moved session's effective name, including its cleaned first prompt.
     let name = r#loop::Rewound::effective_name(old_dir.path(), moved.seq, old_dir.path());
+    let overrides = match crate::resume::reviewer_mode_overrides(old_dir.path(), Vec::new()) {
+        Ok(overrides) => overrides,
+        Err(error) => return ask_failed(failed(error.code(), error)),
+    };
     match super::session_command::run_new(
         new,
-        Vec::new(),
+        overrides,
         Vec::new(),
         None,
         false,

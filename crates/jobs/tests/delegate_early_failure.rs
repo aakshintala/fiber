@@ -198,6 +198,7 @@ fn a_delegate_failing_before_its_session_reports_that_failure_and_no_log() {
             inherited: Arc::new(Vec::new),
             sandbox: Arc::new(|| Ok(Vec::new())),
             run_layer: Arc::new(Vec::new),
+            reviewer_enabled: true,
             events_for: {
                 let sessions = sessions.clone();
                 Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl"))

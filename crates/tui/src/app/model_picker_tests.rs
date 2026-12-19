@@ -2276,7 +2276,7 @@ fn s_on_home_rides_the_next_start() {
     assert_eq!(args["model"], json!("acme/m1"));
     assert_eq!(
         args["overrides"],
-        json!(["models.\"acme/m1\".thinking=low"])
+        json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
     );
 }
 
@@ -2328,11 +2328,14 @@ fn a_suffix_named_model_is_not_chosen_by_mistake() {
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert_eq!(args["model"], json!("p/m"));
-    assert_eq!(args["overrides"], json!(["models.\"p/m\".thinking=high"]));
+    assert_eq!(
+        args["overrides"],
+        json!(["reviewer.enabled=true", "models.\"p/m\".thinking=high"])
+    );
 }
 
 #[test]
-fn a_model_without_levels_rides_start_with_no_override() {
+fn a_model_without_levels_rides_start_with_no_thinking_override() {
     let mut app = home();
     app.on_line(hello());
     app.on_models(Ok(three()));
@@ -2342,7 +2345,7 @@ fn a_model_without_levels_rides_start_with_no_override() {
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert_eq!(args["model"], json!("acme/m2"));
-    assert!(args.get("overrides").is_none());
+    assert_eq!(args["overrides"], json!(["reviewer.enabled=true"]));
 }
 
 /// A session-only choice for `reference` at `level`: what Ctrl+S holds
@@ -2387,6 +2390,7 @@ fn a_session_only_choice_rides_beside_unrelated_layer_keys() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m1\".thinking=low".to_owned()
         ])
     );
@@ -2403,15 +2407,25 @@ fn a_session_only_choice_without_a_level_keeps_unrelated_layer_keys() {
         Some(held("acme/m1", None)),
     );
     assert_eq!(args.model, Some("acme/m1".to_owned()));
-    assert_eq!(args.overrides, Some(vec!["budget.usd=10".to_owned()]));
-    // Nothing left to merge, the key is absent, as without a layer.
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "budget.usd=10".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
+    );
+    // The chosen model displaces the layer's model key, but the
+    // effective reviewer mode remains explicit.
     let args = merged(
         &mut app,
         vec!["model=cli/m".to_owned()],
         Some(held("acme/m1", None)),
     );
     assert_eq!(args.model, Some("acme/m1".to_owned()));
-    assert_eq!(args.overrides, None);
+    assert_eq!(
+        args.overrides,
+        Some(vec!["reviewer.enabled=true".to_owned()])
+    );
 }
 
 #[test]
@@ -2433,6 +2447,7 @@ fn a_launch_thinking_key_for_the_chosen_model_yields_to_the_choice() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m1\".thinking=low".to_owned()
         ])
     );
@@ -2445,7 +2460,10 @@ fn a_launch_thinking_key_for_the_chosen_model_yields_to_the_choice() {
     assert_eq!(args.model, Some("acme/m1".to_owned()));
     assert_eq!(
         args.overrides,
-        Some(vec!["models.acme/m1.thinking=high".to_owned()])
+        Some(vec![
+            "models.acme/m1.thinking=high".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
     );
 }
 
@@ -2465,6 +2483,7 @@ fn a_canonical_thinking_key_for_a_dotted_reference_yields_to_the_choice() {
         args.overrides,
         Some(vec![
             "retry.attempts=2".to_owned(),
+            "reviewer.enabled=true".to_owned(),
             "models.\"acme/m.1\".thinking=low".to_owned()
         ]),
         "{layer:?}"
@@ -2482,7 +2501,10 @@ fn a_canonical_thinking_key_with_a_quoted_value_yields_to_the_choice() {
     assert_eq!(args.model, Some("acme/m1".to_owned()));
     assert_eq!(
         args.overrides,
-        Some(vec!["models.\"acme/m1\".thinking=low".to_owned()]),
+        Some(vec![
+            "reviewer.enabled=true".to_owned(),
+            "models.\"acme/m1\".thinking=low".to_owned()
+        ]),
         "{layer:?}"
     );
 }
@@ -2492,7 +2514,13 @@ fn with_no_choice_the_layer_rides_untouched() {
     let mut app = home();
     let args = merged(&mut app, vec!["model=cli/m".to_owned()], None);
     assert_eq!(args.model, None);
-    assert_eq!(args.overrides, Some(vec!["model=cli/m".to_owned()]));
+    assert_eq!(
+        args.overrides,
+        Some(vec![
+            "model=cli/m".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ])
+    );
 }
 
 #[test]
@@ -2565,13 +2593,13 @@ fn enter_after_s_on_home_forgets_the_session_only_choice() {
     assert!(app.model_picker.start_model.is_none());
     let launch = &app.home.launch;
     assert_eq!(launch.model.as_deref(), Some("acme/m2"));
-    // The next `start` carries neither a model nor an override: the
+    // The next `start` carries no model or model-specific override: the
     // forgotten choice leaves no trace, and the saved default stands
-    // in the config file.
+    // in the config file. The reviewer mode still goes explicitly.
     type_draft(&mut app, "hi");
     let args = started(app.on_key(Key::Enter, now()));
     assert!(args.get("model").is_none());
-    assert!(args.get("overrides").is_none());
+    assert_eq!(args["overrides"], json!(["reviewer.enabled=true"]));
 }
 
 #[test]
@@ -2628,7 +2656,7 @@ fn s_after_enter_on_home_still_rides_the_next_start() {
     assert_eq!(args["model"], json!("acme/m1"));
     assert_eq!(
         args["overrides"],
-        json!(["models.\"acme/m1\".thinking=low"])
+        json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
     );
 }
 
@@ -2967,7 +2995,7 @@ fn thinking_low_updates_a_pending_home_choice_and_the_next_start() {
             Some("low"),
             vec!["low", "high"],
             json!("acme/m1"),
-            json!(["models.\"acme/m1\".thinking=low"])
+            json!(["reviewer.enabled=true", "models.\"acme/m1\".thinking=low"])
         )
     );
 }
@@ -4219,11 +4247,15 @@ fn chip_rows() -> Value {
         {"key": "model", "shown": "value", "value": "\"hub/m\"",
          "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
-        {"key": "models.hub/m.thinking", "shown": "value", "value": "\"high\"",         "layer": "global", "file": "/hub/config.json", "scope": "global_only",
+        {"key": "models.hub/m.thinking", "shown": "value", "value": "\"high\"",
+         "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
         {"key": "scoped_models", "shown": "value", "value": "[\"hub/m\"]",
          "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+        {"key": "reviewer.enabled", "shown": "value", "value": "true",
+         "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
     ]})
 }
 
@@ -4290,8 +4322,8 @@ fn quiet(watcher: &UnixStream) {
     assert!(idle, "the app wrote a line it owes nothing");
 }
 
-/// A `settings` answer naming only the scoped list: the chip has no
-/// model, so an owed start pick opens.
+/// A `settings` answer with no model and a reviewer default, so an
+/// owed start pick opens with its reviewer mode set from the hub.
 fn chip_settings_scoped(scoped: &str) -> (String, Value, Result<Value, Rejection>) {
     (
         "configure".to_owned(),
@@ -4300,6 +4332,9 @@ fn chip_settings_scoped(scoped: &str) -> (String, Value, Result<Value, Rejection
             {"key": "scoped_models", "shown": "value", "value": scoped,
              "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+            {"key": "reviewer.enabled", "shown": "value", "value": "true",
+             "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
         ]})),
     )
 }
@@ -4313,8 +4348,8 @@ fn chip_rejection(code: &str, message: &str) -> (String, Value, Result<Value, Re
     )
 }
 
-/// A `settings` answer at `workspace` naming only the scoped list:
-/// the chip has no model, so an owed start pick opens.
+/// A `settings` answer at `workspace` with no model and a reviewer
+/// default, so an owed start pick opens with its reviewer mode set by the hub.
 fn chip_settings_scoped_at(
     workspace: &str,
     scoped: &str,
@@ -4326,6 +4361,9 @@ fn chip_settings_scoped_at(
             {"key": "scoped_models", "shown": "value", "value": scoped,
              "layer": "global", "file": "/hub/config.json", "scope": "global_only",
          "label": "L", "description": "D", "control": {"kind": "text"}},
+            {"key": "reviewer.enabled", "shown": "value", "value": "true",
+             "layer": "default", "scope": "global_only",
+         "label": "L", "description": "D", "control": {"kind": "boolean"}},
         ]})),
     )
 }
@@ -4783,16 +4821,7 @@ fn the_chip_answer_keeps_each_toggle() {
     // The chosen workspace reads directly, with no `global_file`.
     let (mut app, hub) = scripted_remote(vec![
         pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value",
-                    "value": "[\"acme/m1\",\"acme/m2\",\"gone/x\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
+        chip_settings_scoped("[\"acme/m1\",\"acme/m2\",\"gone/x\"]"),
         set_saved(),
     ]);
     // The seeded catalogue holds rows 1, 2 and 3; the placeholder
@@ -4817,6 +4846,7 @@ fn the_chip_answer_keeps_each_toggle() {
     // `gone/x`: row 1 adopts the answer, row 2 keeps the person's
     // mark, row 3 stays unmarked.
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     assert_eq!(marks(&app), Some(vec![true, false, false]));
     let (app, effect) = saving(app);
     assert_eq!(effect, Effect::None);
@@ -4828,18 +4858,7 @@ fn the_chip_answer_keeps_each_toggle() {
 #[test]
 fn a_twice_toggled_row_keeps_its_mark_against_an_answer_omitting_it() {
     // The chosen workspace reads directly, with no `global_file`.
-    let (mut app, hub) = scripted_remote(vec![
-        pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value", "value": "[\"acme/m1\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
-    ]);
+    let (mut app, hub) = scripted_remote(vec![pending(), chip_settings_scoped("[\"acme/m1\"]")]);
     app.on_models(Ok(three()));
     app.model_picker.scoped = vec!["acme/m2".to_owned()];
     // The remote home opens with the workspace picker showing; choosing
@@ -4857,6 +4876,7 @@ fn a_twice_toggled_row_keeps_its_mark_against_an_answer_omitting_it() {
     assert_eq!(press_key(&mut app, Key::Enter), Effect::None);
     assert_eq!(marks(&app), Some(vec![false, true, false]));
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     Deadline::start().recv_or_fail(&hub.done, "wire script");
     assert_eq!(marks(&app), Some(vec![true, true, false]));
     quiet(&hub.watcher);
@@ -4948,16 +4968,7 @@ fn a_mark_cell_click_joins_the_toggled_set() {
     // The chosen workspace reads directly, with no `global_file`.
     let (mut app, hub) = scripted_remote(vec![
         pending(),
-        (
-            "configure".to_owned(),
-            json!({"operation": "settings", "workspace": "/hub"}),
-            Ok(json!({"rows": [
-                   {"key": "scoped_models", "shown": "value",
-                    "value": "[\"acme/m1\",\"acme/m2\",\"gone/x\"]",
-                    "layer": "global", "file": "/hub/config.json", "scope": "global_only",
-            "label": "L", "description": "D", "control": {"kind": "text"}},
-               ]})),
-        ),
+        chip_settings_scoped("[\"acme/m1\",\"acme/m2\",\"gone/x\"]"),
         set_saved(),
     ]);
     app.on_models(Ok(three()));
@@ -4974,6 +4985,7 @@ fn a_mark_cell_click_joins_the_toggled_set() {
     assert_eq!(app.model_picker.click_cell(4, 0), None);
     assert_eq!(marks(&app), Some(vec![false, false, false]));
     let (app, _) = fold(app, hub_hello());
+    assert!(!app.chip_read_failed());
     assert_eq!(marks(&app), Some(vec![true, false, false]));
     let (app, effect) = saving(app);
     assert_eq!(effect, Effect::None);

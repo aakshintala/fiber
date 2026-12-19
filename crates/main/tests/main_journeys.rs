@@ -511,21 +511,14 @@ fn login_rejected_key_terminal() {
     );
 }
 
-/// The nightly the journey's stub feed serves when the binary under test
-/// reports no nightly of its own: a `0.0.0` dev build or a stable release
-/// has no nightly date to count forward from, so the feed serves this
-/// fixed pair, which is newer than either.
-const JOURNEY_NIGHTLY_FALLBACK: &str = "0.0.1-nightly.20240101";
-
-/// The newer nightly the stub feed also serves in the fallback case: a
-/// nightly-floored install moves onto it.
-const JOURNEY_NIGHTLY_NEXT_FALLBACK: &str = "0.0.1-nightly.20240102";
+/// Stable binaries have no nightly date to shift; this deterministic date
+/// anchor is immaterial to ordering because their pair uses the next minor.
+const JOURNEY_STABLE_NIGHTLY_DATE: &str = "20240101";
 
 /// The two nightlies the stub feed serves for one run, derived from the
 /// binary under test: on a nightly binary the floor is the running
-/// nightly's date plus one day and the next plus two, so the feed stays
-/// newer than the binary and the update reaches its approval prompt; on
-/// any other binary the fallback pair stands in.
+/// nightly's date plus one day and the next plus two; on a stable binary
+/// the next minor version is the base.
 struct JourneyNightlies {
     floor: String,
     next: String,
@@ -570,20 +563,20 @@ fn shift_nightly_date(date: &str, days: u32) -> String {
     format!("{:08}", date.parse::<u32>().unwrap() + days)
 }
 
-/// The two nightlies the stub feed serves for this run: the running
-/// binary's base with its date moved one day forward for the floor and
-/// two for the next, keeping floor below next and both above the binary.
-/// A binary whose version is not a nightly keeps the fallback pair.
-fn journey_nightlies() -> JourneyNightlies {
-    let bin = journey_bin();
-    let version = journey_version(&bin);
-    let (base, date) = match extensions::nightly_parts(&version) {
+/// The two nightlies the stub feed serves for this run: a nightly binary
+/// keeps its base and moves its date forward for the floor and next; a
+/// stable binary uses the next minor version as its base.
+fn journey_nightlies_for(version: &str) -> JourneyNightlies {
+    let (base, date) = match extensions::nightly_parts(version) {
         Ok(parts) => parts,
         Err(_) => {
-            return JourneyNightlies {
-                floor: JOURNEY_NIGHTLY_FALLBACK.to_owned(),
-                next: JOURNEY_NIGHTLY_NEXT_FALLBACK.to_owned(),
-            };
+            let stable = extensions::version(version).unwrap_or_else(|_| {
+                panic!("FIBER_JOURNEY_BIN --version printed an invalid version: {version}")
+            });
+            (
+                [stable[0], stable[1] + 1, 0],
+                JOURNEY_STABLE_NIGHTLY_DATE.to_owned(),
+            )
         }
     };
     let floor = shift_nightly_date(&date, 1);
@@ -592,6 +585,58 @@ fn journey_nightlies() -> JourneyNightlies {
         floor: format!("{}.{}.{}-nightly.{floor}", base[0], base[1], base[2]),
         next: format!("{}.{}.{}-nightly.{next}", base[0], base[1], base[2]),
     }
+}
+
+/// The two nightlies the stub feed serves for the release binary under test.
+fn journey_nightlies() -> JourneyNightlies {
+    let bin = journey_bin();
+    let version = journey_version(&bin);
+    journey_nightlies_for(&version)
+}
+
+#[test]
+fn stable_journey_nightlies_use_next_minor() {
+    let stable = extensions::version_key("1.0.0").unwrap();
+    let pair = journey_nightlies_for("1.0.0");
+    let floor = extensions::version_key(&pair.floor).unwrap();
+    let next = extensions::version_key(&pair.next).unwrap();
+    let (_, floor_date) = extensions::nightly_parts(&pair.floor).unwrap();
+    let (_, next_date) = extensions::nightly_parts(&pair.next).unwrap();
+
+    assert!(
+        pair.floor.starts_with("1.1.0-nightly."),
+        "floor: {}",
+        pair.floor
+    );
+    assert!(
+        pair.next.starts_with("1.1.0-nightly."),
+        "next: {}",
+        pair.next
+    );
+    // `docs/releasing.md`, "Versions": stable 1.0.0 uses 1.1.0 nightlies.
+    assert!(stable < floor, "floor must be newer than the stable binary");
+    assert!(stable < next, "next must be newer than the stable binary");
+    assert_eq!(
+        next_date.parse::<u32>().unwrap(),
+        floor_date.parse::<u32>().unwrap() + 1
+    );
+    assert!(floor < next, "floor must be older than next");
+}
+
+#[test]
+fn nightly_journey_nightlies_advance_own_base_and_date() {
+    let version = "1.4.0-nightly.20261001";
+    let input = extensions::version_key(version).unwrap();
+    let pair = journey_nightlies_for(version);
+    let floor = extensions::version_key(&pair.floor).unwrap();
+    let next = extensions::version_key(&pair.next).unwrap();
+
+    assert_eq!(pair.floor, "1.4.0-nightly.20261002");
+    assert_eq!(pair.next, "1.4.0-nightly.20261003");
+    // `docs/releasing.md`, "Versions": nightlies retain their base; later dates sort higher.
+    assert!(input < floor, "floor must be newer than the nightly binary");
+    assert!(input < next, "next must be newer than the nightly binary");
+    assert!(floor < next, "floor must be older than next");
 }
 
 /// The bytes the stub binary archive holds: the staged `fiber` binary.

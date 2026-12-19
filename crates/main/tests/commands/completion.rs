@@ -125,7 +125,16 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
             "help",
             "hub",
         ],
-        &["--model", "-c", "--hub", "-h", "--help", "-v", "--version"],
+        &[
+            "--model",
+            "-c",
+            "--hub",
+            "--yolo",
+            "-h",
+            "--help",
+            "-v",
+            "--version",
+        ],
     ),
     ("update", &[], &["--channel", "-h", "--help"]),
     (
@@ -133,6 +142,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
         &[],
         &[
             "--model",
+            "--yolo",
             "-c",
             "--resume",
             "--credential",
@@ -736,6 +746,7 @@ fn the_fish_script_loads_and_completes_exactly_the_commands_and_flags() {
             "fiber ask ".to_owned(),
             set(&[
                 "--model",
+                "--yolo",
                 "-c",
                 "--resume",
                 "--credential",

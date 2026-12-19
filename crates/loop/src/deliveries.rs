@@ -64,6 +64,7 @@ impl Starts {
             | Event::FiberExited(_)
             | Event::WorkspaceIdentified(_)
             | Event::SessionStarted(_)
+            | Event::ReviewerDisabled(_)
             | Event::Rewound(_)
             | Event::Moved(_)
             | Event::TurnStarted(_)

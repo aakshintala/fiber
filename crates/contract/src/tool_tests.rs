@@ -101,6 +101,17 @@ fn default_run_asking_forwards_to_run() {
     assert_eq!(tool.run_asking(&arguments, &cancel, &emit, &ask), expected);
 }
 
+#[test]
+fn person_approval_can_only_make_a_call_stricter() {
+    let docs = include_str!("tool.rs");
+    assert!(docs.contains("The declaration can only make this call stricter: it cannot grant permission, bypass a check, or change another call."));
+}
+
+#[test]
+fn default_requires_no_person_approval() {
+    assert!(!EchoTool.requires_person_approval(&Map::new()));
+}
+
 /// The default `guidelines` is `None`: a tool that declares none offers
 /// no system-prompt lines.
 #[test]

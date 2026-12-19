@@ -543,7 +543,7 @@ fn back_esc_with_a_chip_focused_goes_back() {
     assert!(matches!(
         app.focused(),
         Some(crate::mouse::TargetId::Home(
-            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking
+            Spot::Workspace | Spot::Worktree | Spot::Model | Spot::Thinking | Spot::Reviewer
         ))
     ));
     let Effect::Send(lines) = press(&mut app, "esc") else {

@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/panel/delegates_tests.rs
+assertion_line: 597
 expression: "crate::view::text(&buf)"
 ---
 
@@ -22,9 +23,9 @@ expression: "crate::view::text(&buf)"
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
    Delegates            5 running
    ● task 1
-     fiber · test/model
+     test/model
    ● task 2
-     fiber · test/model
+     test/model
    ● task 3
-     fiber · test/model
+     test/model
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

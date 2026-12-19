@@ -1,21 +1,24 @@
 name: Release
 
-# docs/releasing.md, "Cutting a release", and docs/ci.md, "Releases". A push
-# to main that changes the fiber version builds the three unsigned target
-# archives from that commit, runs the release gate against those exact
-# artifacts, signs and notarises the macOS binaries after the gate, then
-# creates the GitHub Release as a draft and publishes it last, which creates
-# the tag `v<version>`. The Linux x86_64 benchmark report also gates a stable
-# release; arm64 and macOS measurements are advisory.
-# No tag is created until every earlier job passes. The publish job creates
+# docs/releasing.md, "Cutting a release", and docs/ci.md, "Releases". Every
+# push to main reaches preflight. When its head package version is stable and
+# its tag is absent, the stable jobs build the three unsigned target archives
+# from that commit, run the release gate against those exact artifacts, sign
+# and notarise the macOS binaries after the gate, then create the GitHub
+# Release as a draft and publish it last, which creates the tag `v<version>`.
+# The Linux x86_64 benchmark report also gates a stable release; arm64 and
+# macOS measurements are advisory.
+# No tag is created before every earlier job passes. The publish job creates
 # a draft after those jobs and deletes it, including its tag, if an upload
 # fails. The release-lower job runs after publication, writes any ceiling
-# lowering as a patch artifact plus a job summary, and cannot roll a
-# release back. Re-run a failed run from the Actions tab on the same commit.
+# lowering as a patch artifact plus a job summary, and cannot roll a release
+# back. A failed stable release leaves no tag behind; the next push to main
+# releases that version again while its tag remains absent. Re-run a failed
+# run only when nothing in the repository caused it.
 # A failed nightly's pause ends only when a later nightly re-executes that
-# scope; a green run that skips it does not end the pause. The preflight job
-# compares the fiber crate's version at the push's base and head; every
-# release job runs only when it changed.
+# scope; a green run that skips it does not end the pause. Stable preflight
+# validates the head version and selects from tag absence, not a comparison
+# with the push's base.
 # A daily schedule builds a nightly pre-release instead, when main moved
 # since the last nightly: the nightly preflight computes the next nightly
 # version and every later nightly job runs only when it publishes. A manual
@@ -31,9 +34,6 @@ name: Release
 on:
   push:
     branches: [main]
-    paths:
-      - crates/main/Cargo.toml
-      - CHANGELOG.md
   schedule:
     # The nightly pre-release (docs/releasing.md, "Cutting a release").
     - cron: '0 5 * * *'
@@ -84,7 +84,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Compare the fiber version at the push's base and head
+      - name: Select a stable version whose tag is absent
         id: compare
         env:
           BEFORE: ${{ github.event.before }}
@@ -104,17 +104,10 @@ jobs:
           esac
           head_version=$(version_at "$HEAD")
           [ -n "$head_version" ] || { printf 'release: %s\n' "crates/main/Cargo.toml at $HEAD names no version." >&2; exit 1; }
-          if [ "$head_version" = "$base_version" ]; then
-            echo "the fiber version is unchanged at $head_version; every release job skips."
-            echo "version-changed=false" >> "$GITHUB_OUTPUT"
-            echo "version=$head_version" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          [[ "$head_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $head_version." >&2; exit 1; }
           # A version decrease is never a release.
           if [ -n "$base_version" ]; then
-            case $head_version.$base_version in
-              *[!0-9.]*) { printf 'release: %s\n' "a release version is three dot-separated numbers, not $base_version to $head_version." >&2; exit 1; } ;;
-            esac
+            [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $base_version to $head_version." >&2; exit 1; }
             [ "$(printf '%s\n%s\n' "$base_version" "$head_version" | sort -V | tail -1)" = "$head_version" ] || { printf 'release: %s\n' "the fiber version decreased from $base_version to $head_version." >&2; exit 1; }
           fi
           [ -f CHANGELOG.md ] || { printf 'release: %s\n' "CHANGELOG.md is missing; a release needs its $head_version section." >&2; exit 1; }
@@ -123,7 +116,10 @@ jobs:
           [ -n "$header" ] || { printf 'release: %s\n' "CHANGELOG.md has no section for $head_version." >&2; exit 1; }
           tags=$(git ls-remote --tags origin "refs/tags/v$head_version") || { printf 'release: %s\n' "could not list tags at origin." >&2; exit 1; }
           if [ -n "$tags" ]; then
-            printf 'release: %s\n' "v$head_version already exists; refusing to build over it." >&2; exit 1
+            echo "v$head_version already exists; every release job skips."
+            echo "version-changed=false" >> "$GITHUB_OUTPUT"
+            echo "version=$head_version" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           state=$(gh release view "v$head_version" --json isDraft --jq .isDraft 2> /dev/null) || state=absent
           case $state in
@@ -736,7 +732,15 @@ jobs:
   publish:
     name: Publish
     needs: [preflight, build, assets, release-gate, linux-x86_64-benchmarks, macos-sign]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.build.result == 'success' &&
+      needs.assets.result == 'success' &&
+      needs.release-gate.result == 'success' &&
+      needs.linux-x86_64-benchmarks.result == 'success' &&
+      needs.macos-sign.result == 'success'
     runs-on: ubuntu-24.04
     # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
     timeout-minutes: 15
@@ -779,7 +783,12 @@ jobs:
   release-lower:
     name: Lower performance ceilings from the release commit
     needs: [preflight, publish, linux-x86_64-benchmarks]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.publish.result == 'success' &&
+      needs.linux-x86_64-benchmarks.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -827,7 +836,11 @@ jobs:
   site:
     name: Site
     needs: [preflight, publish]
-    if: needs.preflight.outputs.version-changed == 'true'
+    if: >-
+      always() &&
+      needs.preflight.outputs.version-changed == 'true' &&
+      needs.preflight.result == 'success' &&
+      needs.publish.result == 'success'
     runs-on: ubuntu-24.04
     # A new job gets a generous bound: a cold xtask build and the Pages upload (docs/ci.md, "Job time limits").
     timeout-minutes: 20

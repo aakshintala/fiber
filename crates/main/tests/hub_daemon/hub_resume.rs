@@ -1544,3 +1544,60 @@ fn a_hub_resume_with_an_identity_and_deleted_workspace_keeps_no_longer_exists() 
     drop(client);
     hub.lock().unwrap().take().expect("the hub ran").finish();
 }
+
+#[test]
+fn a_required_mcp_server_failure_refuses_hub_resume_of_an_exited_session() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let mut config = json!({
+        "model": "fake/m",
+        "model_lists": {"models_dev": false},
+        "mcp": {"servers": {"bad": {"command": "/no/such/command"}}},
+    });
+    write_json(&setup.home().join("config.json"), &config);
+
+    let (code, initial) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = initial
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str())
+        .expect("the initial ask starts a session")
+        .to_owned();
+    assert!(
+        setup
+            .log(&id)
+            .iter()
+            .any(|line| line["kind"] == "mcp_server_failed"),
+        "the optional server fails during the initial session"
+    );
+
+    config["mcp"]["servers"]["bad"]["required"] = json!(true);
+    write_json(&setup.home().join("config.json"), &config);
+
+    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
+    let client = connect_detached_hub(&setup, &hub);
+    client.send(&prompt("c_resume", &id, "two"));
+    let answer = until_hub(&client, "the hub resume refusal", |line| {
+        line["payload"]["command_id"] == "c_resume"
+    });
+    let answer = answer.last().unwrap();
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(
+        answer["payload"]["code"], "mcp_required_server_failed",
+        "{answer}"
+    );
+    assert!(
+        answer["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("The required MCP server `bad` failed to start"),
+        "{answer}"
+    );
+
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").stop();
+    fakes::try_matching_exits(&setup.workspace_text(), setup.deadline)
+        .unwrap_or_else(|err| panic!("waited until the deadline for every session to exit: {err}"));
+}

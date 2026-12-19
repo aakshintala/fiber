@@ -1,75 +1,83 @@
 # Fiber
 
-Fiber is a coding agent for the terminal, written in Rust.
+A coding agent you can take apart.
 
-**Batteries included**
+Fiber is a small, fast coding agent for the terminal, written in Rust. Your
+sessions keep working after you close the terminal. You can swap any tool,
+provider or hook for your own. And it runs on the provider you already pay
+for.
 
-- Delegates: a session hands work to another session, in its own git
-  worktree if you like, talks to it while it runs and collects its result
-  ([`docs/delegates.md`](docs/delegates.md)).
-- Background jobs: long shell commands run while the agent works, under a
-  keeper that outlives a session crash.
-- Code mode: the model writes a short Lua script that calls any tool,
-  built-in, MCP or extension, filters what comes back and keeps only what it
-  needs. On by default.
-- Supervision: permission rules, an opt-in OS sandbox on Linux and macOS, and
-  a reviewer model that checks each risky step against what you asked for
-  ([`docs/permissions.md`](docs/permissions.md),
-  [`docs/sandbox.md`](docs/sandbox.md)).
-- Web fetch and web search, skills, and messages between sessions.
-- Memory that carries what an agent learns into later sessions, and search
-  over past sessions ([`docs/memory.md`](docs/memory.md)).
-- Compaction when a session outgrows the model's context, and rewind to an
-  earlier turn.
-- Prompt-cache care: request bytes stay stable, so repeated input is billed
-  at the cached rate, and an idle session can keep its cache warm
-  ([`docs/prompt-cache.md`](docs/prompt-cache.md)).
+## What makes Fiber different
 
-**Extensible**
-
-- Providers are extensions. Anthropic, OpenAI, ChatGPT/Codex, Gemini,
-  Vertex, Bedrock, Databricks, OpenRouter, OpenCode and Muse ship with
-  Fiber, and adding one needs no Fiber release
-  ([`docs/model-routing.md`](docs/model-routing.md)).
-- Tools, hooks, commands and screens as Lua extensions, or as process
-  extensions in any language ([`docs/extensions.md`](docs/extensions.md)).
-- MCP servers ([`docs/mcp.md`](docs/mcp.md)).
-
-**Efficient**
-
-- An idle headless session peaks at 14 MiB, the terminal at 20 MiB and a
-  busy session at 46 MiB.
-- An idle session and terminal make no context switches on any thread.
-- A session starts in 20 ms, and the terminal draws its first frame in 50 ms.
-- CI checks each of these on every merge
+- Sessions outlive the terminal. Each session runs as its own process behind
+  a small local hub. Close the terminal mid-task and the work carries on.
+  Pick it up again from another terminal, from another machine, or from a
+  script of your own ([`docs/invocation.md`](docs/invocation.md)).
+- You can swap out any part. Your extensions plug in where Fiber's own tools,
+  providers and hooks do. Register a tool called `read`, and yours is the one
+  the model uses. Write extensions in Lua, or as a program in any language
+  ([`docs/extensions.md`](docs/extensions.md)).
+- It stays small and fast. Memory, start-up time and idle CPU each have a
+  hard limit, and CI fails any change that crosses one
   ([`docs/performance.md`](docs/performance.md)).
+- It works with the provider you already use. Ten providers ship with Fiber:
+  Anthropic, OpenAI, Gemini, your ChatGPT subscription, OpenRouter, OpenCode,
+  Databricks, Muse, Bedrock and Vertex. Switch models mid-session, or add a
+  provider as an extension ([`docs/model-routing.md`](docs/model-routing.md)).
 
-**Headless by default**
+## The limits CI holds
 
-- Every session runs under one background process, the hub.
-- The terminal UI, `fiber ask`, a parent session and a paired remote client
-  are all clients of the same command and event API; none is special
-  ([`docs/invocation.md`](docs/invocation.md)).
+These are ceilings, not averages, measured on Linux x86_64
+([`docs/performance.md`](docs/performance.md)):
 
-**Private**
+- An idle headless session peaks at 14 MiB of memory.
+- The idle terminal stays under 20 MiB.
+- A busy or resumed session stays under 46 MiB.
+- A session starts in 20 ms.
+- The terminal draws its first frame in 50 ms.
+- An idle session and terminal make zero context switches, on every thread.
 
-- Fiber never phones home: no telemetry, analytics or crash uploads
+## Also included
+
+- Auto mode: a reviewer model judges each call that no rule settles, and asks
+  you when it keeps blocking the agent. Turn the reviewer off for one run with
+  `--yolo`, or everywhere with `reviewer.enabled=false`; rules and protected
+  paths still apply ([`docs/permissions.md`](docs/permissions.md),
+  [`docs/user/permissions.md`](docs/user/permissions.md)).
+- An opt-in OS sandbox for shell commands on Linux and macOS
+  ([`docs/sandbox.md`](docs/sandbox.md)).
+- MCP servers, code mode and skills ([`docs/mcp.md`](docs/mcp.md),
+  [`docs/extensions.md`](docs/extensions.md),
+  [`docs/system-prompt.md`](docs/system-prompt.md)).
+- Delegates: hand part of a task to a background session, in its own git
+  worktree if you like ([`docs/delegates.md`](docs/delegates.md)).
+- Memory that carries what an agent learns into later sessions
+  ([`docs/memory.md`](docs/memory.md)).
+- A one-time import of your Claude Code or Codex setup
+  ([`docs/configuration.md`](docs/configuration.md)).
+- No telemetry, analytics or crash uploads
   ([ADR 0010](docs/adr/0010-fiber-never-phones-home.md)).
 
 ## Install
 
-Fiber has no stable release yet. Nightly builds for macOS arm64 and Linux
-x86_64 and arm64 are published every day. Expect breakage.
+Fiber runs on macOS arm64, and on Linux x86_64 and arm64.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/aakshintala/fiber/main/scripts/install.sh | sh -s -- --channel nightly
+curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh
 ```
 
-The script installs the newest nightly and runs `fiber setup`
+The script installs the newest release and runs `fiber setup`. Run
+`fiber update` later to update Fiber and its extensions together
 ([`docs/user/install.md`](docs/user/install.md)).
 
-To build from source instead, you need `rustup`; `rust-toolchain.toml` pins
-the Rust version.
+To follow the newest build instead, install the nightly channel:
+
+```sh
+curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh -s -- --channel nightly
+```
+
+To build from source, you need `rustup`; `rust-toolchain.toml` pins the Rust
+version.
 
 ```sh
 git clone https://github.com/aakshintala/fiber

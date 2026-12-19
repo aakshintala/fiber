@@ -357,10 +357,29 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         .unwrap_or_else(|err| panic!("write: {err}"));
     let (reader, subscribe) = command(reader, "the attached-session subscribe");
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
-    let (reader, _) = command(reader, "the attached-session commands");
+    let (reader, commands) = command(reader, "the attached-session commands");
+    assert_eq!(commands["command"], "commands");
     let (reader, _) = command(reader, "the startup MCP progress query");
-    let (_, prompt) = command(reader, "the first prompt");
+    let (reader, prompt) = command(reader, "the first prompt");
     assert_eq!(prompt["command"], "prompt");
+
+    // Keep the hub open until the TUI's `commands` refresh arrives: the
+    // request acknowledges that `turn_started` was folded, and closing
+    // earlier can race its write against the final process line.
+    theirs
+        .write_all(
+            session_event(
+                "s_aaaaaaaaaaaaaaaa",
+                "turn_started",
+                0,
+                serde_json::json!({"input":[{"type":"message","source":"driver","content":[{"type":"text","text":"hi"}]}]}),
+            )
+            .as_bytes(),
+        )
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (_, commands) = command_past_mcp_progress(reader, "the turn's commands refresh");
+    assert_eq!(commands["command"], "commands");
+    assert_eq!(commands["session_id"], "s_aaaaaaaaaaaaaaaa");
 
     // Leave visible conversation and an unsubmitted draft in place before
     // the final process line and the ordered hub disconnect.
@@ -368,12 +387,6 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         .write_all(b"draft text")
         .unwrap_or_else(|err| panic!("write: {err}"));
     for line in [
-        session_event(
-            "s_aaaaaaaaaaaaaaaa",
-            "turn_started",
-            0,
-            serde_json::json!({"input":[{"type":"message","source":"driver","content":[{"type":"text","text":"hi"}]}]}),
-        ),
         session_event(
             "s_aaaaaaaaaaaaaaaa",
             "text_completed",
@@ -396,6 +409,10 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         &frames,
         "the explicit-stop banner",
         &Deadline::after(DEADLINE),
+    );
+    assert!(
+        called.try_recv().is_err(),
+        "the reconnect waits for the next prompt"
     );
 
     pair.main

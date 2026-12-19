@@ -261,8 +261,6 @@ pub struct DelegateStarted {
     pub job_id: JobId,
     /// The delegate's session.
     pub delegate_session_id: SessionId,
-    /// The harness, such as `fiber`.
-    pub harness: String,
     /// The model reference, with any role resolved.
     pub model: String,
     /// The delegate's workspace.

@@ -1366,7 +1366,10 @@ fn start_carries_no_content() {
             .collect::<Vec<_>>(),
         [json!("start"), json!("feed"), json!("recent")]
     );
-    assert_eq!(lines[0]["args"], json!({"workspace": "/w"}));
+    assert_eq!(
+        lines[0]["args"],
+        json!({"overrides": ["reviewer.enabled=true"], "workspace": "/w"})
+    );
 }
 
 #[test]

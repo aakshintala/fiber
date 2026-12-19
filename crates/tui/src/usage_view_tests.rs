@@ -134,7 +134,6 @@ fn delegate(job: &str, session: &str, model: &str) -> DelegateStarted {
     DelegateStarted {
         job_id: JobId(job.to_owned()),
         delegate_session_id: SessionId(session.to_owned()),
-        harness: "fiber".to_owned(),
         model: model.to_owned(),
         workspace: "/workspace".to_owned(),
         worktree: None,

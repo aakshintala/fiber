@@ -771,20 +771,23 @@ step's output tail.
 
 ## Releases
 
-`.github/workflows/release.yml` runs on a push to `main` that changes the
-version in the `main` package (`crates/main/Cargo.toml`). A nightly schedule,
-or a manual dispatch of the workflow from main, builds a pre-release once a
-day, only when main changed since the last nightly: its skip-when-unchanged
+`.github/workflows/release.yml` runs on every push to `main`. It also builds
+a nightly pre-release on a daily schedule or a manual dispatch from `main`,
+but only when `main` changed since the last nightly: its skip-when-unchanged
 preflight computes the next nightly version, skips when that version's tag
 already exists (a scheduled nightly after a manual one the same day), and
 every later nightly job runs only when it publishes, reusing the same gate. A
 nightly build first sets the `main` package's version in
 `crates/main/Cargo.toml` and `Cargo.lock` together, so the binary it builds
-reports that version. A `preflight`
-job compares the version at the push's base and head, and every release job runs only when
-it changed: any other push runs no release. A version decrease, a missing
-`CHANGELOG.md` section or an existing `v<version>` fails the run before
-anything builds. Before the release workflow publishes anything, it:
+reports that version. Stable preflight validates the head package version
+and selects a release only when the version is stable and its `v<version>`
+tag is absent at origin; it does not require a version change from the push's
+parent. For an otherwise valid stable version, an existing tag lets preflight
+succeed and skips every later stable job. A failed tag listing, malformed or
+pre-release version, a version decrease, or a missing `CHANGELOG.md` section
+fails before a release builds. If the tag is absent but a published Release
+already exists, preflight refuses to build over it. Before the release
+workflow publishes anything, it:
 
 - builds the release artifacts from the release commit, with `--locked`,
   one target per runner
@@ -897,8 +900,9 @@ from `/dev/null`:
   reviewer.model` is the fixture.
 - `shell`: one `fiber ask` turn runs the fixture's shell call and its output
   reaches the event stream, which proves `fiber-keeper` is in place. The
-  session runs in `auto`, where the reviewer would judge a shell call
-  (`docs/permissions.md`, "Headless"), and the reviewer here is the same
+  session runs in `auto`, with `reviewer.enabled` at its default `true`, where
+  the reviewer would judge a shell call (`docs/permissions.md`, "Headless"),
+  and the reviewer here is the same
   script; the check writes a standing rule that allows exactly the fixture's
   command first (`docs/configuration.md`, "Standing rules"), so the call never
   reaches it.

@@ -45,6 +45,8 @@ pub(crate) struct Parts {
     /// Who judges step 7's calls; `Err` leaves every reviewed call to a
     /// person (`docs/permissions.md`, "How it runs").
     pub(crate) reviewer: Result<r#loop::Reviewer, Failure>,
+    /// Whether reviewer fallback is disabled for this session.
+    pub(crate) reviewer_enabled: bool,
     /// When a reviewer block hands the call to a person.
     pub(crate) limits: r#loop::BlockLimits,
     /// The person's `reviewer.context` notes, rendered once from the
@@ -996,6 +998,7 @@ fn parts_inner(
             model.model.subscription,
         ),
         reviewer,
+        reviewer_enabled: config.flag("reviewer.enabled", None).unwrap_or(true),
         limits,
         reviewer_notes,
         budget,

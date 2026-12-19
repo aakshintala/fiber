@@ -329,6 +329,36 @@ fn a_request_offering_a_rule_shows_both_remembering_rows() {
 }
 
 #[test]
+fn a_tool_mandated_approval_shows_its_reason_without_remembering_choices() {
+    let mut queue = folded(&[request(
+        S_A,
+        "a_1",
+        "r_1",
+        serde_json::json!({"step": "approval"}),
+    )]);
+    assert_eq!(
+        panel(&queue),
+        vec![
+            header_text(1, 1, S_A),
+            "runs a command · the tool requires person approval".to_owned(),
+            String::new(),
+            "▸ 1 Allow once".to_owned(),
+            "  2 Deny  type to add feedback".to_owned(),
+            String::new(),
+            HINT.to_owned(),
+        ]
+    );
+    assert_eq!(
+        queue.click_approval(crate::approvals::Choice::Session),
+        None
+    );
+    assert_eq!(
+        queue.click_approval(crate::approvals::Choice::Project),
+        None
+    );
+}
+
+#[test]
 fn a_review_without_a_rule_shows_two_choices() {
     let queue = folded(&[review(S_A, "r_1", serde_json::json!({}))]);
     assert_eq!(

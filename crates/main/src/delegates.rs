@@ -112,6 +112,8 @@ pub(crate) struct Delegates {
     sandbox: crate::settings::SandboxHandle,
     /// The session's run layer, forwarded to each child launch.
     run_layer: Vec<String>,
+    /// Whether delegates inherit the session's reviewer setting.
+    reviewer_enabled: bool,
     host: Arc<crate::keeper::Host>,
     command_host: Arc<dyn contract::keeper::CommandHost>,
     /// The session's protected paths, so a delegate's worktree is recorded
@@ -186,10 +188,17 @@ impl Delegates {
             loaded: Mutex::new(None),
             sandbox,
             run_layer,
+            reviewer_enabled: true,
             command_host: Arc::clone(&host) as Arc<dyn contract::keeper::CommandHost>,
             host,
             protection: None,
         }
+    }
+
+    /// Sets the reviewer setting captured by every child launch.
+    pub(crate) fn with_reviewer_enabled(mut self, enabled: bool) -> Self {
+        self.reviewer_enabled = enabled;
+        self
     }
 
     /// Wires the session's protected paths: a delegate's worktree is
@@ -271,6 +280,7 @@ impl Delegates {
             inherited: inherited_roots_reader(&self.sessions, &self.parent),
             sandbox: sandbox_snapshot_reader(&self.sandbox),
             run_layer: run_layer_snapshot_reader(&self.run_layer),
+            reviewer_enabled: self.reviewer_enabled,
             events_for: Arc::new(move |workspace, id| {
                 let sessions = log::sessions_dir(&home, &worktree::project(workspace));
                 log::SessionDir::new(&sessions, id).events()
@@ -342,6 +352,13 @@ impl contract::tool::Tool for LiveSpawn {
         arguments: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         self.fresh().effects(arguments)
+    }
+
+    fn requires_person_approval(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
+        self.fresh().requires_person_approval(arguments)
     }
 
     fn run(
@@ -462,6 +479,7 @@ impl Delegates {
     /// and no other session's.
     pub(crate) fn message(&self) -> jobs::DelegateMessage {
         jobs::DelegateMessage {
+            reviewer_enabled: self.reviewer_enabled,
             sandbox: sandbox_snapshot_reader(&self.sandbox),
             finish: worktree_finisher(&self.home, &self.clock),
             depth: self.depth,
@@ -1092,6 +1110,7 @@ fn command(
             .cloned(),
     );
     overrides.extend(launched.sandbox.iter().cloned());
+    overrides.push(format!("reviewer.enabled={}", launched.reviewer_enabled));
     // A delegate carries its parent's environment, so it carries the
     // parent's source too (`docs/invocation.md`, "A session's
     // environment").

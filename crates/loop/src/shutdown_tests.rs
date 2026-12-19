@@ -581,7 +581,6 @@ fn a_normal_end_releases_running_extension_jobs_before_its_first_drain() {
                     job_id: JobId(id.into()),
                     delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                         .expect("canonical session ID"),
-                    harness: "fiber".into(),
                     model: "fake/model".into(),
                     workspace: "/w".into(),
                     worktree: None,
@@ -801,7 +800,6 @@ fn a_normal_end_hooks_a_model_jobs_end() {
                 job_id: JobId("j_extension".into()),
                 delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/model".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -871,7 +869,6 @@ fn abnormal_settle_redacts_only_the_extension_owned_end() {
                 job_id: JobId("j_extension".into()),
                 delegate_session_id: SessionId::parse("s_efdc31613ea05900")
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fake/model".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -1779,7 +1776,6 @@ fn resumed_ahead(action: &contract::ActionId) -> Vec<contract::jobs::Taken> {
                 job_id: JobId("j_1".into()),
                 delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
                     .expect("canonical session ID"),
-                harness: "fiber".into(),
                 model: "fiber:fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,

@@ -39,7 +39,7 @@ impl Loop {
     ) -> Result<Asked, Error> {
         let request_id = request.request_id.clone();
         let offer = match &request.step {
-            AskStep::StandingAsk { .. } => None,
+            AskStep::StandingAsk { .. } | AskStep::Approval => None,
             AskStep::Review { rule, .. } => rule.clone(),
         };
         // Waiting on an approval is idle (`docs/invocation.md`, "Lifecycle").
