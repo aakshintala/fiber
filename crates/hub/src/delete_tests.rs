@@ -1281,6 +1281,11 @@ fn a_removal_that_fails_keeps_every_session_it_continues() {
     let refused = refused(&hub, json!({"session": id(1), "cascade": true}));
     fs::set_permissions(&fork, perms).unwrap();
     assert_eq!(refused.code(), ErrorCode::IoFailed);
+    assert!(
+        !refused.message().contains("Sessions already removed"),
+        "{}",
+        refused.message()
+    );
     // The dependent went first and failed, so the session it continues is
     // still whole.
     assert!(root.join("events.jsonl").is_file());
@@ -1486,6 +1491,13 @@ fn a_cascade_delete_notifies_removed_sessions_before_an_io_failure() {
     fs::set_permissions(&root, perms).unwrap();
     assert_eq!(failed.code(), ErrorCode::IoFailed);
     assert!(failed.message().contains(&id(1)), "{}", failed.message());
+    assert!(
+        failed
+            .message()
+            .contains(&format!("Sessions already removed: `{}`.", id(3))),
+        "{}",
+        failed.message()
+    );
     // (`docs/invocation.md`, "What the hub speaks"): every removed
     // session is told as it is removed. The child went first with its own
     // project, while the failed parent's directory stays:

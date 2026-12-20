@@ -1829,8 +1829,10 @@ session:
   and artifacts. There is no trash. If a filesystem error interrupts removal
   after Fiber unlinks `events.jsonl`, run `fiber sessions delete <id>` again.
   The hub can find the remaining real directory without its log. The log treats
-  a missing event file as already removed. The terminal asks first, naming the
-  session and everything `--cascade` adds. On the command line, `--yes` confirms.
+  a missing event file as already removed. A partial cascade failure's
+  `io_failed` message names the sessions already removed and the session whose
+  removal failed. The terminal asks first, naming the session and everything
+  `--cascade` adds. On the command line, `--yes` confirms.
   Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
   returns a usage error.
 - **With `--hub`, the id resolves on that hub.** The command matches it

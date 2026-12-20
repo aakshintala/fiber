@@ -57,7 +57,9 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
                 busy.push(id.as_str().to_owned());
             }
         } else {
-            match hold_exiting(hub, dir, &mut deadline).map_err(|error| io_failed(id, &error))? {
+            match hold_exiting(hub, dir, &mut deadline)
+                .map_err(|error| io_failed(id, &error, &[]))?
+            {
                 log::Hold::Held(lock) => locks.push(lock),
                 log::Hold::Busy => busy.push(id.as_str().to_owned()),
             }
@@ -72,9 +74,11 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     }
     // Discovery order puts each session after the one it continues, so in
     // reverse no survivor points at a removed session.
+    let mut removed = Vec::new();
     for ((id, project, dir), lock) in set.iter().zip(locks.iter()).rev() {
-        log::delete_session(dir, lock).map_err(|error| io_failed(id, &error))?;
+        log::delete_session(dir, lock).map_err(|error| io_failed(id, &error, &removed))?;
         hub.feed.forget(id.as_str(), project, Forgotten::Deleted);
+        removed.push(id.as_str().to_owned());
     }
     drop(locks);
     Ok(None)
@@ -339,11 +343,17 @@ fn held_refused(first: &str, held: Vec<String>) -> DeleteRefused {
     }
 }
 
-fn io_failed(session: &SessionId, error: &impl std::fmt::Display) -> Refused {
+fn io_failed(session: &SessionId, error: &impl std::fmt::Display, removed: &[String]) -> Refused {
+    let already_removed = if removed.is_empty() {
+        String::new()
+    } else {
+        let names: Vec<String> = removed.iter().map(|id| format!("`{id}`")).collect();
+        format!(" Sessions already removed: {}.", names.join(", "))
+    };
     Refused {
         code: ErrorCode::IoFailed,
         message: format!(
-            "Session `{}` could not be deleted: {error}.",
+            "Session `{}` could not be deleted: {error}.{already_removed}",
             session.as_str()
         ),
     }
