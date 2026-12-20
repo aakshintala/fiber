@@ -92,6 +92,13 @@ const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium"
 /// The layer a probed model carries: deferral works through its provider.
 const DEFERRED: &str = r#"{"deferred_tools":true}"#;
 
+/// The compat layer for Codex's probed forced-choice model.
+const CODEX_FORCED_TOOL_CHOICE: &str =
+    r#"{"compat":{"cache_key_header":"session_id","store":false,"tool_choice":"forced"}}"#;
+
+/// The compat layer for OpenCode Go's probed completions models.
+const OPENCODE_GO_FORCED_TOOL_CHOICE: &str = r#"{"compat":{"cache_key_header":"x-opencode-session","max_tokens":true,"store":false,"tool_choice":"forced"}}"#;
+
 /// The compat layer of a probed Anthropic model that takes a token budget.
 const THINKING_BUDGET_DEFERRED: &str =
     r#"{"compat":{"thinking_budget":true},"deferred_tools":true}"#;
@@ -336,11 +343,13 @@ const CODEX: Package = Package {
         "gpt-6.2-sol",
         "gpt-6.3-astra",
     ],
-
     protocol_overrides: &[],
     every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"subscription":true}"#,
     by_protocol: &[],
-    by_model: &[],
+    by_model: &[
+        // research/codex-responses-probe/raw/f-toolchoice-required.json.
+        ("gpt-6-luna", CODEX_FORCED_TOOL_CHOICE),
+    ],
     thinking: &[
         ("gpt-6.1-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
         ("gpt-6-sol", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("medium")),
@@ -430,7 +439,12 @@ const OPENCODE_GO: Package = Package {
         ("openai-responses", OPENCODE_GO_RESPONSES),
         ("google-generative-ai", OPENCODE_SESSION),
     ],
-    by_model: &[],
+    by_model: &[
+        // research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json.
+        ("deepseek-v4.1-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
+        // research/reviewer-verdict-tool/raw/glm-5.3-flash.json.
+        ("glm-5.3-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
+    ],
     thinking: &[
         // https://models.dev/api.json (fetched 2026-12-02): reasoning
         // options for this unprobed id are low through max.
