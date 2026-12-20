@@ -27,3 +27,9 @@ naming.rs:44	fiber-6264	plan	2026-12-20T00:06:21Z	roundhouse-1:/srv/lanes/fiber-
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
+xtask/src/models_dev_table.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+xtask/src/models_dev_tests.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+providers/codex/providers/codex.json	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+providers/opencode/providers/opencode-go.json	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+crates/provider/tests/responses.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+crates/provider/tests/completions.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
