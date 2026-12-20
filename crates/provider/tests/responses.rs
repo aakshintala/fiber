@@ -2656,6 +2656,32 @@ fn a_required_nullable_property_uses_strict_mode() {
     assert_eq!(sent_body(&server, 0)["tools"][0]["strict"], true);
 }
 
+/// The generated Codex file's entry for `id`, such as its `compat`.
+fn generated_codex_model(id: &str) -> Value {
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/providers/codex.json"
+    ))
+    .unwrap();
+    file["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == id)
+        .unwrap()
+        .clone()
+}
+
+/// What the Responses route reports for a generated model at `thinking` off.
+fn generated_response_tool_choice_support(model: &Value) -> ToolChoiceSupport {
+    assert_eq!(model["protocol"], "openai-responses");
+    let endpoint = Endpoint {
+        model: model["id"].as_str().unwrap().into(),
+        compat: Compat::from_data(model["compat"].as_object().unwrap()),
+        ..Endpoint::default()
+    };
+    Responses::new(endpoint).tool_choice_support(Some(contract::ThinkingLevel::Off))
+}
+
 /// The generated opencode-go file's entry for `id`, such as its `compat`.
 fn generated_opencode_go_model(id: &str) -> Value {
     let file: Value = serde_json::from_str(include_str!(
@@ -2669,6 +2695,26 @@ fn generated_opencode_go_model(id: &str) -> Value {
         .find(|model| model["id"] == id)
         .unwrap()
         .clone()
+}
+
+#[test]
+fn generated_codex_and_opencode_go_response_routes_keep_tool_choice_model_scoped() {
+    let codex = generated_codex_model("gpt-6-luna");
+    let other_codex = generated_codex_model("gpt-6-sol");
+    let opencode_go = generated_opencode_go_model("gpt-6-luna");
+
+    assert_eq!(
+        generated_response_tool_choice_support(&codex),
+        ToolChoiceSupport::Forced
+    );
+    assert_eq!(
+        generated_response_tool_choice_support(&other_codex),
+        ToolChoiceSupport::AutoOnly
+    );
+    assert_eq!(
+        generated_response_tool_choice_support(&opencode_go),
+        ToolChoiceSupport::AutoOnly
+    );
 }
 
 #[test]

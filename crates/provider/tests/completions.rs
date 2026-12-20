@@ -2437,6 +2437,19 @@ fn generated_opencode_go_model(id: &str) -> Value {
         .clone()
 }
 
+/// What the Completions route reports for a generated OpenCode Go model at
+/// thinking off.
+fn generated_opencode_go_tool_choice_support(id: &str) -> ToolChoiceSupport {
+    let model = generated_opencode_go_model(id);
+    assert_eq!(model["protocol"], "openai-completions", "{id}");
+    let endpoint = Endpoint {
+        model: model["id"].as_str().unwrap().into(),
+        compat: Compat::from_data(model["compat"].as_object().unwrap()),
+        ..Endpoint::default()
+    };
+    Completions::new(endpoint).tool_choice_support(Some(contract::ThinkingLevel::Off))
+}
+
 #[test]
 fn an_opencode_go_completions_request_sends_store_false() {
     // The endpoint's compat comes from the generated opencode-go file's
@@ -2453,6 +2466,24 @@ fn an_opencode_go_completions_request_sends_store_false() {
     };
     send(endpoint, &request());
     assert_eq!(sent_body(&server, 0)["store"], false);
+}
+
+#[test]
+fn generated_opencode_go_completions_routes_keep_tool_choice_model_scoped() {
+    for id in ["deepseek-v4.1-flash", "glm-5.3-flash"] {
+        assert_eq!(
+            generated_opencode_go_tool_choice_support(id),
+            ToolChoiceSupport::Forced,
+            "{id}"
+        );
+    }
+    for id in ["beam-contributor", "minimax-m4"] {
+        assert_eq!(
+            generated_opencode_go_tool_choice_support(id),
+            ToolChoiceSupport::AutoOnly,
+            "{id}"
+        );
+    }
 }
 
 #[test]
