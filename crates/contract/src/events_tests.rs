@@ -3349,7 +3349,7 @@ fn the_grouped_message_lists_every_item_in_order() {
 }
 
 /// A grouped invalid-skill notice counts the items and lists each skill
-/// once, in order (`docs/errors.md`, "Notices").
+/// once, in order (`docs/errors.md`, "Registry").
 #[test]
 fn invalid_skill_group_lists_each_item_once() {
     let grouped = group_notices(
@@ -3445,7 +3445,7 @@ fn absent_extensions_stay_absent() {
 
 /// The default lead names the documented count and first item for each
 /// remaining bulk code, a known code, and an unknown one
-/// (`docs/errors.md`, "Notices").
+/// (`docs/errors.md`, "Registry").
 #[test]
 fn the_default_lead_names_the_count_and_first_item() {
     for (code, plural) in [
