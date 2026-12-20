@@ -1744,8 +1744,10 @@ so a stalled hub can't freeze the screen or input.
   answers all start at the same column. A tool group has no band of its own, and its summary line is dim
   throughout, the dot and the +/− counts included. Replies carry the full text
   colour.
-- **A streaming reply renders in place,** formatted as it arrives. The
-  conversation follows new output and pauses when the person scrolls up. The
+- **A streaming reply renders in place,** formatted as it arrives.
+  Text streamed before Esc interrupts the turn remains in the transcript and can
+  be reached by scrolling or PageUp. The conversation follows new output and
+  pauses when the person scrolls up. The
   mouse wheel over the conversation scrolls it 3 rows a step, a starting
   point, not a measurement; PageUp and PageDown page it ("Keys"). The
   conversation's last column is its scroll bar and never holds text:
