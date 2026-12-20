@@ -4,5 +4,3 @@ crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
-crates/tui/src/app/config_views.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
-crates/tui/src/app/config_views_tests.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
