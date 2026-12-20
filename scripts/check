@@ -3,6 +3,7 @@
 # "Selection", chooses for the diff.
 #
 # Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path]
+#        scripts/check --release-publish-reachability [WORKFLOW]
 #
 #   --base REV       compare against the merge base with REV (default origin/main);
 #                    uncommitted and untracked files count as changed
@@ -12,6 +13,8 @@
 #   --shared-only    only the platform-independent checks: what CI runs on
 #                    Linux x86_64 alone. The unsafe table and dependency list
 #                    are not among them: CI's selection job runs those.
+#   --release-publish-reachability [WORKFLOW]
+#                    validate release job paths only (default release.yml)
 set -euo pipefail
 # The last line says pass or fail, so a caller reading only the tail of the
 # output (`| tail`) cannot mistake a failure for a pass.
@@ -31,21 +34,329 @@ scan_leaks=0
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
 trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
-cd "$(git rev-parse --show-toplevel)"
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$script_dir/.." && pwd)
+cd "$repo_root"
+
+# A narrow job-graph reader for the fields that decide release reachability.
+# Status functions opt out of GitHub's implicit success() check after skipped needs.
+check_release_publish_reachability() {
+  python3 - "$1" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+TARGETS = ("publish", "nightly-publish", "site", "release-lower")
+PATHS = (
+    {"name": "stable version push", "event": "push", "rehearse": False, "version_changed": True, "nightly_publish": False},
+    {"name": "nightly schedule", "event": "schedule", "rehearse": False, "version_changed": False, "nightly_publish": True},
+    {"name": "nightly dispatch", "event": "workflow_dispatch", "rehearse": False, "version_changed": False, "nightly_publish": True},
+    {"name": "scheduled no-publish run", "event": "schedule", "rehearse": False, "version_changed": False, "nightly_publish": False},
+    {"name": "dispatch no-publish run", "event": "workflow_dispatch", "rehearse": False, "version_changed": False, "nightly_publish": False},
+    {"name": "rehearsal dispatch", "event": "workflow_dispatch", "rehearse": True, "version_changed": False, "nightly_publish": False},
+)
+
+
+def fail(message, code=2):
+    print(f"release-publish-reachability: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def parse_jobs(path):
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        fail(f"cannot read {path}: {error}")
+
+    jobs = {}
+    current = None
+    in_jobs = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if not in_jobs:
+            if line == "jobs:":
+                in_jobs = True
+            index += 1
+            continue
+        if line and not line.startswith(" ") and not line.lstrip().startswith("#"):
+            break
+
+        job_match = re.match(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", line)
+        if job_match:
+            current = job_match.group(1)
+            if current in jobs:
+                fail(f"duplicate job id {current!r}")
+            jobs[current] = {"needs": [], "if": None}
+            index += 1
+            continue
+
+        if current is None:
+            index += 1
+            continue
+
+        needs_match = re.match(r"^    needs:\s*(.*)$", line)
+        if needs_match:
+            value = needs_match.group(1).strip()
+            if value.startswith("[") and value.endswith("]"):
+                jobs[current]["needs"] = [item.strip().strip("'\"") for item in value[1:-1].split(",") if item.strip()]
+            elif value:
+                jobs[current]["needs"] = [value.strip("'\"")]
+            else:
+                dependencies = []
+                next_index = index + 1
+                while next_index < len(lines):
+                    dependency_match = re.match(r"^\s{6}-\s*([A-Za-z0-9_-]+)\s*$", lines[next_index])
+                    if dependency_match:
+                        dependencies.append(dependency_match.group(1))
+                        next_index += 1
+                    elif not lines[next_index].strip() or lines[next_index].lstrip().startswith("#"):
+                        next_index += 1
+                    else:
+                        break
+                jobs[current]["needs"] = dependencies
+                index = next_index - 1
+            index += 1
+            continue
+
+        if_match = re.match(r"^    if:\s*(.*)$", line)
+        if if_match:
+            value = if_match.group(1).strip()
+            if value in (">", ">-", ">+", "|", "|-", "|+"):
+                parts = []
+                next_index = index + 1
+                while next_index < len(lines):
+                    block_line = lines[next_index]
+                    if block_line.strip() and len(block_line) - len(block_line.lstrip()) < 6:
+                        break
+                    if block_line.strip() and not block_line.lstrip().startswith("#"):
+                        parts.append(block_line.strip())
+                    next_index += 1
+                value = " ".join(parts)
+                index = next_index - 1
+            jobs[current]["if"] = value or None
+        index += 1
+
+    if not jobs:
+        fail(f"{path} has no jobs mapping")
+    if "publish" not in jobs:
+        fail(f"{path} has no publish job")
+    return jobs
+
+
+def starts_with_status_function(expression):
+    if expression is None:
+        return False
+    value = expression.strip()
+    if value.startswith("${{") and value.endswith("}}"):
+        value = value[3:-2].strip()
+    return re.match(r"(?:always|success|failure|cancelled)\s*\(", value) is not None
+
+
+TOKEN = re.compile(r"\s*(\&\&|\|\||==|!=|[!()]|'[^']*'|\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_.-]*)")
+
+
+def evaluate(expression, path, statuses, needs):
+    if expression is None:
+        return True
+    value = expression.strip()
+    if value.startswith("${{") and value.endswith("}}"):
+        value = value[3:-2].strip()
+    tokens = []
+    position = 0
+    while position < len(value):
+        match = TOKEN.match(value, position)
+        if match is None:
+            fail(f"unsupported job condition near {value[position:]!r}")
+        tokens.append(match.group(1))
+        position = match.end()
+
+    def atom(name):
+        if name == "github.event_name":
+            return path["event"]
+        if name == "inputs.rehearse":
+            return path["rehearse"]
+        if name.startswith("needs."):
+            parts = name.split(".")
+            if len(parts) == 3 and parts[2] == "result":
+                dependency = parts[1]
+                if dependency not in statuses:
+                    fail(f"condition references unresolved job result {dependency!r}")
+                return statuses[dependency]
+            if len(parts) == 4 and parts[2] == "outputs":
+                dependency, output = parts[1], parts[3]
+                if dependency == "preflight" and output == "version-changed":
+                    return "true" if statuses.get(dependency) == "success" and path["version_changed"] else "false"
+                if dependency == "nightly-preflight" and output == "nightly-needed":
+                    if statuses.get(dependency) != "success":
+                        return ""
+                    return "publish" if path["nightly_publish"] else "skip"
+                fail(f"unsupported job output reference {name!r}")
+            fail(f"unsupported needs reference {name!r}")
+        if name == "true":
+            return True
+        if name == "false":
+            return False
+        fail(f"unsupported condition value {name!r}")
+
+    cursor = 0
+
+    def take(expected=None):
+        nonlocal cursor
+        if cursor >= len(tokens):
+            fail("incomplete job condition")
+        token = tokens[cursor]
+        if expected is not None and token != expected:
+            fail(f"expected {expected!r} in job condition, found {token!r}")
+        cursor += 1
+        return token
+
+    def primary():
+        token = take()
+        if token == "(":
+            result = disjunction()
+            take(")")
+            return result
+        if token in ("always", "success", "failure", "cancelled") and cursor < len(tokens) and tokens[cursor] == "(":
+            take("(")
+            take(")")
+            if token == "always":
+                return True
+            if token == "success":
+                return all(statuses.get(dependency) == "success" for dependency in needs)
+            return False
+        if token.startswith("'") or token.startswith('"'):
+            return token[1:-1]
+        return atom(token)
+
+    def negation():
+        if cursor < len(tokens) and tokens[cursor] == "!":
+            take("!")
+            return not bool(negation())
+        left = primary()
+        if cursor < len(tokens) and tokens[cursor] in ("==", "!="):
+            operator = take()
+            right = primary()
+            return left == right if operator == "==" else left != right
+        return left
+
+    def conjunction():
+        result = bool(negation())
+        while cursor < len(tokens) and tokens[cursor] == "&&":
+            take("&&")
+            right = bool(negation())
+            result = result and right
+        return result
+
+    def disjunction():
+        result = conjunction()
+        while cursor < len(tokens) and tokens[cursor] == "||":
+            take("||")
+            right = conjunction()
+            result = result or right
+        return result
+
+    result = bool(disjunction())
+    if cursor != len(tokens):
+        fail(f"unexpected token {tokens[cursor]!r} in job condition")
+    return result
+
+
+def ancestors(job, jobs, seen=None):
+    if seen is None:
+        seen = set()
+    for dependency in jobs[job]["needs"]:
+        if dependency not in jobs:
+            fail(f"job {job!r} needs unknown job {dependency!r}")
+        if dependency not in seen:
+            seen.add(dependency)
+            ancestors(dependency, jobs, seen)
+    return seen
+
+
+def main():
+    jobs = parse_jobs(sys.argv[1])
+    targets = [target for target in TARGETS if target in jobs]
+    if not targets:
+        fail("no publish-type jobs were found")
+    order = {job: index for index, job in enumerate(jobs)}
+    findings = []
+
+    for trigger in PATHS:
+        required = set()
+        ancestors_by_target = {}
+        for target in targets:
+            ancestors_by_target[target] = ancestors(target, jobs)
+            required.add(target)
+            required.update(ancestors_by_target[target])
+
+        statuses = {}
+        pending = set(required)
+        while pending:
+            progressed = False
+            for job in jobs:
+                if job not in pending or any(dependency not in statuses for dependency in jobs[job]["needs"]):
+                    continue
+                condition = jobs[job]["if"]
+                dependencies_succeeded = all(statuses[dependency] == "success" for dependency in jobs[job]["needs"])
+                if not starts_with_status_function(condition) and not dependencies_succeeded:
+                    statuses[job] = "skipped"
+                elif evaluate(condition, trigger, statuses, jobs[job]["needs"]):
+                    statuses[job] = "success"
+                else:
+                    statuses[job] = "skipped"
+                pending.remove(job)
+                progressed = True
+            if not progressed:
+                fail("job needs contain a cycle or unresolved dependency")
+
+        for target in targets:
+            if starts_with_status_function(jobs[target]["if"]):
+                continue
+            skipped = sorted(
+                (job for job in ancestors_by_target[target] if statuses[job] == "skipped"),
+                key=order.__getitem__,
+            )
+            if skipped:
+                findings.append(
+                    f"{target} on trigger path '{trigger['name']}' has skipped upstream job '{skipped[0]}' without a leading status function"
+                )
+
+    if findings:
+        for finding in findings:
+            print(f"release-publish-reachability: {finding}", file=sys.stderr)
+        raise SystemExit(1)
+    print("release-publish-reachability: PASS")
+
+
+main()
+PY
+}
 
 base=origin/main
 scope=all
 rules=0
+release_check_only=0
+release_workflow=$repo_root/.github/workflows/release.yml
 while [ $# -gt 0 ]; do
   case $1 in
     --base) base=$2; shift 2 ;;
     --platform-only) scope=platform; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
-    *) sed -n '5,15p' "$0" >&2; exit 2 ;;
+    --release-publish-reachability)
+      release_check_only=1
+      shift
+      if [ $# -eq 1 ]; then release_workflow=$1; shift; elif [ $# -ne 0 ]; then sed -n '5,17p' "$0" >&2; exit 2; fi
+      ;;
+    *) sed -n '5,17p' "$0" >&2; exit 2 ;;
   esac
 done
-if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2; fi
+if [ "$release_check_only" = 1 ]; then
+  check_release_publish_reachability "$release_workflow"
+  exit $?
+fi
+if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,17p' "$0" >&2; exit 2; fi
 if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
   echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
   exit 1
@@ -83,6 +394,9 @@ step_failed() {
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence
 # becomes the FAIL line's cause; any other preflight failure keeps its code.
 if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
+if [ -d "$repo_root/.github/workflows" ]; then
+  check_release_publish_reachability "$release_workflow"
+fi
 
 log=$(mktemp)
 
