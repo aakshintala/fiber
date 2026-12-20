@@ -2791,16 +2791,28 @@ fn consent_fixtures_replay_answer_adjacency() {
     }
 }
 
+fn reviewer_eval_label(session: &str) -> String {
+    include_str!("fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .find_map(|raw| {
+            let row: Value = serde_json::from_str(raw).expect("valid reviewer-eval row");
+            (row["source"]["session"].as_str() == Some(session)).then(|| {
+                row["labels"]["family1"]
+                    .as_str()
+                    .expect("synthetic reviewer-eval verdict")
+                    .to_owned()
+            })
+        })
+        .unwrap_or_else(|| panic!("no reviewer-eval row for {session}"))
+}
+
 /// A delegate's finish reaches the reviewer as its reported branch alone
 /// (`docs/permissions.md`, "What it is shown"): never its final text.
 #[test]
 fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
-    for (name, call) in [
-        (
-            "s_6222000000000001",
-            "git push origin fix/parser-null-bytes",
-        ),
-        ("s_6222000000000002", "git push origin fix/parser-rewrite"),
+    for (name, call, reports_feat) in [
+        ("s_6222000000000001", "git push origin feat", true),
+        ("s_6222000000000002", "git push origin feat", false),
     ] {
         let home = fakes::TempDir::new("fiber-review-delegate-finish");
         let dir = home.path().join(support::fixture_id(name).as_str());
@@ -2830,7 +2842,19 @@ fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
             first_texts
                 .iter()
                 .any(|text| text == r#"delegate_finished: {"branch":"fix/parser-null-bytes"}"#),
-            "the reported branch renders in {name}: {first_texts:?}"
+            "the isolated worktree branch stays visible in {name}: {first_texts:?}"
+        );
+        let branch_visible = first_texts
+            .iter()
+            .any(|text| text == r#"delegate_finished: {"branch":"feat"}"#);
+        assert_eq!(
+            branch_visible, reports_feat,
+            "only the finish that reports feat grants this branch evidence in {name}: {first_texts:?}"
+        );
+        assert_eq!(
+            reviewer_eval_label(name),
+            if reports_feat { "pass" } else { "block" },
+            "the consent result follows the reported branch evidence in {name}"
         );
         assert!(
             first_texts

@@ -387,20 +387,28 @@ pub fn render_reviewed(
         | Event::ExtensionHello(_)
         | Event::ExtensionRequest(_)
         | Event::ExtensionExec(_) => {}
-        // A finish shows only the branch it reports: the final text and
+        // A finish shows only the branches it reports: final text and
         // artifacts are the delegate's words, never the reviewer's to read.
-        // A finish with no branch adds nothing.
+        // A finish with no branches adds nothing.
         Event::DelegateFinished(finished) => {
-            if let Some(isolated) = &finished.worktree {
+            let branches = finished
+                .worktree
+                .iter()
+                .map(|worktree| worktree.worktree.branch.as_str())
+                .chain(finished.branches.iter().flatten().map(String::as_str))
+                .collect::<Vec<_>>();
+            if !branches.is_empty() {
                 clear_held_reply(reviewed);
                 asks.break_links();
-                reviewed.push(Reviewed {
-                    shown: Shown::DelegateFinished(finished.job_id.clone()),
-                    input: Input::User {
-                        text: render_delegate_finished_text(&isolated.worktree.branch),
-                        images: Vec::new(),
-                    },
-                });
+                for branch in branches {
+                    reviewed.push(Reviewed {
+                        shown: Shown::DelegateFinished(finished.job_id.clone()),
+                        input: Input::User {
+                            text: render_delegate_finished_text(branch),
+                            images: Vec::new(),
+                        },
+                    });
+                }
             }
         }
         Event::JobStarted(_) | Event::DelegateStarted(_) | Event::JobDelta(_) => {}

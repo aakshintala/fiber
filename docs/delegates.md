@@ -168,6 +168,14 @@ final message, any questions, usage totals and worktree state. Their keys are
   delegate that ended while its parent was gone: the keeper wrote its
   `job_completed`, and the resumed parent writes `delegate_finished` when it
   delivers the result.
+- A finish carries the isolated worktree branch and, when any exist, the
+  names of branches the delegate created through successful shown shell calls
+  to `git switch -c`, `git checkout -b`, `git branch <name>` or
+  `git worktree add -b`. Only a successfully completed call counts, and its
+  requested arguments and, when recorded, its started arguments must agree.
+  The live runner and resumed settlement extract these names from the
+  delegate's log. Only the branch names are copied into `delegate_finished`;
+  the parent reviewer never reads the delegate's log.
 - The usage totals are output, never a source, as `fiber_exited`'s copy of the
   final text is. The cost ledger is the fold over the delegate's own
   `usage_recorded` lines, and a cost that settles after the delegate finishes

@@ -57,6 +57,7 @@ fn finished(job_id: &JobId) -> DelegateFinished {
             subscription_cost: 0.0,
         },
         changed_by: Some(vec!["redactor".to_owned()]),
+        branches: None,
         worktree: Some(FinishedWorktree {
             worktree: Worktree {
                 path: "/w".to_owned(),
