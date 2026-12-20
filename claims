@@ -4,3 +4,6 @@ crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
+crates/extensions/src/lua/tool.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
+crates/extensions/src/lua/tool_tests.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
+docs/extensions.md	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
