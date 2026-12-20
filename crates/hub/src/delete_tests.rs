@@ -265,6 +265,19 @@ fn a_session_in_no_project_is_not_found() {
 }
 
 #[test]
+fn an_interrupted_delete_can_be_retried_after_the_log_is_unlinked() {
+    let temp = Temp::new();
+    let dir = temp.session("-p", 1, None);
+    fs::remove_file(dir.join("events.jsonl")).unwrap();
+    let hub = temp.hub();
+
+    let deleted = delete(&hub, &args(json!({"session": id(1)})));
+
+    assert_eq!(deleted, Ok(None));
+    assert!(!dir.exists(), "the retry removes the remaining directory");
+}
+
+#[test]
 fn arguments_that_do_not_fit_are_invalid_and_remove_nothing() {
     let temp = Temp::new();
     let dir = temp.session("-p", 1, None);
