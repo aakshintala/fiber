@@ -259,7 +259,7 @@ fn run(
     // so a failure up to that point changes nothing.
     let stage_docs = !already || fs::symlink_metadata(config::docs_dir(home)).is_err();
     let keeper = binary.with_file_name("fiber-keeper");
-    let staged = extensions::stage_update_observed_with_commit(
+    let staged = match extensions::stage_update_observed_with_commit(
         home,
         &extensions::Target {
             base,
@@ -276,7 +276,18 @@ fn run(
         },
         commit.as_deref(),
         &observe,
-    )?;
+    ) {
+        Ok(staged) => staged,
+        Err(error @ extensions::Error::BundledUpdateConflict { .. }) => {
+            writeln!(
+                io.err,
+                "fiber: {error} Reinstall Fiber with `install.sh` to get a matching core and bundled-extension release."
+            )
+            .unwrap_or(());
+            return Ok(1);
+        }
+        Err(error) => return Err(error.into()),
+    };
     // The plan's damaged directories are named before approval, so a
     // declined or failed update still names them.
     for hit in staged.plan().damaged() {

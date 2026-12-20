@@ -252,6 +252,16 @@ pub enum Error {
         /// A dependent of another major version, likewise.
         b: String,
     },
+    /// A major conflict limited to Fiber's update request and bundled release members.
+    #[error("{a} `{name}` and {b} `{name}`: two major versions cannot both be installed.")]
+    BundledUpdateConflict {
+        /// The dependency.
+        name: String,
+        /// A bundled dependent and the minimum it states, as "`x` needs 1.2".
+        a: String,
+        /// A bundled dependent of another major version, likewise.
+        b: String,
+    },
     /// No tag meets the minimums.
     #[error("No version of `{name}` is {needs} or later.")]
     NoVersion {
@@ -658,9 +668,10 @@ impl Error {
             | Self::BadArchive { .. }
             | Self::Rollback { .. } => ErrorCode::IoFailed,
             Self::InstallExited { .. } => ErrorCode::NonzeroExit,
-            Self::MajorConflict { .. } | Self::NoVersion { .. } | Self::Unresolved => {
-                ErrorCode::VersionConflict
-            }
+            Self::MajorConflict { .. }
+            | Self::BundledUpdateConflict { .. }
+            | Self::NoVersion { .. }
+            | Self::Unresolved => ErrorCode::VersionConflict,
             Self::NoRepository { .. } | Self::NoTag { .. } | Self::WrongName { .. } => {
                 ErrorCode::ExtensionNotFound
             }

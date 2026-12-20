@@ -232,6 +232,43 @@ fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Erro
     Ok(())
 }
 
+/// Reads the requirer at the start of a major-conflict description.
+fn conflict_party(detail: &str) -> Option<&str> {
+    detail
+        .strip_prefix('`')?
+        .split_once("` needs ")
+        .map(|(party, _)| party)
+}
+
+/// Marks only a conflict among this update and the members of its own
+/// release archive. `your install` and `your update` are floors on the
+/// conflicting archive member itself; any named party must also be in the
+/// archive, so a third-party extension never receives the reinstall advice.
+fn mark_bundled_update_conflict(error: Error, members: &[ArchiveMember]) -> Error {
+    let (name, a, b) = match error {
+        Error::MajorConflict { name, a, b } => (name, a, b),
+        error => return error,
+    };
+    if !members.iter().any(|member| member.name == name) {
+        return Error::MajorConflict { name, a, b };
+    }
+    let first_party = |detail: &str| {
+        let Some(party) = conflict_party(detail) else {
+            return false;
+        };
+        match party {
+            "this request" | "Fiber core" => true,
+            "your install" | "your update" => true,
+            party => members.iter().any(|member| member.name == party),
+        }
+    };
+    if first_party(&a) && first_party(&b) {
+        Error::BundledUpdateConflict { name, a, b }
+    } else {
+        Error::MajorConflict { name, a, b }
+    }
+}
+
 fn commit_extensions(
     plan: &mut Plan<'_>,
     home: &Path,
@@ -362,7 +399,7 @@ pub fn stage_update_observed_with_commit<'c>(
     let tag = format!("v{}", release.version);
     let skip: BTreeSet<String> = members.iter().map(|member| member.name.clone()).collect();
     let mut adopted = Vec::new();
-    let plan = plan_updates(
+    let plan = match plan_updates(
         home,
         &compat(&release.version),
         origin,
@@ -403,7 +440,10 @@ pub fn stage_update_observed_with_commit<'c>(
             }
             Ok(())
         },
-    )?;
+    ) {
+        Ok(plan) => plan,
+        Err(error) => return Err(mark_bundled_update_conflict(error, &members)),
+    };
     // The docs stage with the rest and swap after checks and approval:
     // an already-newest run whose docs are present fetches no docs
     // archive and stages none.
