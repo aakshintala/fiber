@@ -8,3 +8,11 @@ crates/loop/tests/reviewer_compaction.rs	fiber-6263	plan	2026-12-20T16:36:21Z	ro
 crates/loop/tests/before_compaction.rs	fiber-6263	plan	2026-12-20T16:36:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
 research/compaction/usage.md	fiber-6263	plan	2026-12-20T16:36:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
 docs/workflow.md	fiber-6263	plan	2026-12-20T16:36:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
+crates/extensions/src/lib.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+crates/extensions/src/update.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+crates/cli/src/update.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+install.sh	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+crates/main/tests/commands/update.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+crates/extensions/src/update_tests.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+crates/cli/src/error.rs	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
+docs/errors.md	fiber-6302	plan	2026-12-20T16:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6302-update-across-majors	
