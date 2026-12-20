@@ -39,5 +39,6 @@ crates/tui/src/turn/crash_tests.rs:934-935	fiber-6264	plan	2026-12-20T02:03:02Z	
 crates/tui/src/view/model_picker.rs:222-222	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/tui/src/view/model_picker_tests.rs:371-372	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 docs/tui.md:2201-2203	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
-.config/nextest.toml:90-91	fiber-6286	plan	2026-12-20T03:31:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
-docs/testing/running.md:6-7	fiber-6286	plan	2026-12-20T03:31:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
+.config/nextest.toml:90-91	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
+.github/workflows/ci.yml:570-571	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
+docs/testing/running.md:6-7	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
