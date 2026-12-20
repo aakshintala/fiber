@@ -48,7 +48,8 @@
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
-        "store": false
+        "store": false,
+        "tool_choice": "forced"
       },
       "context_window": 272000,
       "cost": {

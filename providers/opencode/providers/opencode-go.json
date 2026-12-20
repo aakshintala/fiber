@@ -107,7 +107,8 @@
       "compat": {
         "cache_key_header": "x-opencode-session",
         "max_tokens": true,
-        "store": false
+        "store": false,
+        "tool_choice": "forced"
       },
       "context_window": 1000000,
       "cost": {
@@ -195,7 +196,8 @@
       "compat": {
         "cache_key_header": "x-opencode-session",
         "max_tokens": true,
-        "store": false
+        "store": false,
+        "tool_choice": "forced"
       },
       "context_window": 1000000,
       "cost": {

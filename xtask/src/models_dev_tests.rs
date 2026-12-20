@@ -468,6 +468,64 @@ fn opencode_go_models_use_their_catalog_thinking_levels() {
 }
 
 #[test]
+fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let expected = [
+        ("providers/codex/providers/codex.json", "gpt-6-luna"),
+        (
+            "providers/opencode/providers/opencode-go.json",
+            "deepseek-v4.1-flash",
+        ),
+        (
+            "providers/opencode/providers/opencode-go.json",
+            "glm-5.3-flash",
+        ),
+    ]
+    .into_iter()
+    .map(|(path, id)| (path.to_owned(), id.to_owned()))
+    .collect::<std::collections::BTreeSet<_>>();
+    let mut declared = std::collections::BTreeSet::new();
+
+    for output in &outputs {
+        let file: Value = serde_json::from_str(&output.text).unwrap();
+        // Row order and count: `docs/model-routing.md`, "Recommended models".
+        match output.path {
+            "providers/codex/providers/codex.json" => assert_eq!(
+                file["recommended"],
+                json!(["gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "gpt-6.3-astra"])
+            ),
+            "providers/opencode/providers/opencode-go.json" => assert_eq!(
+                file["recommended"],
+                json!([
+                    "gpt-6-luna",
+                    "claude-haiku-5-5",
+                    "deepseek-v4-pro",
+                    "glm-5.4"
+                ])
+            ),
+            _ => {}
+        }
+
+        for model in file["models"].as_array().unwrap() {
+            let id = model["id"].as_str().unwrap();
+            let route = (output.path.to_owned(), id.to_owned());
+            if expected.contains(&route) {
+                assert_eq!(model["compat"]["tool_choice"], "forced", "{route:?}");
+                declared.insert(route);
+            } else {
+                assert!(
+                    model["compat"].get("tool_choice").is_none(),
+                    "{route:?} declares compat.tool_choice"
+                );
+            }
+        }
+    }
+
+    assert_eq!(declared, expected);
+}
+
+#[test]
 fn opencode_go_hy4_flash_without_its_row_is_skipped() {
     let mut package = gateway_package("opencode-go");
     package.thinking = &[];
