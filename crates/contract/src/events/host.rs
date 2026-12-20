@@ -335,6 +335,9 @@ pub struct DelegateFinished {
     /// The extensions whose hooks changed the final message, when one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_by: Option<Vec<String>>,
+    /// Branches the delegate created through successful, completed Git calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Vec<String>>,
     /// When isolated: set on the live finish at run end, and on a settled
     /// finish at settle time. A settled finish reports a `dirty` read taken
     /// at settle time, which is later than the live path's and may describe

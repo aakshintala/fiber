@@ -31,7 +31,7 @@ pub use context::{
     SkillSent, SkillSource, SkillsChanged, SkillsResent, SwitchSource, ToolReplaced, UsageRecorded,
     group_notices, grouped_lead,
 };
-pub use delegate_finished::FINAL_MESSAGE;
+pub use delegate_finished::{FINAL_MESSAGE, branches_from_log as delegate_finished};
 pub use host::{
     CallResult, CommandAccepted, CommandInfo, CommandRejected, CommandResult, CredentialLabels,
     DelegateFinished, DelegateStarted, ExtensionExec, ExtensionFailure, ExtensionLog,
