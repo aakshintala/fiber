@@ -177,6 +177,26 @@ fn serve_binary_with_commit(
     nightlies: &str,
     commit_response: fakes::Response,
 ) -> fakes::ProviderServer {
+    serve_version_with_commit(
+        RELEASE,
+        marker,
+        keeper,
+        docs,
+        shorts,
+        nightlies,
+        commit_response,
+    )
+}
+
+fn serve_version_with_commit(
+    version: &str,
+    marker: &[u8],
+    keeper: Option<&[u8]>,
+    docs: &[u8],
+    shorts: &[(&str, &str)],
+    nightlies: &str,
+    commit_response: fakes::Response,
+) -> fakes::ProviderServer {
     let mut binary_members = vec![(
         header("fiber", b'0', marker.len() as u64, 0o755, ""),
         marker,
@@ -210,13 +230,13 @@ fn serve_binary_with_commit(
     let extensions = gzip(&archive(&members));
     let binary_file = format!("fiber-{TRIPLE}.tar.gz");
     let paths = [
-        format!("/download/v{RELEASE}/{binary_file}"),
-        format!("/download/v{RELEASE}/{binary_file}.sha256"),
-        format!("/download/v{RELEASE}/fiber-docs.tar.gz"),
-        format!("/download/v{RELEASE}/fiber-docs.tar.gz.sha256"),
-        format!("/download/v{RELEASE}/fiber-extensions.tar.gz"),
-        format!("/download/v{RELEASE}/fiber-extensions.tar.gz.sha256"),
-        format!("/commits/v{RELEASE}"),
+        format!("/download/v{version}/{binary_file}"),
+        format!("/download/v{version}/{binary_file}.sha256"),
+        format!("/download/v{version}/fiber-docs.tar.gz"),
+        format!("/download/v{version}/fiber-docs.tar.gz.sha256"),
+        format!("/download/v{version}/fiber-extensions.tar.gz"),
+        format!("/download/v{version}/fiber-extensions.tar.gz.sha256"),
+        format!("/commits/v{version}"),
         "/releases".into(),
     ];
     let ok = |body: Vec<u8>| fakes::Response::status(200, body);
@@ -1227,6 +1247,84 @@ fn an_archive_member_conflicts_with_a_higher_dependency_minimum() {
     assert_eq!(error.code(), ErrorCode::VersionConflict);
     assert!(error.to_string().contains(memory), "{error}");
     assert!(error.to_string().contains("0.3.0"), "{error}");
+}
+
+#[test]
+fn a_bundled_extension_major_conflict_names_install_script() {
+    let mut setup = Setup::new();
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    setup.tag_release();
+
+    let version = "1.0.0";
+    let server = serve_version_with_commit(
+        version,
+        b"marker",
+        None,
+        b"new",
+        &[("memory", &manifest(memory, version))],
+        "[]",
+        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#).into_bytes()),
+    );
+    let mut target = setup.target(&server);
+    target.version = version.into();
+    let clock = fakes::clock::FakeClock::new();
+    let error = match stage_update(
+        &setup.home(),
+        &target,
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    ) {
+        Ok(_) => panic!("a first-party cross-major update conflicts"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), ErrorCode::VersionConflict);
+    let message = error.to_string();
+    assert!(message.contains(memory), "{message}");
+    assert!(message.contains("install.sh"), "{message}");
+}
+
+#[test]
+fn a_third_party_major_conflict_keeps_generic_version_conflict_text() {
+    let mut setup = Setup::new();
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    setup.member(memory, "0.1.0");
+    setup.install(memory);
+    let widget = "github.com/acme/widget";
+    setup.member(widget, "1.0.0");
+    setup.install(widget);
+    setup.release_manifest(
+        widget,
+        "1.1.0",
+        &serde_json::json!({
+            "name": widget,
+            "version": "1.1.0",
+            "fiber": "0.0.0",
+            "api": 1,
+            "depends": { memory: "1.0.0" },
+        })
+        .to_string(),
+    );
+    setup.tag_release();
+
+    let server = serve(
+        b"marker",
+        b"new",
+        &[("memory", &manifest(memory, RELEASE))],
+        "[]",
+    );
+    let error = setup.stage_err(&server);
+    assert_eq!(error.code(), ErrorCode::VersionConflict);
+    let message = error.to_string();
+    assert!(message.contains(widget), "{message}");
+    assert!(
+        message.contains("two major versions cannot both be installed"),
+        "{message}"
+    );
+    assert!(!message.contains("install.sh"), "{message}");
 }
 
 #[test]

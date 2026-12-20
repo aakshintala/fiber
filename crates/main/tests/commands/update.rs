@@ -172,6 +172,27 @@ fn install_git_record(
     .unwrap();
 }
 
+#[track_caller]
+fn snapshot_home(home: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut snapshot = std::collections::BTreeMap::new();
+    let mut pending = vec![PathBuf::new()];
+    while let Some(relative) = pending.pop() {
+        let directory = home.join(&relative);
+        for entry in fs::read_dir(&directory).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let child = relative.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                snapshot.insert(child.clone(), None);
+                pending.push(child);
+            } else {
+                snapshot.insert(child, Some(fs::read(path).unwrap()));
+            }
+        }
+    }
+    snapshot
+}
+
 impl Setup {
     /// Runs `binary` with `args` and waits for it under the test's
     /// [`Deadline`]. The hidden `--base-url` points both release roots
@@ -472,6 +493,54 @@ fn stable_update_replaces_the_running_copy_and_installs_docs() {
     assert_eq!(fs::read(&copy).unwrap(), MARKER);
     assert!(setup.home().join("docs").is_dir(), "{}", run.stderr);
     assert!(run.stderr.contains("fiber: updated docs"), "{}", run.stderr);
+}
+
+/// A 0.x installation whose first-party extension archive now asks for
+/// 1.x: `fiber update` reports the conflict before it changes the binary,
+/// installed extensions, docs or any other file in Fiber home.
+#[test]
+fn nightly_update_from_a_pre_major_install_stops_without_mutating_home_or_binary() {
+    const OLD: &str = "0.9.0-nightly.20260101";
+    const TARGET: &str = "1.1.0-nightly.20261220";
+    const NAME: &str = "github.com/aakshintala/fiber/providers/anthropic";
+
+    let setup = Setup::new();
+    let github = Github::with_tags(&setup, &[OLD, TARGET]);
+    let server = serve_versions(&[OLD, TARGET], TARGET, &[TARGET], &github.commit);
+    install_git_record(
+        &setup,
+        "extensions/anthropic",
+        NAME,
+        OLD,
+        OLD,
+        &github.commit,
+    );
+    let docs = setup.home().join("docs");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("README.md"), b"0.x docs remain installed").unwrap();
+    let copy = copy_binary(&setup);
+    let binary_before = fs::read(&copy).unwrap();
+    let home_before = snapshot_home(&setup.home());
+
+    let run = setup.run_update(
+        &copy,
+        &server,
+        &github,
+        &["update", "--channel", "nightly"],
+        None,
+    );
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("two major versions cannot both be installed"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains(OLD), "{}", run.stderr);
+    assert!(run.stderr.contains(TARGET), "{}", run.stderr);
+    assert!(run.stderr.contains("install.sh"), "{}", run.stderr);
+    assert_eq!(fs::read(&copy).unwrap(), binary_before);
+    assert_eq!(snapshot_home(&setup.home()), home_before);
 }
 
 #[test]
