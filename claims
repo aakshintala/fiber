@@ -33,3 +33,6 @@ providers/codex/providers/codex.json	fiber-6254	plan	2026-12-20T01:50:10Z	roundh
 providers/opencode/providers/opencode-go.json	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 crates/provider/tests/responses.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 crates/provider/tests/completions.rs	fiber-6254	plan	2026-12-20T01:50:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+crates/loop/prompt/messages.md	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
+crates/loop/src/jobs_tests.rs	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
+docs/tools.md	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
