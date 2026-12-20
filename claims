@@ -9,3 +9,6 @@ crates/tui/src/app/model_picker_tests.rs	fiber-6324	grant	2026-12-20T10:47:49Z	r
 crates/hub/src/delete.rs	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
 crates/hub/src/delete_tests.rs	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
 docs/invocation.md	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
+crates/log/src/delete.rs	fiber-6318	plan	2026-12-20T10:59:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
+crates/log/src/read.rs	fiber-6318	plan	2026-12-20T10:59:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
+crates/log/src/delete_tests.rs	fiber-6318	plan	2026-12-20T10:59:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
