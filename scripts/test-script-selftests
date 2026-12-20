@@ -8,6 +8,7 @@ for test_name in \
   check-rules-by-path \
   flake-report \
   retry-filter \
+  release-publish-reachability \
   stress-plan \
   journey-report \
   mutants-rotation \

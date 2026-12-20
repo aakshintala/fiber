@@ -3,6 +3,7 @@
 # "Selection", chooses for the diff.
 #
 # Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path]
+#        scripts/check --release-publish-reachability [WORKFLOW]
 #
 #   --base REV       compare against the merge base with REV (default origin/main);
 #                    uncommitted and untracked files count as changed
@@ -12,6 +13,8 @@
 #   --shared-only    only the platform-independent checks: what CI runs on
 #                    Linux x86_64 alone. The unsafe table and dependency list
 #                    are not among them: CI's selection job runs those.
+#   --release-publish-reachability [WORKFLOW]
+#                    validate release job paths only (default release.yml)
 set -euo pipefail
 # The last line says pass or fail, so a caller reading only the tail of the
 # output (`| tail`) cannot mistake a failure for a pass.
@@ -31,21 +34,34 @@ scan_leaks=0
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
 trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
-cd "$(git rev-parse --show-toplevel)"
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$script_dir/.." && pwd)
+cd "$repo_root"
 
 base=origin/main
 scope=all
 rules=0
+release_check_only=0
+release_workflow=$repo_root/.github/workflows/release.yml
 while [ $# -gt 0 ]; do
   case $1 in
     --base) base=$2; shift 2 ;;
     --platform-only) scope=platform; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
-    *) sed -n '5,15p' "$0" >&2; exit 2 ;;
+    --release-publish-reachability)
+      release_check_only=1
+      shift
+      if [ $# -eq 1 ]; then release_workflow=$1; shift; elif [ $# -ne 0 ]; then sed -n '5,17p' "$0" >&2; exit 2; fi
+      ;;
+    *) sed -n '5,17p' "$0" >&2; exit 2 ;;
   esac
 done
-if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2; fi
+if [ "$release_check_only" = 1 ]; then
+  cargo xtask release-publish-reachability "$release_workflow"
+  exit $?
+fi
+if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,17p' "$0" >&2; exit 2; fi
 if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
   echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
   exit 1
@@ -83,6 +99,10 @@ step_failed() {
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence
 # becomes the FAIL line's cause; any other preflight failure keeps its code.
 if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
+if [ -d "$repo_root/.github/workflows" ]; then
+  echo "== release publish reachability"
+  cargo xtask release-publish-reachability "$release_workflow"
+fi
 
 log=$(mktemp)
 
