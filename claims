@@ -51,3 +51,7 @@ crates/tui/src/view/overlay.rs:1416-1416	fiber-6264	plan	2026-12-20T04:26:11Z	ro
 crates/tui/src/view/overlay_tests.rs:915-916	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 docs/tools.md:1658-1662	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 docs/tui.md:2201-2203	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+xtask/src/models_dev_table.rs	fiber-6340	grant	2026-12-20T04:40:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6340-drop-flash-lite-image	
+providers/gemini/providers/gemini.json	fiber-6340	grant	2026-12-20T04:40:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6340-drop-flash-lite-image	
+providers/databricks/thinking.lua	fiber-6340	grant	2026-12-20T04:40:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6340-drop-flash-lite-image	
+crates/main/tests/providers/models.rs	fiber-6340	grant	2026-12-20T04:40:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6340-drop-flash-lite-image	
