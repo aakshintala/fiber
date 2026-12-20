@@ -1591,7 +1591,7 @@ fn kept_messages_are_carried_whole_when_measured_context_crosses_the_trigger() {
     );
     assert_eq!(session.requests().len(), 3);
 
-    // At this window the old quarter-byte estimate keeps both messages, but
+    // At this window the quarter-byte estimate keeps both messages, but
     // the dense-span estimate drops the older one during reviewer fallback.
     let dense = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(4);
     let first_reply = "Noted one.";
