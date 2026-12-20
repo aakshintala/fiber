@@ -387,21 +387,45 @@ fn wrapped_choice_footer_restores_both_click_targets() {
     }
 }
 
-/// The missing-hooks refusal is hidden by the open offer, then shown after Esc.
+/// The hooks refusal stays visible after Esc, then hides behind the next offer.
 #[test]
 fn missing_hooks_line_is_only_shown_after_esc() {
     let (mut app, _) = home(80, 24);
     enter(&mut app, "hi");
     offer(&mut app, vec!["fmt".to_owned()]);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Esc, now), Effect::None);
 
     let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let first_decline = crate::view::text(&buf);
+    assert!(!first_decline.contains("Install hooks?"), "{first_decline}");
+    assert!(first_decline.contains(MISSING), "{first_decline}");
+
+    // The previous refusal stays as a notice while a new start is offered;
+    // the new refusal also stays as the home blocker.
+    enter(&mut app, "hi");
+    offer(&mut app, vec!["fmt".to_owned()]);
+    assert!(
+        app.home_screen()
+            .is_some_and(|screen| screen.blockers.iter().any(|line| line == MISSING)),
+        "the missing-hooks text remains as a home blocker"
+    );
+    assert!(
+        app.notices().iter().any(|line| matches!(
+            line,
+            crate::app::NoticeLine::Notice { text, .. } if text == MISSING
+        )),
+        "the previous missing-hooks text remains as a notice"
+    );
+
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
     let offered = crate::view::text(&buf);
     assert!(offered.contains("Install hooks?"), "{offered}");
     assert!(!offered.contains(MISSING), "{offered}");
 
-    let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
