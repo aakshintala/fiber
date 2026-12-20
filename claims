@@ -25,3 +25,4 @@ crates/main/tests/screens/journeys.rs	fiber-6264	plan	2026-12-19T21:55:34Z	round
 crates/main/tests/session_turns/sessions.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/main/tests/screens/journeys.rs	fiber-6315	grant	2026-12-19T23:48:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6315-image-paste-status-row	
 naming.rs:44	fiber-6264	plan	2026-12-20T00:06:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
+crates/main/tests/screens/snapshots/screens__journeys__image_paste_resumed.snap	fiber-6315	grant	2026-12-20T00:13:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6315-image-paste-status-row	
