@@ -3514,6 +3514,31 @@ fn counting_blocker(
 }
 
 #[test]
+fn esc_on_login_preserves_home_blockers_when_remote_reader_is_absent() {
+    let mut app = home(login_seam());
+    app.set_home_blockers(vec!["saved blocker".to_owned()], vec![true]);
+    app.open_config_view(ConfigView::Login);
+    assert!(app.config_view_open());
+    app.on_key(Key::Esc, now());
+    assert!(!app.config_view_open());
+    assert_eq!(blockers(&app), ["saved blocker"]);
+    assert_eq!(blocker_keys(&app), [true]);
+}
+
+#[test]
+fn esc_on_login_clears_saved_home_blockers_when_reader_returns_none() {
+    let mut app = home(login_seam());
+    app.set_doctor_blocker(Some(Arc::new(|| None)));
+    app.set_home_blockers(vec!["saved blocker".to_owned()], vec![true]);
+    app.open_config_view(ConfigView::Login);
+    assert!(app.config_view_open());
+    app.on_key(Key::Esc, now());
+    assert!(!app.config_view_open());
+    assert!(blockers(&app).is_empty());
+    assert!(blocker_keys(&app).is_empty());
+}
+
+#[test]
 fn esc_on_a_non_login_overlay_reads_no_blocker_and_restores_none() {
     // Kills `config_view_key`'s `&&`/`||` mutant on the arming read:
     // with `||`, Esc on any overlay would arm the restore.
