@@ -168,9 +168,7 @@ fn walk<'a>(
         let held = match kind {
             SessionPath::Directory => dir.is_dir(),
             SessionPath::Logged => dir.join(EVENTS).is_file(),
-            SessionPath::PlainDirectory => {
-                std::fs::symlink_metadata(&dir).is_ok_and(|metadata| metadata.is_dir())
-            }
+            SessionPath::PlainDirectory => crate::is_plain_dir(&dir),
         };
         if !held || matches.is_some_and(|matches| !matches(&key, &project)) {
             return None;

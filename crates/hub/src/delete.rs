@@ -273,12 +273,11 @@ fn confirm(set_ids: &BTreeSet<&SessionId>, expect: &BTreeSet<&SessionId>) -> Res
 }
 
 /// `session`'s directory and its project key: a real directory, never a
-/// link, holding its log. The link check precedes the lock, which would
-/// create `session.lock` inside whatever `dir` names, so a linked
-/// directory stays untouched.
+/// link, whether or not it holds its log. The link check precedes the lock,
+/// which would create `session.lock` inside whatever `dir` names, so a
+/// linked directory stays untouched.
 fn session_dir(hub: &Hub, session: &SessionId) -> Option<(String, PathBuf)> {
-    let (project, dir) = log::find_session_dir(&hub.home, session)?;
-    log::is_plain_dir(&dir).then_some((project, dir))
+    log::find_session_dir(&hub.home, session)
 }
 
 /// A delete refusal: only a real `session_held` refusal carries the busy
