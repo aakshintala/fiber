@@ -936,7 +936,8 @@ fn dense_base64_spans_use_one_token_per_byte_at_and_above_256() {
 #[test]
 fn dense_base64_spans_need_twelve_distinct_symbols() {
     let eleven_symbols = "ABCDEFGHIJK".repeat(24);
-    let twelve_symbols = "ABCDEFGHIJKL".repeat(22);
+    // The two digits must count as different base64 symbols.
+    let twelve_symbols = "ABCDEFGHIJ01".repeat(22);
     let thirteen_symbols = "ABCDEFGHIJKLM".repeat(20);
     assert_eq!(estimate(&user(&eleven_symbols[..256])), 64);
     assert_eq!(estimate(&user(&twelve_symbols[..256])), 256);
