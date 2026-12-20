@@ -5,9 +5,6 @@ scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fibe
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 crates/tui/src/view/model_picker.rs:222-222	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
-.config/nextest.toml:90-91	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
-.github/workflows/ci.yml:570-571	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
-docs/testing/running.md:6-7	fiber-6286	plan	2026-12-20T03:50:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
 crates/contract/src/events/context.rs:187-191	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/contract/src/events/context.rs:208-212	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/contract/src/events/context.rs:215-216	fiber-6264	plan	2026-12-20T04:26:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
