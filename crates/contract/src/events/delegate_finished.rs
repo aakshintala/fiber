@@ -46,37 +46,35 @@ pub fn branches_from_log(lines: &[Envelope]) -> Vec<String> {
         if let Event::ToolCallStarted(started) = &event {
             if let (Some(arguments), Some(index)) =
                 (started.arguments.as_ref(), indices.get(action_id).copied())
+                && let Some(call) = calls.get_mut(index)
             {
-                if let Some(call) = calls.get_mut(index) {
-                    let executed = branch_from_arguments(&Value::Object(arguments.clone()));
-                    let matches_request = call
-                        .requested_branch
-                        .as_ref()
-                        .is_some_and(|branch| executed.as_ref() == Some(branch));
-                    call.executed_arguments_match &= matches_request;
-                }
+                let executed = branch_from_arguments(&Value::Object(arguments.clone()));
+                let matches_request = call
+                    .requested_branch
+                    .as_ref()
+                    .is_some_and(|branch| executed.as_ref() == Some(branch));
+                call.executed_arguments_match &= matches_request;
             }
             continue;
         }
 
-        if let Event::ToolCallCompleted(completed) = &event {
-            if let Some(index) = indices.get(action_id).copied() {
-                if let Some(call) = calls.get_mut(index) {
-                    call.completed_successfully = completed.status == CallStatus::Completed;
-                }
-            }
+        if let Event::ToolCallCompleted(completed) = &event
+            && let Some(index) = indices.get(action_id).copied()
+            && let Some(call) = calls.get_mut(index)
+        {
+            call.completed_successfully = completed.status == CallStatus::Completed;
         }
     }
 
     let mut seen = BTreeSet::new();
     let mut branches = Vec::new();
     for call in calls {
-        if call.completed_successfully && call.executed_arguments_match {
-            if let Some(branch) = call.requested_branch {
-                if seen.insert(branch.clone()) {
-                    branches.push(branch);
-                }
-            }
+        if call.completed_successfully
+            && call.executed_arguments_match
+            && let Some(branch) = call.requested_branch
+            && seen.insert(branch.clone())
+        {
+            branches.push(branch);
         }
     }
     branches
