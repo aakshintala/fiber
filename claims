@@ -4,8 +4,6 @@ crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
-crates/tui/src/app/model_picker.rs	fiber-6324	grant	2026-12-20T10:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6324-late-catalogue-off-home	
-crates/tui/src/app/model_picker_tests.rs	fiber-6324	grant	2026-12-20T10:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6324-late-catalogue-off-home	
 crates/hub/src/delete.rs:60-60	fiber-6318	plan	2026-12-20T12:17:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
 crates/hub/src/delete.rs:74-75	fiber-6318	plan	2026-12-20T12:17:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
 crates/hub/src/delete.rs:76-76	fiber-6318	plan	2026-12-20T12:17:17Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
