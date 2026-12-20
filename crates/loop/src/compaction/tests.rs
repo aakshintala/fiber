@@ -926,6 +926,96 @@ fn an_input_estimates_a_quarter_of_its_bytes_rounded_up() {
 }
 
 #[test]
+fn dense_base64_spans_use_one_token_per_byte_at_and_above_256() {
+    let span = base64_span(257);
+    assert_eq!(estimate(&user(&span[..255])), 64);
+    assert_eq!(estimate(&user(&span[..256])), 256);
+    assert_eq!(estimate(&user(&span)), 257);
+}
+
+#[test]
+fn dense_base64_spans_need_twelve_distinct_symbols() {
+    let eleven_symbols = "ABCDEFGHIJK".repeat(24);
+    let twelve_symbols = "ABCDEFGHIJKL".repeat(22);
+    let thirteen_symbols = "ABCDEFGHIJKLM".repeat(20);
+    assert_eq!(estimate(&user(&eleven_symbols[..256])), 64);
+    assert_eq!(estimate(&user(&twelve_symbols[..256])), 256);
+    assert_eq!(estimate(&user(&thirteen_symbols[..256])), 256);
+}
+
+#[test]
+fn wrapped_base64_spans_are_dense() {
+    let payload = base64_span(256);
+    let wrapped = payload
+        .as_bytes()
+        .chunks(64)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    let line_breaks = wrapped.len() - payload.len();
+    assert_eq!(
+        estimate(&user(&wrapped)),
+        256 + line_breaks.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn low_diversity_urls_and_sparse_surroundings_keep_the_quarter_byte_estimate() {
+    let repeated = "x".repeat(256);
+    assert_eq!(estimate(&user(&repeated)), 64);
+
+    let url = "https://example.com/path?q=base64".repeat(10);
+    assert_eq!(estimate(&user(&url)), url.len().div_ceil(4) as u64);
+
+    let payload = base64_span(256);
+    let url_safe_and_padded = format!("{}==", "ABCDEFGHIJKL-_".repeat(20));
+    assert_eq!(
+        estimate(&user(&url_safe_and_padded)),
+        url_safe_and_padded.len() as u64
+    );
+
+    let mixed = format!("ordinary text {payload} ordinary text");
+    let sparse = mixed.len() - payload.len();
+    assert_eq!(
+        estimate(&user(&mixed)),
+        payload.len() as u64 + sparse.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn serialized_tool_arguments_count_matching_base64_as_dense() {
+    let payload = base64_span(256);
+    let arguments = json!({"payload": payload});
+    let serialized = arguments.to_string();
+    let sparse = "read".len() + serialized.len() - payload.len();
+    assert_eq!(
+        estimate(&call("read", arguments)),
+        payload.len() as u64 + sparse.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn estimate_parts_round_sparse_bytes_up_and_saturate() {
+    assert_eq!(super::estimate_parts(0, 0), 0);
+    assert_eq!(super::estimate_parts(3, 0), 1);
+    assert_eq!(super::estimate_parts(4, 0), 1);
+    assert_eq!(super::estimate_parts(5, 0), 2);
+    assert_eq!(super::estimate_parts(0, 5), 5);
+    assert_eq!(super::estimate_parts(u64::MAX, 1), u64::MAX.div_ceil(4) + 1);
+    assert_eq!(super::estimate_parts(u64::MAX, u64::MAX), u64::MAX);
+}
+
+fn base64_span(length: usize) -> String {
+    const BASE64: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    BASE64
+        .bytes()
+        .cycle()
+        .take(length)
+        .map(char::from)
+        .collect()
+}
+
+#[test]
 fn a_tool_search_result_estimates_its_rendered_text() {
     assert_eq!(
         estimate(&Input::ToolSearchResult {

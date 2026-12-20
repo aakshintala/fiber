@@ -157,6 +157,11 @@ pub(crate) fn prompt_tokens(tokens: &Tokens) -> u64 {
         .saturating_add(written)
 }
 
+/// The estimate for the sparse bytes plus one token for each dense byte.
+fn estimate_parts(sparse_bytes: u64, dense_bytes: u64) -> u64 {
+    sparse_bytes.div_ceil(4).saturating_add(dense_bytes)
+}
+
 /// An estimate of the tokens `input` adds: `ceil(bytes / 4)` of its text; a
 /// tool call is its name plus its arguments' JSON.
 pub(crate) fn estimate(input: &Input) -> u64 {
@@ -168,7 +173,7 @@ pub(crate) fn estimate(input: &Input) -> u64 {
         Input::ToolCall { call, .. } => call.name.len() + call.arguments.to_string().len(),
         Input::ToolSearchResult { loaded, .. } => contract::provider::loaded_text(loaded).len(),
     };
-    u64::try_from(bytes).unwrap_or(u64::MAX).div_ceil(4)
+    estimate_parts(u64::try_from(bytes).unwrap_or(u64::MAX), 0)
 }
 
 /// The size of the last session-model reply, measured, and the conversation

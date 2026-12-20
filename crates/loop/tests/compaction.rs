@@ -2828,6 +2828,39 @@ fn a_context_at_window_minus_one_sends_with_automatic_compaction_off() {
 }
 
 #[test]
+fn a_dense_base64_request_over_window_fails_before_a_model_call_with_automatic_compaction_off() {
+    const WINDOW: u64 = 128_000;
+    let payload = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(2_048);
+    assert!((payload.len().div_ceil(4) as u64) < WINDOW);
+    assert!((payload.len() as u64) > WINDOW);
+
+    let provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("Done.")]));
+    let mut session = Session::windowed(Vec::new(), Vec::new(), WINDOW)
+        .compaction(CompactionSettings {
+            enabled: false,
+            ..settings()
+        })
+        .retry(no_wait());
+    let looped = session.looped.take().unwrap().switcher(
+        prepare_with_window(Arc::clone(&provider), "openai/chat-latest", WINDOW),
+        Switchable { chosen: None },
+    );
+    session.looped = Some(looped);
+    session
+        .inbox
+        .send(model("openai/chat-latest", None))
+        .unwrap();
+
+    let (outcome, lines) = run(&mut session, &payload);
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    let completed = of_kind(&lines, "turn_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["error"]["code"], "context_overflow");
+    assert_eq!(provider.requests().len(), 0, "the provider was called");
+    assert!(of_kind(&lines, "retry_scheduled").is_empty());
+}
+
+#[test]
 fn a_context_at_the_window_sends_with_automatic_compaction_off() {
     let prompt = "x";
     let window = first_request_estimate(prompt);
