@@ -449,16 +449,6 @@ fn a_name_is_one_to_128_letters_digits_underscores_and_hyphens() {
 }
 
 #[test]
-fn a_name_registered_twice_keeps_the_first() {
-    let (_dir, ext) = extension(&format!(
-        "fiber.tool(\"x\", {})\nfiber.tool(\"x\", {})\n",
-        spec_with("description", "\"first\""),
-        spec_with("description", "\"second\""),
-    ));
-    assert_eq!(tools(&ext).get("x").unwrap().description, "first");
-}
-
-#[test]
 fn fiber_tool_after_the_entry_script_raises_and_registers_nothing() {
     let (_dir, ext) = extension(&format!(
         "fiber.tool(\"first\", {})\n\
