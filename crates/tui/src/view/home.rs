@@ -165,6 +165,12 @@ fn layout(app: &App, screen: &HomeScreen, area: Rect) -> Placed {
     let mut blockers = Vec::new();
     let mut blocker_indices = Vec::new();
     for (index, line) in screen.blockers.iter().enumerate() {
+        if app.hooks_offer_open()
+            && line
+                == "The `hooks` extension is not installed. Run `fiber extension install hooks`."
+        {
+            continue;
+        }
         for wrapped in wrap(line, usize::from(inner)) {
             blockers.push(wrapped);
             blocker_indices.push(index);
