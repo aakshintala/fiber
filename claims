@@ -69,3 +69,5 @@ crates/loop/tests/rewind_jobs.rs:1569-1570	fiber-6240	plan	2026-12-20T22:28:01Z	
 docs/delegates.md:170-171	fiber-6240	plan	2026-12-20T22:28:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/events.md:1522-1523	fiber-6240	plan	2026-12-20T22:28:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/permissions.md:323-326	fiber-6240	plan	2026-12-20T22:28:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
+crates/tui/src/view/notice_rows.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
+crates/tui/src/view/hooks_offer_tests.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
