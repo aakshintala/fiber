@@ -567,8 +567,8 @@ jobs:
       # `alloc-stats` feature (docs/ci.md, "On every pull request that
       # changes code"). Push-only: the backstop runs them on all three
       # platforms, while pull requests keep the compile check in the lint
-      # job. The default profile writes no JUnit XML and retries nothing,
-      # so there is no retry list to record here.
+      # job. The default profile retries nothing, so there is no retry list
+      # to record here.
       - name: The alloc-stats unit tests
         if: github.event_name == 'push'
         run: cargo nextest run -p diag --lib --features alloc-stats
