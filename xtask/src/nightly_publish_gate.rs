@@ -506,15 +506,20 @@ fn check_release_publish_reachability(workflow: &str) -> Result<Vec<String>, Str
 }
 
 fn parse_workflow_jobs(workflow: &str) -> Result<Vec<WorkflowJob>, String> {
-    let lines: Vec<_> = workflow.lines().collect();
-    let Some(jobs_start) = lines.iter().position(|line| *line == "jobs:") else {
+    let source_lines: Vec<_> = workflow.lines().collect();
+    let Some(jobs_start) = source_lines.iter().position(|line| *line == "jobs:") else {
         return Err(format!("{WORKFLOW} has no jobs mapping"));
     };
+    let mut lines = source_lines
+        .iter()
+        .copied()
+        .skip(jobs_start)
+        .skip(1)
+        .peekable();
     let mut jobs = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut current: Option<WorkflowJob> = None;
-    let mut index = jobs_start + 1;
-    while let Some(line) = lines.get(index).copied() {
+    while let Some(line) = lines.next() {
         if !line.is_empty() && !line.starts_with(' ') && !line.trim_start().starts_with('#') {
             break;
         }
@@ -530,11 +535,9 @@ fn parse_workflow_jobs(workflow: &str) -> Result<Vec<WorkflowJob>, String> {
                 needs: Vec::new(),
                 condition: None,
             });
-            index += 1;
             continue;
         }
         let Some(job) = current.as_mut() else {
-            index += 1;
             continue;
         };
         if let Some(value) = line.strip_prefix("    needs:") {
@@ -555,47 +558,43 @@ fn parse_workflow_jobs(workflow: &str) -> Result<Vec<WorkflowJob>, String> {
                 job.needs = vec![unquote(value).to_owned()];
             } else {
                 let mut dependencies = Vec::new();
-                let mut next = index + 1;
-                while let Some(dependency_line) = lines.get(next).copied() {
+                while let Some(dependency_line) = lines.peek().copied() {
                     if let Some(dependency) = dependency_id(dependency_line) {
                         dependencies.push(dependency.to_owned());
-                        next += 1;
+                        if lines.next().is_none() {
+                            break;
+                        }
                     } else if dependency_line.trim().is_empty()
                         || dependency_line.trim_start().starts_with('#')
                     {
-                        next += 1;
+                        if lines.next().is_none() {
+                            break;
+                        }
                     } else {
                         break;
                     }
                 }
                 job.needs = dependencies;
-                index = next.saturating_sub(1);
             }
-            index += 1;
             continue;
         }
         if let Some(value) = line.strip_prefix("    if:") {
             let value = value.trim();
             if matches!(value, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
                 let mut parts = Vec::new();
-                let mut next = index + 1;
-                while let Some(block_line) = lines.get(next).copied() {
-                    let indent = block_line.len() - block_line.trim_start_matches(' ').len();
-                    if !block_line.trim().is_empty() && indent < 6 {
-                        break;
-                    }
+                while let Some(block_line) = lines.next_if(|block_line| {
+                    block_line.trim().is_empty()
+                        || block_line.len() - block_line.trim_start_matches(' ').len() >= 6
+                }) {
                     if !block_line.trim().is_empty() && !block_line.trim_start().starts_with('#') {
                         parts.push(block_line.trim().to_owned());
                     }
-                    next += 1;
                 }
                 job.condition = Some(parts.join(" "));
-                index = next.saturating_sub(1);
             } else {
                 job.condition = (!value.is_empty()).then(|| value.to_owned());
             }
         }
-        index += 1;
     }
     if let Some(job) = current {
         jobs.push(job);
@@ -700,70 +699,58 @@ enum ExpressionToken {
 
 fn expression_tokens(expression: &str) -> Result<Vec<ExpressionToken>, String> {
     let value = strip_expression(expression);
-    let bytes = value.as_bytes();
+    let mut characters = value.char_indices().peekable();
     let mut tokens = Vec::new();
-    let mut position = 0;
-    while let Some(byte) = bytes.get(position).copied() {
-        if byte.is_ascii_whitespace() {
-            position += 1;
+    while let Some((position, character)) = characters.next() {
+        if character.is_ascii_whitespace() {
             continue;
         }
-        let pair = bytes
-            .get(position..)
-            .and_then(|remaining| remaining.get(..2));
-        let paired = match pair {
-            Some(b"&&") => Some(ExpressionToken::And),
-            Some(b"||") => Some(ExpressionToken::Or),
-            Some(b"==") => Some(ExpressionToken::Equal),
-            Some(b"!=") => Some(ExpressionToken::NotEqual),
+        let paired = match (character, characters.peek().map(|(_, next)| *next)) {
+            ('&', Some('&')) => Some(ExpressionToken::And),
+            ('|', Some('|')) => Some(ExpressionToken::Or),
+            ('=', Some('=')) => Some(ExpressionToken::Equal),
+            ('!', Some('=')) => Some(ExpressionToken::NotEqual),
             _ => None,
         };
         if let Some(token) = paired {
+            if characters.next().is_none() {
+                return Err("incomplete paired job condition operator".to_owned());
+            }
             tokens.push(token);
-            position += 2;
             continue;
         }
-        match byte {
-            b'!' => {
-                tokens.push(ExpressionToken::Not);
-                position += 1;
-            }
-            b'(' => {
-                tokens.push(ExpressionToken::Open);
-                position += 1;
-            }
-            b')' => {
-                tokens.push(ExpressionToken::Close);
-                position += 1;
-            }
-            quote @ (b'\'' | b'"') => {
-                let start = position + 1;
-                let Some(relative_end) = bytes
-                    .get(start..)
-                    .and_then(|remaining| remaining.iter().position(|byte| *byte == quote))
-                else {
+        match character {
+            '!' => tokens.push(ExpressionToken::Not),
+            '(' => tokens.push(ExpressionToken::Open),
+            ')' => tokens.push(ExpressionToken::Close),
+            quote @ ('\'' | '"') => {
+                let mut literal = String::new();
+                let mut closed = false;
+                for (_, next) in characters.by_ref() {
+                    if next == quote {
+                        closed = true;
+                        break;
+                    }
+                    literal.push(next);
+                }
+                if !closed {
                     let near = value.get(position..).unwrap_or(value);
                     return Err(format!("unsupported job condition near {near:?}"));
-                };
-                let end = start + relative_end;
-                let literal = value
-                    .get(start..end)
-                    .ok_or_else(|| "invalid quoted job condition".to_owned())?;
-                tokens.push(ExpressionToken::Literal(literal.to_owned()));
-                position = end + 1;
-            }
-            byte if byte.is_ascii_alphabetic() || byte == b'_' => {
-                let start = position;
-                position += 1;
-                while bytes.get(position).copied().is_some_and(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
-                }) {
-                    position += 1;
                 }
-                let name = value
-                    .get(start..position)
-                    .ok_or_else(|| "invalid job condition name".to_owned())?;
-                tokens.push(ExpressionToken::Name(name.to_owned()));
+                tokens.push(ExpressionToken::Literal(literal));
+            }
+            name_start if name_start.is_ascii_alphabetic() || name_start == '_' => {
+                let mut name = String::from(name_start);
+                while let Some((_, next)) = characters.peek().copied() {
+                    if !next.is_ascii_alphanumeric() && !matches!(next, '_' | '.' | '-') {
+                        break;
+                    }
+                    let Some((_, next)) = characters.next() else {
+                        break;
+                    };
+                    name.push(next);
+                }
+                tokens.push(ExpressionToken::Name(name));
             }
             _ => {
                 let near = value.get(position..).unwrap_or(value);
@@ -836,7 +823,7 @@ impl ExpressionParser<'_> {
     fn disjunction(&mut self) -> Result<ExpressionValue, String> {
         let mut result = self.conjunction()?.truthy();
         while self.peek() == Some(&ExpressionToken::Or) {
-            self.cursor += 1;
+            self.next_token()?;
             let right = self.conjunction()?.truthy();
             result |= right;
         }
@@ -846,7 +833,7 @@ impl ExpressionParser<'_> {
     fn conjunction(&mut self) -> Result<ExpressionValue, String> {
         let mut result = self.negation()?.truthy();
         while self.peek() == Some(&ExpressionToken::And) {
-            self.cursor += 1;
+            self.next_token()?;
             let right = self.negation()?.truthy();
             result &= right;
         }
@@ -855,17 +842,17 @@ impl ExpressionParser<'_> {
 
     fn negation(&mut self) -> Result<ExpressionValue, String> {
         if self.peek() == Some(&ExpressionToken::Not) {
-            self.cursor += 1;
+            self.next_token()?;
             return Ok(ExpressionValue::Bool(!self.negation()?.truthy()));
         }
         let left = self.primary()?;
         match self.peek() {
             Some(ExpressionToken::Equal) => {
-                self.cursor += 1;
+                self.next_token()?;
                 Ok(ExpressionValue::Bool(left == self.primary()?))
             }
             Some(ExpressionToken::NotEqual) => {
-                self.cursor += 1;
+                self.next_token()?;
                 Ok(ExpressionValue::Bool(left != self.primary()?))
             }
             _ => Ok(left),
@@ -885,7 +872,7 @@ impl ExpressionParser<'_> {
                 if ["always", "success", "failure", "cancelled"].contains(&name.as_str())
                     && self.peek() == Some(&ExpressionToken::Open)
                 {
-                    self.cursor += 1;
+                    self.next_token()?;
                     self.expect(ExpressionToken::Close)?;
                     return Ok(ExpressionValue::Bool(match name.as_str() {
                         "always" => true,

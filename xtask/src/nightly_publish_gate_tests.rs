@@ -404,3 +404,255 @@ fn malformed_release_job_graphs_fail_closed() {
         );
     }
 }
+
+struct TemporaryWorkflow(std::path::PathBuf);
+
+impl TemporaryWorkflow {
+    fn new(contents: &str) -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let directory = loop {
+            let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let directory = std::env::temp_dir().join(format!(
+                "fiber-release-publish-reachability-{}-{index}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&directory) {
+                Ok(()) => break directory,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create temporary workflow directory: {error}"),
+            }
+        };
+        std::fs::write(directory.join("release.yml"), contents)
+            .expect("write temporary release workflow");
+        Self(directory)
+    }
+
+    fn argument(&self) -> String {
+        self.0.join("release.yml").to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for TemporaryWorkflow {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("remove temporary workflow directory");
+    }
+}
+
+#[test]
+fn release_publish_command_routes_default_and_explicit_workflow_paths() {
+    let default = TemporaryWorkflow::new(&real_workflow());
+    let default_workflow = default.0.join(WORKFLOW);
+    std::fs::create_dir_all(default_workflow.parent().unwrap()).unwrap();
+    std::fs::write(&default_workflow, real_workflow()).unwrap();
+    let original_directory = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&default.0).unwrap();
+    let default_result = release_publish_reachability(&[]);
+    std::env::set_current_dir(original_directory).unwrap();
+    assert!(default_result.unwrap());
+
+    let valid = TemporaryWorkflow::new(&real_workflow());
+    let historical = TemporaryWorkflow::new(HISTORICAL_REACHABILITY_WORKFLOW);
+    assert!(release_publish_reachability(&[valid.argument()]).unwrap());
+    assert!(!release_publish_reachability(&[historical.argument()]).unwrap());
+    assert!(release_publish_reachability(&["one".into(), "two".into()]).is_err());
+}
+
+#[test]
+fn release_reachability_observes_job_status_dependencies() {
+    let successful_chain = r#"jobs:
+  build:
+    if: true
+  publish:
+    needs: build
+  site:
+    needs: publish
+"#;
+    assert_eq!(
+        check_release_publish_reachability(successful_chain).unwrap(),
+        Vec::<String>::new()
+    );
+
+    let implicitly_skipped_chain = r#"jobs:
+  site:
+    needs: publish
+  publish:
+    needs: build
+  build:
+    needs: preflight
+  preflight:
+    if: github.event_name == 'push'
+"#;
+    let findings = check_release_publish_reachability(implicitly_skipped_chain).unwrap();
+    assert!(
+        findings.iter().any(|finding| {
+            finding
+                == "site on trigger path 'nightly schedule' has skipped upstream job 'publish' without a leading status function"
+        }),
+        "{findings:?}"
+    );
+
+    let status_function_chain = r#"jobs:
+  site:
+    needs: publish
+  publish:
+    needs: preflight
+    if: always()
+  preflight:
+    if: github.event_name == 'push'
+"#;
+    let findings = check_release_publish_reachability(status_function_chain).unwrap();
+    assert!(
+        findings.iter().any(|finding| {
+            finding
+                == "site on trigger path 'nightly schedule' has skipped upstream job 'preflight' without a leading status function"
+        }),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn workflow_parser_reads_comments_multiline_needs_and_folded_conditions() {
+    let workflow = r#"jobs:
+# comments before and between jobs do not end the jobs mapping
+  preflight:
+  release-job:
+  consumer:
+    needs:
+      - preflight
+
+      # blank lines and comments do not end a needs list
+      - release-job
+    if: >-
+      success() &&
+
+      # folded-condition comments are ignored
+      needs.preflight.result == 'success'
+  publish:
+    needs: [consumer, 'release-job']
+# a root-level comment is still part of the jobs document
+"#;
+    let jobs = parse_workflow_jobs(workflow).unwrap();
+    assert_eq!(
+        jobs.iter().map(|job| job.id.as_str()).collect::<Vec<_>>(),
+        ["preflight", "release-job", "consumer", "publish"]
+    );
+    assert_eq!(jobs[2].needs, ["preflight", "release-job"]);
+    assert_eq!(
+        jobs[2].condition.as_deref(),
+        Some("success() && needs.preflight.result == 'success'")
+    );
+    assert_eq!(jobs[3].needs, ["consumer", "release-job"]);
+
+    let only_publish = parse_workflow_jobs("jobs:\n  publish:\n").unwrap();
+    assert_eq!(only_publish.len(), 1);
+    assert_eq!(only_publish[0].id, "publish");
+}
+
+#[test]
+fn workflow_parser_distinguishes_bracketed_and_scalar_needs_values() {
+    for (value, expected) in [
+        ("[preflight]", "preflight"),
+        ("[preflight", "[preflight"),
+        ("preflight]", "preflight]"),
+        ("preflight", "preflight"),
+    ] {
+        let workflow = format!("jobs:\n  publish:\n    needs: {value}\n");
+        let jobs = parse_workflow_jobs(&workflow).unwrap();
+        assert_eq!(jobs[0].needs, [expected], "{value:?}");
+    }
+}
+
+#[test]
+fn workflow_job_and_dependency_ids_reject_empty_and_invalid_names() {
+    for line in [
+        "  :",
+        "  bad.id:",
+        "  publish: trailing text",
+        "   nested:",
+        "publish:",
+    ] {
+        assert_eq!(job_id(line), None, "{line:?}");
+    }
+    assert_eq!(job_id("  publish:"), Some("publish"));
+    assert_eq!(job_id("  release-job: # comment"), Some("release-job"));
+
+    for line in ["      - ", "      - bad.id", "     - preflight"] {
+        assert_eq!(dependency_id(line), None, "{line:?}");
+    }
+    assert_eq!(dependency_id("      - release-job"), Some("release-job"));
+}
+
+#[test]
+fn job_conditions_cover_negation_success_and_text_truthiness() {
+    let path = TRIGGER_PATHS[0];
+    let no_statuses = std::collections::HashMap::new();
+    assert!(!evaluate_job_condition(Some("!true"), path, &no_statuses, &[]).unwrap());
+    assert!(!evaluate_job_condition(Some("!!false"), path, &no_statuses, &[]).unwrap());
+    assert!(evaluate_job_condition(Some("!!true"), path, &no_statuses, &[]).unwrap());
+
+    let needs = ["preflight".to_owned()];
+    let succeeded =
+        std::collections::HashMap::from([("preflight".to_owned(), "success".to_owned())]);
+    let skipped = std::collections::HashMap::from([("preflight".to_owned(), "skipped".to_owned())]);
+    assert!(evaluate_job_condition(Some("success()"), path, &succeeded, &needs).unwrap());
+    assert!(!evaluate_job_condition(Some("success()"), path, &skipped, &needs).unwrap());
+
+    let nightly_path = TriggerPath {
+        name: "nightly expression case",
+        event: "schedule",
+        rehearse: false,
+        version_changed: false,
+        nightly_publish: true,
+    };
+    let nightly_needs = ["nightly-preflight".to_owned()];
+    let nightly_succeeded =
+        std::collections::HashMap::from([("nightly-preflight".to_owned(), "success".to_owned())]);
+    let nightly_failed =
+        std::collections::HashMap::from([("nightly-preflight".to_owned(), "failure".to_owned())]);
+    let output = "needs.nightly-preflight.outputs.nightly-needed";
+    assert!(
+        evaluate_job_condition(
+            Some(output),
+            nightly_path,
+            &nightly_succeeded,
+            &nightly_needs
+        )
+        .unwrap()
+    );
+    assert!(
+        !evaluate_job_condition(Some(output), nightly_path, &nightly_failed, &nightly_needs)
+            .unwrap()
+    );
+    assert!(
+        !evaluate_job_condition(
+            Some("needs.nightly-preflight.outputs.nightly-needed == 'publish'"),
+            nightly_path,
+            &nightly_failed,
+            &nightly_needs,
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn job_condition_names_and_output_pairs_are_parsed_strictly() {
+    let path = TRIGGER_PATHS[0];
+    let statuses = std::collections::HashMap::new();
+    assert_eq!(
+        evaluate_job_condition(Some("$"), path, &statuses, &[]).unwrap_err(),
+        "unsupported job condition near \"$\""
+    );
+    assert_eq!(
+        evaluate_job_condition(Some("_private"), path, &statuses, &[]).unwrap_err(),
+        "unsupported condition value \"_private\""
+    );
+    for expression in [
+        "needs.publish.outputs.version-changed",
+        "needs.preflight.outputs.nightly-needed",
+    ] {
+        assert!(
+            evaluate_job_condition(Some(expression), path, &statuses, &[]).is_err(),
+            "{expression}"
+        );
+    }
+}
