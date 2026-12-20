@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use contract::clock::Clock;
 
-use crate::Error;
 use crate::git::Origin;
 use crate::install::{Scratch, io, remove, remove_stale_dirs, unique_name};
 use crate::manage::{
@@ -21,6 +20,7 @@ use crate::release::{
     stage_docs_from, swap_docs_in, unpack_release_archive,
 };
 use crate::resolve::nightly_parts;
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
 /// The version compatibility checks stage against: a nightly target
 /// stands in for its base triple, anything else stages as itself, so a
@@ -232,12 +232,27 @@ fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Erro
     Ok(())
 }
 
-/// Reads the requirer at the start of a major-conflict description.
-fn conflict_party(detail: &str) -> Option<&str> {
-    detail
-        .strip_prefix('`')?
-        .split_once("` needs ")
-        .map(|(party, _)| party)
+/// Whether a typed requirer is part of Fiber's update or its own release archive.
+fn first_party_requirer(requirer: &ConflictRequirer, members: &[ArchiveMember]) -> bool {
+    match requirer {
+        ConflictRequirer::ThisRequest
+        | ConflictRequirer::YourInstall
+        | ConflictRequirer::YourUpdate => true,
+        ConflictRequirer::Extension(name) => members.iter().any(|member| member.name == *name),
+    }
+}
+
+/// Whether the conflicting dependency and both typed requirers belong to
+/// Fiber's update or its bundled release archive.
+fn is_bundled_update_conflict(
+    name: &str,
+    a: &ConflictSide,
+    b: &ConflictSide,
+    members: &[ArchiveMember],
+) -> bool {
+    members.iter().any(|member| member.name == name)
+        && first_party_requirer(&a.requirer, members)
+        && first_party_requirer(&b.requirer, members)
 }
 
 /// Marks only a conflict among this update and the members of its own
@@ -245,26 +260,25 @@ fn conflict_party(detail: &str) -> Option<&str> {
 /// conflicting archive member itself; any named party must also be in the
 /// archive, so a third-party extension never receives the reinstall advice.
 fn mark_bundled_update_conflict(error: Error, members: &[ArchiveMember]) -> Error {
-    let Error::MajorConflict { name, a, b } = error else {
+    let Error::MajorConflict {
+        name,
+        a,
+        b,
+        context,
+    } = error
+    else {
         return error;
     };
-    if !members.iter().any(|member| member.name == name) {
-        return Error::MajorConflict { name, a, b };
-    }
-    let first_party = |detail: &str| {
-        let Some(party) = conflict_party(detail) else {
-            return false;
-        };
-        match party {
-            "this request" | "Fiber core" => true,
-            "your install" | "your update" => true,
-            party => members.iter().any(|member| member.name == party),
-        }
-    };
-    if first_party(&a) && first_party(&b) {
-        Error::BundledUpdateConflict { name, a, b }
+    let context = if is_bundled_update_conflict(&name, &a, &b, members) {
+        ConflictContext::BundledUpdate
     } else {
-        Error::MajorConflict { name, a, b }
+        context
+    };
+    Error::MajorConflict {
+        name,
+        a,
+        b,
+        context,
     }
 }
 

@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, release_triple,
-    stage_extensions_update_observed, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, is_bundled_update_conflict,
+    release_triple, stage_extensions_update_observed, stage_update, stage_update_observed,
 };
-use crate::Error;
-use crate::manage::{Request, plan};
+use crate::manage::{ArchiveMember, Request, plan};
 use crate::release::{Release, install_release};
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 use contract::ErrorCode;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
 
@@ -1249,6 +1249,76 @@ fn an_archive_member_conflicts_with_a_higher_dependency_minimum() {
     assert!(error.to_string().contains("0.3.0"), "{error}");
 }
 
+fn test_archive_member(name: &str) -> ArchiveMember {
+    ArchiveMember {
+        short: "test".into(),
+        name: name.into(),
+        source: PathBuf::new(),
+    }
+}
+
+#[test]
+fn bundled_update_conflict_accepts_each_first_party_requirer() {
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    let members = [test_archive_member(memory)];
+    let first_party = [
+        ConflictRequirer::ThisRequest,
+        ConflictRequirer::YourInstall,
+        ConflictRequirer::YourUpdate,
+        ConflictRequirer::Extension(memory.into()),
+    ];
+    for requirer in first_party {
+        let marked = is_bundled_update_conflict(
+            memory,
+            &ConflictSide {
+                requirer: requirer.clone(),
+                minimum: "0.2.0".into(),
+            },
+            &ConflictSide {
+                requirer: ConflictRequirer::YourUpdate,
+                minimum: "1.0.0".into(),
+            },
+            &members,
+        );
+        assert!(marked, "{requirer:?} is a first-party requirer");
+    }
+}
+
+#[test]
+fn bundled_update_conflict_rejects_a_third_party_requirer_or_dependency() {
+    let memory = "github.com/aakshintala/fiber/extensions/memory";
+    let widget = "github.com/acme/widget";
+    let members = [test_archive_member(memory)];
+    let side = |requirer| ConflictSide {
+        requirer,
+        minimum: "1.0.0".into(),
+    };
+    for (a, b) in [
+        (
+            side(ConflictRequirer::Extension(widget.into())),
+            side(ConflictRequirer::YourUpdate),
+        ),
+        (
+            side(ConflictRequirer::YourInstall),
+            side(ConflictRequirer::Extension(widget.into())),
+        ),
+    ] {
+        assert!(
+            !is_bundled_update_conflict(memory, &a, &b, &members),
+            "a third-party requirer keeps the generic conflict"
+        );
+    }
+    assert!(
+        !is_bundled_update_conflict(
+            widget,
+            &side(ConflictRequirer::YourInstall),
+            &side(ConflictRequirer::YourUpdate),
+            &members
+        ),
+        "a third-party dependency keeps the generic conflict"
+    );
+}
+
 #[test]
 fn a_bundled_extension_major_conflict_is_marked_for_cli_recovery_hint() {
     let mut setup = Setup::new();
@@ -1282,7 +1352,16 @@ fn a_bundled_extension_major_conflict_is_marked_for_cli_recovery_hint() {
         Err(error) => error,
     };
     assert_eq!(error.code(), ErrorCode::VersionConflict);
-    assert!(!matches!(&error, Error::MajorConflict { .. }), "{error:?}");
+    assert!(
+        matches!(
+            &error,
+            Error::MajorConflict {
+                context: ConflictContext::BundledUpdate,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     let message = error.to_string();
     assert!(message.contains(memory), "{message}");
     assert!(
@@ -1322,7 +1401,16 @@ fn a_third_party_major_conflict_keeps_generic_version_conflict_text() {
     );
     let error = setup.stage_err(&server);
     assert_eq!(error.code(), ErrorCode::VersionConflict);
-    assert!(matches!(&error, Error::MajorConflict { .. }), "{error:?}");
+    assert!(
+        matches!(
+            &error,
+            Error::MajorConflict {
+                context: ConflictContext::Resolution,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     let message = error.to_string();
     assert!(message.contains(widget), "{message}");
     assert!(

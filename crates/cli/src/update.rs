@@ -278,7 +278,12 @@ fn run(
         &observe,
     ) {
         Ok(staged) => staged,
-        Err(error @ extensions::Error::BundledUpdateConflict { .. }) => {
+        Err(
+            error @ extensions::Error::MajorConflict {
+                context: extensions::ConflictContext::BundledUpdate,
+                ..
+            },
+        ) => {
             writeln!(
                 io.err,
                 "fiber: {error} Reinstall Fiber with `install.sh` to get a matching core and bundled-extension release."
