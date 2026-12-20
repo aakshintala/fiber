@@ -7,3 +7,5 @@ scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	
 crates/extensions/src/lua/tool.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 crates/extensions/src/lua/tool_tests.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 docs/extensions.md	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
+crates/tui/src/app/config_views.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
+crates/tui/src/app/config_views_tests.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
