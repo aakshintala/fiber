@@ -419,12 +419,32 @@ fn missing_hooks_line_is_only_shown_after_esc() {
         )),
         "the previous missing-hooks text remains as a notice"
     );
+    let nearby_notice = "Another extension is missing.";
+    app.push_notice(
+        contract::ErrorCode::ExtensionMissing,
+        nearby_notice.to_owned(),
+    );
 
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
     let offered = crate::view::text(&buf);
     assert!(offered.contains("Install hooks?"), "{offered}");
     assert!(!offered.contains(MISSING), "{offered}");
+    assert!(offered.contains(nearby_notice), "{offered}");
+
+    let nearby_blockers = [
+        MISSING.trim_end_matches('.').to_owned(),
+        format!("{MISSING}."),
+    ];
+    let mut screen = app.home_screen().expect("the offer stays on home");
+    screen.blockers = nearby_blockers.to_vec();
+    screen.blocker_keys = vec![false; nearby_blockers.len()];
+    let mut blocker_buf = Buffer::empty(area);
+    crate::view::home::render(&app, &screen, area, &mut blocker_buf, None);
+    let blocker_text = crate::view::text(&blocker_buf);
+    for blocker in &nearby_blockers {
+        assert!(blocker_text.contains(blocker), "{blocker_text}");
+    }
 
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     let mut buf = Buffer::empty(area);
