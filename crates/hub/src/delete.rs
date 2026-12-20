@@ -277,7 +277,7 @@ fn confirm(set_ids: &BTreeSet<&SessionId>, expect: &BTreeSet<&SessionId>) -> Res
 /// create `session.lock` inside whatever `dir` names, so a linked
 /// directory stays untouched.
 fn session_dir(hub: &Hub, session: &SessionId) -> Option<(String, PathBuf)> {
-    let (project, dir) = crate::recent::lookup_logged(&hub.home, session)?;
+    let (project, dir) = log::find_session_dir(&hub.home, session)?;
     log::is_plain_dir(&dir).then_some((project, dir))
 }
 
