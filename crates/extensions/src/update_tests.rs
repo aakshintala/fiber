@@ -1250,7 +1250,7 @@ fn an_archive_member_conflicts_with_a_higher_dependency_minimum() {
 }
 
 #[test]
-fn a_bundled_extension_major_conflict_names_install_script() {
+fn a_bundled_extension_major_conflict_is_marked_for_cli_recovery_hint() {
     let mut setup = Setup::new();
     let memory = "github.com/aakshintala/fiber/extensions/memory";
     setup.member(memory, "0.1.0");
@@ -1282,9 +1282,16 @@ fn a_bundled_extension_major_conflict_names_install_script() {
         Err(error) => error,
     };
     assert_eq!(error.code(), ErrorCode::VersionConflict);
+    assert!(
+        !matches!(&error, Error::MajorConflict { .. }),
+        "{error:?}"
+    );
     let message = error.to_string();
     assert!(message.contains(memory), "{message}");
-    assert!(message.contains("install.sh"), "{message}");
+    assert!(
+        message.contains("two major versions cannot both be installed"),
+        "{message}"
+    );
 }
 
 #[test]
@@ -1318,6 +1325,7 @@ fn a_third_party_major_conflict_keeps_generic_version_conflict_text() {
     );
     let error = setup.stage_err(&server);
     assert_eq!(error.code(), ErrorCode::VersionConflict);
+    assert!(matches!(&error, Error::MajorConflict { .. }), "{error:?}");
     let message = error.to_string();
     assert!(message.contains(widget), "{message}");
     assert!(
