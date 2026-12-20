@@ -4,7 +4,7 @@
 //! person's answer to a question counts as a person message, and the
 //! question it answers is the reply.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use contract::events::{
     Answer, Event, FormAnswer, InputItem, Interaction, InteractionRequested, KeptMessage,
@@ -391,11 +391,13 @@ pub fn render_reviewed(
         // artifacts are the delegate's words, never the reviewer's to read.
         // A finish with no branches adds nothing.
         Event::DelegateFinished(finished) => {
+            let mut seen = BTreeSet::new();
             let branches = finished
                 .worktree
                 .iter()
                 .map(|worktree| worktree.worktree.branch.as_str())
                 .chain(finished.branches.iter().flatten().map(String::as_str))
+                .filter(|branch| seen.insert(*branch))
                 .collect::<Vec<_>>();
             if !branches.is_empty() {
                 clear_held_reply(reviewed);

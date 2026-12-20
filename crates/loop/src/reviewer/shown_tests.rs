@@ -3013,6 +3013,25 @@ fn a_finish_shows_its_worktree_branch_and_each_reported_branch() {
 }
 
 #[test]
+fn a_finish_deduplicates_branches_in_first_reported_order() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished_with_branches(Some("feat"), Some(vec!["feat", "topic", "topic"])),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    assert_eq!(
+        person_text(&reviewed),
+        vec![
+            r#"delegate_finished: {"branch":"feat"}"#,
+            r#"delegate_finished: {"branch":"topic"}"#,
+        ],
+    );
+}
+
+#[test]
 fn a_non_isolated_finish_shows_each_reported_branch() {
     let mut reviewed = Vec::new();
     render_reviewed(
@@ -3031,6 +3050,8 @@ fn a_non_isolated_finish_shows_each_reported_branch() {
 #[test]
 fn a_finish_with_empty_branches_shows_nothing() {
     let mut reviewed = Vec::new();
+    busy_turn(&mut reviewed);
+    let before = reviewed.clone();
     render_reviewed(
         &mut reviewed,
         &delegate_finished_with_branches(None, Some(Vec::new())),
@@ -3038,7 +3059,7 @@ fn a_finish_with_empty_branches_shows_nothing() {
         Some(Seq(50)),
         &mut PendingAsks::default(),
     );
-    assert!(reviewed.is_empty());
+    assert_eq!(reviewed, before);
 }
 
 #[test]

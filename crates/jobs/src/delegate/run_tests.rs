@@ -1283,10 +1283,6 @@ fn wait_folded(rig: &Rig, n: usize) {
     }
 }
 
-/// Every delivered line is already in the output file when its fold
-/// runs: `on_line` reads the file at the exact point of the fold, on the
-/// test's own thread, so the order is program order inside `emit`, not a
-/// race. The second line proves the file grows line by line.
 #[test]
 fn live_finish_reports_a_successfully_created_delegate_branch() {
     let mut lines = branch_call_lines();
@@ -1344,6 +1340,10 @@ fn a_missing_delegate_log_still_reports_an_empty_finish() {
     watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
+/// Every delivered line is already in the output file when its fold
+/// runs: `on_line` reads the file at the exact point of the fold, on the
+/// test's own thread, so the order is program order inside `emit`, not a
+/// race. The second line proves the file grows line by line.
 #[test]
 fn a_delivered_line_is_in_the_output_file_before_its_fold() {
     let dir = TempDir::new("fiber-script-persist-order");
