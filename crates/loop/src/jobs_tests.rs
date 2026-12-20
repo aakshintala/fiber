@@ -2442,7 +2442,7 @@ fn a_session_message_kept_by_a_cancelled_turn_runs_after_close_with_no_jobs() {
 /// What the ending notice reads for `ids`.
 fn ending_text(ids: &[&str]) -> String {
     format!(
-        "Fiber: this session is about to end, and these background jobs are still running: {}. A job doing the work you were asked to do will be waited for; don't stop it. Stop with `jobs stop` only jobs you no longer need, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`.",
+        "Fiber: this session is about to end, and these background jobs are still running: {}. A job doing the work you were asked to do will be waited for; don't stop it. Stop with `jobs stop` only jobs you no longer need, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`. The rest will be waited for, and each one's end wakes you with its result.",
         ids.join(", ")
     )
 }

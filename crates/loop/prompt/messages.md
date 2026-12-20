@@ -135,7 +135,7 @@ Your workspace is {workspace}, a worktree of {parent_workspace}. Paths above und
 
 ## jobs-pending
 
-Fiber: this session is about to end, and these background jobs are still running: {job_ids}. A job doing the work you were asked to do will be waited for; don't stop it. Stop with `jobs stop` only jobs you no longer need, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`.
+Fiber: this session is about to end, and these background jobs are still running: {job_ids}. A job doing the work you were asked to do will be waited for; don't stop it. Stop with `jobs stop` only jobs you no longer need, such as one started by mistake. A process meant to outlive the session must be started with `shell` and `detach: true`. The rest will be waited for, and each one's end wakes you with its result.
 
 ## jobs-check
 
