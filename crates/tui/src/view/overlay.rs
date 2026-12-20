@@ -467,6 +467,13 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| cells(&span.content)).sum()
 }
 
+/// The left width available after keeping the right end and, when both
+/// have content, one blank column between them.
+fn row_left_room(left_w: usize, right_w: usize, room: usize) -> usize {
+    room.saturating_sub(right_w)
+        .saturating_sub(usize::from(left_w > 0 && right_w > 0))
+}
+
 /// `spans` cut to at most `max` columns, keeping each kept cell's style.
 fn cut_spans(spans: &[Span<'static>], max: usize) -> Vec<Span<'static>> {
     let mut kept = Vec::new();
@@ -911,7 +918,10 @@ pub(crate) fn cut_text(spans: &[Span<'static>], room: usize) -> String {
 pub(crate) fn body_text(row: &Row, room: usize) -> String {
     let right_w = spans_width(&row.right);
     let right = cut_spans(&row.right, room.min(right_w));
-    let left = cut_spans(&row.spans, room.saturating_sub(spans_width(&right)));
+    let left = cut_spans(
+        &row.spans,
+        row_left_room(spans_width(&row.spans), spans_width(&right), room),
+    );
     // The choice rows open with their gutter: `› ` on the focused
     // choice, two blanks elsewhere (`docs/tui.md`, "Selection and
     // copy": the focus gutter and mark never copy). A continuation
@@ -1413,7 +1423,10 @@ fn draw_line(buf: &mut Buffer, slab: &Rect, area: Rect, row_y: u16, line: &Line,
     // both ends whether or not they overflow: at an exact fit it
     // keeps both, agreeing with the old fit branch.
     let right = cut_spans(&line.right, room.min(right_w));
-    let left = cut_spans(&line.spans, room.saturating_sub(spans_width(&right)));
+    let left = cut_spans(
+        &line.spans,
+        row_left_room(spans_width(&line.spans), spans_width(&right), room),
+    );
     let mut cells: Vec<Span<'static>> = vec![paint(Span::raw("  ".to_owned()))];
     for span in left {
         cells.push(paint(span));

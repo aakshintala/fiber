@@ -913,6 +913,37 @@ fn body_text_keeps_the_right_end() {
         "name    $1"
     );
     assert_eq!(super::body_text(&guttered(&["name"], &[]), 10), "name");
+    assert_eq!(
+        super::body_text(&guttered(&["left"], &["end"]), 8),
+        "left end"
+    );
+    assert_eq!(
+        super::body_text(&guttered(&["left"], &["end"]), 7),
+        "lef end"
+    );
+}
+
+#[test]
+fn overlay_rows_keep_one_column_between_both_ends_when_cut() {
+    let framed = super::Overlay {
+        title: None,
+        close: None,
+        body: vec![guttered(&["left"], &["end"])],
+        footer: None,
+        prefer: 96,
+    };
+    for (width, expected) in [(12, "left end"), (11, "lef end")] {
+        let area = Rect::new(0, 0, width, 8);
+        let (buf, slab, _) = drawn(&framed, area, Place::Dock);
+        assert_eq!(overlay_body_text(&buf, slab, slab.y + 2), expected);
+    }
+    let right_only = super::Overlay {
+        body: vec![guttered(&[], &["end"])],
+        ..framed
+    };
+    let area = Rect::new(0, 0, 12, 8);
+    let (buf, slab, _) = drawn(&right_only, area, Place::Dock);
+    assert_eq!(overlay_body_text(&buf, slab, slab.y + 2), "     end");
 }
 
 /// A titled overlay with numbered rows and a short footer.

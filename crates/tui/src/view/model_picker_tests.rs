@@ -373,13 +373,34 @@ fn a_conversation_labels_the_switch_cost() {
 fn an_eighty_column_picker_keeps_price_and_switch_cost_separate() {
     let mut app = priced_session_with(Some(84_000), catalogue());
     app.set_size(80, 24);
-    let text = screen(&app, 80, 24);
-    let (_, row) = find_row(&text, "m1");
-    let price_end = row.find("/M").expect("the model price is visible") + "/M".len();
-    let switch_at = row.find("switch").expect("the switch cost is visible");
-    assert!(
-        switch_at >= price_end + 2,
-        "price and switch cost touch: {row}"
+    let buf = buffer(&app, 80, 24);
+    let text = crate::view::text(&buf);
+    let (y, row) = find_row(&text, "m1");
+    let price_end = cell_x(&row, "/M") + 2;
+    let switch_at = cell_x(&row, "switch");
+    assert_eq!(
+        switch_at,
+        price_end + 1,
+        "price and switch must have one blank: {row}"
+    );
+    assert_eq!(buf[(switch_at - 1, y)].symbol(), " ");
+}
+
+#[test]
+fn an_eighty_column_checklist_keeps_price_and_switch_cost_separate() {
+    let mut catalogue = priced();
+    catalogue.models[1].roles = vec!["r".repeat(34)];
+    let mut app = priced_session_with(Some(84_000), catalogue);
+    assert_eq!(app.scoped_models_command(), Effect::None);
+    app.set_size(80, 24);
+    let buf = buffer(&app, 80, 24);
+    let text = crate::view::text(&buf);
+    let (y, row) = find_row(&text, "p2");
+    let switch_at = cell_x(&row, "switch");
+    assert_eq!(
+        buf[(switch_at - 1, y)].symbol(),
+        " ",
+        "checklist gap: {row}"
     );
 }
 

@@ -938,6 +938,22 @@ fn a_rewound_session_with_a_summary_ends_its_line_in_a_closed_toggle() {
 }
 
 #[test]
+fn turn_card_rewind_aside_uses_the_summary_open_state() {
+    for (open, glyph) in [(false, "▸"), (true, "▾")] {
+        let aside = super::Aside::Rewind {
+            id: 7,
+            line: "⟲ s".to_owned(),
+            summary: "summary".to_owned(),
+            open,
+        };
+        let crate::ext::TurnAside::Line { text } = aside.turn_input() else {
+            panic!("a rewind is a line in the turn card");
+        };
+        assert_eq!(text, format!("⟲ s · {glyph} summary"));
+    }
+}
+
+#[test]
 fn enter_opens_and_closes_the_focused_rewind_summary() {
     let mut app = app();
     rewound_start(&mut app, Some("first\nsecond"));

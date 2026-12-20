@@ -167,7 +167,7 @@ fn model_names_are_cleaned_before_the_durable_event_is_written() {
     let server = ProviderServer::start([
         stream(&[name_call(
             "c1",
-            &json!({"name": "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end"}),
+            &json!({"name": " \t\n  one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end"}),
         )]),
         hello(),
     ])

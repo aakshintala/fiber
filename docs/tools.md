@@ -1655,11 +1655,12 @@ listings and JSON use that same value.
 - The input schema accepts `name` from 1 to 60 characters. An empty model
   name fails with `invalid_arguments`. The stored-name limit is 80 Unicode
   scalar values. The stricter input limit stays in place.
-- Before Fiber writes a model or person name as `session_named`, it replaces
-  newlines and tabs with spaces and removes other control characters,
-  bidirectional marks and overrides, and zero-width formatting characters.
-  It applies the same cleaning to the first-prompt fallback in
-  `session_status`.
+- Before Fiber writes a model or person name as `session_named`, it trims
+  leading whitespace. It replaces newlines and tabs with spaces. It removes
+  other control characters, bidirectional marks and overrides, and zero-width
+  formatting characters. It removes each whole CSI sequence from ESC `[` through
+  its final byte, not just ESC. The same cleaning applies to the first-prompt
+  fallback in `session_status`.
 - When cleaning exceeds 80 scalar values, Fiber keeps a whitespace boundary
   when one is available and adds `…` within the limit. A single long word is
   cut to fit.

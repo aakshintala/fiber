@@ -184,11 +184,6 @@ pub fn group_notices(notices: Vec<Notice>, lead: impl Fn(&Notice, usize) -> Stri
         .collect()
 }
 
-/// The default [`group_notices`] lead sentence for a group's first notice
-/// and count: the count and the first item, naming what was counted for
-/// the codes one pass raises in bulk, and the code itself otherwise. Only
-/// groups of more than one item reach it; singletons pass through
-/// unchanged.
 /// What the default [`group_notices`] lead counts for the codes one pass
 /// raises in bulk: the plural the lead sentence names.
 const BULK_LEADS: &[(ErrorCode, &str)] = &[

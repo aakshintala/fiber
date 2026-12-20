@@ -222,8 +222,8 @@ fn by_person_clears_only_on_the_exact_empty_string() {
 
 #[test]
 fn leading_whitespace_is_removed_from_person_and_model_names() {
-    let raw = " \t\n Reply only";
-    let expected = "Reply only";
+    let raw = " \t\n Reply [ci] only";
+    let expected = "Reply [ci] only";
     assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
 
     let Named::Write(model) =
@@ -237,12 +237,12 @@ fn leading_whitespace_is_removed_from_person_and_model_names() {
 #[test]
 fn csi_sequences_use_the_full_final_byte_range_and_keep_adjacent_text() {
     for final_byte in ['@', '~'] {
-        let raw = format!("before\u{001b}[{final_byte}after");
-        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter"));
+        let raw = format!("before\u{001b}[{final_byte}after[ci]");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter[ci]"));
     }
     for final_byte in ['?', '\u{007f}'] {
-        let raw = format!("before\u{001b}[{final_byte}mafter");
-        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter"));
+        let raw = format!("before\u{001b}[{final_byte}mafter[ci]");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter[ci]"));
     }
 }
 
