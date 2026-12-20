@@ -7,3 +7,13 @@ scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	
 crates/extensions/src/lua/tool.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 crates/extensions/src/lua/tool_tests.rs	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 docs/extensions.md	fiber-6323	grant	2026-12-20T07:46:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
+crates/contract/src/codes.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/delegate/outcome.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/delegate/outcome_tests.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/delegate/run.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/delegate/run_tests.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/registry.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/registry_tests.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/jobs/src/delegate/message/mod.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+docs/delegates.md	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+docs/errors.md	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
