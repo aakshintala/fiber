@@ -35,3 +35,4 @@ crates/extensions/tests/process_activation.rs	fiber-6240	plan	2026-12-20T20:54:2
 docs/events.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/permissions.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/delegates.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
+crates/main/tests/providers/model_picker_keys.rs	fiber-6264	grant	2026-12-20T22:24:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
