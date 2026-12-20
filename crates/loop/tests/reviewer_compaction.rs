@@ -1590,4 +1590,45 @@ fn kept_messages_are_carried_whole_when_measured_context_crosses_the_trigger() {
         long.len()
     );
     assert_eq!(session.requests().len(), 3);
+
+    // At this window the old quarter-byte estimate keeps both messages, but
+    // the dense-span estimate drops the older one during reviewer fallback.
+    let dense = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(4);
+    let first_reply = "Noted one.";
+    let second_input = "say hi";
+    let second_reply = "Noted two.";
+    let sparse_total = dense.len().div_ceil(4) as u64
+        + first_reply.len().div_ceil(4) as u64
+        + second_input.len().div_ceil(4) as u64
+        + second_reply.len().div_ceil(4) as u64;
+    let dense_total = dense.len() as u64
+        + first_reply.len().div_ceil(4) as u64
+        + second_input.len().div_ceil(4) as u64
+        + second_reply.len().div_ceil(4) as u64;
+    let reviewer_window = dense_total - 1;
+    assert!(sparse_total <= reviewer_window);
+    assert!(dense_total > reviewer_window);
+
+    let mut dense_session = Session::with_tools(
+        vec![
+            Scripted::text(first_reply),
+            Scripted::text(second_reply),
+            Scripted::text("The note."),
+        ],
+        None,
+        Vec::new(),
+    );
+    let dense_reviewer =
+        dense_session.reviewer_windowed(vec![failed("rate limited")], reviewer_window);
+    let mut dense_lines = prompt_turn(&mut dense_session, &dense);
+    dense_lines.extend(prompt_turn(&mut dense_session, second_input));
+    dense_lines.extend(compaction_turn(&mut dense_session, "c_h"));
+    let dense_kept = kept_lines(&dense_lines);
+    assert_eq!(dense_kept.len(), 1);
+    assert_eq!(
+        dense_kept[0].payload["kept"],
+        json!([{"seq": turn_started_seq(&dense_lines, second_input), "item": 0}])
+    );
+    assert_eq!(dense_kept[0].payload["failed"], true);
+    assert_eq!(dense_reviewer.requests().len(), 1);
 }

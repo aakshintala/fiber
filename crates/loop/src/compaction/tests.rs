@@ -889,7 +889,7 @@ fn call(name: &str, arguments: serde_json::Value) -> Input {
 }
 
 #[test]
-fn an_input_estimates_a_quarter_of_its_bytes_rounded_up() {
+fn sparse_inputs_estimate_a_quarter_of_their_bytes_rounded_up() {
     let user = |text: &str| Input::User {
         text: text.into(),
         images: Vec::new(),

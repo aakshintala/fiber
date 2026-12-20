@@ -2834,17 +2834,28 @@ fn a_dense_base64_request_over_window_fails_before_a_model_call_with_automatic_c
     assert!((payload.len().div_ceil(4) as u64) < WINDOW);
     assert!((payload.len() as u64) > WINDOW);
 
+    let disabled = CompactionSettings {
+        enabled: false,
+        ..settings()
+    };
     let provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("Done.")]));
     let mut session = Session::windowed(Vec::new(), Vec::new(), WINDOW)
-        .compaction(CompactionSettings {
-            enabled: false,
-            ..settings()
-        })
+        .compaction(disabled.clone())
         .retry(no_wait());
-    let looped = session.looped.take().unwrap().switcher(
-        prepare_with_window(Arc::clone(&provider), "openai/chat-latest", WINDOW),
-        Switchable { chosen: None },
-    );
+    let looped = session
+        .looped
+        .take()
+        .unwrap()
+        .switcher(
+            prepare_with_window(
+                Arc::clone(&provider),
+                "openai/chat-latest",
+                WINDOW,
+                disabled.clone(),
+            ),
+            Switchable { chosen: None },
+        )
+        .compaction(disabled);
     session.looped = Some(looped);
     session
         .inbox
@@ -3920,7 +3931,12 @@ const SWITCHED_WINDOW: u64 = 100;
 
 /// A `Prepare` switching to `reference` with `window` as its context
 /// window, keeping the session's other choices.
-fn prepare_with_window(provider: Arc<ScriptedProvider>, reference: &str, window: u64) -> Prepare {
+fn prepare_with_window(
+    provider: Arc<ScriptedProvider>,
+    reference: &str,
+    window: u64,
+    compaction: CompactionSettings,
+) -> Prepare {
     let reference = reference.to_owned();
     Arc::new(
         move |args: &contract::commands::ModelArgs,
@@ -3947,7 +3963,7 @@ fn prepare_with_window(provider: Arc<ScriptedProvider>, reference: &str, window:
                 cache_lifetime: CacheLifetime::OneHour,
                 context_window: window,
                 addendum: None,
-                compaction: CompactionSettings::default(),
+                compaction: compaction.clone(),
                 reviewer: Err(contract::shapes::Failure {
                     code: ErrorCode::NoModel,
                     message: r#loop::NO_MODEL_MESSAGE.into(),
@@ -4014,7 +4030,12 @@ fn a_compaction_after_a_model_switch_sizes_notices_by_the_new_window() {
         Scripted::text("The note."),
     ]));
     let looped = session.looped.take().unwrap().switcher(
-        prepare_with_window(Arc::clone(&next), SWITCHED_MODEL, SWITCHED_WINDOW),
+        prepare_with_window(
+            Arc::clone(&next),
+            SWITCHED_MODEL,
+            SWITCHED_WINDOW,
+            CompactionSettings::default(),
+        ),
         Switchable { chosen: None },
     );
     session.looped = Some(looped);

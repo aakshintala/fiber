@@ -90,3 +90,7 @@ Models seen in pi sessions with no match in the pi-ai model registry (excluded f
 
 - Turns run after a compaction, until the next compaction or session end: p50 1, p90 13, max 14 (n=15 compactions)
 - Sessions that compact again after their first compaction: 2 of 12 (16.7%)
+
+Dense base64-like spans use one token per non-whitespace byte, a conservative bound.
+A byte-level BPE token covers at least one byte, so this estimate cannot undercount the span.
+If over-counting proves costly, a future probe could support a tighter bound.
