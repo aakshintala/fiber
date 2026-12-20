@@ -4,9 +4,6 @@ crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
-crates/loop/prompt/messages.md	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
-crates/loop/src/jobs_tests.rs	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
-docs/tools.md	fiber-5015	grant	2026-12-20T01:50:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
 crates/contract/src/events/context.rs:208-212	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/contract/src/events/context.rs:215-216	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/contract/src/events_tests.rs:3350-3351	fiber-6264	plan	2026-12-20T02:03:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
@@ -55,3 +52,7 @@ xtask/src/models_dev_table.rs:339-339	fiber-6254	plan	2026-12-20T02:35:50Z	round
 xtask/src/models_dev_table.rs:343-343	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 xtask/src/models_dev_table.rs:433-433	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 xtask/src/models_dev_tests.rs:469-470	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+crates/loop/prompt/messages.md:138-138	fiber-5015	plan	2026-12-20T02:41:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
+crates/loop/src/jobs_tests.rs:2445-2445	fiber-5015	plan	2026-12-20T02:41:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
+crates/loop/src/prompt_tests.rs:234-235	fiber-5015	plan	2026-12-20T02:41:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
+docs/tools.md:1143-1144	fiber-5015	plan	2026-12-20T02:41:51Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/5015-ending-notice-wakes	
