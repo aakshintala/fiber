@@ -489,6 +489,7 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
 
     for output in &outputs {
         let file: Value = serde_json::from_str(&output.text).unwrap();
+        // Row order and count: `docs/model-routing.md`, "Recommended models".
         match output.path {
             "providers/codex/providers/codex.json" => assert_eq!(
                 file["recommended"],
