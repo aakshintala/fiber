@@ -945,6 +945,12 @@ fn dense_base64_spans_need_twelve_distinct_symbols() {
 }
 
 #[test]
+fn dense_base64_spans_count_twelve_distinct_lowercase_symbols() {
+    let lowercase_symbols = "abcdefghijkl".repeat(22);
+    assert_eq!(estimate(&user(&lowercase_symbols[..256])), 256);
+}
+
+#[test]
 fn wrapped_base64_spans_are_dense() {
     let payload = base64_span(256);
     let wrapped = payload
