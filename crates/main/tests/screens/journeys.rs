@@ -1613,12 +1613,21 @@ fn journey_image_paste_answer_close_resume() {
         "the attached session's title",
     );
     let drawn = |screen: &Grid| {
-        screen.alternate_screen && pixel_answered(screen) && shows(screen, "▣ completed")
+        screen.alternate_screen
+            && pixel_answered(screen)
+            && shows(screen, "▣ completed")
+            && ctx_size_drawn(screen)
+            && shows(screen, "fake/m")
     };
     let resumed = run.wait_screen(attached, "the resumed conversation, attached", drawn);
     insta::assert_snapshot!(
         "image_paste_resumed",
-        grid_text(&resumed.rows, resumed.cursor, resumed.hide_cursor, &ids)
+        fold_fixture_tmp(&grid_text(
+            &resumed.rows,
+            resumed.cursor,
+            resumed.hide_cursor,
+            &ids
+        ))
     );
     let __pty_mark_44 = run.write(b"\x03\x03\r");
     run.wait_screen(
