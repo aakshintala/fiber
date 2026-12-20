@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 
 use contract::clock::Clock;
 
-use crate::Error;
 use crate::git::Origin;
 use crate::install::{Scratch, io, remove, remove_stale_dirs, unique_name};
 use crate::manage::{
@@ -21,6 +20,7 @@ use crate::release::{
     stage_docs_from, swap_docs_in, unpack_release_archive,
 };
 use crate::resolve::nightly_parts;
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
 /// The version compatibility checks stage against: a nightly target
 /// stands in for its base triple, anything else stages as itself, so a
@@ -232,6 +232,56 @@ fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Erro
     Ok(())
 }
 
+/// Whether a typed requirer is part of Fiber's update or its own release archive.
+fn first_party_requirer(requirer: &ConflictRequirer, members: &[ArchiveMember]) -> bool {
+    match requirer {
+        ConflictRequirer::ThisRequest
+        | ConflictRequirer::YourInstall
+        | ConflictRequirer::YourUpdate => true,
+        ConflictRequirer::Extension(name) => members.iter().any(|member| member.name == *name),
+    }
+}
+
+/// Whether the conflicting dependency and both typed requirers belong to
+/// Fiber's update or its bundled release archive.
+fn is_bundled_update_conflict(
+    name: &str,
+    a: &ConflictSide,
+    b: &ConflictSide,
+    members: &[ArchiveMember],
+) -> bool {
+    members.iter().any(|member| member.name == name)
+        && first_party_requirer(&a.requirer, members)
+        && first_party_requirer(&b.requirer, members)
+}
+
+/// Marks only a conflict among this update and the members of its own
+/// release archive. `your install` and `your update` are floors on the
+/// conflicting archive member itself; any named party must also be in the
+/// archive, so a third-party extension never receives the reinstall advice.
+fn mark_bundled_update_conflict(error: Error, members: &[ArchiveMember]) -> Error {
+    let Error::MajorConflict {
+        name,
+        a,
+        b,
+        context,
+    } = error
+    else {
+        return error;
+    };
+    let context = if is_bundled_update_conflict(&name, a.as_ref(), b.as_ref(), members) {
+        ConflictContext::BundledUpdate
+    } else {
+        context
+    };
+    Error::MajorConflict {
+        name,
+        a,
+        b,
+        context,
+    }
+}
+
 fn commit_extensions(
     plan: &mut Plan<'_>,
     home: &Path,
@@ -362,7 +412,7 @@ pub fn stage_update_observed_with_commit<'c>(
     let tag = format!("v{}", release.version);
     let skip: BTreeSet<String> = members.iter().map(|member| member.name.clone()).collect();
     let mut adopted = Vec::new();
-    let plan = plan_updates(
+    let plan = match plan_updates(
         home,
         &compat(&release.version),
         origin,
@@ -403,7 +453,10 @@ pub fn stage_update_observed_with_commit<'c>(
             }
             Ok(())
         },
-    )?;
+    ) {
+        Ok(plan) => plan,
+        Err(error) => return Err(mark_bundled_update_conflict(error, &members)),
+    };
     // The docs stage with the rest and swap after checks and approval:
     // an already-newest run whose docs are present fetches no docs
     // archive and stages none.
