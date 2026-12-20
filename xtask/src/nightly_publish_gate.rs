@@ -651,11 +651,11 @@ fn find_job<'a>(jobs: &'a [WorkflowJob], id: &str) -> Option<&'a WorkflowJob> {
 fn job_ancestors(
     id: &str,
     jobs: &[WorkflowJob],
-) -> Result<std::collections::HashSet<String>, String> {
+) -> Result<std::collections::BTreeSet<String>, String> {
     fn visit(
         id: &str,
         jobs: &[WorkflowJob],
-        seen: &mut std::collections::HashSet<String>,
+        seen: &mut std::collections::BTreeSet<String>,
     ) -> Result<(), String> {
         let job = find_job(jobs, id).ok_or_else(|| format!("job needs unknown job {id:?}"))?;
         for dependency in &job.needs {
@@ -665,7 +665,7 @@ fn job_ancestors(
         }
         Ok(())
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::BTreeSet::new();
     visit(id, jobs, &mut seen)?;
     Ok(seen)
 }
