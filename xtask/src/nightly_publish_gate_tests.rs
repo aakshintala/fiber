@@ -319,21 +319,45 @@ fn trigger_paths_separate_stable_nightly_and_rehearsal_jobs() {
         "nightly-publish on trigger path 'stable version push' has skipped upstream job 'nightly-preflight'",
         "nightly-publish on trigger path 'rehearsal dispatch' has skipped upstream job 'nightly-preflight'",
     ] {
-        assert!(found.iter().any(|finding| finding == expected), "{found:?}");
+        assert!(
+            found.iter().any(|finding| {
+                finding == &format!("{expected} without a leading status function")
+            }),
+            "{found:?}"
+        );
     }
-    assert!(!found.iter().any(|finding| {
-        finding == "publish on trigger path 'stable version push' has skipped upstream job 'preflight'"
-            || finding.starts_with("nightly-publish on trigger path 'nightly schedule'")
-            || finding.starts_with("nightly-publish on trigger path 'nightly dispatch'")
-    }), "{found:?}");
+    assert!(
+        !found.iter().any(|finding| {
+            finding.starts_with(
+            "publish on trigger path 'stable version push' has skipped upstream job 'preflight'",
+        ) || finding.starts_with(
+            "nightly-publish on trigger path 'nightly schedule' has skipped upstream job",
+        ) || finding.starts_with(
+            "nightly-publish on trigger path 'nightly dispatch' has skipped upstream job",
+        )
+        }),
+        "{found:?}"
+    );
 }
+
+const STABLE_PUBLISH_STEP_IF: &str = "always() && needs.preflight.outputs.version-changed == 'true' && needs.preflight.result == 'success' && needs.publish.result != 'success'";
 
 #[test]
 fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publish() {
-    let jobs = parse_workflow_jobs(&real_workflow()).unwrap();
+    let workflow = real_workflow();
+    let jobs = parse_workflow_jobs(&workflow).unwrap();
     let job = find_job(&jobs, "stable-release-publish-check").unwrap();
     assert_eq!(job.needs, ["preflight", "publish"]);
-    assert!(starts_with_status_function(job.condition.as_deref()));
+    assert_eq!(job.condition.as_deref(), Some("always()"));
+    let stable_job = workflow
+        .split_once("  stable-release-publish-check:\n")
+        .map(|(_, remainder)| remainder)
+        .unwrap();
+    let stable_job_flat = stable_job.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        stable_job_flat.contains(&format!("if: >- {STABLE_PUBLISH_STEP_IF} run: |")),
+        "{stable_job_flat}"
+    );
 
     let cases = [
         ("true", "success", "success", false),
@@ -357,7 +381,8 @@ fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publi
             nightly_publish: false,
         };
         assert_eq!(
-            evaluate_job_condition(job.condition.as_deref(), path, &statuses, &job.needs).unwrap(),
+            evaluate_job_condition(Some(STABLE_PUBLISH_STEP_IF), path, &statuses, &job.needs,)
+                .unwrap(),
             expected,
             "version_changed={version_changed:?}, preflight={preflight_result}, publish={publish_result}"
         );
