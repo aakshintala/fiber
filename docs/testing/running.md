@@ -4,6 +4,8 @@ How the suite is run, and how a flaky test is worked. It is part of `docs/testin
 
 ## Running tests
 
+Nextest writes a JUnit report for default-profile runs to `target/nextest/default/junit.xml`.
+
 
 Tests run under cargo-nextest. Each test runs in its own process and is killed
 past its timeout. `cargo test` is not a substitute: it runs a crate's tests as
