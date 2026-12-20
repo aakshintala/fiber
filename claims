@@ -1,7 +1,6 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-docs/workflow.md	fiber-6263	plan	2026-12-20T16:36:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
 crates/contract/src/events/host.rs	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 crates/contract/src/events/delegate_finished.rs	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 crates/contract/src/events/delegate_finished_tests.rs	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
@@ -36,15 +35,3 @@ crates/extensions/tests/process_activation.rs	fiber-6240	plan	2026-12-20T20:54:2
 docs/events.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/permissions.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 docs/delegates.md	fiber-6240	plan	2026-12-20T20:54:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
-crates/loop/src/compaction.rs:160-161	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/src/compaction.rs:163-163	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/src/compaction.rs:167-171	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/src/compaction/tests.rs:892-892	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/src/compaction/tests.rs:927-928	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/before_compaction.rs:676-677	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/compaction.rs:2829-2830	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/compaction.rs:3890-3890	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/compaction.rs:3917-3917	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/compaction.rs:3984-3984	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-crates/loop/tests/reviewer_compaction.rs:1592-1593	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
-research/compaction/usage.md:92-93	fiber-6263	plan	2026-12-20T21:10:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6263-over-window-stream-incomplete	
