@@ -350,8 +350,8 @@ the call fails the first command's start, every command of the extension
 rejects until reload, and its data stays until the next reload or session.
 Catching a forbidden or duplicate registration
 with `pcall` still fails the load. After a file finishes loading,
-`fiber.command`, `fiber.hook` and `fiber.provider` raise, including from a timer
-or callback.
+`fiber.command`, `fiber.hook`, `fiber.provider` and `fiber.tool` raise,
+including from a timer or callback.
 
 ### Host calls
 
