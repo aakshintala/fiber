@@ -17,3 +17,12 @@ crates/jobs/src/registry_tests.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhous
 crates/jobs/src/delegate/message/mod.rs	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
 docs/delegates.md	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
 docs/errors.md	fiber-6331	plan	2026-12-20T07:52:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6331-delegate-session-end-stopped	
+crates/tui/src/app.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app/commands.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app/commands_tests.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/event_loop.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/event_loop_tests.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/contract/src/feedback.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/feedback_tests.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/main/src/main.rs	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+docs/tui.md	fiber-6322	plan	2026-12-20T07:56:19Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
