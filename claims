@@ -23,9 +23,7 @@ crates/main/tests/commands/name_session.rs	fiber-6264	plan	2026-12-19T21:55:34Z	
 crates/main/tests/delegation/ask.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/main/tests/screens/journeys.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
 crates/main/tests/session_turns/sessions.rs	fiber-6264	plan	2026-12-19T21:55:34Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
-crates/main/tests/screens/journeys.rs	fiber-6315	grant	2026-12-19T23:48:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6315-image-paste-status-row	
 naming.rs:44	fiber-6264	plan	2026-12-20T00:06:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6264-qa-small-fixes	
-crates/main/tests/screens/snapshots/screens__journeys__image_paste_resumed.snap	fiber-6315	grant	2026-12-20T00:13:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6315-image-paste-status-row	
 scripts/check	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 docs/tui.md:1747-1748	fiber-6284	plan	2026-12-20T00:53:29Z	roundhouse-1:/srv/lanes/fiber-worktrees/docs/6284-interrupt-keeps-text	
