@@ -6,3 +6,6 @@ scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 crates/tui/src/app/model_picker.rs	fiber-6324	grant	2026-12-20T10:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6324-late-catalogue-off-home	
 crates/tui/src/app/model_picker_tests.rs	fiber-6324	grant	2026-12-20T10:47:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6324-late-catalogue-off-home	
+crates/hub/src/delete.rs	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
+crates/hub/src/delete_tests.rs	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
+docs/invocation.md	fiber-6318	grant	2026-12-20T10:50:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6318-interrupted-session-delete	
