@@ -28,7 +28,6 @@ return {
   ["deepseek-v4-1-flash-1017"] = { levels = { "off", "low", "high", "xhigh", "max" }, default = "max" },
   ["deepseek-v4-flash-0731"] = { levels = { "off", "low", "high", "max" }, default = "max" },
   ["gemini-3-1-flash-lite"] = { levels = { "minimal", "low", "medium", "high" }, default = "low" },
-  ["gemini-3-1-flash-lite-image"] = { levels = { "minimal", "high" } },
   ["gemini-3-1-flash-live"] = { levels = { "minimal", "low", "medium", "high" } },
   ["gemini-3-1-pro"] = { levels = { "minimal", "low", "medium", "high" }, default = "low" },
   ["gemini-3-1-pro-preview-customtools"] = { levels = { "low", "medium", "high" } },

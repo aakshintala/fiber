@@ -81,23 +81,27 @@
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 65536,
+      "context_window": 1048576,
       "cost": {
+        "cache_read": 0.025,
         "input": 0.25,
         "output": 1.5
       },
-      "id": "gemini-3.1-flash-lite-image",
+      "id": "gemini-3.1-flash-lite",
       "input": [
         "text",
         "image"
       ],
-      "max_output_tokens": 4096,
-      "name": "Nano Banana 2 Lite",
+      "max_output_tokens": 65536,
+      "name": "Gemini 3.1 Flash Lite",
       "protocol": "google-generative-ai",
       "thinking_levels": [
         "minimal",
+        "low",
+        "medium",
         "high"
-      ]
+      ],
+      "web_search": "google_search"
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
@@ -213,9 +217,9 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.075,
-        "input": 0.75,
-        "output": 3.75
+        "cache_read": 0.15,
+        "input": 1.5,
+        "output": 7.5
       },
       "id": "gemini-3.6-flash",
       "input": [
@@ -237,9 +241,9 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.075,
-        "input": 0.75,
-        "output": 3.75
+        "cache_read": 0.15,
+        "input": 1.5,
+        "output": 7.5
       },
       "id": "gemini-3.8-flash",
       "input": [
@@ -324,9 +328,9 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "context_window": 1048576,
       "cost": {
-        "cache_read": 0.075,
-        "input": 0.75,
-        "output": 3.75
+        "cache_read": 0.15,
+        "input": 1.5,
+        "output": 7.5
       },
       "id": "gemini-flash-latest",
       "input": [
@@ -367,6 +371,23 @@
         "high"
       ],
       "web_search": "google_search"
+    },
+    {
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.075,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "id": "gemini-helium",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Gemini Helium",
+      "protocol": "google-generative-ai"
     },
     {
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
@@ -440,6 +461,9 @@
   "models_dev": {
     "pins": {
       "gemini-3-flash-preview": [
+        "web_search"
+      ],
+      "gemini-3.1-flash-lite": [
         "web_search"
       ],
       "gemini-3.1-pro-preview": [

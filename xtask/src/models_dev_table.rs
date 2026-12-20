@@ -198,7 +198,6 @@ const GEMINI: Package = Package {
     thinking: &[
         ("gemini-3-flash-preview", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemini-3.1-flash-lite", MINIMAL_LOW_MEDIUM_HIGH, None),
-        ("gemini-3.1-flash-lite-image", MINIMAL_HIGH, None),
         (
             "gemini-3.1-flash-live-preview",
             MINIMAL_LOW_MEDIUM_HIGH,
