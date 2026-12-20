@@ -1282,10 +1282,7 @@ fn a_bundled_extension_major_conflict_is_marked_for_cli_recovery_hint() {
         Err(error) => error,
     };
     assert_eq!(error.code(), ErrorCode::VersionConflict);
-    assert!(
-        !matches!(&error, Error::MajorConflict { .. }),
-        "{error:?}"
-    );
+    assert!(!matches!(&error, Error::MajorConflict { .. }), "{error:?}");
     let message = error.to_string();
     assert!(message.contains(memory), "{message}");
     assert!(
