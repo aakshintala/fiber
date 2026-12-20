@@ -1825,11 +1825,16 @@ session:
   refused if any of them is held. Finding them reads the first line of each
   session log and follows `moved.workspace` for a child in another project.
 - **When `expect` is supplied, a cascade removes only the sessions the person confirmed.** A client sends them in `delete`'s `expect` ("The hub"): the session and everything `--cascade` adds. When the sessions the hub would remove differ, such as a fork made while the question was open, the delete is rejected `stale_request`, the message names the sessions it would remove now, and nothing is deleted. `fiber sessions delete --hub` and `fiber sessions prune --hub` without `--yes` send the set their dry run named; otherwise the command line sends no `expect`.
-- **Delete is permanent.** It removes the session's directory: its log and its
-  artifacts together. There is no trash. The terminal asks first, naming the
-  session and everything `--cascade` adds. On the command line `--yes`
-  confirms; without it the command lists what it would delete and asks, and
-  with no terminal to ask on it is a usage error.
+- **Delete is permanent.** It removes the session directory, including its log
+  and artifacts. There is no trash. If a filesystem error interrupts removal
+  after Fiber unlinks `events.jsonl`, run `fiber sessions delete <id>` again.
+  The hub can find the remaining real directory without its log. The log treats
+  a missing event file as already removed. A partial cascade failure's
+  `io_failed` message names the sessions already removed and the session whose
+  removal failed. The terminal asks first, naming the session and everything
+  `--cascade` adds. On the command line, `--yes` confirms.
+  Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
+  returns a usage error.
 - **With `--hub`, the id resolves on that hub.** The command matches it
   against that hub's `sessions` answer, across every project, as
   `fiber resume --hub` does, then sends that hub `delete`. Without `--yes`
