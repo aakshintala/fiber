@@ -581,7 +581,6 @@ fn models_lists_every_first_party_model_and_drops_none() {
     let excluded_ids = [
         "gemini/deep-research-max-preview-04-2026",
         "gemini/deep-research-preview-04-2026",
-        "gemini/gemini-3.1-flash-lite-image",
     ];
     let mut expected = Vec::new();
     for package in ["anthropic", "codex", "gemini", "muse", "openai", "opencode"] {

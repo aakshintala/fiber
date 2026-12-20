@@ -430,7 +430,7 @@
         "max_tokens": true,
         "store": false
       },
-      "context_window": 262144,
+      "context_window": 1048576,
       "cost": {
         "cache_read": 0,
         "input": 0,
