@@ -656,3 +656,22 @@ fn job_condition_names_and_output_pairs_are_parsed_strictly() {
         );
     }
 }
+
+#[test]
+fn status_functions_require_a_status_name_and_parentheses() {
+    let path = TRIGGER_PATHS[0];
+    let statuses = std::collections::HashMap::new();
+
+    assert_eq!(
+        evaluate_job_condition(Some("success()"), path, &statuses, &[]),
+        Ok(true)
+    );
+    assert_eq!(
+        evaluate_job_condition(Some("success"), path, &statuses, &[]),
+        Err("unsupported condition value \"success\"".to_owned())
+    );
+    assert_eq!(
+        evaluate_job_condition(Some("deploy()"), path, &statuses, &[]),
+        Err("unsupported condition value \"deploy\"".to_owned())
+    );
+}
