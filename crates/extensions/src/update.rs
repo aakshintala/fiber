@@ -245,9 +245,8 @@ fn conflict_party(detail: &str) -> Option<&str> {
 /// conflicting archive member itself; any named party must also be in the
 /// archive, so a third-party extension never receives the reinstall advice.
 fn mark_bundled_update_conflict(error: Error, members: &[ArchiveMember]) -> Error {
-    let (name, a, b) = match error {
-        Error::MajorConflict { name, a, b } => (name, a, b),
-        error => return error,
+    let Error::MajorConflict { name, a, b } = error else {
+        return error;
     };
     if !members.iter().any(|member| member.name == name) {
         return Error::MajorConflict { name, a, b };
