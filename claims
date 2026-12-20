@@ -6,9 +6,6 @@ scripts/test-release-publish-reachability	fiber-6310	grant	2026-12-20T00:46:26Z	
 .github/workflows/release.yml	fiber-6310	grant	2026-12-20T01:13:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6310-publish-reachable	
 crates/tui/src/app/config_views.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
 crates/tui/src/app/config_views_tests.rs	fiber-6319	grant	2026-12-20T08:57:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6319-remote-esc-login-blockers	
-crates/cli/src/model_lists.rs	fiber-6320	grant	2026-12-20T08:59:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6320-logged-out-model-omitted	
-crates/cli/src/model_lists_tests.rs	fiber-6320	grant	2026-12-20T08:59:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6320-logged-out-model-omitted	
-docs/model-routing.md	fiber-6320	grant	2026-12-20T08:59:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6320-logged-out-model-omitted	
 crates/extensions/src/lua/tool.rs:108-112	fiber-6323	plan	2026-12-20T09:06:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 crates/extensions/src/lua/tool_tests.rs:181-182	fiber-6323	plan	2026-12-20T09:06:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
 crates/extensions/src/lua/tool_tests.rs:418-427	fiber-6323	plan	2026-12-20T09:06:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6323-refuse-duplicate-lua-tool	
