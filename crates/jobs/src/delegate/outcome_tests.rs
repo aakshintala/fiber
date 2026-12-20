@@ -8,11 +8,24 @@ use contract::events::{FiberExited, FinalMessage, Outcome};
 use contract::shapes::{Failure, Question};
 use contract::{ActionId, ErrorCode, JobId};
 
-use super::{Termination, outcome};
+use super::Termination;
 use crate::support::{exited, usage};
 
 fn job_id() -> JobId {
     JobId("j_0123456789abcdef".into())
+}
+
+fn outcome(
+    termination: Option<Termination>,
+    socket: Option<&FiberExited>,
+    stdout: Option<&FiberExited>,
+    status: ExitStatus,
+    job_id: &JobId,
+) -> (
+    contract::events::JobCompleted,
+    contract::events::DelegateFinished,
+) {
+    super::outcome(termination, socket, stdout, status, job_id, Vec::new())
 }
 
 fn errored() -> FiberExited {
@@ -238,6 +251,20 @@ fn the_finish_carries_questions_and_usage() {
     assert_eq!(finished.usage, usage());
     assert!(finished.questions.is_some());
     assert_eq!(finished.artifact, None);
+}
+
+#[test]
+fn branch_evidence_is_attached_to_the_delegate_finish() {
+    let clean = exited("Done.");
+    let (_, finished) = super::outcome(
+        None,
+        Some(&clean),
+        None,
+        exit(0),
+        &job_id(),
+        vec!["feat".into(), "topic".into()],
+    );
+    assert_eq!(finished.branches, Some(vec!["feat".into(), "topic".into()]));
 }
 
 #[test]

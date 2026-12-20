@@ -807,6 +807,7 @@ fn delegate_finished_line(id: &str) -> contract::jobs::JobRecord {
         worktree: None,
 
         changed_by: None,
+        branches: None,
     })
 }
 

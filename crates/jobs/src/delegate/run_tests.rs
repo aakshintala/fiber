@@ -274,6 +274,36 @@ fn fiber_exited_line(seq: u64, text: &str) -> Envelope {
     )
 }
 
+fn branch_call_lines() -> Vec<Envelope> {
+    let action = "a_branch";
+    let mut requested = envelope(
+        1,
+        "tool_call_requested",
+        serde_json::json!({
+            "name": "shell",
+            "arguments": {"command": "git switch -c feat"}
+        }),
+    );
+    requested.action_id = Some(ActionId(action.into()));
+    let mut started = envelope(
+        2,
+        "tool_call_started",
+        serde_json::json!({
+            "effects": [],
+            "reversible": false,
+            "arguments": {"command": "git switch -c feat"}
+        }),
+    );
+    started.action_id = Some(ActionId(action.into()));
+    let mut completed = envelope(
+        3,
+        "tool_call_completed",
+        serde_json::json!({"status": "completed", "content": []}),
+    );
+    completed.action_id = Some(ActionId(action.into()));
+    vec![requested, started, completed]
+}
+
 fn json_line(seq: u64, text: &str) -> String {
     serde_json::to_string(&fiber_exited_line(seq, text)).unwrap()
 }
@@ -1257,6 +1287,63 @@ fn wait_folded(rig: &Rig, n: usize) {
 /// runs: `on_line` reads the file at the exact point of the fold, on the
 /// test's own thread, so the order is program order inside `emit`, not a
 /// race. The second line proves the file grows line by line.
+#[test]
+fn live_finish_reports_a_successfully_created_delegate_branch() {
+    let mut lines = branch_call_lines();
+    lines.push(fiber_exited_line(4, "Done."));
+    let rig = rig(vec![WatchReply::Exited(lines)]);
+    let fifo = fifo(rig._dir.path(), "delegate-branch-release");
+    let watchdog = Watchdog::matching(&fifo.to_string_lossy());
+    let shell = format!("read _ < '{}'; exit 0", fifo.display());
+    rig.start(&shell, BOUND, 1024);
+    wait_folded(&rig, 1);
+    release_fifo(&fifo, b"go\n");
+
+    let notice = reported(&rig);
+    assert_eq!(
+        notice
+            .delegate
+            .as_ref()
+            .and_then(|finish| finish.branches.clone()),
+        Some(vec!["feat".into()])
+    );
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn hosted_finish_reports_a_successfully_created_delegate_branch() {
+    let mut lines = branch_call_lines();
+    lines.push(fiber_exited_line(4, "Done."));
+    let rig = rig(vec![WatchReply::Exited(lines)]);
+    let (events, done) = rig.start_hosted(None);
+    wait_calls(&rig, 1);
+    wait_folded(&rig, 1);
+    finish_hosted(&rig, events, done);
+
+    let notice = reported(&rig);
+    assert_eq!(
+        notice
+            .delegate
+            .as_ref()
+            .and_then(|finish| finish.branches.clone()),
+        Some(vec!["feat".into()])
+    );
+}
+
+#[test]
+fn a_missing_delegate_log_still_reports_an_empty_finish() {
+    let rig = rig(vec![]);
+    let watchdog = Watchdog::matching("fiber-delegate-missing-branch-log");
+    rig.start(": fiber-delegate-missing-branch-log; exit 0", BOUND, 1024);
+
+    let notice = reported(&rig);
+    let finish = notice
+        .delegate
+        .expect("missing log does not suppress delegate_finished");
+    assert_eq!(finish.branches, None);
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
 #[test]
 fn a_delivered_line_is_in_the_output_file_before_its_fold() {
     let dir = TempDir::new("fiber-script-persist-order");

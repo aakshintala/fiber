@@ -2970,6 +2970,7 @@ fn delegate_finished(branch: Option<&str>) -> Event {
             subscription_cost: 0.0,
         },
         changed_by: None,
+        branches: None,
         worktree: branch.map(|branch| FinishedWorktree {
             worktree: contract::shapes::Worktree {
                 path: "/home/p/.fiber/worktrees/j_3".into(),
