@@ -3348,6 +3348,29 @@ fn the_grouped_message_lists_every_item_in_order() {
     );
 }
 
+/// A grouped invalid-skill notice counts the items and lists each skill
+/// once, in order (`docs/errors.md`, "Registry").
+#[test]
+fn invalid_skill_group_lists_each_item_once() {
+    let grouped = group_notices(
+        vec![
+            grouped_notice(ErrorCode::SkillInvalid, "first invalid", None),
+            grouped_notice(ErrorCode::SkillInvalid, "second invalid", None),
+            grouped_notice(ErrorCode::SkillInvalid, "third invalid", None),
+        ],
+        grouped_lead,
+    );
+    assert_eq!(
+        grouped,
+        vec![Notice {
+            code: ErrorCode::SkillInvalid,
+            message: "3 skills are invalid:\n- first invalid\n- second invalid\n- third invalid"
+                .to_owned(),
+            extension: None,
+        }]
+    );
+}
+
 /// A group whose items all name one extension keeps it, and each item
 /// line keeps its attribution.
 #[test]
@@ -3420,15 +3443,14 @@ fn absent_extensions_stay_absent() {
     );
 }
 
-/// The default lead names what was counted for the codes one pass
-/// raises in bulk, and the code itself otherwise: each bulk code, one
-/// unlisted known code, and an unknown one.
+/// The default lead names the documented count and first item for each
+/// remaining bulk code, a known code, and an unknown one
+/// (`docs/errors.md`, "Registry").
 #[test]
 fn the_default_lead_names_the_count_and_first_item() {
     for (code, plural) in [
         (ErrorCode::SkillShadowed, "skills are shadowed"),
         (ErrorCode::ExtensionShadowed, "extensions are shadowed"),
-        (ErrorCode::SkillInvalid, "skills are invalid"),
         (ErrorCode::IoFailed, "I/O failures"),
         (ErrorCode::CommandConflict, "command conflicts"),
         (ErrorCode::HookFailed, "hooks failed"),
@@ -3439,6 +3461,10 @@ fn the_default_lead_names_the_count_and_first_item() {
             format!("2 {plural}: first")
         );
     }
+    assert_eq!(
+        grouped_lead(&grouped_notice(ErrorCode::SkillInvalid, "first", None), 2),
+        "2 skills are invalid:"
+    );
     assert_eq!(
         grouped_lead(&grouped_notice(ErrorCode::CacheRebuild, "first", None), 3),
         "3 `cache_rebuild` notices: first"

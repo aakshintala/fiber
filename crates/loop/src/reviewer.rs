@@ -1245,11 +1245,17 @@ impl Loop {
         } else {
             DecidedBy::NoReviewer
         };
+        let permission_reason =
+            if reviewer.is_none() && self.no_answer_possible() && reason == NO_MODEL_MESSAGE {
+                NO_MODEL_HEADLESS_MESSAGE.to_owned()
+            } else {
+                reason.clone()
+            };
         let mut line = resolved(
             None,
             Decision::Deny,
             decided_by,
-            Some(reason.clone()),
+            Some(permission_reason),
             reviewer,
         );
         line.call = Some(reviewed_call(under));

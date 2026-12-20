@@ -304,7 +304,7 @@ fn until_hub_gone(setup: &support::Setup) {
 #[test]
 fn sessions_json_reports_the_cleaned_first_prompt_fallback() {
     let (setup, _server) = listing_setup(1);
-    let prompt = "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
+    let prompt = " \t\n  one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
     let id = asked(&fiber_in(&setup, &setup.workspace(), &["ask", prompt]));
     let stdout = fiber_in(&setup, &setup.workspace(), &["sessions", "--json"]);
     let row = stdout
@@ -312,7 +312,7 @@ fn sessions_json_reports_the_cleaned_first_prompt_fallback() {
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .find(|row| row["id"].as_str() == Some(id.as_str()))
         .unwrap_or_else(|| panic!("fiber sessions --json lists {id}: {stdout}"));
-    assert_eq!(row["name"], "one  two[31mend");
+    assert_eq!(row["name"], "one  twoend");
     until_hub_gone(&setup);
 }
 

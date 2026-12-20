@@ -147,7 +147,7 @@ fn judge_writes_only_a_completed_call_with_a_name() {
 #[test]
 fn person_and_model_names_clean_controls_bidi_marks_and_zero_width_formatting() {
     let raw = "one\n\ttwo\u{001b}[31m\u{202e}\u{200b}\u{0007}end";
-    let clean = "one  two[31mend";
+    let clean = "one  twoend";
     assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(clean));
 
     let Named::Write(model) =
@@ -185,7 +185,7 @@ fn person_names_at_79_and_80_scalars_stay_whole_and_81_keeps_a_word_boundary() {
 #[test]
 fn name_cleaning_removes_formatting_at_range_edges_and_keeps_adjacent_text() {
     let raw = "\u{200a}a\u{200b}b\u{200f}\u{2010}c\u{2029}d\u{202a}e\u{202e}\u{202f}f\u{205f}g\u{2060}h\u{206f}\u{2070}";
-    let expected = "\u{200a}ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
+    let expected = "ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}";
     assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
 }
 
@@ -209,9 +209,55 @@ fn by_person_clears_only_on_the_exact_empty_string() {
     let cleared = by_person(String::new());
     assert_eq!(cleared.name, None);
     assert_eq!(cleared.by, NamedBy::Person);
-    for text in ["Mine", "  Mine  ", " ", &"x".repeat(61)] {
+    for (text, expected) in [("Mine", "Mine"), ("  Mine  ", "Mine  "), (" ", "")] {
         let kept = by_person(text.to_owned());
-        assert_eq!(kept.name.as_deref(), Some(text));
+        assert_eq!(kept.name.as_deref(), Some(expected));
         assert_eq!(kept.by, NamedBy::Person);
     }
+    let long = "x".repeat(61);
+    let kept = by_person(long.clone());
+    assert_eq!(kept.name.as_deref(), Some(long.as_str()));
+    assert_eq!(kept.by, NamedBy::Person);
+}
+
+#[test]
+fn leading_whitespace_is_removed_from_person_and_model_names() {
+    let raw = " \t\n Reply [ci] only";
+    let expected = "Reply [ci] only";
+    assert_eq!(by_person(raw.to_owned()).name.as_deref(), Some(expected));
+
+    let Named::Write(model) =
+        Naming::default().judge(CallStatus::Completed, Some(&control_with(Some(raw))))
+    else {
+        panic!("an unpinned model name is written");
+    };
+    assert_eq!(model.name.as_deref(), Some(expected));
+}
+
+#[test]
+fn csi_sequences_use_the_full_final_byte_range_and_keep_adjacent_text() {
+    for final_byte in ['@', '~'] {
+        let raw = format!("before\u{001b}[{final_byte}after[ci]");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter[ci]"));
+    }
+    for final_byte in ['?', '\u{007f}'] {
+        let raw = format!("before\u{001b}[{final_byte}mafter[ci]");
+        assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter[ci]"));
+    }
+}
+
+#[test]
+fn literal_brackets_and_following_text_survive_without_escape_prefix() {
+    assert_eq!(
+        by_person("fix [ci] flake".to_owned()).name.as_deref(),
+        Some("fix [ci] flake")
+    );
+}
+
+#[test]
+fn escape_without_csi_introducer_is_dropped_without_consuming_the_next_character() {
+    assert_eq!(
+        by_person("before\u{001b}Xafter".to_owned()).name.as_deref(),
+        Some("beforeXafter")
+    );
 }

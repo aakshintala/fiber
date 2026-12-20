@@ -847,10 +847,7 @@ fn with_no_reviewer_every_reviewed_call_goes_to_a_person_with_one_notice() {
         assert_eq!(line.payload["decision"], "deny");
         assert_eq!(line.payload["decided_by"], "no_reviewer");
         assert_eq!(line.payload.get("reviewer"), None);
-        assert_eq!(
-            line.payload["reason"],
-            "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model."
-        );
+        assert_eq!(line.payload["reason"], HEADLESS_NO_MODEL_NOTICE);
     }
     for done in completed(&lines) {
         assert_eq!(done.payload["status"], "denied");
@@ -888,6 +885,7 @@ fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
     for line in resolved {
         assert_eq!(line.payload["decision"], "deny");
         assert_eq!(line.payload["decided_by"], "no_reviewer");
+        assert_eq!(line.payload["reason"], HEADLESS_NO_MODEL_NOTICE);
     }
     let denied = completed(lines);
     assert_eq!(denied.len(), 3);

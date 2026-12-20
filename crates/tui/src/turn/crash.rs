@@ -138,9 +138,9 @@ pub(crate) enum Aside {
         jobs: Vec<(String, String)>,
         open: bool,
     },
-    /// A rewound session's ⟲ line, ending in "▸ summary" that opens the
-    /// summary under it, as a compaction's "▸ note" opens its note
-    /// (`docs/tui.md`, "Rewind").
+    /// A rewound session's ⟲ line, ending in "▸ summary" while closed
+    /// and "▾ summary" while open. It opens the summary under it like a
+    /// compaction's note (`docs/tui.md`, "Rewind").
     Rewind {
         id: usize,
         line: String,
@@ -162,8 +162,8 @@ impl Aside {
                     .map(|span| span.content.as_ref())
                     .collect(),
             },
-            Self::Rewind { line, .. } => crate::ext::TurnAside::Line {
-                text: summary_line(line),
+            Self::Rewind { line, open, .. } => crate::ext::TurnAside::Line {
+                text: summary_line(line, *open),
             },
             Self::Warning { message } => crate::ext::TurnAside::Warning { message },
             Self::Orphans { jobs, open, .. } => crate::ext::TurnAside::Orphans {
@@ -198,7 +198,10 @@ impl Aside {
                 summary,
                 open,
             } => {
-                out.push((Line::raw(summary_line(line)), Some(Target::Summary(*id))));
+                out.push((
+                    Line::raw(summary_line(line, *open)),
+                    Some(Target::Summary(*id)),
+                ));
                 if out.open_scope(Target::Summary(*id), *open) {
                     format::opened(summary, "  ", out);
                 }
@@ -233,8 +236,9 @@ impl Aside {
 }
 
 /// A rewound session's ⟲ line with its summary toggle at the end.
-fn summary_line(line: &str) -> String {
-    format!("{line} · ▸ summary")
+fn summary_line(line: &str, open: bool) -> String {
+    let glyph = if open { "▾" } else { "▸" };
+    format!("{line} · {glyph} summary")
 }
 
 impl Turn {

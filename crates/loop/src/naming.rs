@@ -38,11 +38,25 @@ const NAME_LIMIT: usize = 80;
 /// Removes formatting and controls and caps a stored name without splitting
 /// a word when a boundary is available.
 pub(crate) fn clean_name(text: &str) -> String {
-    let mut chars = text.chars().filter_map(|ch| match ch {
-        '\n' | '\t' => Some(' '),
-        ch if ch.is_control() || is_name_formatting(ch) => None,
-        ch => Some(ch),
-    });
+    let mut source = text.chars().peekable();
+    let mut cleaned = String::with_capacity(text.len());
+    while let Some(ch) = source.next() {
+        if ch == '\u{001b}' && source.peek() == Some(&'[') {
+            source.next();
+            for ch in source.by_ref() {
+                if ('@'..='~').contains(&ch) {
+                    break;
+                }
+            }
+            continue;
+        }
+        match ch {
+            '\n' | '\t' => cleaned.push(' '),
+            ch if ch.is_control() || is_name_formatting(ch) => {}
+            ch => cleaned.push(ch),
+        }
+    }
+    let mut chars = cleaned.trim_start().chars();
     let first: String = chars.by_ref().take(NAME_LIMIT).collect();
     if chars.next().is_none() {
         return first;
