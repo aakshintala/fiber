@@ -71,3 +71,4 @@ docs/events.md:1522-1523	fiber-6240	plan	2026-12-20T22:28:01Z	roundhouse-1:/srv/
 docs/permissions.md:323-326	fiber-6240	plan	2026-12-20T22:28:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6240-count-delegate-branches	
 crates/tui/src/view/notice_rows.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/view/hooks_offer_tests.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
+crates/tui/src/view/home.rs	fiber-6264	grant	2026-12-20T23:20:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
