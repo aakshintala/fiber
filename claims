@@ -52,3 +52,5 @@ xtask/src/models_dev_table.rs:339-339	fiber-6254	plan	2026-12-20T02:35:50Z	round
 xtask/src/models_dev_table.rs:343-343	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 xtask/src/models_dev_table.rs:433-433	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
 xtask/src/models_dev_tests.rs:469-470	fiber-6254	plan	2026-12-20T02:35:50Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6254-forced-tool-choice	
+.config/nextest.toml	fiber-6286	grant	2026-12-20T03:24:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
+docs/testing/running.md	fiber-6286	grant	2026-12-20T03:24:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/ci/6286-nextest-junit	
