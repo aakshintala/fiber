@@ -88,3 +88,6 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 [[profile.default.overrides]]
 filter = 'package(main) & test(=resume_bind_timeout::bind_timeout_refusal_is_shown_on_screen)'
 slow-timeout = { period = "30s", terminate-after = 9 }
+
+[profile.default.junit]
+path = "junit.xml"
