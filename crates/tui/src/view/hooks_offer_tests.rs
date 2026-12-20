@@ -386,3 +386,26 @@ fn wrapped_choice_footer_restores_both_click_targets() {
         assert_eq!(target.rect.intersection(slab), target.rect);
     }
 }
+
+/// The missing-hooks refusal is hidden by the open offer, then shown after Esc.
+#[test]
+fn missing_hooks_line_is_only_shown_after_esc() {
+    let (mut app, _) = home(80, 24);
+    enter(&mut app, "hi");
+    offer(&mut app, vec!["fmt".to_owned()]);
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let offered = crate::view::text(&buf);
+    assert!(offered.contains("Install hooks?"), "{offered}");
+    assert!(!offered.contains(MISSING), "{offered}");
+
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Esc, now), Effect::None);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let declined = crate::view::text(&buf);
+    assert!(!declined.contains("Install hooks?"), "{declined}");
+    assert!(declined.contains(MISSING), "{declined}");
+}
