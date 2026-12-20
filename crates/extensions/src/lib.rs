@@ -296,9 +296,9 @@ pub enum Error {
         /// The dependency.
         name: String,
         /// One dependent and the minimum it states.
-        a: ConflictSide,
+        a: Box<ConflictSide>,
         /// A dependent of another major version and the minimum it states.
-        b: ConflictSide,
+        b: Box<ConflictSide>,
         /// Whether this is an ordinary conflict or a bundled update conflict.
         context: ConflictContext,
     },

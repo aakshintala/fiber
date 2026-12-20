@@ -142,8 +142,8 @@ fn floor(name: &str, wants: &BTreeMap<String, String>) -> Result<VersionKey, Err
             Some((a, a_min, major)) if major != v.0[0] => {
                 return Err(Error::MajorConflict {
                     name: name.into(),
-                    a: conflict_side(a, a_min),
-                    b: conflict_side(requirer, min),
+                    a: Box::new(conflict_side(a, a_min)),
+                    b: Box::new(conflict_side(requirer, min)),
                     context: ConflictContext::Resolution,
                 });
             }

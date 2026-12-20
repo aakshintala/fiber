@@ -269,7 +269,7 @@ fn mark_bundled_update_conflict(error: Error, members: &[ArchiveMember]) -> Erro
     else {
         return error;
     };
-    let context = if is_bundled_update_conflict(&name, &a, &b, members) {
+    let context = if is_bundled_update_conflict(&name, a.as_ref(), b.as_ref(), members) {
         ConflictContext::BundledUpdate
     } else {
         context
