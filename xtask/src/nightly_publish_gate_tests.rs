@@ -263,3 +263,119 @@ fn a_doc_failure_is_reported_by_check() {
     let found = check(&real_workflow(), "").unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
 }
+
+const HISTORICAL_REACHABILITY_WORKFLOW: &str = r#"jobs:
+  nightly-preflight:
+    if: github.event_name == 'schedule'
+  preflight:
+    if: github.event_name == 'push'
+  build:
+    needs: nightly-preflight
+  publish:
+    needs: [preflight, build]
+    if: needs.preflight.outputs.version-changed == 'true'
+"#;
+
+const TRIGGER_REACHABILITY_WORKFLOW: &str = r#"jobs:
+  preflight:
+    if: github.event_name == 'push'
+  nightly-preflight:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true
+  publish:
+    needs: preflight
+    if: needs.preflight.outputs.version-changed == 'true'
+  nightly-publish:
+    needs: nightly-preflight
+    if: needs.nightly-preflight.outputs.nightly-needed == 'publish'
+"#;
+
+#[test]
+fn the_release_workflow_keeps_every_publish_path_reachable() {
+    assert_eq!(
+        check_release_publish_reachability(&real_workflow()).unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn the_historical_unconditional_publish_is_rejected_on_skipped_upstream_jobs() {
+    let found = check_release_publish_reachability(HISTORICAL_REACHABILITY_WORKFLOW).unwrap();
+    assert!(
+        found.iter().any(|finding| {
+            finding.contains("publish on trigger path 'stable version push'")
+                && finding.contains("skipped upstream job 'nightly-preflight'")
+        }),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn trigger_paths_separate_stable_nightly_and_rehearsal_jobs() {
+    let found = check_release_publish_reachability(TRIGGER_REACHABILITY_WORKFLOW).unwrap();
+    for expected in [
+        "publish on trigger path 'nightly schedule' has skipped upstream job 'preflight'",
+        "publish on trigger path 'nightly dispatch' has skipped upstream job 'preflight'",
+        "publish on trigger path 'rehearsal dispatch' has skipped upstream job 'preflight'",
+        "nightly-publish on trigger path 'stable version push' has skipped upstream job 'nightly-preflight'",
+        "nightly-publish on trigger path 'rehearsal dispatch' has skipped upstream job 'nightly-preflight'",
+    ] {
+        assert!(found.iter().any(|finding| finding == expected), "{found:?}");
+    }
+    assert!(!found.iter().any(|finding| {
+        finding == "publish on trigger path 'stable version push' has skipped upstream job 'preflight'"
+            || finding.starts_with("nightly-publish on trigger path 'nightly schedule'")
+            || finding.starts_with("nightly-publish on trigger path 'nightly dispatch'")
+    }), "{found:?}");
+}
+
+#[test]
+fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publish() {
+    let jobs = parse_workflow_jobs(&real_workflow()).unwrap();
+    let job = find_job(&jobs, "stable-release-publish-check").unwrap();
+    assert_eq!(job.needs, ["preflight", "publish"]);
+    assert!(starts_with_status_function(job.condition.as_deref()));
+
+    let cases = [
+        ("true", "success", "success", false),
+        ("true", "success", "failure", true),
+        ("true", "success", "skipped", true),
+        ("true", "success", "cancelled", true),
+        ("false", "success", "skipped", false),
+        ("", "skipped", "skipped", false),
+        ("", "failure", "skipped", false),
+    ];
+    for (version_changed, preflight_result, publish_result, expected) in cases {
+        let statuses = std::collections::HashMap::from([
+            ("preflight".to_owned(), preflight_result.to_owned()),
+            ("publish".to_owned(), publish_result.to_owned()),
+        ]);
+        let path = TriggerPath {
+            name: "stable condition case",
+            event: "push",
+            rehearse: false,
+            version_changed: version_changed == "true",
+            nightly_publish: false,
+        };
+        assert_eq!(
+            evaluate_job_condition(job.condition.as_deref(), path, &statuses, &job.needs).unwrap(),
+            expected,
+            "version_changed={version_changed:?}, preflight={preflight_result}, publish={publish_result}"
+        );
+    }
+}
+
+#[test]
+fn malformed_release_job_graphs_fail_closed() {
+    for workflow in [
+        "not jobs:\n",
+        "jobs:\n  other:\n    if: true\n",
+        "jobs:\n  publish:\n    needs: missing\n",
+        "jobs:\n  publish:\n    needs: publish\n",
+        "jobs:\n  publish:\n    if: unsupported.value\n",
+    ] {
+        assert!(
+            check_release_publish_reachability(workflow).is_err(),
+            "{workflow}"
+        );
+    }
+}

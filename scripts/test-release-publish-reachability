@@ -33,7 +33,7 @@ fi
 grep -Fqx 'release-publish-reachability: PASS' "$tmp/current-from-other-cwd.out" || fail "other-cwd workflow check did not report PASS"
 
 # This exact historical workflow has the original unguarded publish stanza.
-git show 41c988cf6:.github/workflows/release.yml >"$tmp/historical.yml"
+git show v0.0.1-nightly.20261210:.github/workflows/release.yml >"$tmp/historical.yml"
 run_check "$tmp/historical.yml" "$tmp/historical.out"
 [ "$check_rc" -eq 1 ] || {
   cat "$tmp/historical.out" >&2
@@ -83,59 +83,7 @@ if grep -Fq "nightly-publish on trigger path 'nightly schedule'" "$tmp/paths.out
   fail "nightly publish was treated as skipped on its selected paths"
 fi
 
-# Pin the final workflow job and evaluate its condition across the stable,
-# nightly, rehearsal and publish-result cases.
-python3 - "$top/.github/workflows/release.yml" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-text = Path(sys.argv[1]).read_text(encoding="utf-8")
-job_id = "stable-release-publish-check"
-job_marker = f"  {job_id}:\n"
-if text.count(job_marker) != 1:
-    raise SystemExit("expected exactly one final stable-release-publish-check job")
-job_text = text[text.index(job_marker):]
-job_ids = re.findall(r"^  ([A-Za-z0-9_-]+):$", text, re.MULTILINE)
-if not job_ids or job_ids[-1] != job_id:
-    raise SystemExit("stable-release-publish-check is not the last workflow job")
-for required in ("    needs: [preflight, publish]", "    if: always()"):
-    if required not in job_text:
-        raise SystemExit(f"stable-release-publish-check omits {required!r}")
-condition = re.search(r"(?m)^        if: >-\n((?:          .*\n)+)", job_text)
-if condition is None:
-    raise SystemExit("stable-release-publish-check has no folded step condition")
-expression = " ".join(line.strip() for line in condition.group(1).splitlines())
-expected = (
-    "always() && needs.preflight.outputs.version-changed == 'true' && "
-    "needs.preflight.result == 'success' && needs.publish.result != 'success'"
-)
-if expression != expected:
-    raise SystemExit(f"stable-release-publish-check condition drifted: {expression!r}")
-if not re.search(r"(?m)^          exit 1$", job_text):
-    raise SystemExit("stable-release-publish-check does not fail its step")
-
-def should_fail(version_changed, preflight_result, publish_result):
-    return (
-        version_changed == "true"
-        and preflight_result == "success"
-        and publish_result != "success"
-    )
-
-cases = (
-    ("stable publish succeeds", "true", "success", "success", False),
-    ("stable publish fails", "true", "success", "failure", True),
-    ("stable publish is skipped", "true", "success", "skipped", True),
-    ("stable publish is cancelled", "true", "success", "cancelled", True),
-    ("stable preflight did not select a release", "false", "success", "skipped", False),
-    ("nightly path", "", "skipped", "skipped", False),
-    ("rehearsal path", "", "skipped", "skipped", False),
-    ("preflight failed before selection", "false", "failure", "skipped", False),
-)
-for name, version_changed, preflight_result, publish_result, expected_failure in cases:
-    actual = should_fail(version_changed, preflight_result, publish_result)
-    if actual != expected_failure:
-        raise SystemExit(f"stable publish failure condition mishandled {name}")
-PY
+# The stable-release job's exact guard and its result cases are tested by
+# `cargo nextest run -p xtask -E 'test(the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publish)'`.
 
 echo 'test-release-publish-reachability: PASS'

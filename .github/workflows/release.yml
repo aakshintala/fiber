@@ -1932,6 +1932,8 @@ jobs:
     needs: [preflight, publish]
     if: always()
     runs-on: ubuntu-24.04
+    # A five-minute shell check needs no network or build (docs/ci.md, "Job time limits").
+    timeout-minutes: 5
     steps:
       - name: Fail if stable publish did not succeed
         if: >-

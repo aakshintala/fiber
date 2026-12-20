@@ -62,9 +62,11 @@
 //!   in the exact release-commit backstop report; `--report` reads its commit
 //!   from a sibling `commit` file. Missing or mismatched evidence writes the
 //!   document unchanged (`docs/performance.md`, "When a budget is exceeded")
+//! - `nightly-pair ...`: the nightly release decisions
 //! - `models-dev [--from FILE]`: regenerates the first-party model lists
 //!   from models.dev, or from FILE instead of fetching
 //!   (`docs/model-routing.md`)
+//! - `release-publish-reachability [WORKFLOW]`: checks that stable and nightly publish jobs remain reachable across release trigger paths; defaults to `.github/workflows/release.yml`
 //! - `line-cap`, `unsafe-table`, `signal-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
 //! - `doc-citations --print`: prints the allow table for code citations
 //!   (`xtask/doc-citations.allow`); `check-docs` fails what the table
@@ -166,7 +168,6 @@ mod must_succeed;
 mod narrating_comments;
 mod nightly_fixture;
 mod nightly_pair;
-#[cfg(test)]
 mod nightly_publish_gate;
 mod rules;
 mod screen_ratchet;
@@ -601,6 +602,7 @@ fn run(args: &[String]) -> Result<bool, String> {
         ),
         "nightly-pair" => nightly_pair::run(rest),
         "nightly-fixture" => nightly_fixture::run(rest),
+        "release-publish-reachability" => nightly_publish_gate::release_publish_reachability(rest),
         "shellcheck-files" => shellcheck_files::run(rest),
         "threads" => {
             let (cpus, load) = match rest {
