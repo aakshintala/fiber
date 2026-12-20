@@ -245,3 +245,19 @@ fn csi_sequences_use_the_full_final_byte_range_and_keep_adjacent_text() {
         assert_eq!(by_person(raw).name.as_deref(), Some("beforeafter"));
     }
 }
+
+#[test]
+fn literal_brackets_and_following_text_survive_without_escape_prefix() {
+    assert_eq!(
+        by_person("fix [ci] flake".to_owned()).name.as_deref(),
+        Some("fix [ci] flake")
+    );
+}
+
+#[test]
+fn escape_without_csi_introducer_is_dropped_without_consuming_the_next_character() {
+    assert_eq!(
+        by_person("before\u{001b}Xafter".to_owned()).name.as_deref(),
+        Some("beforeXafter")
+    );
+}
