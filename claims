@@ -5,3 +5,5 @@ crates/main/tests/providers/model_picker_keys.rs	fiber-6264	grant	2026-12-20T22:
 crates/tui/src/view/notice_rows.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/view/hooks_offer_tests.rs	fiber-6264	grant	2026-12-20T22:52:42Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/view/home.rs	fiber-6264	grant	2026-12-20T23:20:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
+scripts/check	fiber-6355	grant	2026-12-21T02:35:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path	fiber-6355	grant	2026-12-21T02:35:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
