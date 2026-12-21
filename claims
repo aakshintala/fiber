@@ -6,3 +6,4 @@ crates/main/src/resume.rs	fiber-6364	grant	2026-12-21T18:02:38Z	roundhouse-1:/sr
 crates/main/src/	fiber-6364	grant	2026-12-21T18:02:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/6364-resume-unwritable-worktrees	
 crates/hub/src/resume.rs	fiber-6364	grant	2026-12-21T18:29:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/6364-resume-unwritable-worktrees	
 crates/hub/src/resume_tests.rs	fiber-6364	grant	2026-12-21T18:29:26Z	roundhouse-1:/srv/lanes/fiber-worktrees/6364-resume-unwritable-worktrees	
+docs/invocation.md	fiber-6364	plan	2026-12-21T19:13:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/6364-resume-unwritable-worktrees	
