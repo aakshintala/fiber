@@ -501,7 +501,7 @@ fn stable_update_replaces_the_running_copy_and_installs_docs() {
 #[test]
 fn nightly_update_from_a_pre_major_install_stops_without_mutating_home_or_binary() {
     const OLD: &str = "0.9.0-nightly.20260101";
-    const TARGET: &str = "1.1.0-nightly.20261220";
+    const TARGET: &str = "999.0.0-nightly.20990101";
     const NAME: &str = "github.com/aakshintala/fiber/providers/anthropic";
 
     let setup = Setup::new();
