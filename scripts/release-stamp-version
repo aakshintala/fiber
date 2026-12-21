@@ -15,6 +15,7 @@ version=${1:-}
 # binary and the gate's test binaries report before their locked builds.
 VERSION=$version perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/' crates/main/Cargo.toml
 VERSION=$version perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/ if $last; $last = /^name = "main"$/' Cargo.lock
+VERSION=$version perl -pi -e 's/^(\s*"version": ").*"/$1$ENV{VERSION}"/' extensions/*/extension.json
 
 toml_version=$(awk '
   /^\[package\]/{ package = 1; next }
