@@ -991,36 +991,23 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             BASE=$(git rev-parse HEAD^1)
-            ticket_text=$COMMIT_MESSAGE
-          else
-            ticket_text=$PR_BODY
           fi
-          tickets=$(cargo xtask ticket <<<"$ticket_text")
           labels=""
           issue_text="$RUNNER_TEMP/stress-issue.txt"
           : > "$issue_text"
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if [ -n "$tickets" ]; then
-              while IFS= read -r number; do
-                [ -n "$number" ] || continue
-                echo "Stress ticket: #$number"
-                # A failed lookup fails the step rather than skipping the run.
-                issue_labels=$(gh issue view "$number" -R "$GITHUB_REPOSITORY" --json labels -q '.labels[].name')
-                if printf '%s\n' "$issue_labels" | grep -sqxF 'test-only'; then
-                  labels="test-only"
-                  gh issue view "$number" -R "$GITHUB_REPOSITORY" --json body,comments --jq '.body, (.comments[].body)' >> "$issue_text"
-                fi
-              done <<<"$tickets"
+            ticket_context=$(cargo xtask stress-tickets --repo "$GITHUB_REPOSITORY" --issue-text "$issue_text" <<<"$COMMIT_MESSAGE")
+            echo "$ticket_context"
+            labels=$(sed -n 's/^labels=//p' <<<"$ticket_context")
+          else
+            number=$(cargo xtask ticket <<<"$PR_BODY")
+            if [ -n "$number" ]; then
+              echo "Stress ticket: #$number"
+              labels=$(gh issue view "$number" --json labels -q '.labels[].name')
+              gh issue view "$number" -R aakshintala/fiber --json body,comments --jq '.body, (.comments[].body)' > "$issue_text"
             else
               echo "Stress ticket: none"
             fi
-          elif [ -n "$tickets" ]; then
-            number=$tickets
-            echo "Stress ticket: #$number"
-            labels=$(gh issue view "$number" --json labels -q '.labels[].name')
-            gh issue view "$number" -R aakshintala/fiber --json body,comments --jq '.body, (.comments[].body)' > "$issue_text"
-          else
-            echo "Stress ticket: none"
           fi
           test_only=false
           if printf '%s\n' "$labels" | grep -sqxF 'test-only'; then
