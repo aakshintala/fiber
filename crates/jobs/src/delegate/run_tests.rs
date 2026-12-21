@@ -26,13 +26,14 @@ use contract::clock::Clock as _;
 use contract::diag::{Op, Timing, TimingName};
 use contract::events::{EventKind, FiberExited, FinalMessage, Outcome};
 use contract::inbox::Delivery;
-use contract::jobs::Jobs as _;
+use contract::jobs::{JobRecord, Jobs as _};
 use contract::shapes::{Failure, Usage};
 use contract::{ActionId, ErrorCode, JobId, PreSessionExit, Seq, SessionId};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use fakes::{
-    MUST_SUCCEED_WITHIN, Recorder, TempDir, Watchdog, group_empties, kill_pid, pids_exit, within,
+    CancelToken, MUST_SUCCEED_WITHIN, Recorder, TempDir, Watchdog, group_empties, kill_pid,
+    pids_exit, within,
 };
 
 use super::{
@@ -2666,6 +2667,155 @@ fn stdout_fallback_delivers_without_a_receive_trace() {
     );
     let notice = reported(&rig);
     assert_eq!(notice.completed.status, Outcome::Completed);
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_closed_running_delegate_lifeline_persists_cancelled_session_ended_completion() {
+    let rig = rig(vec![]);
+    let ready = rig._dir.path().join("session-ended-ready");
+    let mut exited = exited("The session that started this delegate ended.");
+    exited.exit_code = 129;
+    exited.error = Some(Failure {
+        code: ErrorCode::SessionEnded,
+        message: "The session that started this delegate ended.".into(),
+        retry_after_ms: None,
+        provider: None,
+    });
+    let line = serde_json::to_string(&envelope(
+        1,
+        "fiber_exited",
+        serde_json::to_value(exited).unwrap(),
+    ))
+    .unwrap();
+    let shell = format!(
+        ": fiber-session-ended-lifeline; printf ready > '{}'; cat >/dev/null; printf '%s\\n' '{}'; exit 129",
+        ready.display(),
+        line
+    );
+    let watchdog = Watchdog::matching("fiber-session-ended-lifeline");
+    let script = Arc::clone(&rig.script);
+    let watch: Watch = Arc::new(
+        move |id: &SessionId, after: Option<u64>, on_line: &mut dyn FnMut(&Envelope)| {
+            script.watch(id, after, on_line)
+        },
+    );
+    let (runner, stop) = Runner::new(
+        rig.job.clone(),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        rig.events.clone(),
+        Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
+        BOUND,
+        1024,
+        watch,
+        None,
+        None,
+        None,
+        None,
+    );
+    *rig.timeline.lock().unwrap() = Some(runner.timeline());
+    let launch: Launch = Arc::new(move |_: &Launched| {
+        let mut command = Command::new("sh");
+        command.args(["-c", shell.as_str()]);
+        command
+    });
+    let launched = Launched {
+        worktree: None,
+        depth: 1,
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        job_id: rig.job.clone(),
+        parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
+        prompt: "hi".into(),
+        workspace: rig.events.parent().unwrap().to_path_buf(),
+        added: Vec::new(),
+        run_layer: Vec::new(),
+        reviewer_enabled: true,
+        sandbox: Vec::new(),
+        start: Start::Fresh(Fresh::Spawn {
+            model: "fake/m".into(),
+            credential: None,
+        }),
+    };
+    let (mut child, listing) = runner.spawn(&launch, &launched).unwrap();
+    // Keep the writer outside the runner so the test controls the actual
+    // EOF the running child uses as its lifeline.
+    let lifeline = child.stdin.take().expect("the child has a lifeline");
+    let (_started, finish) = rig.registry.open_started(
+        rig.job.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        rig.events.to_string_lossy().into_owned(),
+        stop,
+        crate::support::identity(),
+        crate::support::delegate_started(&rig.job.0),
+    );
+    let (done_tx, done_rx) = mpsc::channel();
+    let started = Arc::clone(&rig.runner_started);
+    thread::spawn(move || {
+        started.store(true, Ordering::Relaxed);
+        runner.drive(child, Some(listing), finish);
+        let _sent = done_tx.send(());
+    });
+
+    wait_ready(&ready);
+    assert_eq!(
+        contract::jobs::Jobs::running(rig.registry.as_ref()),
+        vec![rig.job.clone()],
+        "the delegate is still running before its lifeline closes"
+    );
+    drop(lifeline);
+
+    let notice = reported(&rig);
+    assert_eq!(notice.completed.status, Outcome::Cancelled);
+    assert_eq!(
+        notice
+            .completed
+            .error
+            .as_ref()
+            .map(|error| error.code.clone()),
+        Some(ErrorCode::SessionEnded)
+    );
+    assert_eq!(
+        notice
+            .completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(129),
+        "session-ended cancellation keeps the child exit code"
+    );
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&done_rx, "the lifeline-closed runner to return");
+
+    let answer = rig
+        .registry
+        .wait(&rig.job.0, 0, &CancelToken::new())
+        .unwrap();
+    let records = (answer.settle.expect("the ended job settles").0)();
+    let completed = records
+        .iter()
+        .find_map(|taken| match &taken.record {
+            JobRecord::Completed(completed) => Some(completed),
+            _ => None,
+        })
+        .expect("the persisted records include job_completed");
+    assert_eq!(completed.status, Outcome::Cancelled);
+    assert_eq!(
+        completed.error.as_ref().map(|error| error.code.clone()),
+        Some(ErrorCode::SessionEnded)
+    );
+    assert!(
+        answer
+            .text
+            .contains(&format!("Job {} cancelled.", rig.job.0)),
+        "the later read keeps the status word: {}",
+        answer.text
+    );
+    assert!(
+        answer.text.contains("its session ended"),
+        "the later read keeps the lifeline reason: {}",
+        answer.text
+    );
     watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 

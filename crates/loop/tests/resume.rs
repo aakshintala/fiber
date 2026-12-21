@@ -7341,7 +7341,7 @@ fn a_session_ended_settled_delegate_is_cancelled_but_bare_129_stays_failed() {
                 129,
                 None,
                 Some(contract::shapes::Failure {
-                    code: contract::ErrorCode::Other("session_ended".into()),
+                    code: contract::ErrorCode::SessionEnded,
                     message: "The session that started this delegate ended.".into(),
                     retry_after_ms: None,
                     provider: None,

@@ -9,7 +9,6 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use contract::JobId;
 use contract::clock::{Clock, Wake};
 use contract::diag::Timing;
 use contract::emit::Emit;
@@ -21,6 +20,7 @@ use contract::jobs::{
     End, Foreground, Lines, OpenError, Opened, Opening, Stop, StopError, WriteError,
 };
 use contract::tool::Cancel;
+use contract::{ErrorCode, JobId};
 
 #[path = "registry/park.rs"]
 mod park;
@@ -1103,7 +1103,7 @@ pub(crate) fn mint_job_id() -> JobId {
 }
 
 fn error_reason(error: &contract::shapes::Failure) -> &str {
-    if error.code.name() == "session_ended" {
+    if error.code == ErrorCode::SessionEnded {
         "its session ended"
     } else {
         &error.message

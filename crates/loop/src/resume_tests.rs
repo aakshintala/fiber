@@ -553,7 +553,7 @@ fn delegate_ended_returns_false_when_the_delegate_directory_is_missing() {
 #[test]
 fn session_ended_settles_cancelled_but_bare_129_stays_failed() {
     let cause = Failure {
-        code: ErrorCode::Other("session_ended".into()),
+        code: ErrorCode::SessionEnded,
         message: "The session that started this delegate ended.".into(),
         retry_after_ms: None,
         provider: None,

@@ -2629,6 +2629,13 @@ fn a_real_sighup_exits_129_without_a_session_ended_cause() {
         exited["payload"]["error"].is_null(),
         "an ordinary SIGHUP has no lifeline cause: {exited}"
     );
+    support::assert_session_process_boundaries(
+        &lines,
+        &id,
+        SESSION_FIRST_DOC,
+        PROCESS_START_DOC,
+        PROCESS_END_DOC,
+    );
 }
 
 #[test]

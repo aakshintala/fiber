@@ -69,7 +69,7 @@ pub(crate) fn outcome(
         None => match exited.and_then(|exited| exited.error.clone()) {
             Some(error) => JobCompleted {
                 job_id: job_id.clone(),
-                status: if error.code.name() == ErrorCode::SessionEnded.name() {
+                status: if error.code == ErrorCode::SessionEnded {
                     Outcome::Cancelled
                 } else {
                     Outcome::Failed

@@ -870,9 +870,7 @@ fn settle_completed(job_id: &JobId, exited: &FiberExited) -> JobCompleted {
         timed_out: false,
     };
     let (status, error) = match exited.error.clone() {
-        Some(error) if error.code.name() == ErrorCode::SessionEnded.name() => {
-            (Outcome::Cancelled, Some(error))
-        }
+        Some(error) if error.code == ErrorCode::SessionEnded => (Outcome::Cancelled, Some(error)),
         Some(error) => (Outcome::Failed, Some(error)),
         None if exited.exit_code == 0 => (Outcome::Completed, None),
         None => (

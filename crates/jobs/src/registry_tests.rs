@@ -397,7 +397,7 @@ fn a_session_ended_delegate_read_keeps_the_reason_with_cancelled_status() {
     let mut completed = ended_ok(&id);
     completed.status = Outcome::Cancelled;
     completed.error = Some(Failure {
-        code: ErrorCode::Other("session_ended".into()),
+        code: ErrorCode::SessionEnded,
         message: "The session that started this delegate ended.".into(),
         retry_after_ms: None,
         provider: None,

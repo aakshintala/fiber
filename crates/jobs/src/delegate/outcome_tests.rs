@@ -283,7 +283,7 @@ fn session_ended_causes_cancellation_but_an_unrelated_129_stays_failed() {
     let mut lifeline_closed = exited("Done.");
     lifeline_closed.exit_code = 129;
     let cause = Failure {
-        code: ErrorCode::Other("session_ended".into()),
+        code: ErrorCode::SessionEnded,
         message: "The session that started this delegate ended.".into(),
         retry_after_ms: None,
         provider: None,
