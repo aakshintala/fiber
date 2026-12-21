@@ -19,7 +19,7 @@ use std::process::Command;
 use fakes::{ProviderServer, Response};
 use serde_json::json;
 use support::pty::Run;
-use support::{Setup, function_call, hello, run_to_exit, stream};
+use support::{function_call, hello, run_to_exit, stream, Setup};
 
 /// A repository with one commit on its initial branch.
 fn init_repo(setup: &Setup) {
@@ -69,9 +69,47 @@ fn stop_resume_hub(setup: &Setup) {
     }
 }
 
+struct UnwritableWorktrees {
+    path: PathBuf,
+    original_permissions: fs::Permissions,
+}
+
+impl UnwritableWorktrees {
+    fn new(path: PathBuf) -> Self {
+        let original_permissions = fs::metadata(&path).unwrap().permissions();
+        let mut permissions = original_permissions.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+
+        let probe = path.join("write-probe");
+        match fs::create_dir(&probe) {
+            Err(error) => assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::PermissionDenied,
+                "the worktrees directory rejects writes"
+            ),
+            Ok(()) => {
+                fs::remove_dir(&probe).unwrap();
+                panic!("the worktrees directory is writable");
+            }
+        }
+
+        Self {
+            path,
+            original_permissions,
+        }
+    }
+}
+
+impl Drop for UnwritableWorktrees {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.path, self.original_permissions.clone());
+    }
+}
+
 /// Starts a changed `ask --worktree` session, commits its file on the
 /// session branch, removes the worktree, then resumes on the same branch.
-fn resume_missing_worktree_on_surviving_branch() {
+fn resume_missing_worktree_on_surviving_branch(unwritable_worktrees: bool) {
     let setup = Setup::new();
     let server = ProviderServer::start([write_call("note.txt", "changed\n"), hello()]).unwrap();
     setup.provider(&server);
@@ -134,6 +172,14 @@ fn resume_missing_worktree_on_surviving_branch() {
         "the deleted directory still has a Git worktree registration"
     );
     assert!(branch_exists(&setup, &branch), "the branch still exists");
+    let _unwritable = unwritable_worktrees.then(|| {
+        UnwritableWorktrees::new(
+            worktree
+                .parent()
+                .expect("the recorded worktree has a parent directory")
+                .to_path_buf(),
+        )
+    });
 
     let mut run = Run::spawn(
         &setup,
@@ -142,14 +188,30 @@ fn resume_missing_worktree_on_surviving_branch() {
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
-    let _grid = run.wait_screen_any("the restored worktree", |grid| {
-        !grid.contents.contains("already exists")
-            && !grid.contents.contains("no longer exists. Read only.")
-            && grid.contents.contains("note.txt")
-    });
-    assert!(
+    if unwritable_worktrees {
+        let grid = run.wait_screen_any("read-only or io_failed resume result", |grid| {
+            grid.contents.contains("io_failed")
+                || (grid.contents.contains("no longer exists. Read only.")
+                    && grid.contents.contains("Fork to continue ›"))
+        });
+        assert!(
+            !grid.contents.contains("io_failed")
+                && grid.contents.contains("no longer exists. Read only.")
+                && grid.contents.contains("Fork to continue ›"),
+            "an unwritable worktrees directory opens read-only with Fork; screen:\n{}",
+            grid.contents
+        );
+    } else {
+        let _grid = run.wait_screen_any("the restored worktree", |grid| {
+            !grid.contents.contains("already exists")
+                && !grid.contents.contains("no longer exists. Read only.")
+                && grid.contents.contains("note.txt")
+        });
+    }
+    assert_eq!(
         worktree.is_dir(),
-        "resume recreates the worktree at its recorded path"
+        !unwritable_worktrees,
+        "resume recreates only a worktree whose parent is writable"
     );
     assert_eq!(
         support::git(setup.deadline, &setup.workspace(), &["rev-parse", &branch]),
@@ -235,7 +297,12 @@ fn missing_plain_workspace_opens_read_only() {
 
 #[test]
 fn a_missing_worktree_with_its_surviving_branch_resumes_on_that_branch() {
-    resume_missing_worktree_on_surviving_branch();
+    resume_missing_worktree_on_surviving_branch(false);
+}
+
+#[test]
+fn a_missing_worktree_with_an_unwritable_parent_opens_read_only() {
+    resume_missing_worktree_on_surviving_branch(true);
 }
 
 #[test]
