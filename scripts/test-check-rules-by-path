@@ -212,6 +212,7 @@ if [[ "${RULES_BY_PATH_SELFTEST_PROBE-}" != 1 || "${RULES_BY_PATH_PROCESS_FIXTUR
       test_line=$(grep -nF "$(printf 'CALL\tnextest\trun\t-p\t%s\t' "$package@0.0.0")" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
       [ -n "$process_line" ] || fail "$package selection omitted the process fixture prerequisite"
       [ -n "$test_line" ] || fail "$package selection omitted its selected tests"
+      # `docs/testing/fakes.md`, "Jigs": build the process fixture before selected tests.
       [ "$process_line" -lt "$test_line" ] || fail "$package process fixture followed its selected tests"
       if [[ "$package" = main ]]; then
         has_call build -p main --examples
