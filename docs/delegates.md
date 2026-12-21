@@ -150,6 +150,13 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   (`docs/tools.md`, "Asking the person").
 - There is no status field beyond `job_completed`'s `completed`, `failed` and
   `cancelled`.
+- When a running delegate's lifeline closes, its own `fiber_exited` records
+  `session_ended` and keeps exit code 129. The parent records
+  `job_completed.status: cancelled` with that error. The final text and later
+  reads say `its session ended`; a real SIGHUP remains a failed exit without
+  this cause.
+- A keeper-written completion while the parent session is gone has no
+  delegate `fiber_exited` cause, so it does not infer `session_ended`.
 - A failed delegate's job report adds the `Provider said:` line per
   `docs/errors.md`, "The shape".
 - The wake is built only from logged fields. Nothing in it is rendered from the
@@ -259,9 +266,11 @@ final message, any questions, usage totals and worktree state. Their keys are
   connection is live; the reply carries the keeper's pid or `none`. The
   delegate accepts the pid only from a valid bounded reply and only while
   `getppid()` still matches. A timed-out or malformed reply grants no parent
-  exception. End of file or a read error means the keeper is gone and
-  takes the existing SIGHUP shutdown path (`docs/invocation.md`, "Shutdown").
-  A dropped socket connection is only a client leaving: the parent reconnects
+  exception. End of file or a read error means the lifeline closed. The
+  running delegate takes the SIGHUP shutdown path, still exits 129, and its
+  own `fiber_exited.error` records `session_ended` (`docs/invocation.md`,
+  "Shutdown"). A real SIGHUP takes the same path but records no cause. A
+  dropped socket connection is only a client leaving: the parent reconnects
   and the delegate carries on.
 - Each delegate carries the parent's `-c` entries into its own run layer,
   in their original order. A fresh `delegate_spawn` always omits `model`; it

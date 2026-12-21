@@ -75,6 +75,8 @@ caller gets back").
   exits 1 with an `error` only when the process itself failed.
 - **A signal** exits 129, 130 or 143 with no `error`; the exit code says what
   happened (`docs/invocation.md`, "Shutdown").
+- **A delegate lifeline EOF** also exits 129, but its own `fiber_exited.error`
+  carries `session_ended`; a real SIGHUP remains cause-free.
 
 Every exit of `fiber ask` with an `error` also prints the error's message as
 one sentence on stderr, `fiber: ` and the message, whether the failure came
@@ -408,6 +410,7 @@ the lines that carry it.
 | `reviewer_selection_failed` | notice | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one | event |
 | `reviewer_setup` | notice | the reviewer blocked a call while both layers of the reviewer notes are empty; the notice names the `reviewer-setup` skill (`docs/permissions.md`, "Setting up the notes") | event |
 | `sandbox` | notice | `/sandbox` reports the session sandbox switch (`docs/tui.md`, "Slash commands") | event |
+| `session_ended` | exit, job | a running delegate's lifeline closed when its parent session ended; its own `fiber_exited` carries this cause with exit code 129, and its `job_completed` is `cancelled` | — |
 | `session_has_dependents` | exit, hub command, driver command (`rewind`) | a delete names a session that forks or rewinds point at; the message lists them, and `--cascade` deletes them too (`docs/invocation.md`, "Deleting and pruning") | — |
 | `session_held` | exit, hub command, notice, driver command (`rewind`, `change_workspace`) | another process holds the session, or runs it at a schema version this build cannot read (`docs/invocation.md`, "Processes"), or the terminal cannot attach: the session runs another Fiber build than this terminal, or its status did not parse | event |
 | `session_not_found` | exit, hub command, notice, driver command (`rewind`) | a resume names no session, or `fiber feedback --session` names no session or names a delegate (`docs/invocation.md`, "Commands and flags"), or a command whose `session_id` names no session, running or exited, or names a delegate that is not running, or a hub command's `session` argument names none, or a `start` `continues` names a session whose worktree is gone (`docs/invocation.md`, "The hub" and "Lifecycle"), or the terminal has no session on screen | event |

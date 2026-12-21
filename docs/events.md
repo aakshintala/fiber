@@ -314,7 +314,7 @@ Durable. The last line a process writes for a session.
 | `usage` | `usage` | yes | this process's model calls for the session, its delegates included (`docs/loop.md`, "Spending budget"); a cost that settles after exit is missing from it; absent only on the line a process prints when it fails before any session exists ("The envelope") |
 | `final_action_id` | string | no | the `action_id` of the final assistant message, when there is one |
 | `text` | string | no | that message's text: its `text_completed` parts joined in order; present exactly when `final_action_id` is |
-| `error` | `error` | no | why the process failed (`docs/errors.md`, "What a caller gets") |
+| `error` | `error` | no | why the process failed, or why a delegate exited after its parent session ended (`session_ended`; `docs/delegates.md`, "Results") |
 | `suspended_on` | string | no | the `request_id` of the pending approval, question or repository offer the process exited on; with an offer and an approval or question both pending, the approval or question (`docs/invocation.md`, "Lifecycle") |
 | `questions` | `questions` | no | copied from the last `turn_completed`, when its turn ended on questions |
 
@@ -1530,7 +1530,7 @@ Durable.
 |---|---|---|---|
 | `job_id` | string | yes | the job |
 | `status` | string | yes | `completed`, `failed` or `cancelled`; a closed set |
-| `error` | `error` | no | on `failed` |
+| `error` | `error` | no | on `failed` jobs, or on a cancelled delegate whose lifeline closed (`session_ended`; `docs/delegates.md`, "Results") |
 | `process` | `process` | no | for a job that ran a process |
 | `output_tail` | string | no | the tail of its output, capped; absent when a hook changed the completion notice (`notice` holds what the model was sent) |
 | `notice` | string | no | the text the model was sent, when a hook changed or withheld the completion notice |
@@ -1561,8 +1561,8 @@ the model saw.
 `job_completed` has no `denied`: the starting call is what gets denied.
 `error.code` values defined here are `nonzero_exit` and `timeout` (as on
 `tool_call_completed`), `signal` (a process killed by a signal Fiber did not
-send), `indeterminate`, `orphaned`, `keeper_timeout`, `flooded`, and
-`output_cap`. The output tail is the first time those bytes enter the log,
+send), `session_ended` (a delegate whose parent session ended), `indeterminate`,
+`orphaned`, `keeper_timeout`, `flooded`, and `output_cap`. The output tail is the first time those bytes enter the log,
 unless a hook changed the notice.
 
 Only the loop thread writes durable events, and it drains its inbox at step

@@ -1015,11 +1015,15 @@ wait for jobs without a cap. A supervisor that wants the work finished sends
 `close` without `now`; when its patience runs out, it sends `close` with `now`,
 or SIGTERM.
 
-**Three signals, one path.** SIGTERM, SIGINT and SIGHUP each start a
+**Three signals, one path.** SIGTERM, SIGINT and a real SIGHUP each start a
 shutdown. They differ only in the exit code: 143, 130 and 129. A second
 SIGTERM or SIGINT during a shutdown skips the grace period below: every
 process group still alive gets SIGKILL at once, and Fiber writes what it
 knows and exits.
+
+When a delegate's lifeline reaches EOF, the reader marks it closed before it
+handles SIGHUP. The delegate still exits 129, but its own `fiber_exited.error`
+carries `session_ended`. A real SIGHUP does not set this cause.
 
 A `close` with `now` takes the same path with exit code 0: the door answers
 it, then starts the shutdown a first signal would. A shutdown that already
