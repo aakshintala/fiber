@@ -44,14 +44,19 @@ pub struct ReviewerModels {
     pub notices: Vec<String>,
 }
 
-/// `providers."<name>".reviewer_model`, with a name holding a dot quoted:
-/// the one key login writes, each provider keeping its own pick.
-fn reviewer_key(name: &str) -> String {
+/// The setting path `providers."<name>".<setting>`, quoting names with a dot.
+fn provider_setting_key(name: &str, setting: &str) -> String {
     if name.contains('.') {
-        format!("providers.\"{name}\".reviewer_model")
+        format!("providers.\"{name}\".{setting}")
     } else {
-        format!("providers.{name}.reviewer_model")
+        format!("providers.{name}.{setting}")
     }
+}
+
+/// `providers."<name>".reviewer_model`, with a name holding a dot quoted;
+/// each provider keeps its own reviewer pick.
+fn reviewer_key(name: &str) -> String {
+    provider_setting_key(name, "reviewer_model")
 }
 
 /// The key's segments, refusing before any read or write when the existing
@@ -202,6 +207,29 @@ pub fn reviewer_models(
     key_login_label: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<ReviewerModels, CliError> {
+    reviewer_models_inner(home, providers, name, key_login_label, None, clock)
+}
+
+/// Reads reviewer choices after a key login, using only that invocation's key
+/// for model discovery even when another label is configured for the provider.
+pub(super) fn reviewer_models_for_login(
+    home: &Path,
+    providers: &Providers,
+    name: &str,
+    label: &str,
+    clock: Arc<dyn Clock>,
+) -> Result<ReviewerModels, CliError> {
+    reviewer_models_inner(home, providers, name, Some(label), Some(label), clock)
+}
+
+fn reviewer_models_inner(
+    home: &Path,
+    providers: &Providers,
+    name: &str,
+    key_login_label: Option<&str>,
+    discovery_label: Option<&str>,
+    clock: Arc<dyn Clock>,
+) -> Result<ReviewerModels, CliError> {
     let data = installed(providers, name)?.clone();
     let key = reviewer_key(name);
     let selected = match get_global(home, &key)? {
@@ -224,11 +252,21 @@ pub fn reviewer_models(
     // credential it checks was just written to the global file, so the
     // check does not depend on the launch directory.
     let (_, project) = crate::project_of(home, home)?;
+    let overrides = discovery_label
+        .map(|label| {
+            format!(
+                "{}={}",
+                super::credential_key(name),
+                Value::String(label.to_owned())
+            )
+        })
+        .into_iter()
+        .collect();
     let config = Config::load(Sources {
         home: home.to_path_buf(),
         workspace: home.to_path_buf(),
         project,
-        overrides: Vec::new(),
+        overrides,
     })?;
     let lua = match login_provider(
         home,
