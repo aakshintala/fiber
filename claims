@@ -2,8 +2,6 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/providers/model_picker_keys.rs	fiber-6264	grant	2026-12-20T22:24:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
-scripts/check	fiber-6355	grant	2026-12-21T02:35:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
-scripts/test-check-rules-by-path	fiber-6355	grant	2026-12-21T02:35:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
 crates/tui/src/app.rs:1604-1605	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/app.rs:1607-1607	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/app.rs:1615-1615	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
@@ -23,3 +21,12 @@ crates/tui/src/view/home.rs:167-168	fiber-6264	plan	2026-12-21T03:16:56Z	roundho
 crates/tui/src/view/hooks_offer_tests.rs:111-112	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/view/hooks_offer_tests.rs:388-389	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
 crates/tui/src/view/notice_rows.rs:73-73	fiber-6264	plan	2026-12-21T03:16:56Z	roundhouse-1:/srv/lanes/fiber-worktrees/6264-qa-remainder	
+scripts/check:177-178	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/check:183-183	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/check:186-186	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/check:189-190	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path:78-82	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path:84-86	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path:90-93	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path:182-183	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
+scripts/test-check-rules-by-path:297-298	fiber-6355	plan	2026-12-21T03:25:31Z	roundhouse-1:/srv/lanes/fiber-worktrees/6355-check-process-fixture	
