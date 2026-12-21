@@ -1602,9 +1602,12 @@ impl App {
         // count runs through the same seam the draw will, so hidden
         // notices take no room.
         let bound = crate::view::notice_rows::frame_bound(self);
+        let hooks_offer_open = self.hooks_offer_open();
         let notices = self
             .notices
-            .visible_drawn(&bound, width)
+            .visible_drawn(&bound, width, |code, text| {
+                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
+            })
             .min(room.saturating_sub(under));
         under + notices + usize::from(self.badge().is_some()) + usize::from(self.hint())
     }
@@ -1612,7 +1615,13 @@ impl App {
     /// Rows drawn over the conversation region, limited by its height.
     pub(crate) fn conversation_overlay_rows(&self, width: u16, room: usize) -> usize {
         let bound = crate::view::notice_rows::frame_bound(self);
-        let notices = self.notices.visible_drawn(&bound, width).min(room);
+        let hooks_offer_open = self.hooks_offer_open();
+        let notices = self
+            .notices
+            .visible_drawn(&bound, width, |code, text| {
+                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
+            })
+            .min(room);
         let after_notices = room.saturating_sub(notices);
         let badge = usize::from(after_notices > 0 && self.badge().is_some());
         let hint = usize::from(after_notices > badge && self.hint());
