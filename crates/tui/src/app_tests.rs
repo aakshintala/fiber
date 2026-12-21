@@ -860,6 +860,27 @@ fn keys_feed_into_the_draft() {
 }
 
 #[test]
+fn closed_hooks_offer_counts_missing_hooks_refusal_in_both_layouts() {
+    const REFUSAL: &str =
+        "The `hooks` extension is not installed. Run `fiber extension install hooks`.";
+
+    let mut app = app();
+    app.set_size(80, 40);
+    assert!(!app.hooks_offer_open());
+    let width = app.column_width();
+    let below_without_notice = app.below_rows_at(width);
+    let overlay_without_notice = app.conversation_overlay_rows(width, 40);
+
+    app.push_notice(contract::ErrorCode::ExtensionMissing, REFUSAL.to_owned());
+
+    assert_eq!(app.below_rows_at(width), below_without_notice + 1);
+    assert_eq!(
+        app.conversation_overlay_rows(width, 40),
+        overlay_without_notice + 1
+    );
+}
+
+#[test]
 fn conversation_overlay_rows_only_count_badge_and_hint_when_they_fit() {
     let now = fakes::clock::FakeClock::new().now();
     let mut app = app();
