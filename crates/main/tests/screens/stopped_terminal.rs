@@ -383,6 +383,10 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
     run.wait_screen(prompt, "the completed session", |grid| {
         grid.contents.contains("Finished.") && grid.contents.contains("completed")
     });
+    assert!(
+        server.await_idle(setup.deadline),
+        "the completed provider response attempt finishes"
+    );
 
     let delete = run.write(b"/delete\r");
     run.wait_screen(delete, "the delete question over the session", |grid| {
