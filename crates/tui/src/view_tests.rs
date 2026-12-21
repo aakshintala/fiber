@@ -6673,3 +6673,143 @@ fn read_only_bar_narrow() {
     );
     insta::assert_snapshot!("read_only_bar_narrow", shown);
 }
+
+/// Each requested view can use the side panel's width at 120x36, so its
+/// visible content is not cut off by the panel beside it.
+#[test]
+fn side_panel_does_not_cover_view_content_at_120x36() {
+    const WIDTH: u16 = 120;
+    const HEIGHT: u16 = 36;
+    const PICKER_TAIL: &str = "picker-tail";
+    const TOOLS_TAIL: &str = "tools-tail";
+    const REWIND_TAIL: &str = "rewind-tail";
+
+    let mut picker = permission_screen_app();
+    picker.set_size(WIDTH, HEIGHT);
+    let picker_id = format!("{}{}", "x".repeat(74), PICKER_TAIL);
+    picker.on_models(Ok(crate::catalogue::Catalogue {
+        models: vec![crate::catalogue::ModelEntry {
+            recommended: false,
+            reference: format!("acme/{picker_id}"),
+            provider: "acme".to_owned(),
+            id: picker_id,
+            levels: Vec::new(),
+            default_level: None,
+            configured: None,
+            roles: Vec::new(),
+            is_new: false,
+            name: None,
+            price: None,
+        }],
+        ..Default::default()
+    }));
+    picker.open_model_picker(crate::model_picker::Mode::Choose);
+    let picker_screen = sized(&mut picker, WIDTH, HEIGHT);
+
+    let mut tools = permission_screen_app();
+    tools.set_size(WIDTH, HEIGHT);
+    tools.on_line(crate::app::testkit::hello());
+    tools.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
+    let sent =
+        crate::app::testkit::sent_lines(tools.open_config_view(crate::app::ConfigView::Tools))
+            .unwrap_or_else(|effect| panic!("open /tools sent no command: {effect:?}"));
+    let request: serde_json::Value =
+        serde_json::from_str(&sent[0].1).expect("the /tools command is JSON");
+    let tool_name = format!("{}{}", "x".repeat(80), TOOLS_TAIL);
+    tools.on_line(session_line(
+        S_A,
+        "command_accepted",
+        serde_json::json!({
+            "command_id": request["id"].clone(),
+            "result": {"tools": [{
+                "name": tool_name,
+                "source": "builtin",
+                "state": "full",
+                "bytes": 1,
+            }]}
+        }),
+        None,
+    ));
+    let tools_screen = sized(&mut tools, WIDTH, HEIGHT);
+
+    let mut rewind = permission_screen_app();
+    rewind.set_size(WIDTH, HEIGHT);
+    let clock = fakes::clock::FakeClock::new();
+    let now = clock.now();
+    rewind.set_now(now, contract::clock::wall_ms(clock.wall()));
+    for ch in "/rewind".chars() {
+        rewind.on_key(crate::keys::Key::Char(ch), now);
+    }
+    let sent = crate::app::testkit::sent_lines(rewind.on_key(crate::keys::Key::Enter, now))
+        .unwrap_or_else(|effect| panic!("open /rewind sent no command: {effect:?}"));
+    let request: serde_json::Value =
+        serde_json::from_str(&sent[0].1).expect("the /rewind command is JSON");
+    let turn_text = format!("{}{}", "x".repeat(90), REWIND_TAIL);
+    let session = contract::SessionId(S_A.to_owned());
+    let turn = contract::TurnId("t_1".to_owned());
+    let history_line =
+        |kind: &str, seq: u64, turn: Option<contract::TurnId>, payload: serde_json::Value| {
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                session.clone(),
+                0,
+                turn,
+                None,
+                Some(contract::Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
+        };
+    let history = vec![
+        history_line(
+            "session_started",
+            0,
+            None,
+            serde_json::json!({
+                "workspace": "/w",
+                "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
+            }),
+        ),
+        history_line(
+            "turn_started",
+            1,
+            Some(turn.clone()),
+            serde_json::json!({"input": [{
+                "type": "message",
+                "source": "driver",
+                "content": [{"type": "text", "text": turn_text}],
+            }]}),
+        ),
+        history_line(
+            "turn_completed",
+            2,
+            Some(turn),
+            serde_json::json!({"outcome": "completed"}),
+        ),
+    ];
+    rewind.on_line(session_line(
+        S_A,
+        "command_accepted",
+        serde_json::json!({
+            "command_id": request["id"].clone(),
+            "result": {"lines": history},
+        }),
+        None,
+    ));
+    let rewind_screen = sized(&mut rewind, WIDTH, HEIGHT);
+
+    let missing: Vec<_> = [
+        ("/model", picker_screen.contains(PICKER_TAIL), picker_screen),
+        ("/tools", tools_screen.contains(TOOLS_TAIL), tools_screen),
+        (
+            "/rewind",
+            rewind_screen.contains(REWIND_TAIL),
+            rewind_screen,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, visible, _)| !visible)
+    .collect();
+    assert!(missing.is_empty(), "view content was cut off: {missing:#?}");
+}
