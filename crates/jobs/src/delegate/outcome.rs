@@ -6,9 +6,9 @@
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 
-use contract::JobId;
 use contract::events::{DelegateFinished, FiberExited, JobCompleted, Outcome};
 use contract::shapes::{Failure, Process, Usage};
+use contract::{ErrorCode, JobId};
 
 use crate::error::JobsError;
 
@@ -69,7 +69,11 @@ pub(crate) fn outcome(
         None => match exited.and_then(|exited| exited.error.clone()) {
             Some(error) => JobCompleted {
                 job_id: job_id.clone(),
-                status: Outcome::Failed,
+                status: if error.code.name() == ErrorCode::SessionEnded.name() {
+                    Outcome::Cancelled
+                } else {
+                    Outcome::Failed
+                },
                 error: Some(error),
                 process: Some(process),
                 output_tail: None,

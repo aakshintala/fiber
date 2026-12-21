@@ -1,7 +1,7 @@
 //! The signal that cancels a running turn (`docs/architecture.md`,
 //! "Cancellation"): shared across threads, armed while a turn runs.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, atomic::AtomicI32};
 
 use contract::clock::Wake;
@@ -24,6 +24,9 @@ pub struct TurnCancel {
     /// append would deadlock on it. Set once, under the lock, with the
     /// field below; never cleared.
     shutdown_code: AtomicI32,
+    /// Whether lifeline EOF started the shutdown, mirrored for lock-free
+    /// reads by the process-exit writer. Set with the first shutdown only.
+    lifeline_closed: AtomicBool,
 }
 
 /// No shutdown started: `TurnCancel::shutdown_code`'s sentinel. Shutdown
@@ -35,6 +38,7 @@ impl Default for TurnCancel {
         Self {
             inner: Mutex::default(),
             shutdown_code: AtomicI32::new(NO_SHUTDOWN),
+            lifeline_closed: AtomicBool::new(false),
         }
     }
 }
@@ -74,11 +78,23 @@ impl TurnCancel {
     /// "Shutdown"): the running turn is cancelled as [`Self::cancel`]
     /// cancels it, and no later turn arms. The first code stays.
     pub fn shutdown(&self, code: i32) {
+        self.shutdown_with_cause(code, false);
+    }
+
+    /// Starts the shutdown caused by this process's delegate lifeline
+    /// closing. Its cause is set only when this is the first shutdown.
+    pub fn shutdown_from_lifeline(&self, code: i32) {
+        self.shutdown_with_cause(code, true);
+    }
+
+    fn shutdown_with_cause(&self, code: i32, lifeline_closed: bool) {
         let wakers = {
             let mut inner = lock(&self.inner);
             if inner.shutdown.is_none() {
                 inner.shutdown = Some(code);
                 self.shutdown_code.store(code, Ordering::SeqCst);
+                self.lifeline_closed
+                    .store(lifeline_closed, Ordering::SeqCst);
             }
             if inner.armed {
                 inner.cancelled = true;
@@ -97,6 +113,11 @@ impl TurnCancel {
             NO_SHUTDOWN => None,
             code => Some(code),
         }
+    }
+
+    /// Whether lifeline EOF was the cause of the first shutdown.
+    pub fn lifeline_closed(&self) -> bool {
+        self.lifeline_closed.load(Ordering::SeqCst)
     }
 
     /// The signal's state, read once under its lock. A shutdown wins over

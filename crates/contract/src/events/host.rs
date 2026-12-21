@@ -354,7 +354,7 @@ pub struct JobCompleted {
     pub job_id: JobId,
     /// How it ended.
     pub status: Outcome,
-    /// On `failed`.
+    /// On `failed`, or on `cancelled` with code `session_ended`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
     /// For a job that ran a process.

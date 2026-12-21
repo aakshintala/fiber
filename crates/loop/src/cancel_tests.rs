@@ -126,6 +126,23 @@ fn shutdown_cancels_an_armed_turn_and_wakes_subscribers() {
 }
 
 #[test]
+fn shutdown_cause_is_set_only_by_the_first_shutdown() {
+    let lifeline = TurnCancel::default();
+    lifeline.shutdown_from_lifeline(129);
+    assert_eq!(lifeline.shutdown_code(), Some(129));
+    assert!(lifeline.lifeline_closed());
+    lifeline.shutdown(130);
+    assert_eq!(lifeline.shutdown_code(), Some(129));
+    assert!(lifeline.lifeline_closed());
+
+    let ordinary = TurnCancel::default();
+    ordinary.shutdown(129);
+    ordinary.shutdown_from_lifeline(129);
+    assert_eq!(ordinary.shutdown_code(), Some(129));
+    assert!(!ordinary.lifeline_closed());
+}
+
+#[test]
 fn shutdown_survives_disarm_and_refuses_arm() {
     let cancel = TurnCancel::default();
     assert!(cancel.arm());

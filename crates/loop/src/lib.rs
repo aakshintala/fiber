@@ -1080,3 +1080,5 @@ mod session_environment_tests {
         );
     }
 }
+
+pub use process::fiber_exited_with_lifeline;

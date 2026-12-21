@@ -3,14 +3,13 @@
 //! `fiber_exited`, from the loop's `Summary`, after the loop has stopped.
 //! Only the loop writes durable events (`docs/architecture.md`, "Streaming").
 
-use contract::ActionId;
-use contract::RequestId;
 use contract::events::{
     Answer, ApprovalKind, Event, EventKind, ExtensionsLoaded, FiberExited, FiberStarted,
     FinalMessage, InteractionKind, InteractionResolved, LoadedExtension, McpServerFailed,
     MessageOutcome, Notice, ResolvedBy, Section, TurnOutcome, group_notices, grouped_lead,
 };
 use contract::shapes::{Failure, Question, True};
+use contract::{ActionId, ErrorCode, RequestId};
 use log::Log;
 use serde_json::Value;
 
@@ -70,7 +69,8 @@ pub fn mcp_servers_started(
 pub struct Exited {
     /// The exit code written.
     pub code: i32,
-    /// The `error` written, `None` on success and under a signal.
+    /// The `error` written, `None` on success and ordinary signal exits;
+    /// lifeline EOF carries its `session_ended` cause.
     pub error: Option<Failure>,
 }
 
@@ -269,9 +269,9 @@ impl Summary {
 /// started does not fail when a turn did: its clients saw each
 /// `turn_completed`. Returns what it wrote: exit code 1 with an `error`
 /// (`docs/errors.md`, "What a caller gets"), otherwise 0. Under a
-/// shutdown, `signal` is its exit code: it is the code written, with no
-/// `error` and no final message, and `suspended_on` also names a request an
-/// earlier process left unresolved (`docs/invocation.md`, "Shutdown").
+/// shutdown, `signal` is its exit code, with no `error` and no final
+/// message, and `suspended_on` also names a request an earlier process left
+/// unresolved (`docs/invocation.md`, "Shutdown").
 pub fn fiber_exited(
     log: &Log,
     summary: &Summary,
@@ -279,8 +279,22 @@ pub fn fiber_exited(
     one_turn: bool,
     signal: Option<i32>,
 ) -> Result<Exited, Error> {
+    fiber_exited_with_lifeline(log, summary, ran, one_turn, signal, false)
+}
+
+/// Writes `fiber_exited`, recording `session_ended` only when the process's
+/// shutdown was caused by its delegate lifeline closing. `signal` still
+/// supplies the exit code, so lifeline EOF remains exit 129.
+pub fn fiber_exited_with_lifeline(
+    log: &Log,
+    summary: &Summary,
+    ran: Result<(), Failure>,
+    one_turn: bool,
+    signal: Option<i32>,
+    lifeline_closed: bool,
+) -> Result<Exited, Error> {
     let append = |event: &Event| log.append(event, None, None).map(drop);
-    write_exit(&append, summary, ran, one_turn, signal)
+    write_exit(&append, summary, ran, one_turn, signal, lifeline_closed)
 }
 
 /// `fiber_exited` over `append`, which writes one line to the log. A failed
@@ -293,6 +307,7 @@ fn write_exit(
     ran: Result<(), Failure>,
     one_turn: bool,
     signal: Option<i32>,
+    lifeline_closed: bool,
 ) -> Result<Exited, Error> {
     // A rewound or moved session's last line is `rewound` or `moved`,
     // which closes the process boundary as `fiber_exited` does: nothing
@@ -312,6 +327,16 @@ fn write_exit(
     };
     let error = ran.err().or(turn_error);
     let (exit_code, error, final_message) = match signal {
+        Some(code) if lifeline_closed => (
+            code,
+            Some(Failure {
+                code: ErrorCode::SessionEnded,
+                message: "The session that started this delegate ended.".to_owned(),
+                retry_after_ms: None,
+                provider: None,
+            }),
+            None,
+        ),
         Some(code) => (code, None, None),
         None => (
             i32::from(error.is_some()),

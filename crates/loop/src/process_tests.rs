@@ -22,7 +22,7 @@ use contract::shapes::{
 use contract::{ActionId, CommandId, ErrorCode, GenerationId, RequestId, SessionId, TurnId};
 use serde_json::Value;
 
-use super::{Summary, fiber_exited, fiber_started, write_exit};
+use super::{Summary, fiber_exited, fiber_exited_with_lifeline, fiber_started, write_exit};
 
 /// A session log in a temporary directory, removed on drop. The summary is
 /// folded beside the log: every appended line is observed, resetting at
@@ -553,6 +553,47 @@ fn fiber_exited_returns_the_error_it_wrote() {
         fiber_exited(&signalled.log, &signalled.summary, Ok(()), true, Some(143)).unwrap();
     assert_eq!(written.code, 143);
     assert_eq!(written.error, None);
+}
+
+#[test]
+fn lifeline_exit_writes_session_ended_but_real_sighup_does_not() {
+    let mut lifeline = Session::new();
+    lifeline.started(false);
+    let ended = fiber_exited_with_lifeline(
+        &lifeline.log,
+        &lifeline.summary,
+        Ok(()),
+        false,
+        Some(129),
+        true,
+    )
+    .unwrap();
+    assert_eq!(ended.code, 129);
+    assert_eq!(
+        ended.error.as_ref().map(|error| error.code.name()),
+        Some("session_ended")
+    );
+    let line = log::read(&lifeline.dir).unwrap().last().unwrap().clone();
+    assert_eq!(line.payload["exit_code"], 129);
+    assert_eq!(line.payload["error"]["code"], "session_ended");
+    assert_eq!(
+        line.payload["error"]["message"],
+        "The session that started this delegate ended."
+    );
+
+    let mut sighup = Session::new();
+    sighup.started(false);
+    let exited = fiber_exited_with_lifeline(
+        &sighup.log,
+        &sighup.summary,
+        Ok(()),
+        false,
+        Some(129),
+        false,
+    )
+    .unwrap();
+    assert_eq!(exited.code, 129);
+    assert_eq!(exited.error, None);
 }
 
 #[test]
@@ -1171,7 +1212,7 @@ fn exit_over_failing_append(
         }
         Ok(())
     };
-    let result = write_exit(&append, summary, Ok(()), true, None);
+    let result = write_exit(&append, summary, Ok(()), true, None, false);
     (tried.into_inner(), result)
 }
 

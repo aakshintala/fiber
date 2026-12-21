@@ -173,7 +173,8 @@ pub struct Signals {
     exit: Box<dyn Fn(i32) + Send + Sync>,
     spawn: Spawn,
     lifeline_query: Mutex<Option<LifelineQuery>>,
-    /// Whether the lifeline EOF was the first signal to start shutdown.
+    /// Whether the lifeline reader observed closure, published before the
+    /// EOF's existing SIGHUP handling.
     lifeline_closed: AtomicBool,
 }
 
@@ -493,6 +494,7 @@ impl Signals {
                 } else {
                     drain(input);
                 }
+                signals.lifeline_closed.store(true, Ordering::SeqCst);
                 signals.handle(SIGHUP);
             });
         // No thread, no lifeline: without it a dead parent would leave
@@ -509,7 +511,8 @@ impl Signals {
         lock(&self.lifeline_query).clone()
     }
 
-    /// Whether lifeline EOF started shutdown, rather than an ordinary signal.
+    /// Whether the lifeline reader observed closure, published before it
+    /// invokes the existing SIGHUP handling.
     pub fn lifeline_closed(&self) -> bool {
         self.lifeline_closed.load(Ordering::SeqCst)
     }
