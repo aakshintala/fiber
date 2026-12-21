@@ -175,18 +175,22 @@ if [ "$rules" = 1 ]; then
     if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
     : >"$log"
 
+    process_fixture_tests=0
     main_tests=0
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
       case "$spec" in
-        main|main@*) main_tests=1 ;;
+        main|main@*) process_fixture_tests=1; main_tests=1 ;;
+        extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
       esac
     done <<<"$test_selection"
-    if [ "$main_tests" = 1 ]; then
+    if [ "$process_fixture_tests" = 1 ]; then
       # ProcessFixture tests require the process-extension example.
       echo "== build fakes process-extension example"
       build_step cargo build -p fakes --example process-extension
+    fi
+    if [ "$main_tests" = 1 ]; then
       # `main`'s tests run jigs, whose examples must be newer than their sources.
       echo "== build main examples"
       build_step cargo build -p main --examples
