@@ -420,10 +420,12 @@ fn missing_hooks_line_is_only_shown_after_esc() {
         "the previous missing-hooks text remains as a notice"
     );
     let nearby_notice = "Another extension is missing.";
-    app.push_notice(
-        contract::ErrorCode::ExtensionMissing,
-        nearby_notice.to_owned(),
-    );
+    let second_notice = "The cache extension is missing.";
+    let third_notice = "The skills extension is missing.";
+    let fourth_notice = "The models extension is missing.";
+    for text in [nearby_notice, second_notice, third_notice, fourth_notice] {
+        app.push_notice(contract::ErrorCode::ExtensionMissing, text.to_owned());
+    }
 
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
@@ -431,6 +433,10 @@ fn missing_hooks_line_is_only_shown_after_esc() {
     assert!(offered.contains("Install hooks?"), "{offered}");
     assert!(!offered.contains(MISSING), "{offered}");
     assert!(offered.contains(nearby_notice), "{offered}");
+    assert!(offered.contains(second_notice), "{offered}");
+    assert!(offered.contains(third_notice), "{offered}");
+    assert!(offered.contains("+1 more"), "{offered}");
+    assert!(!offered.contains("+2 more"), "{offered}");
 
     let nearby_blockers = [
         MISSING.trim_end_matches('.').to_owned(),
@@ -452,4 +458,5 @@ fn missing_hooks_line_is_only_shown_after_esc() {
     let declined = crate::view::text(&buf);
     assert!(!declined.contains("Install hooks?"), "{declined}");
     assert!(declined.contains(MISSING), "{declined}");
+    assert!(declined.contains("+2 more"), "{declined}");
 }

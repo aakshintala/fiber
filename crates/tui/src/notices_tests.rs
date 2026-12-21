@@ -1251,6 +1251,24 @@ fn hidden_notices_leave_no_rows_counts_or_overlays() {
 }
 
 #[test]
+fn hidden_notices_drop_before_the_cap_and_match_the_drawn_count() {
+    let (_, bound) = hiding();
+    let mut notices = Notices::default();
+    notices.push(ErrorCode::ExtensionFailed, "shown first".to_owned());
+    notices.push(ErrorCode::IoFailed, "hidden first".to_owned());
+    notices.push(ErrorCode::ExtensionFailed, "shown second".to_owned());
+    notices.push(ErrorCode::IoFailed, "hidden second".to_owned());
+    notices.push(ErrorCode::ExtensionFailed, "shown third".to_owned());
+    notices.push(ErrorCode::ExtensionFailed, "shown fourth".to_owned());
+
+    assert_eq!(
+        ids(&notices.visible_lines(&bound, 40)),
+        ["notice 0", "notice 2", "notice 4", "more 1"]
+    );
+    assert_eq!(notices.visible_drawn(&bound, 40), 4);
+}
+
+#[test]
 fn an_extension_failed_notice_always_shows_built_in() {
     // A notice extension cannot hide its own switch-off failure: the
     // empty replacement hides the I/O notice but never the
