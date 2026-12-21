@@ -25,3 +25,4 @@ crates/main/src/main.rs	fiber-6331	grant	2026-12-21T06:35:41Z	roundhouse-1:/srv/
 crates/main/src/shutdown.rs	fiber-6331	grant	2026-12-21T06:48:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 crates/main/tests/delegation/delegates.rs	fiber-6331	grant	2026-12-21T07:00:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 crates/loop/src/lib.rs	fiber-6331	grant	2026-12-21T07:50:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
+crates/main/tests/commands/update.rs	fiber-6358	grant	2026-12-21T08:43:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/6358-nightly-update-target	
