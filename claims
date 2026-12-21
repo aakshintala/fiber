@@ -1,8 +1,6 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/tui/src/view.rs	fiber-6368	grant	2026-12-21T20:43:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/6368-side-panel-overlap	
-crates/tui/src/view_tests.rs	fiber-6368	grant	2026-12-21T20:43:44Z	roundhouse-1:/srv/lanes/fiber-worktrees/6368-side-panel-overlap	
 crates/cli/src/login.rs:661-661	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
 crates/cli/src/login.rs:665-665	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
 crates/cli/src/login.rs:744-744	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
@@ -14,3 +12,6 @@ crates/cli/src/login/reviewer.rs:203-204	fiber-6366	plan	2026-12-21T21:41:55Z	ro
 crates/cli/src/login/reviewer.rs:226-227	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
 crates/cli/src/login/reviewer.rs:231-231	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
 crates/main/tests/providers/login.rs:2081-2082	fiber-6366	plan	2026-12-21T21:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
+crates/tui/src/view.rs:182-183	fiber-6368	plan	2026-12-21T22:13:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/6368-side-panel-overlap	
+crates/tui/src/view.rs:187-187	fiber-6368	plan	2026-12-21T22:13:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/6368-side-panel-overlap	
+crates/tui/src/view_tests.rs:6675-6676	fiber-6368	plan	2026-12-21T22:13:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/6368-side-panel-overlap	
