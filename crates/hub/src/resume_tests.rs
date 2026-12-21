@@ -4549,6 +4549,68 @@ fn a_worktree_whose_repository_exists_is_recoverable() {
 }
 
 #[test]
+fn a_worktree_with_an_unwritable_parent_is_readable_gone() {
+    let temp = Temp::new();
+    let worktrees = temp.dir.join("worktrees");
+    fs::create_dir(&worktrees).unwrap();
+    let workspace = worktrees.join(format!("w-{SECRET}"));
+    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
+    fs::create_dir_all(&repository).unwrap();
+    temp.write_lines(
+        SID,
+        &[
+            json!({
+                "kind": "session_started",
+                "seq": 0,
+                "session_id": SID,
+                "ts": 1,
+                "schema_version": 1,
+                "payload": {
+                    "workspace": workspace,
+                    "worktree": {
+                        "path": workspace,
+                        "branch": "fiber/s",
+                        "repository": repository,
+                    },
+                },
+            })
+            .to_string(),
+            json!({
+                "kind": "fiber_started",
+                "seq": 1,
+                "session_id": SID,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {},
+            })
+            .to_string(),
+            json!({
+                "kind": "fiber_exited",
+                "seq": 2,
+                "session_id": SID,
+                "ts": 3,
+                "schema_version": 1,
+                "payload": {},
+            })
+            .to_string(),
+        ],
+    );
+
+    let original_permissions = fs::metadata(&worktrees).unwrap().permissions();
+    let mut read_only = original_permissions.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&worktrees, read_only).unwrap();
+    assert!(
+        fs::metadata(&worktrees).unwrap().permissions().readonly(),
+        "the recorded worktree's parent is read-only"
+    );
+    let actual = super::gone_readable(&temp.dir, &sid());
+    fs::set_permissions(&worktrees, original_permissions).unwrap();
+
+    assert_eq!(actual, Some((session_dir(&temp), workspace)));
+}
+
+#[test]
 fn a_present_worktree_workspace_is_not_readable_gone() {
     // The workspace is still there: the session resumes in it, wherever
     // its recorded repository is.

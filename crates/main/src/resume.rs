@@ -768,16 +768,23 @@ fn recorded_env(dir: &Path) -> Vec<String> {
     }
 }
 
-/// Whether the recorded worktree is recreated: its repository is recorded
-/// and its path is gone. Anything else, a present path, another lookup
-/// error or no recorded repository, resumes where the worktree is, with
-/// no recreation. A dangling symlink at the path exists.
+/// Whether resume should try recreating the recorded worktree: a repository
+/// is recorded, its path is gone, and its parent directory is not read-only.
+/// Anything else, a present path, another lookup error or no recorded
+/// repository, does not try worktree recreation. A dangling symlink at the
+/// path exists.
 fn recreatable(recorded: Option<&Worktree>) -> bool {
     match recorded {
         Some(worktree) => {
+            let path = Path::new(&worktree.path);
+            let parent_is_read_only = path
+                .parent()
+                .and_then(|parent| std::fs::metadata(parent).ok())
+                .is_some_and(|metadata| metadata.permissions().readonly());
             worktree.repository.is_some()
-                && std::fs::symlink_metadata(Path::new(&worktree.path))
+                && std::fs::symlink_metadata(path)
                     .is_err_and(|source| source.kind() == std::io::ErrorKind::NotFound)
+                && !parent_is_read_only
         }
         None => false,
     }

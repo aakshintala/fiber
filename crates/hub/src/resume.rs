@@ -125,6 +125,14 @@ fn is_delegate_in(dir: &Path) -> bool {
     recorded(dir).is_some_and(|recorded| recorded.delegate)
 }
 
+/// Whether the missing worktree's parent directory is read-only.
+fn worktree_parent_is_read_only(workspace: &Path) -> bool {
+    workspace
+        .parent()
+        .and_then(|parent| std::fs::metadata(parent).ok())
+        .is_some_and(|metadata| metadata.permissions().readonly())
+}
+
 /// A session whose log ends in `fiber_exited`, or in the `archived`
 /// marker archiving appends after the exit, and whose workspace is
 /// gone and cannot be made again (`docs/invocation.md`, "Lifecycle"):
@@ -133,12 +141,13 @@ fn is_delegate_in(dir: &Path) -> bool {
 /// refusing it. The missing path is the workspace for a plain folder,
 /// and the recorded repository when a recorded Fiber worktree's
 /// repository is gone too, exactly as the resume guard refuses them.
-/// A worktree whose repository still exists is made again, so `None`,
-/// as for a live log, a missing or unreadable one, a delegate's, and a
-/// log ending in anything but the exit or archived marks. Replaying an
+/// A worktree whose repository still exists is made again unless its
+/// parent directory is read-only. Otherwise this returns `None` for a
+/// live, missing or unreadable log, a delegate, a present workspace, or
+/// a log ending in anything but the exit or archived marks. Replaying an
 /// archived log emits no status, so nothing unarchives it — and the
-/// guard still refuses to resume it. The delegate branch owns
-/// delegates, and the guard owns every other command.
+/// guard still refuses to resume it. The delegate branch owns delegates,
+/// and the guard owns every other command.
 pub(crate) fn gone_readable(home: &Path, session: &SessionId) -> Option<(PathBuf, PathBuf)> {
     let (_, dir) = crate::recent::lookup_logged(home, session)?;
     if !ended_in(&dir) {
@@ -151,6 +160,9 @@ pub(crate) fn gone_readable(home: &Path, session: &SessionId) -> Option<(PathBuf
     match (found.repository, missing(&found.workspace)) {
         (None, true) => Some((dir, found.workspace)),
         (Some(repository), true) if missing(&repository) => Some((dir, repository)),
+        (Some(_), true) if worktree_parent_is_read_only(&found.workspace) => {
+            Some((dir, found.workspace))
+        }
         (Some(_) | None, _) => None,
     }
 }

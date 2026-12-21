@@ -19,7 +19,7 @@ use std::process::Command;
 use fakes::{ProviderServer, Response};
 use serde_json::json;
 use support::pty::Run;
-use support::{function_call, hello, run_to_exit, stream, Setup};
+use support::{Setup, function_call, hello, run_to_exit, stream};
 
 /// A repository with one commit on its initial branch.
 fn init_repo(setup: &Setup) {
@@ -103,7 +103,8 @@ impl UnwritableWorktrees {
 
 impl Drop for UnwritableWorktrees {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.path, self.original_permissions.clone());
+        fs::set_permissions(&self.path, self.original_permissions.clone())
+            .expect("restore worktrees directory permissions");
     }
 }
 
