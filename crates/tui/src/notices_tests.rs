@@ -1237,7 +1237,7 @@ fn hidden_notices_leave_no_rows_counts_or_overlays() {
     // replacement that returns no lines draws no row).
     let (fake, bound) = hiding();
     let notices = stack(ErrorCode::IoFailed, &["a", "b", "c", "d"]);
-    assert!(notices.visible_lines(&bound, 40).is_empty());
+    assert!(notices.visible_lines(&bound, 40, |_, _| true).is_empty());
     let mut notices = notices;
     notices.open_all();
     let overlay = notices
@@ -1262,10 +1262,48 @@ fn hidden_notices_drop_before_the_cap_and_match_the_drawn_count() {
     notices.push(ErrorCode::ExtensionFailed, "shown fourth".to_owned());
 
     assert_eq!(
-        ids(&notices.visible_lines(&bound, 40)),
+        ids(&notices.visible_lines(&bound, 40, |_, _| true)),
         ["notice 0", "notice 2", "notice 4", "more 1"]
     );
-    assert_eq!(notices.visible_drawn(&bound, 40), 4);
+    assert_eq!(notices.visible_drawn(&bound, 40, |_, _| true), 4);
+}
+
+#[test]
+fn hooks_refusal_filter_runs_before_the_cap_and_row_count() {
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+
+    let renderer = std::rc::Rc::new(SlotRenderer::filling(&[], SlotScript::default()));
+    let bound = crate::ext::tests::seam(&renderer, "s", 0, false);
+    let mut notices = Notices::default();
+    for text in [
+        "The `hooks` extension is not installed. Run `fiber extension install hooks`.",
+        "The `hooks` extension is not installed.",
+        "The cache extension is missing.",
+        "The skills extension is missing.",
+        "The models extension is missing.",
+    ] {
+        notices.push(ErrorCode::ExtensionMissing, text.to_owned());
+    }
+    let keep = |code: &ErrorCode, text: &str| !App::is_missing_hooks_refusal(code, text);
+
+    assert_eq!(
+        ids(&notices.visible_lines(&bound, 40, keep)),
+        ["notice 1", "notice 2", "notice 3", "more 1"]
+    );
+    assert_eq!(notices.visible_drawn(&bound, 40, keep), 4);
+
+    let mut few = Notices::default();
+    few.push(
+        ErrorCode::ExtensionMissing,
+        "The `hooks` extension is not installed. Run `fiber extension install hooks`.".to_owned(),
+    );
+    few.push(ErrorCode::ExtensionMissing, "one other notice".to_owned());
+    few.push(ErrorCode::ExtensionMissing, "another notice".to_owned());
+    assert_eq!(
+        ids(&few.visible_lines(&bound, 40, keep)),
+        ["notice 1", "notice 2"]
+    );
+    assert_eq!(few.visible_drawn(&bound, 40, keep), 2);
 }
 
 #[test]
@@ -1277,7 +1315,7 @@ fn an_extension_failed_notice_always_shows_built_in() {
     let (_, bound) = hiding();
     let mut notices = stack(ErrorCode::ExtensionFailed, &["off"]);
     notices.push(ErrorCode::IoFailed, "a read failed".to_owned());
-    let lines = notices.visible_lines(&bound, 40);
+    let lines = notices.visible_lines(&bound, 40, |_, _| true);
     assert_eq!(ids(&lines), ["notice 0"]);
 }
 
@@ -1384,7 +1422,7 @@ fn visible_views_pass_through_without_a_notice_renderer() {
     let bound = crate::ext::tests::seam(&fake, "s", 0, false);
     let notices = stack(ErrorCode::IoFailed, &["a", "b", "c", "d"]);
     assert_eq!(
-        ids(&notices.visible_lines(&bound, 40)),
+        ids(&notices.visible_lines(&bound, 40, |_, _| true)),
         ["notice 0", "notice 1", "notice 2", "more 1"]
     );
     let mut notices = notices;

@@ -877,7 +877,7 @@ fn conversation_overlay_rows_only_count_badge_and_hint_when_they_fit() {
     app.push_notice(contract::ErrorCode::IoFailed, "notice".to_owned());
     let width = app.column_width();
     let bound = crate::view::notice_rows::frame_bound(&app);
-    let notices = app.notices.visible_drawn(&bound, width);
+    let notices = app.notices.visible_drawn(&bound, width, |_, _| true);
 
     // With no room after notices, the badge cannot take a row.
     assert_eq!(app.conversation_overlay_rows(width, notices), notices);

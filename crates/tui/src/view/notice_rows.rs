@@ -10,8 +10,6 @@ use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use contract::ErrorCode;
-
 use super::overlay::{self, Place, Row};
 use crate::app::App;
 use crate::app::NoticeLine;
@@ -23,10 +21,6 @@ use crate::theme::{Role, style};
 
 /// The overlay's preferred content width (`docs/tui.md`, "Overlays").
 const PREFER: u16 = 71;
-
-/// The exact refusal held by the hooks offer until it is declined.
-const MISSING_HOOKS: &str =
-    "The `hooks` extension is not installed. Run `fiber extension install hooks`.";
 
 /// The seam notices on `app`'s frame draw through: home binds the home
 /// page with no session, so Lua reads nil; the conversation binds its
@@ -76,16 +70,10 @@ pub(super) fn draw(
     if width == 0 {
         return Vec::new();
     }
-    let mut lines = app.notices.visible_lines(bound, area.width);
-    if app.hooks_offer_open() {
-        lines.retain(|line| {
-            !matches!(
-                line,
-                NoticeLine::Notice { code, text, .. }
-                    if *code == ErrorCode::ExtensionMissing && text == MISSING_HOOKS
-            )
-        });
-    }
+    let hooks_offer_open = app.hooks_offer_open();
+    let lines = app.notices.visible_lines(bound, area.width, |code, text| {
+        !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
+    });
     let room = bottom.saturating_sub(area.y) as usize;
     let skip = lines.len().saturating_sub(room);
     let mut painted = Vec::new();

@@ -109,6 +109,22 @@ fn offer(app: &mut App, names: Vec<String>) {
     assert!(app.hooks_offer_open());
 }
 
+#[test]
+fn only_the_exact_missing_hooks_refusal_matches() {
+    assert!(App::is_missing_hooks_refusal(
+        &contract::ErrorCode::ExtensionMissing,
+        MISSING
+    ));
+    assert!(!App::is_missing_hooks_refusal(
+        &contract::ErrorCode::IoFailed,
+        MISSING
+    ));
+    assert!(!App::is_missing_hooks_refusal(
+        &contract::ErrorCode::ExtensionMissing,
+        "The `hooks` extension is not installed."
+    ));
+}
+
 /// The offer shows its title, its sorted sanitized names, both choices
 /// and what the mouse does.
 #[test]
@@ -387,6 +403,20 @@ fn wrapped_choice_footer_restores_both_click_targets() {
     }
 }
 
+#[test]
+fn the_open_offer_excludes_its_refusal_from_both_layout_counts() {
+    let (mut app, _) = home(80, 24);
+    enter(&mut app, "hi");
+    offer(&mut app, vec!["fmt".to_owned()]);
+
+    let below_open = app.below_rows_at(80);
+    let conversation_open = app.conversation_overlay_rows(80, 24);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Esc, now), Effect::None);
+    assert_eq!(app.below_rows_at(80), below_open + 1);
+    assert_eq!(app.conversation_overlay_rows(80, 24), conversation_open + 1);
+}
+
 /// The hooks refusal stays visible after Esc, then hides behind the next offer.
 #[test]
 fn missing_hooks_line_is_only_shown_after_esc() {
@@ -419,6 +449,14 @@ fn missing_hooks_line_is_only_shown_after_esc() {
         )),
         "the previous missing-hooks text remains as a notice"
     );
+    let hooks_notice_id = app
+        .notices()
+        .iter()
+        .find_map(|line| match line {
+            crate::app::NoticeLine::Notice { id, text, .. } if text == MISSING => Some(*id),
+            crate::app::NoticeLine::Notice { .. } | crate::app::NoticeLine::More(_) => None,
+        })
+        .expect("the declined refusal remains a notice");
     let nearby_notice = "Another extension is missing.";
     let second_notice = "The cache extension is missing.";
     let third_notice = "The skills extension is missing.";
@@ -427,16 +465,29 @@ fn missing_hooks_line_is_only_shown_after_esc() {
         app.push_notice(contract::ErrorCode::ExtensionMissing, text.to_owned());
     }
 
+    let bound = crate::view::notice_rows::frame_bound(&app);
+    let visible = app.notices.visible_lines(&bound, area.width, |code, text| {
+        !app.hooks_offer_open() || !App::is_missing_hooks_refusal(code, text)
+    });
+    let visible_text: Vec<String> = visible
+        .iter()
+        .map(|line| match line {
+            crate::app::NoticeLine::Notice { text, .. } => text.clone(),
+            crate::app::NoticeLine::More(n) => format!("+{n} more"),
+        })
+        .collect();
+    assert_eq!(
+        visible_text,
+        [nearby_notice, second_notice, third_notice, "+1 more"]
+    );
+
     let mut buf = Buffer::empty(area);
     crate::view::render(&app, area, &mut buf, None);
     let offered = crate::view::text(&buf);
     assert!(offered.contains("Install hooks?"), "{offered}");
     assert!(!offered.contains(MISSING), "{offered}");
-    assert!(offered.contains(nearby_notice), "{offered}");
-    assert!(offered.contains(second_notice), "{offered}");
     assert!(offered.contains(third_notice), "{offered}");
     assert!(offered.contains("+1 more"), "{offered}");
-    assert!(!offered.contains("+2 more"), "{offered}");
 
     let nearby_blockers = [
         MISSING.trim_end_matches('.').to_owned(),
@@ -454,9 +505,15 @@ fn missing_hooks_line_is_only_shown_after_esc() {
 
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     let mut buf = Buffer::empty(area);
-    crate::view::render(&app, area, &mut buf, None);
+    let targets = crate::view::render(&app, area, &mut buf, None);
     let declined = crate::view::text(&buf);
     assert!(!declined.contains("Install hooks?"), "{declined}");
     assert!(declined.contains(MISSING), "{declined}");
     assert!(declined.contains("+2 more"), "{declined}");
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::Notice(hooks_notice_id)),
+        "the hooks refusal is a drawn notice after Esc"
+    );
 }
