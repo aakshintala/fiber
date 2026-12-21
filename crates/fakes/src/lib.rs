@@ -77,6 +77,23 @@ pub use wait_until::wait_until;
 pub use watchdog::Watchdog;
 pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within, within_with_diagnostics};
 
+/// Finds the Cargo profile's examples directory from either supported
+/// location for a test executable, including a custom target root.
+fn example_directory(executable: &Path) -> Option<PathBuf> {
+    let executable_dir = executable.parent()?;
+    match executable_dir.file_name()? {
+        name if name == "deps" => Some(executable_dir.parent()?.join("examples")),
+        name if name == "out" => {
+            let build_dir = executable_dir.parent()?.parent()?;
+            if build_dir.file_name()? != "build" {
+                return None;
+            }
+            Some(build_dir.parent()?.join("examples"))
+        }
+        _ => None,
+    }
+}
+
 /// Finds a built example beside the current test binary, warms it with
 /// `args`, and returns its path after it exits with `expected_status`.
 ///
@@ -85,10 +102,16 @@ pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within, within_wit
 #[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
 #[track_caller]
 pub fn example_path(name: &str, args: &[&str], expected_status: i32) -> WarmedJig {
-    let mut path = std::env::current_exe().expect("the test binary knows its path");
-    path.pop();
-    path.pop();
-    WarmedJig::warm(path.join("examples").join(name), args, expected_status)
+    let executable = std::env::current_exe().expect("the test binary knows its path");
+    let examples = example_directory(&executable)
+        .expect("Cargo test binary is under deps or build/<package-hash>/out");
+    let path = examples.join(name);
+    assert!(
+        path.exists(),
+        "{} is not built; run cargo build --examples (scripts/check does this for you)",
+        path.display()
+    );
+    WarmedJig::warm(path, args, expected_status)
 }
 
 /// Sets Unix permission bits on a test path.
