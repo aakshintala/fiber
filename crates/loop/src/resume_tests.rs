@@ -451,6 +451,83 @@ fn delegate_ended_rejects_log_without_fiber_exited() {
 }
 
 #[test]
+fn resumed_finish_reports_a_branch_from_its_loaded_delegate_lines() {
+    let (_root, looped) = resume_fixture(&[], false, false);
+    let lines = branch_call_lines();
+    let finish = looped.settled_finish(
+        &JobId("j_resume_branch".into()),
+        std::path::Path::new("/delegate"),
+        &lines,
+        &finish_exit(),
+        None,
+    );
+    assert_eq!(finish.branches, Some(vec!["feat".into()]));
+}
+
+#[test]
+fn resumed_finish_without_readable_branch_lines_still_completes() {
+    let (_root, looped) = resume_fixture(&[], false, false);
+    let finish = looped.settled_finish(
+        &JobId("j_resume_missing_log".into()),
+        std::path::Path::new("/delegate"),
+        &[],
+        &finish_exit(),
+        None,
+    );
+    assert_eq!(finish.text, "finished");
+    assert_eq!(finish.branches, None);
+}
+
+fn finish_exit() -> FiberExited {
+    FiberExited {
+        exit_code: 0,
+        usage: Usage::default(),
+        final_message: Some(FinalMessage {
+            final_action_id: contract::ActionId("a_final".into()),
+            text: "finished".into(),
+        }),
+        error: None,
+        suspended_on: None,
+        questions: None,
+    }
+}
+
+fn branch_call_lines() -> Vec<contract::Envelope> {
+    let action = "a_resume_branch";
+    let line = |kind: &str, payload: serde_json::Value| contract::Envelope {
+        kind: contract::events::EventKind::from_name(kind),
+        session_id: SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        ts: 1,
+        schema_version: 1,
+        turn_id: None,
+        action_id: Some(contract::ActionId(action.into())),
+        seq: None,
+        payload: payload.as_object().unwrap().clone(),
+    };
+    vec![
+        line(
+            "tool_call_requested",
+            serde_json::json!({
+                "name": "shell",
+                "arguments": {"command": "git switch -c feat"}
+            }),
+        ),
+        line(
+            "tool_call_started",
+            serde_json::json!({
+                "effects": [],
+                "reversible": false,
+                "arguments": {"command": "git switch -c feat"}
+            }),
+        ),
+        line(
+            "tool_call_completed",
+            serde_json::json!({"status": "completed", "content": []}),
+        ),
+    ]
+}
+
+#[test]
 fn settle_orphans_keeps_missing_delegate_orphaned() {
     let (_root, looped) = resume_fixture(&[("j_orphan", "s_missing", false)], false, false);
     assert_eq!(looped.staged_orphans.settled.len(), 1);

@@ -161,6 +161,7 @@ fn delegate_finished(id: &str, text: String) -> DelegateFinished {
         worktree: None,
 
         changed_by: None,
+        branches: None,
     }
 }
 

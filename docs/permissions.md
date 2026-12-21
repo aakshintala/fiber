@@ -320,10 +320,11 @@ each human message answers.** The agent's tool calls include its extensions'
 inner calls, so a review sees what an earlier script did. The reply a human
 message answers is the model's text directly before it, marked as the agent's.
 A tool call between that text and the human message breaks the link, so no reply is shown.
-A `delegate_finished` line adds one item when it reports an isolated worktree's
-branch: the branch alone, never the delegate's final text, artifact, path or
-dirty flag. A finish that reports no branch adds nothing. Like a tool call, the
-item breaks that link and does not survive a compaction.
+A `delegate_finished` line adds one item for each branch it reports: the
+isolated worktree's branch and each branch the delegate created, each shown
+alone, never the delegate's final text, artifact, path or dirty flag. A finish
+that reports no branch adds nothing. Like a tool call, each item breaks that
+link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
 is built. The
 reviewer also gets the call under review, its declared effects, for a shell

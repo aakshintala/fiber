@@ -1520,6 +1520,7 @@ ended while its parent was gone, whose `job_completed` the keeper wrote
 | `usage` | `usage` | yes | the run's totals |
 | `changed_by` | `changed_by` | no | when a hook changed the final message, and named itself |
 | `worktree` | object | no | when isolated: `path` and `branch` (strings) and `dirty` (boolean) |
+| `branches` | array of strings | no | names of branches the delegate successfully created through a shown branch-creation call, in log order; absent when none, including on older event lines |
 
 #### `job_completed`
 

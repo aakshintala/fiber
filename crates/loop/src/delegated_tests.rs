@@ -34,6 +34,7 @@ fn finished(text: &str) -> DelegateFinished {
         worktree: None,
 
         changed_by: None,
+        branches: None,
     }
 }
 

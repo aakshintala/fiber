@@ -800,6 +800,10 @@ impl Loop {
         finish: Option<&contract::jobs::FinishWorktree>,
     ) -> contract::events::DelegateFinished {
         let mut finished = exited.delegate_finished(job_id);
+        let branches = contract::events::delegate_finished(lines);
+        if !branches.is_empty() {
+            finished.branches = Some(branches);
+        }
         // A resumed run reports only; its session process owns removal.
         if let (Some(recorded), Some(finish)) = (Self::settle_worktree(lines), finish) {
             finished.worktree = Some(finish(contract::jobs::EndWorktree {

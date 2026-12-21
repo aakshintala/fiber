@@ -126,6 +126,7 @@ fn delegate_done(id: &str) -> Event {
         worktree: None,
 
         changed_by: None,
+        branches: None,
     })
 }
 

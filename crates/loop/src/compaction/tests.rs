@@ -2089,6 +2089,7 @@ fn the_carry_does_not_hold_a_reported_branch() {
                 subscription_cost: 0.0,
             },
             changed_by: None,
+            branches: None,
             worktree: Some(FinishedWorktree {
                 worktree: Worktree {
                     path: "/w/j_1".into(),

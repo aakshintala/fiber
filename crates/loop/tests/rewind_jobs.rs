@@ -1567,6 +1567,7 @@ fn a_delegate_end_during_the_rewind_stop_wait_is_hooked_in_full_and_artifacted()
             worktree: None,
 
             changed_by: None,
+            branches: None,
         },
     );
     let outcome = Deadline::after(DEADLINE)
