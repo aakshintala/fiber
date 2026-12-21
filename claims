@@ -2,7 +2,6 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/jobs/src/delegate/run.rs	fiber-6331	plan	2026-12-21T06:23:47Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
-crates/main/tests/commands/update.rs:504-504	fiber-6358	plan	2026-12-21T09:01:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/6358-nightly-update-target	
 crates/contract/src/codes.rs:238-239	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 crates/contract/src/events/host.rs:357-357	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 crates/doors/src/signals.rs:175-176	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
