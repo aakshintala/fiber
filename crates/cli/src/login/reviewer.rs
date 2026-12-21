@@ -44,8 +44,7 @@ pub struct ReviewerModels {
     pub notices: Vec<String>,
 }
 
-/// `providers."<name>".reviewer_model`, with a name holding a dot quoted:
-/// the one key login writes, each provider keeping its own pick.
+/// The setting path `providers."<name>".<setting>`, quoting names with a dot.
 fn provider_setting_key(name: &str, setting: &str) -> String {
     if name.contains('.') {
         format!("providers.\"{name}\".{setting}")
@@ -54,12 +53,10 @@ fn provider_setting_key(name: &str, setting: &str) -> String {
     }
 }
 
+/// `providers."<name>".reviewer_model`, with a name holding a dot quoted;
+/// each provider keeps its own reviewer pick.
 fn reviewer_key(name: &str) -> String {
     provider_setting_key(name, "reviewer_model")
-}
-
-fn credential_key(name: &str) -> String {
-    provider_setting_key(name, "credential")
 }
 
 /// The key's segments, refusing before any read or write when the existing
@@ -259,7 +256,7 @@ fn reviewer_models_inner(
         .map(|label| {
             format!(
                 "{}={}",
-                credential_key(name),
+                super::credential_key(name),
                 Value::String(label.to_owned())
             )
         })
