@@ -4,3 +4,10 @@ crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse
 .github/workflows/ci.yml	fiber-6374	grant	2026-12-21T22:34:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6374-stress-ticket-from-commit	
 xtask/src/main.rs	fiber-6374	grant	2026-12-21T22:34:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6374-stress-ticket-from-commit	
 xtask/tests/cli.rs	fiber-6374	grant	2026-12-21T22:34:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6374-stress-ticket-from-commit	
+crates/fakes/src/lib.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/fakes/src/process_extension_tests.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/fakes/src/process_extension.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/doors/tests/connect_jig.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/loop/tests/review_jig.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/loop/tests/reviewer_eval.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
+crates/loop/tests/turn_jig.rs	fiber-5982	plan	2026-12-21T23:14:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
