@@ -1,3 +1,6 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/cli/src/login.rs	fiber-6366	grant	2026-12-21T20:08:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
+crates/cli/src/login/reviewer.rs	fiber-6366	grant	2026-12-21T20:08:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
+crates/main/tests/providers/login.rs	fiber-6366	grant	2026-12-21T20:08:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/6366-login-validates-given-key	
