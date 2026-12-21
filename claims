@@ -38,3 +38,4 @@ crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-6344	plan	2026-12-21T07
 crates/main/tests/support/review_sweep.rs	fiber-6344	plan	2026-12-21T07:02:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/6344-reviewer-resume	
 crates/main/tests/extension_host/review_sweep.rs	fiber-6344	plan	2026-12-21T07:02:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/6344-reviewer-resume	
 docs/testing/fakes.md	fiber-6344	plan	2026-12-21T07:02:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/6344-reviewer-resume	
+crates/loop/src/lib.rs	fiber-6331	grant	2026-12-21T07:50:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
