@@ -295,6 +295,10 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
     run.wait_screen(first, "the first completed answer", |grid| {
         grid.contents.contains("First answer.") && grid.contents.contains("completed")
     });
+    assert!(
+        server.await_idle(setup.deadline),
+        "the first provider response attempt finishes"
+    );
 
     let second = run.write(b"second\r");
     assert!(
@@ -311,6 +315,10 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
 
     stop_fiber(&setup);
     server.release_one();
+    assert!(
+        server.await_idle(setup.deadline),
+        "the stopped provider response attempt finishes"
+    );
     let stopped = run.wait_screen(draft, "the final stop banner", |grid| {
         grid.contents.contains(STOPPED)
             && grid.contents.contains("First answer.")
@@ -322,6 +330,7 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         stopped.contents.contains("second"),
         "the active prompt remains visible"
     );
+    reap_hub(&setup, "the stopped hub to exit");
     assert!(
         UnixStream::connect(setup.hub_socket()).is_err(),
         "the hub stays stopped"
@@ -331,7 +340,6 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         "the session stays exited"
     );
     assert_exited(&setup, &id);
-    reap_hub(&setup, "the stopped hub to exit");
     assert_not_resumed(&setup, &id);
 
     let prompt = run.write(b"\r");
@@ -420,6 +428,7 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         "the stopped terminal without an approval",
         |grid| grid.contents.contains(STOPPED) && !grid.contents.contains("Approval 1 of 1"),
     );
+    reap_hub(&setup, "the stopped hub to exit");
     assert!(
         UnixStream::connect(setup.hub_socket()).is_err(),
         "the hub stays stopped"
@@ -429,7 +438,6 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         "the session stays exited"
     );
     assert_exited(&setup, &id);
-    reap_hub(&setup, "the stopped hub to exit");
     assert_not_resumed(&setup, &id);
 
     let resume = run.write(b"resume\r");
