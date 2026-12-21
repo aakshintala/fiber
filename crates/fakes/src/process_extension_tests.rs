@@ -105,7 +105,7 @@ fn a_protocol_peer_acknowledges_each_hold_before_release() {
 
 #[test]
 fn the_fixture_usage_error_names_its_modes() {
-    let _warmed = super::example_path();
+    let _warmed = crate::example_path("process-extension", &["bogus-mode"], 2);
 }
 
 /// A `wait_for` started after the guard is partly consumed still drains
