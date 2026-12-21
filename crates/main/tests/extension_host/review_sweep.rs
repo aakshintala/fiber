@@ -1071,9 +1071,9 @@ fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
 fn every_committed_set_loads_with_explicit_legacy_disclosure() {
     for (text, count, legacy, refusals) in [
         (
-            // 246 rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 248 rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            246,
+            248,
             "mixed",
             204,
         ),
@@ -1484,10 +1484,10 @@ fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
 fn committed_current_call_metadata_rebuilds_without_duplication() {
     for (set, expected) in [
         (
-            // 38 current-call rows (`docs/testing/fakes.md`, "Live calls and
+            // 40 current-call rows (`docs/testing/fakes.md`, "Live calls and
             // evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            38,
+            40,
         ),
         (
             // 91 annotated rows (`docs/testing/fakes.md`, "Live calls and evals").
