@@ -1820,6 +1820,48 @@ fn ticket_reads_the_body_on_stdin() {
     );
 }
 
+#[test]
+fn ticket_selection_on_push_prints_one_closing_issue() {
+    let dir = TempDir::new("xtask-ticket-selection-one");
+    assert_eq!(
+        xtask(
+            &dir,
+            &["ticket"],
+            &[("GITHUB_EVENT_NAME", "push")],
+            "Resolves #42\n",
+        ),
+        (0, "42\n".to_owned())
+    );
+}
+
+#[test]
+fn ticket_selection_on_push_prints_each_distinct_closing_issue() {
+    let dir = TempDir::new("xtask-ticket-selection-many");
+    assert_eq!(
+        xtask(
+            &dir,
+            &["ticket"],
+            &[("GITHUB_EVENT_NAME", "push")],
+            "Resolves #42\nCloses #17\nResolves #42\n",
+        ),
+        (0, "42\n17\n".to_owned())
+    );
+}
+
+#[test]
+fn ticket_selection_on_push_without_a_closing_issue_prints_nothing() {
+    let dir = TempDir::new("xtask-ticket-selection-none");
+    assert_eq!(
+        xtask(
+            &dir,
+            &["ticket"],
+            &[("GITHUB_EVENT_NAME", "push")],
+            "No ticket here.\n",
+        ),
+        (0, String::new())
+    );
+}
+
 /// A `gh` that runs `script` through `/bin/sh`: `fakes::script` links `bin/gh`
 /// to a checked-in trampoline, so no test executes a file it wrote
 /// (`docs/testing.md`, "Waits and timeouts").
@@ -1833,6 +1875,28 @@ fn fake_gh(dir: &TempDir, script: &str) -> String {
         dir.path().join("bin").display(),
         std::env::var("PATH").unwrap_or_default()
     )
+}
+
+#[cfg(unix)]
+#[test]
+fn ticket_selection_on_pull_request_keeps_bug_preference() {
+    let dir = TempDir::new("xtask-ticket-selection-pr");
+    let path = fake_gh(
+        &dir,
+        "#!/bin/sh\nif [ \"$3\" = \"2\" ]; then echo bug; else echo enhancement; fi\n",
+    );
+    assert_eq!(
+        xtask(
+            &dir,
+            &["ticket"],
+            &[
+                ("GITHUB_EVENT_NAME", "pull_request"),
+                ("PATH", path.as_str()),
+            ],
+            "Resolves #1\nResolves #2\n",
+        ),
+        (0, "2\n".to_owned())
+    );
 }
 
 #[cfg(unix)]

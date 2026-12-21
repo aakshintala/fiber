@@ -28,8 +28,9 @@
 //!   (`docs/ci.md`, "On every pull request that changes code"). With
 //!   `--mutants-input`, writes a nextest profile excluding the head failures
 //!   proven to fail at base and prints whether that input is safe to run.
-//! - `ticket`: the resolved issue the pull request body on stdin prints: the
-//!   only one, or with several the first one labelled `bug`, else the first
+//! - `ticket`: reads closing keywords from stdin; on push, prints each distinct
+//!   issue number in message order, one per line; otherwise prints the only
+//!   pull-request issue or, with several, the first labelled `bug`, else the first
 //! - `bug-filter FILE...`: the nextest filter and packages for the test files among FILE,
 //!   the `unrun` ones in `test = false` targets, and a `planned` line per test
 //!   function in those files, as tab-separated lines
@@ -469,6 +470,15 @@ fn run(args: &[String]) -> Result<bool, String> {
                 .read_to_string(&mut body)
                 .map_err(|e| format!("stdin: {e}"))?;
             let numbers = ticket::ticket(&body);
+            if matches!(std::env::var("GITHUB_EVENT_NAME").as_deref(), Ok("push")) {
+                let mut seen = BTreeSet::new();
+                for number in numbers {
+                    if seen.insert(number.clone()) {
+                        println!("{number}");
+                    }
+                }
+                return Ok(true);
+            }
             let chosen = match numbers.as_slice() {
                 [] => None,
                 [only] => Some(only.clone()),
