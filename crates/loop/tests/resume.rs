@@ -7323,6 +7323,66 @@ fn a_settled_completion_carries_the_logged_exit_code() {
     assert_eq!(lines[4].payload["text"], "almost");
 }
 
+#[test]
+fn a_session_ended_settled_delegate_is_cancelled_but_bare_129_stays_failed() {
+    let mut history = History::new(Vec::new());
+    for (job, session) in [
+        ("j_session_ended", "s_session_end"),
+        ("j_ordinary_129", "s_ordinary_129"),
+    ] {
+        history.write(job_started(job), None);
+        history.write(delegate_started(job, session), None);
+    }
+    let ended = stage_delegate(&history, "s_session_end");
+    ended.append(&fiber_started(), None, None).unwrap();
+    ended
+        .append(
+            &settle_exit(
+                129,
+                None,
+                Some(contract::shapes::Failure {
+                    code: contract::ErrorCode::Other("session_ended".into()),
+                    message: "The session that started this delegate ended.".into(),
+                    retry_after_ms: None,
+                    provider: None,
+                }),
+            ),
+            None,
+            None,
+        )
+        .unwrap();
+    drop(ended);
+    let ordinary = stage_delegate(&history, "s_ordinary_129");
+    ordinary.append(&fiber_started(), None, None).unwrap();
+    ordinary
+        .append(&settle_exit(129, None, None), None, None)
+        .unwrap();
+    drop(ordinary);
+    history.freeze();
+
+    drop(resume_for_backfill(&mut history));
+    let lines = history.new_lines();
+    let session_ended = lines
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::JobCompleted && line.payload["job_id"] == "j_session_ended"
+        })
+        .expect("the session-ended delegate was settled");
+    assert_eq!(session_ended.payload["status"], "cancelled");
+    assert_eq!(session_ended.payload["error"]["code"], "session_ended");
+    assert_eq!(session_ended.payload["process"]["exit_code"], 129);
+
+    let ordinary = lines
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::JobCompleted && line.payload["job_id"] == "j_ordinary_129"
+        })
+        .expect("the unrelated 129 delegate was settled");
+    assert_eq!(ordinary.payload["status"], "failed");
+    assert_eq!(ordinary.payload["error"]["code"], "nonzero_exit");
+    assert_eq!(ordinary.payload["process"]["exit_code"], 129);
+}
+
 /// Resumes on a thread for the writer-coordination waits: the old writer
 /// is a log handle the test holds, and the test releases it only after
 /// resume has parked on its lock. The result crosses back as text, so the

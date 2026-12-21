@@ -2580,6 +2580,58 @@ fn stall() -> Response {
 }
 
 #[test]
+fn a_real_sighup_exits_129_without_a_session_ended_cause() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let server = ProviderServer::start([stall()]).unwrap();
+    providers(&setup, &server, &server);
+    slow_idle(&setup);
+
+    let id = ::support::mint("s_");
+    let parent_id = ::support::mint("s_");
+    let job = ::support::mint("j_");
+    let (mut running, _lifeline) = Running::spawn_stdin(
+        &setup,
+        &[
+            "session",
+            "--id",
+            &id,
+            "--workspace",
+            setup.root.path().to_str().unwrap(),
+            "--model",
+            "pa/m",
+            "--prompt",
+            "work while the provider is held",
+            "--parent",
+            &parent_id,
+            "--delegate-id",
+            &job,
+            "--depth",
+            "1",
+        ],
+        Stdio::piped(),
+    );
+    running.wait_line("the delegate's running model call", |line| {
+        line["kind"] == "assistant_message_started"
+    });
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the provider call is held"
+    );
+    assert!(fakes::kill_pid(running.child.id(), "HUP").unwrap());
+
+    let (status, lines, stderr) = running.wait();
+    assert_eq!(status.code(), Some(129), "{stderr}");
+    let exited = lines.last().expect("fiber_exited is the last stdout line");
+    assert_eq!(exited["kind"], "fiber_exited");
+    assert_eq!(exited["payload"]["exit_code"], 129);
+    assert!(
+        exited["payload"]["error"].is_null(),
+        "an ordinary SIGHUP has no lifeline cause: {exited}"
+    );
+}
+
+#[test]
 fn a_parent_crash_keeps_the_delegate_under_its_keeper_until_stopped() {
     let setup = support::Setup::new();
     let _guard = arm(&setup);

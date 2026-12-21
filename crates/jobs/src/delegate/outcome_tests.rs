@@ -279,6 +279,37 @@ fn no_line_means_empty_text_and_default_usage() {
 }
 
 #[test]
+fn session_ended_causes_cancellation_but_an_unrelated_129_stays_failed() {
+    let mut lifeline_closed = exited("Done.");
+    lifeline_closed.exit_code = 129;
+    let cause = Failure {
+        code: ErrorCode::Other("session_ended".into()),
+        message: "The session that started this delegate ended.".into(),
+        retry_after_ms: None,
+        provider: None,
+    };
+    lifeline_closed.error = Some(cause.clone());
+    let (completed, _) = outcome(None, Some(&lifeline_closed), None, exit(129), &job_id());
+    assert_eq!(completed.status, Outcome::Cancelled);
+    assert_eq!(completed.error, Some(cause));
+    assert_eq!(
+        completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(129)
+    );
+
+    let ordinary = exited("Done.");
+    let (completed, _) = outcome(None, Some(&ordinary), None, exit(129), &job_id());
+    assert_eq!(completed.status, Outcome::Failed);
+    assert_eq!(
+        completed.error.as_ref().map(|error| error.code.name()),
+        Some("nonzero_exit")
+    );
+}
+
+#[test]
 fn a_delegate_killed_by_sigbus_reports_sigbus() {
     // SIGBUS's number moves by platform, so it is built from the signal
     // itself; the second row pins the fallback for a number the shared
