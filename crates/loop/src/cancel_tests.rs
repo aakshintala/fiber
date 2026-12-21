@@ -16,7 +16,7 @@ use contract::shapes::{Failure, Question};
 use contract::tool::Cancel as _;
 use log::Log;
 
-use super::{TurnCancel, interrupted};
+use super::{ShutdownCause, TurnCancel, interrupted};
 use crate::{Loop, Model};
 
 #[derive(Default)]
@@ -129,15 +129,27 @@ fn shutdown_cancels_an_armed_turn_and_wakes_subscribers() {
 fn shutdown_cause_is_set_only_by_the_first_shutdown() {
     let lifeline = TurnCancel::default();
     lifeline.shutdown_from_lifeline(129);
+    assert_eq!(
+        lifeline.shutdown_cause(),
+        Some(ShutdownCause::LifelineClosed { code: 129 })
+    );
     assert_eq!(lifeline.shutdown_code(), Some(129));
     assert!(lifeline.lifeline_closed());
     lifeline.shutdown(130);
+    assert_eq!(
+        lifeline.shutdown_cause(),
+        Some(ShutdownCause::LifelineClosed { code: 129 })
+    );
     assert_eq!(lifeline.shutdown_code(), Some(129));
     assert!(lifeline.lifeline_closed());
 
     let ordinary = TurnCancel::default();
     ordinary.shutdown(129);
     ordinary.shutdown_from_lifeline(129);
+    assert_eq!(
+        ordinary.shutdown_cause(),
+        Some(ShutdownCause::Signal { code: 129 })
+    );
     assert_eq!(ordinary.shutdown_code(), Some(129));
     assert!(!ordinary.lifeline_closed());
 }
@@ -171,8 +183,8 @@ fn the_first_shutdown_code_stays() {
     assert_eq!(cancel.shutdown_code(), Some(143));
 }
 
-/// Exit code 1 is a shutdown code, not the no-shutdown sentinel: without
-/// the sentinel's `-` it reads as no shutdown at all.
+/// Exit code 1 is a shutdown code, not the no-shutdown sentinel: the cause
+/// tag keeps it distinct from the all-ones sentinel.
 #[test]
 fn shutdown_with_code_one_reports_one() {
     let cancel = TurnCancel::default();
@@ -185,6 +197,7 @@ fn a_fresh_signal_arms_and_has_no_shutdown_code() {
     let cancel = TurnCancel::default();
     assert!(cancel.arm());
     assert_eq!(cancel.shutdown_code(), None);
+    assert_eq!(cancel.shutdown_cause(), None);
 }
 
 #[test]

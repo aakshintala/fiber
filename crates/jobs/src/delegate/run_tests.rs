@@ -2796,7 +2796,9 @@ fn a_closed_running_delegate_lifeline_persists_cancelled_session_ended_completio
         .iter()
         .find_map(|taken| match &taken.record {
             JobRecord::Completed(completed) => Some(completed),
-            _ => None,
+            JobRecord::Started(_)
+            | JobRecord::DelegateStarted(_)
+            | JobRecord::DelegateFinished(_) => None,
         })
         .expect("the persisted records include job_completed");
     assert_eq!(completed.status, Outcome::Cancelled);

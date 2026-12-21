@@ -22,7 +22,9 @@ use contract::shapes::{
 use contract::{ActionId, CommandId, ErrorCode, GenerationId, RequestId, SessionId, TurnId};
 use serde_json::Value;
 
-use super::{Summary, fiber_exited, fiber_exited_with_lifeline, fiber_started, write_exit};
+use super::{
+    ShutdownCause, Summary, fiber_exited, fiber_exited_with_lifeline, fiber_started, write_exit,
+};
 
 /// A session log in a temporary directory, removed on drop. The summary is
 /// folded beside the log: every appended line is observed, resetting at
@@ -564,8 +566,7 @@ fn lifeline_exit_writes_session_ended_but_real_sighup_does_not() {
         &lifeline.summary,
         Ok(()),
         false,
-        Some(129),
-        true,
+        Some(ShutdownCause::LifelineClosed { code: 129 }),
     )
     .unwrap();
     assert_eq!(ended.code, 129);
@@ -588,8 +589,7 @@ fn lifeline_exit_writes_session_ended_but_real_sighup_does_not() {
         &sighup.summary,
         Ok(()),
         false,
-        Some(129),
-        false,
+        Some(ShutdownCause::Signal { code: 129 }),
     )
     .unwrap();
     assert_eq!(exited.code, 129);
@@ -1212,7 +1212,7 @@ fn exit_over_failing_append(
         }
         Ok(())
     };
-    let result = write_exit(&append, summary, Ok(()), true, None, false);
+    let result = write_exit(&append, summary, Ok(()), true, None);
     (tried.into_inner(), result)
 }
 

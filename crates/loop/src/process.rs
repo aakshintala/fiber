@@ -14,6 +14,7 @@ use log::Log;
 use serde_json::Value;
 
 use crate::Error;
+use crate::cancel::ShutdownCause;
 use crate::usage::Ledger;
 
 /// Writes `fiber_started`, the first line this process writes for the
@@ -279,22 +280,27 @@ pub fn fiber_exited(
     one_turn: bool,
     signal: Option<i32>,
 ) -> Result<Exited, Error> {
-    fiber_exited_with_lifeline(log, summary, ran, one_turn, signal, false)
+    fiber_exited_with_lifeline(
+        log,
+        summary,
+        ran,
+        one_turn,
+        signal.map(|code| ShutdownCause::Signal { code }),
+    )
 }
 
 /// Writes `fiber_exited`, recording `session_ended` only when the process's
-/// shutdown was caused by its delegate lifeline closing. `signal` still
-/// supplies the exit code, so lifeline EOF remains exit 129.
+/// shutdown cause is its delegate lifeline closing. The cause carries the
+/// exit code, so lifeline EOF remains exit 129.
 pub fn fiber_exited_with_lifeline(
     log: &Log,
     summary: &Summary,
     ran: Result<(), Failure>,
     one_turn: bool,
-    signal: Option<i32>,
-    lifeline_closed: bool,
+    shutdown: Option<ShutdownCause>,
 ) -> Result<Exited, Error> {
     let append = |event: &Event| log.append(event, None, None).map(drop);
-    write_exit(&append, summary, ran, one_turn, signal, lifeline_closed)
+    write_exit(&append, summary, ran, one_turn, shutdown)
 }
 
 /// `fiber_exited` over `append`, which writes one line to the log. A failed
@@ -306,8 +312,7 @@ fn write_exit(
     summary: &Summary,
     ran: Result<(), Failure>,
     one_turn: bool,
-    signal: Option<i32>,
-    lifeline_closed: bool,
+    shutdown: Option<ShutdownCause>,
 ) -> Result<Exited, Error> {
     // A rewound or moved session's last line is `rewound` or `moved`,
     // which closes the process boundary as `fiber_exited` does: nothing
@@ -326,8 +331,8 @@ fn write_exit(
         None
     };
     let error = ran.err().or(turn_error);
-    let (exit_code, error, final_message) = match signal {
-        Some(code) if lifeline_closed => (
+    let (exit_code, error, final_message) = match shutdown {
+        Some(ShutdownCause::LifelineClosed { code }) => (
             code,
             Some(Failure {
                 code: ErrorCode::SessionEnded,
@@ -337,7 +342,7 @@ fn write_exit(
             }),
             None,
         ),
-        Some(code) => (code, None, None),
+        Some(ShutdownCause::Signal { code }) => (code, None, None),
         None => (
             i32::from(error.is_some()),
             error,
@@ -350,7 +355,7 @@ fn write_exit(
         usage: summary.ledger.usage(),
         final_message,
         error: error.clone(),
-        suspended_on: summary.suspended_on(signal.is_some()),
+        suspended_on: summary.suspended_on(shutdown.is_some()),
         questions: summary.questions.clone(),
     });
     append(&exited)?;
