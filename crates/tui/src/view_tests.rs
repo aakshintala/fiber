@@ -6813,3 +6813,35 @@ fn side_panel_does_not_cover_view_content_at_120x36() {
     .collect();
     assert!(missing.is_empty(), "view content was cut off: {missing:#?}");
 }
+
+/// A swapped view yields the panel when its conversation column cannot fit
+/// the model picker's preferred width, but keeps it at and above that width.
+#[test]
+fn swapped_views_yield_the_panel_only_below_96_columns() {
+    for (width, column_width, panel_shown) in [(126, 95, false), (127, 96, true), (128, 97, true)] {
+        let mut app = permission_screen_app();
+        app.open_model_picker(crate::model_picker::Mode::Choose);
+        let screen = sized(&mut app, width, 36);
+        let layout = app.chrome().drawn_layout().expect("the session layout");
+        let expected_column = if panel_shown {
+            column_width
+        } else {
+            width.saturating_sub(1)
+        };
+        assert_eq!(
+            layout.column().width,
+            expected_column,
+            "column width at {width}: {screen}"
+        );
+        assert_eq!(
+            layout.panel().is_some(),
+            panel_shown,
+            "panel presence at {width}: {screen}"
+        );
+        assert_eq!(
+            screen.contains("Session status"),
+            panel_shown,
+            "panel content at {width}: {screen}"
+        );
+    }
+}

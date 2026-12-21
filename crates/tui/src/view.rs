@@ -177,9 +177,11 @@ fn placement_from_split(
     area: Rect,
     split: crate::layout::Layout,
 ) -> crate::layout::Layout {
-    let swapped = app.swapped_view_open();
-    let side_panel = if swapped { None } else { split.panel };
-    let column = if swapped {
+    // The model picker's preferred width is 96 columns; keep the panel at
+    // that width or wider, and let it yield below it for a swapped view.
+    let give_way = app.swapped_view_open() && split.split_column.width < 96;
+    let side_panel = if give_way { None } else { split.panel };
+    let column = if give_way {
         split.panel.map_or(split.split_column, |panel| {
             Rect::new(
                 split.split_column.x,
