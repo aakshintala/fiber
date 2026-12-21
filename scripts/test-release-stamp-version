@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+tmp_root=${TMPDIR:-/tmp}
+tmp=$(mktemp -d "$tmp_root/fiber-release-stamp-version.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  printf 'test-release-stamp-version: %s\n' "$1" >&2
+  exit 1
+}
+
+version=1.2.3-nightly.42
+mkdir -p "$tmp/crates/main"
+cp "$top/crates/main/Cargo.toml" "$tmp/crates/main/Cargo.toml"
+cp "$top/Cargo.lock" "$tmp/Cargo.lock"
+cp -R "$top/extensions" "$tmp/extensions"
+
+if ! (cd "$tmp" && bash "$top/scripts/release-stamp-version" "$version"); then
+  fail "release-stamp-version rejected $version"
+fi
+
+manifest_count=0
+manifest_failures=0
+for manifest in "$tmp"/extensions/*/extension.json; do
+  [ -f "$manifest" ] || continue
+  manifest_count=$((manifest_count + 1))
+  actual=$(awk '
+    $1 == "\"version\":" {
+      gsub(/[",]/, "", $2)
+      print $2
+      exit
+    }
+  ' "$manifest")
+  if [ "$actual" != "$version" ]; then
+    relative=${manifest#"$tmp"/}
+    printf 'test-release-stamp-version: %s still has %s after stamping (wanted %s)\n' \
+      "$relative" "${actual:-missing}" "$version" >&2
+    manifest_failures=1
+  fi
+done
+[ "$manifest_count" -gt 0 ] || fail "no first-party extension manifests were found"
+[ "$manifest_failures" -eq 0 ] || exit 1
+
+toml_version=$(awk '
+  /^\[package\]/{ package = 1; next }
+  /^\[/{ package = 0 }
+  package && /^version = "/{ gsub(/"/, ""); print $3; exit }
+' "$tmp/crates/main/Cargo.toml")
+[ "$toml_version" = "$version" ] || fail "Cargo.toml has $toml_version after stamping, wanted $version"
+
+lock_version=$(awk '
+  /^name = "main"$/ {
+    if (getline > 0 && $0 ~ /^version = "/) {
+      gsub(/"/, "")
+      print $3
+      exit
+    }
+  }
+' "$tmp/Cargo.lock")
+[ "$lock_version" = "$version" ] || fail "Cargo.lock has $lock_version for main after stamping, wanted $version"
+
+printf 'test-release-stamp-version: stamped %s extension manifests and preserved Cargo versions\n' "$manifest_count"
