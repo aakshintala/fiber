@@ -2931,8 +2931,9 @@ fn synthetic_seam_rejects_an_untracked_session_name() {
 /// `control-*` sessions convert intact (their probe and key paths meet no
 /// drop class here — those gate owner sampling, not committed fixtures)
 /// and the start-less `a_ask` request stays out (the unreplayable
-/// exclusion). No doc promises a line count or order, so the test asserts
-/// the converted ids as a set (`docs/testing.md`, "Event streams").
+/// exclusion). The contract is one entry per replayable call in file order
+/// (`docs/testing/fakes.md`, "Live calls and evals"); the expected per-session
+/// counts below pin the converted calls.
 #[test]
 fn synthetic_converter_emits_unlabelled_lines() {
     let report = run_synthetic_embedded(&embedded_synthetic_sessions(), Vec::new()).unwrap();
