@@ -236,6 +236,8 @@ codes! {
     ReviewerSetup = "reviewer_setup",
     /// `/sandbox` reports the session sandbox switch.
     Sandbox = "sandbox",
+    /// The session that started a delegate ended, so its lifeline closed.
+    SessionEnded = "session_ended",
     /// A delete names a session that forks or rewinds point at.
     SessionHasDependents = "session_has_dependents",
     /// Another process holds the session.

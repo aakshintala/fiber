@@ -381,7 +381,36 @@ fn the_completion_is_claimed_once() {
         }]
     ));
     assert!(second.text.contains("cancelled"), "{}", second.text);
+    assert!(
+        !second.text.contains("its session ended"),
+        "an ordinary caller stop has no session-ended reason: {}",
+        second.text
+    );
     assert!(settled(&second).is_empty());
+}
+
+#[test]
+fn a_session_ended_delegate_read_keeps_the_reason_with_cancelled_status() {
+    let (_dir, registry) = world();
+    let opened = registry.open(opening("npm test")).unwrap();
+    let id = opened.started.job_id.0.clone();
+    let mut completed = ended_ok(&id);
+    completed.status = Outcome::Cancelled;
+    completed.error = Some(Failure {
+        code: ErrorCode::SessionEnded,
+        message: "The session that started this delegate ended.".into(),
+        retry_after_ms: None,
+        provider: None,
+    });
+    (opened.end.0)(completed);
+
+    let answer = registry.wait(&id, 0, &CancelToken::new()).unwrap();
+    assert!(
+        answer.text.contains(&format!("Job {id} cancelled.")),
+        "{}",
+        answer.text
+    );
+    assert!(answer.text.contains("its session ended"), "{}", answer.text);
 }
 
 /// A failed model call's completion ending with `provider`.

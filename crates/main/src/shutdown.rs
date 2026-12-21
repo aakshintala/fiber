@@ -58,16 +58,26 @@ pub(crate) fn start(
     // any `attach` it would land in the pid-named one.
     signals.attach(session.id().clone());
     let turn = Arc::clone(cancel);
+    let lifeline = Arc::downgrade(signals);
     let stopper = session.stopper();
     let started = signals.start(
         Box::new(move |code| {
+            let lifeline_closed = lifeline
+                .upgrade()
+                .is_some_and(|signals| signals.lifeline_closed());
             // A shutdown stops every running extension callback and its
             // `host.exec` group as it stops a tool call's: SIGTERM now,
             // SIGKILL 800 ms later for a group still alive
             // (`docs/invocation.md`, "Shutdown").
             shutdown_steps(
                 code,
-                |code| turn.shutdown(code),
+                |code| {
+                    if lifeline_closed {
+                        turn.shutdown_from_lifeline(code);
+                    } else {
+                        turn.shutdown(code);
+                    }
+                },
                 || reads.cancel(),
                 extensions::stop_every_callback,
                 || {

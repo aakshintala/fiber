@@ -3,18 +3,18 @@
 //! `fiber_exited`, from the loop's `Summary`, after the loop has stopped.
 //! Only the loop writes durable events (`docs/architecture.md`, "Streaming").
 
-use contract::ActionId;
-use contract::RequestId;
 use contract::events::{
     Answer, ApprovalKind, Event, EventKind, ExtensionsLoaded, FiberExited, FiberStarted,
     FinalMessage, InteractionKind, InteractionResolved, LoadedExtension, McpServerFailed,
     MessageOutcome, Notice, ResolvedBy, Section, TurnOutcome, group_notices, grouped_lead,
 };
 use contract::shapes::{Failure, Question, True};
+use contract::{ActionId, ErrorCode, RequestId};
 use log::Log;
 use serde_json::Value;
 
 use crate::Error;
+use crate::cancel::ShutdownCause;
 use crate::usage::Ledger;
 
 /// Writes `fiber_started`, the first line this process writes for the
@@ -70,7 +70,8 @@ pub fn mcp_servers_started(
 pub struct Exited {
     /// The exit code written.
     pub code: i32,
-    /// The `error` written, `None` on success and under a signal.
+    /// The `error` written, `None` on success and ordinary signal exits;
+    /// lifeline EOF carries its `session_ended` cause.
     pub error: Option<Failure>,
 }
 
@@ -269,9 +270,9 @@ impl Summary {
 /// started does not fail when a turn did: its clients saw each
 /// `turn_completed`. Returns what it wrote: exit code 1 with an `error`
 /// (`docs/errors.md`, "What a caller gets"), otherwise 0. Under a
-/// shutdown, `signal` is its exit code: it is the code written, with no
-/// `error` and no final message, and `suspended_on` also names a request an
-/// earlier process left unresolved (`docs/invocation.md`, "Shutdown").
+/// shutdown, `signal` is its exit code, with no `error` and no final
+/// message, and `suspended_on` also names a request an earlier process left
+/// unresolved (`docs/invocation.md`, "Shutdown").
 pub fn fiber_exited(
     log: &Log,
     summary: &Summary,
@@ -279,8 +280,27 @@ pub fn fiber_exited(
     one_turn: bool,
     signal: Option<i32>,
 ) -> Result<Exited, Error> {
+    fiber_exited_with_lifeline(
+        log,
+        summary,
+        ran,
+        one_turn,
+        signal.map(|code| ShutdownCause::Signal { code }),
+    )
+}
+
+/// Writes `fiber_exited`, recording `session_ended` only when the process's
+/// shutdown cause is its delegate lifeline closing. The cause carries the
+/// exit code, so lifeline EOF remains exit 129.
+pub fn fiber_exited_with_lifeline(
+    log: &Log,
+    summary: &Summary,
+    ran: Result<(), Failure>,
+    one_turn: bool,
+    shutdown: Option<ShutdownCause>,
+) -> Result<Exited, Error> {
     let append = |event: &Event| log.append(event, None, None).map(drop);
-    write_exit(&append, summary, ran, one_turn, signal)
+    write_exit(&append, summary, ran, one_turn, shutdown)
 }
 
 /// `fiber_exited` over `append`, which writes one line to the log. A failed
@@ -292,7 +312,7 @@ fn write_exit(
     summary: &Summary,
     ran: Result<(), Failure>,
     one_turn: bool,
-    signal: Option<i32>,
+    shutdown: Option<ShutdownCause>,
 ) -> Result<Exited, Error> {
     // A rewound or moved session's last line is `rewound` or `moved`,
     // which closes the process boundary as `fiber_exited` does: nothing
@@ -311,8 +331,18 @@ fn write_exit(
         None
     };
     let error = ran.err().or(turn_error);
-    let (exit_code, error, final_message) = match signal {
-        Some(code) => (code, None, None),
+    let (exit_code, error, final_message) = match shutdown {
+        Some(ShutdownCause::LifelineClosed { code }) => (
+            code,
+            Some(Failure {
+                code: ErrorCode::SessionEnded,
+                message: "The session that started this delegate ended.".to_owned(),
+                retry_after_ms: None,
+                provider: None,
+            }),
+            None,
+        ),
+        Some(ShutdownCause::Signal { code }) => (code, None, None),
         None => (
             i32::from(error.is_some()),
             error,
@@ -325,7 +355,7 @@ fn write_exit(
         usage: summary.ledger.usage(),
         final_message,
         error: error.clone(),
-        suspended_on: summary.suspended_on(signal.is_some()),
+        suspended_on: summary.suspended_on(shutdown.is_some()),
         questions: summary.questions.clone(),
     });
     append(&exited)?;

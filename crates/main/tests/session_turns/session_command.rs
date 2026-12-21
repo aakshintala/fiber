@@ -3442,6 +3442,13 @@ fn dropping_a_delegate_lifeline_exits_129_within_the_bound() {
     let exited = out.last().expect("fiber_exited is the last stdout line");
     assert_eq!(exited["kind"], "fiber_exited");
     assert_eq!(exited["payload"]["exit_code"], 129);
+    assert_eq!(exited["payload"]["error"]["code"], "session_ended");
+    assert!(
+        exited["payload"]["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("session") && message.contains("ended")),
+        "the lifeline EOF carries its cause: {exited}"
+    );
     let lines = delegate_events(&setup, &id);
     assert_kinds_multiset(
         &lines,

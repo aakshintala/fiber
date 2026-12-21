@@ -12,8 +12,8 @@ use contract::events::{
     SessionStarted, UsageRecorded, Variables, VariablesSource,
 };
 use contract::provider::Provider;
-use contract::shapes::{Tokens, Usage};
-use contract::{GenerationId, JobId, SessionId};
+use contract::shapes::{Failure, Tokens, Usage};
+use contract::{ErrorCode, GenerationId, JobId, SessionId};
 
 use super::{Resumed, completed_delegates, resumed};
 
@@ -547,6 +547,49 @@ fn delegate_ended_returns_false_when_the_delegate_directory_is_missing() {
     assert!(
         looped.staged_orphans.settled.is_empty(),
         "a missing delegate directory is neither settled nor backfilled"
+    );
+}
+
+#[test]
+fn session_ended_settles_cancelled_but_bare_129_stays_failed() {
+    let cause = Failure {
+        code: ErrorCode::SessionEnded,
+        message: "The session that started this delegate ended.".into(),
+        retry_after_ms: None,
+        provider: None,
+    };
+    let ended = FiberExited {
+        exit_code: 129,
+        usage: Usage::default(),
+        final_message: None,
+        error: Some(cause.clone()),
+        suspended_on: None,
+        questions: None,
+    };
+    let completed = super::settle_completed(&JobId("j_session_ended".into()), &ended);
+    assert_eq!(completed.status, Outcome::Cancelled);
+    assert_eq!(completed.error, Some(cause));
+    assert_eq!(
+        completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(129)
+    );
+
+    let ordinary = FiberExited {
+        exit_code: 129,
+        usage: Usage::default(),
+        final_message: None,
+        error: None,
+        suspended_on: None,
+        questions: None,
+    };
+    let completed = super::settle_completed(&JobId("j_ordinary_129".into()), &ordinary);
+    assert_eq!(completed.status, Outcome::Failed);
+    assert_eq!(
+        completed.error.as_ref().map(|error| error.code.name()),
+        Some("nonzero_exit")
     );
 }
 
