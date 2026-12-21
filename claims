@@ -2,5 +2,6 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/screens/stopped_terminal.rs	fiber-6292	grant	2026-12-21T10:59:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/6292-stopped-terminal-flake	
-scripts/release-stamp-version	fiber-6362	grant	2026-12-21T12:48:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6362-extension-manifest-version	
-scripts/test-release-stamp-version	fiber-6362	grant	2026-12-21T12:48:00Z	roundhouse-1:/srv/lanes/fiber-worktrees/6362-extension-manifest-version	
+scripts/release-stamp-version:17-18	fiber-6362	plan	2026-12-21T13:34:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/6362-extension-manifest-version	
+scripts/test-release-stamp-version	fiber-6362	plan	2026-12-21T13:34:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/6362-extension-manifest-version	
+scripts/test-script-selftests:11-12	fiber-6362	plan	2026-12-21T13:34:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/6362-extension-manifest-version	
