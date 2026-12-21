@@ -77,6 +77,7 @@ fn branch_creation_names_are_deduplicated_in_log_order() {
 #[test]
 fn non_creating_git_branch_flags_add_no_branch_evidence() {
     for command in [
+        "git branch -d",
         "git branch -d feat",
         "git branch -D feat",
         "git branch -m feat topic",

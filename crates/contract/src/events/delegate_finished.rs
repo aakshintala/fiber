@@ -115,15 +115,18 @@ fn branch_from_command(command: &str) -> Option<String> {
     } else {
         branch
     };
-    if branch.is_empty()
-        || branch.starts_with('-')
-        || branch.chars().any(|character| {
-            matches!(
-                character,
-                '\'' | '"' | '\\' | ';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')'
-            )
-        })
-    {
+    if branch.is_empty() {
+        return None;
+    }
+    if branch.starts_with('-') {
+        return None;
+    }
+    if branch.chars().any(|character| {
+        matches!(
+            character,
+            '\'' | '"' | '\\' | ';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')'
+        )
+    }) {
         return None;
     }
     Some(branch.to_owned())
