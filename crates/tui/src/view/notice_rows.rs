@@ -70,7 +70,10 @@ pub(super) fn draw(
     if width == 0 {
         return Vec::new();
     }
-    let lines = app.notices.visible_lines(bound, area.width);
+    let hooks_offer_open = app.hooks_offer_open();
+    let lines = app.notices.visible_lines(bound, area.width, |code, text| {
+        !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
+    });
     let room = bottom.saturating_sub(area.y) as usize;
     let skip = lines.len().saturating_sub(room);
     let mut painted = Vec::new();

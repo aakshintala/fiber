@@ -1723,6 +1723,32 @@ fn a_normal_resume_subscribe_answer_clears_its_retry_context() {
 }
 
 #[test]
+fn an_open_hooks_offer_filters_only_its_missing_hooks_refusal_from_layouts() {
+    let (mut app, _, _, _) = resume_with_missing_hooks(None);
+    app.set_size(120, 40);
+    assert!(app.hooks_offer_open());
+
+    let width = app.column_width();
+    let below_without_notices = app.below_rows_at(width);
+    let overlay_without_notices = app.conversation_overlay_rows(width, 40);
+
+    app.push_notice(ErrorCode::ExtensionMissing, MISSING.to_owned());
+    app.push_notice(ErrorCode::IoFailed, "first other notice".to_owned());
+    app.push_notice(ErrorCode::ExtensionFailed, "second other notice".to_owned());
+
+    assert_eq!(
+        app.below_rows_at(width),
+        below_without_notices + 2,
+        "the open offer hides its refusal and keeps both other notice rows"
+    );
+    assert_eq!(
+        app.conversation_overlay_rows(width, 40),
+        overlay_without_notices + 2,
+        "the conversation overlay uses the same offer-aware notice count"
+    );
+}
+
+#[test]
 fn a_resumed_session_missing_hooks_opens_the_install_offer_before_subscribing() {
     let (app, _, _, _) = resume_with_missing_hooks(None);
     assert!(app.hooks_offer_open());
