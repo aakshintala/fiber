@@ -1017,6 +1017,8 @@ impl Loop {
     }
 }
 
+pub use process::fiber_exited_with_lifeline;
+
 #[cfg(test)]
 mod session_environment_tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
@@ -1080,5 +1082,3 @@ mod session_environment_tests {
         );
     }
 }
-
-pub use process::fiber_exited_with_lifeline;
