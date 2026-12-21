@@ -44,7 +44,7 @@ const CODE_QUALITY: &str = "# Code quality
 /// 20 s, under half of nextest's 120 s kill. A passing run never waits on
 /// the bound.
 fn xtask(dir: &TempDir, args: &[&str], env: &[(&str, &str)], stdin: &str) -> (i32, String) {
-    xtask_without(dir, args, env, &[], stdin)
+    xtask_without(dir, args, env, &["GITHUB_EVENT_NAME"], stdin)
 }
 
 /// `xtask`, with the `unset` variables removed from the child's environment
