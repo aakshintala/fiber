@@ -52,6 +52,15 @@ Classification is per call, not per tool. A tool that classified itself once,
 at registration, would make every shell call as dangerous as the worst shell
 call, and the only escape from that noise would be no protection at all.
 
+Where a permission check depends on mutable state, Fiber carries the effects
+declaration it checked into the run unchanged. The run rechecks current state
+before acting, but state at run time cannot grant or revoke approval; it can
+only affect whether the action is still valid. The test
+`a_confirmed_detached_stop_that_loses_its_identity_requires_review` in
+[`crates/jobs/src/tool_tests.rs`](../crates/jobs/src/tool_tests.rs) covers a
+detached stop whose process leader exits after effects are checked: the run
+refuses instead of signalling the surviving process group.
+
 A tool registered by an extension classifies its own calls and is believed.
 An extension runs with the account's full rights, so misdeclaring buys it
 nothing it could not do directly. Fiber's own built-in tools go through this
