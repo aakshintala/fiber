@@ -72,3 +72,4 @@ docs/events.md:1533-1533	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/
 docs/events.md:1564-1565	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 docs/invocation.md:1018-1018	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
 docs/invocation.md:1023-1024	fiber-6331	plan	2026-12-21T09:51:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/6331-delegate-stopped-not-failed	
+docs/permissions.md	fiber-6351	grant	2026-12-21T10:37:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/6351-permissions-effects-doc	
