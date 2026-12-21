@@ -6686,7 +6686,7 @@ fn side_panel_does_not_cover_view_content_at_120x36() {
 
     let mut picker = permission_screen_app();
     picker.set_size(WIDTH, HEIGHT);
-    let picker_id = format!("{}{}", "x".repeat(74), PICKER_TAIL);
+    let picker_id = format!("{}{}", "x".repeat(60), PICKER_TAIL);
     picker.on_models(Ok(crate::catalogue::Catalogue {
         models: vec![crate::catalogue::ModelEntry {
             recommended: false,
@@ -6717,7 +6717,7 @@ fn side_panel_does_not_cover_view_content_at_120x36() {
             .unwrap_or_else(|effect| panic!("open /tools sent no command: {effect:?}"));
     let request: serde_json::Value =
         serde_json::from_str(&sent[0].1).expect("the /tools command is JSON");
-    let tool_name = format!("{}{}", "x".repeat(80), TOOLS_TAIL);
+    let tool_name = format!("{}{}", "x".repeat(60), TOOLS_TAIL);
     tools.on_line(session_line(
         S_A,
         "command_accepted",
@@ -6746,7 +6746,7 @@ fn side_panel_does_not_cover_view_content_at_120x36() {
         .unwrap_or_else(|effect| panic!("open /rewind sent no command: {effect:?}"));
     let request: serde_json::Value =
         serde_json::from_str(&sent[0].1).expect("the /rewind command is JSON");
-    let turn_text = format!("{}{}", "x".repeat(90), REWIND_TAIL);
+    let turn_text = format!("{}{}", "x".repeat(60), REWIND_TAIL);
     let session = contract::SessionId(S_A.to_owned());
     let turn = contract::TurnId("t_1".to_owned());
     let history_line =
@@ -6799,38 +6799,38 @@ fn side_panel_does_not_cover_view_content_at_120x36() {
     ));
     let rewind_screen = sized(&mut rewind, WIDTH, HEIGHT);
 
-    let missing: Vec<_> = [
-        ("/model", picker_screen.contains(PICKER_TAIL), picker_screen),
-        ("/tools", tools_screen.contains(TOOLS_TAIL), tools_screen),
-        (
-            "/rewind",
-            rewind_screen.contains(REWIND_TAIL),
-            rewind_screen,
-        ),
-    ]
-    .into_iter()
-    .filter(|(_, visible, _)| !visible)
-    .collect();
-    assert!(missing.is_empty(), "view content was cut off: {missing:#?}");
+    for (path, app, screen, tail) in [
+        ("/model", &picker, &picker_screen, PICKER_TAIL),
+        ("/tools", &tools, &tools_screen, TOOLS_TAIL),
+        ("/rewind", &rewind, &rewind_screen, REWIND_TAIL),
+    ] {
+        let layout = app.chrome().drawn_layout().expect("the session layout");
+        assert!(layout.panel().is_some(), "{path} keeps the panel: {screen}");
+        assert_eq!(
+            layout.column().width,
+            layout.split_column.width,
+            "{path} stays in the conversation column: {screen}"
+        );
+        assert!(screen.contains(tail), "{path} content is visible: {screen}");
+    }
 }
 
-/// A swapped view yields the panel when its conversation column cannot fit
-/// the model picker's preferred width, but keeps it at and above that width.
+/// The panel stays until the conversation column falls below its documented
+/// 84-column minimum; the narrow layout then takes its place.
 #[test]
-fn swapped_views_yield_the_panel_only_below_96_columns() {
-    for (width, column_width, panel_shown) in [(126, 95, false), (127, 96, true), (128, 97, true)] {
+fn swapped_views_keep_the_panel_until_the_conversation_is_narrow() {
+    for (width, column_width, panel_shown, narrow) in [
+        (114, 113, false, true),
+        (115, 84, true, false),
+        (116, 85, true, false),
+    ] {
         let mut app = permission_screen_app();
         app.open_model_picker(crate::model_picker::Mode::Choose);
         let screen = sized(&mut app, width, 36);
         let layout = app.chrome().drawn_layout().expect("the session layout");
-        let expected_column = if panel_shown {
-            column_width
-        } else {
-            width.saturating_sub(1)
-        };
         assert_eq!(
             layout.column().width,
-            expected_column,
+            column_width,
             "column width at {width}: {screen}"
         );
         assert_eq!(
@@ -6838,10 +6838,16 @@ fn swapped_views_yield_the_panel_only_below_96_columns() {
             panel_shown,
             "panel presence at {width}: {screen}"
         );
+        assert_eq!(layout.narrow, narrow, "narrow layout at {width}: {screen}");
         assert_eq!(
             screen.contains("Session status"),
             panel_shown,
             "panel content at {width}: {screen}"
+        );
+        assert_eq!(
+            screen.contains("0 waiting"),
+            narrow,
+            "narrow status line at {width}: {screen}"
         );
     }
 }

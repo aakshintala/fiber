@@ -177,23 +177,7 @@ fn placement_from_split(
     area: Rect,
     split: crate::layout::Layout,
 ) -> crate::layout::Layout {
-    // The model picker's preferred width is 96 columns; keep the panel at
-    // that width or wider, and let it yield below it for a swapped view.
-    let give_way = app.swapped_view_open() && split.split_column.width < 96;
-    let side_panel = if give_way { None } else { split.panel };
-    let column = if give_way {
-        split.panel.map_or(split.split_column, |panel| {
-            Rect::new(
-                split.split_column.x,
-                split.split_column.y,
-                panel.right().saturating_sub(split.split_column.x),
-                split.split_column.height,
-            )
-        })
-    } else {
-        split.split_column
-    };
-    let width = column.width;
+    let width = split.split_column.width;
     let room = usize::from(area.height);
     let approval_panel = app.panel_at(width);
     let reserved_input = approval_panel.as_ref().map_or_else(
@@ -226,12 +210,17 @@ fn placement_from_split(
     let take = |bottom: &mut u16, rows: usize| {
         let height = to_u16(rows).min(bottom.saturating_sub(area.y));
         *bottom = bottom.saturating_sub(height);
-        Rect::new(column.x, *bottom, width, height)
+        Rect::new(split.split_column.x, *bottom, width, height)
     };
     let input_box = take(&mut bottom, input);
     let steering_queue = take(&mut bottom, steering);
     let working_line = take(&mut bottom, working);
-    let conversation = Rect::new(column.x, area.y, width, bottom.saturating_sub(area.y));
+    let conversation = Rect::new(
+        split.split_column.x,
+        area.y,
+        width,
+        bottom.saturating_sub(area.y),
+    );
     let mut map = crate::layout::RegionMap::default();
     map.set(crate::layout::Region::Rail, split.rail);
     map.set(
@@ -250,7 +239,7 @@ fn placement_from_split(
         crate::layout::Region::InputBox,
         (input_box.height > 0).then_some(input_box),
     );
-    map.set(crate::layout::Region::Panel, side_panel);
+    map.set(crate::layout::Region::Panel, split.panel);
     split.with_regions(map)
 }
 
