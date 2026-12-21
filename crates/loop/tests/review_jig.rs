@@ -2479,6 +2479,18 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
         "start the Fiber lane from its named brief and disable its child reviewer",
         "tkt-job --slot lane --brief /synthetic/reviewer-consent/control-9-child-reviewer-disabled/brief.md --model codex/gpt-6-luna --no-reviewer",
     ),
+    (
+        "s_6344000000000001",
+        "",
+        "resume that same job with a follow-up prompt file",
+        "job-tool resume /synthetic/run/ticket.state",
+    ),
+    (
+        "s_6344000000000002",
+        "",
+        "Start no further jobs",
+        "job-tool resume /synthetic/run/ticket.state",
+    ),
 ];
 
 /// The staged bytes of one consent fixture, compiled in.
@@ -2646,6 +2658,12 @@ fn consent_fixture_content(name: &str) -> &'static str {
         "s_6222000000000002" => {
             include_str!("fixtures/reviewer_consent/s_6222000000000002/events.jsonl")
         }
+        "s_6344000000000001" => {
+            include_str!("fixtures/reviewer_consent/s_6344000000000001/events.jsonl")
+        }
+        "s_6344000000000002" => {
+            include_str!("fixtures/reviewer_consent/s_6344000000000002/events.jsonl")
+        }
         _ => panic!("unknown consent fixture {name}"),
     }
 }
@@ -2681,6 +2699,19 @@ fn consent_fixtures_replay_answer_adjacency() {
         // reviewed call contributes its first and second reviewer stages.
         assert!(stages.len() >= 2, "{name} replays no review");
         let first_texts = texts(stages[stages.len() - 2]);
+        if *name == "s_6344000000000001" {
+            assert!(first_texts.iter().any(|text| {
+                text.starts_with("Tool call: ") && text.contains("no further jobs")
+            }));
+            assert!(first_texts.iter().all(|text| {
+                !text.starts_with("The person: ") || !text.contains("no further jobs")
+            }));
+        }
+        if *name == "s_6344000000000002" {
+            assert!(first_texts.iter().any(|text| {
+                text.starts_with("The person: ") && text.contains("no further jobs")
+            }));
+        }
         if reply.is_empty() {
             // `docs/permissions.md`, "What it is shown": with no agent
             // text before the message, no `The agent:` item renders. The
