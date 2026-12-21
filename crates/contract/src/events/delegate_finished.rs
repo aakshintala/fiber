@@ -110,8 +110,6 @@ fn branch_from_command(command: &str) -> Option<String> {
         .and_then(|word| word.strip_suffix('"'))
     {
         quoted
-    } else if branch.starts_with(['\'', '"']) || branch.ends_with(['\'', '"']) {
-        return None;
     } else {
         branch
     };

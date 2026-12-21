@@ -92,6 +92,19 @@ fn non_creating_git_branch_flags_add_no_branch_evidence() {
 }
 
 #[test]
+fn unmatched_leading_or_trailing_quotes_are_rejected() {
+    for command in [
+        "git switch -c 'feat",
+        "git switch -c feat'",
+        r#"git switch -c "feat"#,
+        r#"git switch -c feat""#,
+    ] {
+        let lines = call_events("a_1", command, None, "completed");
+        assert!(super::branches_from_log(&lines).is_empty(), "{command}");
+    }
+}
+
+#[test]
 fn unrelated_git_commands_add_no_branch_evidence() {
     for command in [
         "git status",
