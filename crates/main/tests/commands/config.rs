@@ -266,6 +266,52 @@ fn a_repository_role_credential_is_ignored_with_a_notice_and_keeps_its_model() {
 }
 
 #[test]
+fn ask_records_only_applied_start_overrides_and_keeps_the_ignored_key_notice() {
+    let setup = Setup::new_with_fc_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let mut command = setup.fiber(&[
+        "ask",
+        "-c",
+        r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#,
+        "hi",
+    ]);
+    command.current_dir(setup.workspace());
+    let output = run_to_exit(setup.deadline, "fiber ask", command);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the model request arrived: a passing ask really asked"
+    );
+    let lines: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !is_status(line))
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let started = lines
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the session start is persisted");
+    assert_eq!(
+        started["payload"]["overrides"],
+        json!([r#"compaction={"tokens":150000}"#])
+    );
+    let notice = lines
+        .iter()
+        .find(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_key_ignored")
+        .expect("the ignored startup key still raises its notice");
+    let message = notice["payload"]["message"].as_str().unwrap();
+    assert!(message.contains("compaction.typo"), "{message}");
+    assert!(!message.contains("startup-private-value"), "{message}");
+}
+
+#[test]
 fn a_repository_role_without_a_credential_raises_no_notice() {
     let setup = Setup::new_with_fc_root();
     fs::create_dir_all(setup.root.path().join("w/.fiber")).unwrap();

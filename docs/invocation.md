@@ -736,17 +736,26 @@ sessions. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect only when the resume
 starts a new process. A running session keeps its current configuration and
-ignores them. A resumed process restores accepted starting `-c` settings after
-file layers, then applies explicit resume-time values. Fiber does not restore
-model, thinking, credential or reviewer settings from that saved list. Model,
-thinking and credential settings follow their own lifecycle rules; reviewer
-mode comes from the session's first events.
+ignores them. A new session records only starting `-c` settings Fiber applies;
+an ignored key still produces its `config_key_ignored` notice. For an
+object-form setting, Fiber omits only ignored members and keeps accepted ones.
+A resumed process restores accepted starting `-c` settings after file layers,
+then applies explicit resume-time values. Fiber does not restore model,
+thinking, credential or reviewer settings from that saved list. Model, thinking
+and credential settings follow their own lifecycle rules; reviewer mode comes
+from the session's first events.
 
-Fiber skips a saved non-sandbox value it no longer accepts and writes a
-`config_invalid` notice that names the key but not its value. A refused saved
-`sandbox.*` value fails the resume with `config_invalid`. An explicit
-resume-time value for the same parsed key replaces the saved value before
-validation.
+Fiber skips a saved non-sandbox value it ignores or refuses and writes a
+`config_invalid` notice that names the key but not its value. An ignored or
+refused saved `sandbox.*` value fails the resume with `config_invalid`. An
+explicit resume-time value for the same parsed sandbox key replaces the saved
+value before validation.
+
+A rewind, workspace move or top-level fork uses the same skip-or-fail rule
+before starting the child session. If a saved `sandbox.*` key fails, the
+continuation writes no child session and leaves the source unchanged. A child
+session records the inherited settings without skipped values; delegates do
+not copy the source settings.
 
 **A session exits when it has been idle for `session.idle_exit_ms`**, 30 minutes
 by default (`docs/configuration.md`), whoever is connected. Idle means no turn
