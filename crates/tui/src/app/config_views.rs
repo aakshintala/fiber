@@ -1014,7 +1014,6 @@ impl App {
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name,
-                    label: None,
                     seam,
                     job: LoginJob::Browser,
                 });
@@ -1038,9 +1037,8 @@ impl App {
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name: name.clone(),
-                    label,
                     seam,
-                    job: LoginJob::Reviewer,
+                    job: LoginJob::Reviewer { label },
                 });
                 if let Some(Open::Login(login)) = &mut self.config_views.open {
                     login.wait_reviewer(ticket, name);

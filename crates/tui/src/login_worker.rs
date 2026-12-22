@@ -32,22 +32,23 @@ impl LoginTicket {
 /// What a login start asks the worker to run: a browser login, or only
 /// the reviewer read after a key was stored. The reviewer job owns no
 /// credential store and no cancel handle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LoginJob {
     /// The provider's `credential()` login, then its reviewer read.
     Browser,
     /// Only the reviewer read for an already stored credential.
-    Reviewer,
+    Reviewer {
+        /// The stored label to use for reviewer discovery.
+        label: Option<String>,
+    },
 }
 
-/// Starts a browser login: its ticket, the provider's name and the seam.
+/// A login's ticket, provider and seam.
 pub(crate) struct LoginStart {
     /// The waiting view's ticket: only its events land.
     pub(crate) ticket: LoginTicket,
     /// The provider to log in to.
     pub(crate) name: String,
-    /// The label entered for a key login; browser login leaves it absent.
-    pub(crate) label: Option<String>,
     /// The seam the login runs through.
     pub(crate) seam: Arc<dyn Configure>,
     /// Whether the worker runs the login, or only the reviewer read.
@@ -170,13 +171,12 @@ pub(crate) fn start(start: LoginStart, clock: Arc<dyn Clock>, out: Sender<Input>
     let LoginStart {
         ticket,
         name,
-        label,
         seam,
         job,
     } = start;
     match job {
         LoginJob::Browser => start_browser(ticket, name, seam, clock, out),
-        LoginJob::Reviewer => start_reviewer(ticket, name, label, seam, clock, out),
+        LoginJob::Reviewer { label } => start_reviewer(ticket, name, label, seam, clock, out),
     }
 }
 
