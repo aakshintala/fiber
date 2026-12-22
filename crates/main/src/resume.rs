@@ -797,11 +797,17 @@ fn restore_run_overrides(
         match config::Config::load(current) {
             Ok(_) => return Ok((overrides, notices)),
             Err(error) => {
-                let key = match &error {
-                    config::ConfigError::WrongType {
-                        source_name, key, ..
-                    } if source_name == "-c" => key.clone(),
-                    _ => return Err(failed(error.code(), error)),
+                let key = if let config::ConfigError::WrongType {
+                    source_name, key, ..
+                } = &error
+                {
+                    if source_name == "-c" {
+                        key.clone()
+                    } else {
+                        return Err(failed(error.code(), error));
+                    }
+                } else {
+                    return Err(failed(error.code(), error));
                 };
                 let Some(path) = config::path::parse(&key) else {
                     return Err(failed(error.code(), error));
@@ -853,7 +859,10 @@ fn override_sets_path(arg: &str, target: &[String]) -> bool {
 /// override, leaving sibling settings in the same object intact.
 fn remove_saved_path(saved: &mut Vec<String>, target: &[String]) -> bool {
     for index in (0..saved.len()).rev() {
-        let Some((key, text)) = saved[index].split_once('=') else {
+        let Some(arg) = saved.get(index) else {
+            continue;
+        };
+        let Some((key, text)) = arg.split_once('=') else {
             continue;
         };
         let Some(base) = config::path::parse(key) else {
@@ -871,7 +880,10 @@ fn remove_saved_path(saved: &mut Vec<String>, target: &[String]) -> bool {
         if !remove_nested_path(&mut value, suffix) {
             continue;
         }
-        saved[index] = format!("{}={value}", config::path::display(&base));
+        let Some(entry) = saved.get_mut(index) else {
+            continue;
+        };
+        *entry = format!("{}={value}", config::path::display(&base));
         return true;
     }
     false
