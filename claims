@@ -1,3 +1,11 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
+crates/provider/src/anthropic_messages_decode.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/provider/src/anthropic_messages_decode_tests.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/provider/src/error.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/provider/src/error_tests.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/provider/tests/anthropic.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/provider/tests/bedrock.rs	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+crates/main/tests/session_turns/	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
+docs/errors.md	fiber-6385	plan	2026-12-22T04:57:48Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6385-schema-enforcement-retry	
