@@ -225,6 +225,41 @@ fn generated_files_match_the_committed_ones() {
 }
 
 #[test]
+fn anthropic_56_models_keep_adaptive_thinking_and_summarized_display() {
+    let dir = TempDir::new("xtask-models-dev-anthropic-56-thinking");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
+    assert_eq!(code, 0, "the #6356 Anthropic rows must generate: {out}");
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/anthropic/providers/anthropic.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for id in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        let model = generated["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|model| model["id"] == id)
+            .unwrap_or_else(|| panic!("generated model {id}"));
+        assert_eq!(
+            model["thinking_levels"],
+            serde_json::json!(["low", "medium", "high", "xhigh", "max"]),
+            "{id}"
+        );
+        assert_eq!(
+            model["compat"]["thinking_display"],
+            serde_json::json!(true),
+            "{id}"
+        );
+        assert!(model.get("deferred_tools").is_none(), "{id}");
+    }
+}
+
+#[test]
 fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     let dir = TempDir::new("xtask-models-dev-tinsel-thinking");
     let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
