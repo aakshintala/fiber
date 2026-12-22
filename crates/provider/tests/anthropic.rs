@@ -1622,10 +1622,12 @@ fn schema_enforcement_failure_is_stream_incomplete() {
         panic!("expected the provider to fail");
     };
     assert_eq!(failure.code, ErrorCode::StreamIncomplete);
+    let provider = failure.provider.unwrap();
+    assert_eq!(provider.status, Some(200));
     assert!(
-        failure.message.contains("schema_enforcement_failed"),
+        provider.message.contains("schema_enforcement_failed"),
         "{}",
-        failure.message
+        provider.message
     );
 }
 

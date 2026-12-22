@@ -518,6 +518,12 @@ impl Decoder {
                     Finish::Paused { content }
                 }
             }
+            Some("schema_enforcement_failed") => {
+                return Err(Error::ReplyFailed {
+                    code: Some("schema_enforcement_failed".into()),
+                    message: "the model stopped with `schema_enforcement_failed`".into(),
+                });
+            }
             Some(other) => return Err(Error::UnknownStopReason(other.to_owned())),
             None => {
                 return Err(Error::StreamIncomplete(
