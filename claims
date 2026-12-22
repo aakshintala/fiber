@@ -100,3 +100,10 @@ docs/invocation.md:161-163	fiber-6379	plan	2026-12-22T16:26:09Z	roundhouse-1:/sr
 docs/invocation.md:731-735	fiber-6379	plan	2026-12-22T16:26:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 docs/user/configuration.md:62-63	fiber-6379	plan	2026-12-22T16:26:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 docs/user/resuming.md:19-21	fiber-6379	plan	2026-12-22T16:26:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
+docs/tools.md	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+crates/config/tests/provider_deferral.rs	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+providers/anthropic/providers/anthropic.json	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+providers/databricks/providers/databricks.lua	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+providers/databricks/tests/models-deferred-tools.json	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+xtask/src/models_dev_table.rs	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+xtask/src/models_dev_tests.rs	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
