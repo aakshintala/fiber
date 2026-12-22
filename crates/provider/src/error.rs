@@ -321,8 +321,8 @@ fn status_code(
         402 if in_flight_budget(body) && retry_after.is_some() => ErrorCode::RateLimited,
         402 => ErrorCode::QuotaExceeded,
         _ if quota_status(status, body) => ErrorCode::QuotaExceeded,
-        400 if error_type.is_some_and(|name| name.eq_ignore_ascii_case("ValidationException"))
-            && bedrock_schema_enforcement_failure(&body_message(body)) =>
+        400 if error_type
+            .is_some_and(|name| bedrock_schema_enforcement_failure(name, &body_message(body))) =>
         {
             ErrorCode::StreamIncomplete
         }
@@ -523,10 +523,7 @@ fn reply_failed_code(code: Option<&str>, message: &str) -> ErrorCode {
             | "DEADLINE_EXCEEDED",
         ) => ErrorCode::ProviderUnavailable,
         _ if overflow(code, message) => ErrorCode::ContextOverflow,
-        Some(code)
-            if code.eq_ignore_ascii_case("ValidationException")
-                && bedrock_schema_enforcement_failure(message) =>
-        {
+        Some(code) if bedrock_schema_enforcement_failure(code, message) => {
             ErrorCode::StreamIncomplete
         }
         // AWS's exception for a request it refuses, which the event stream
@@ -567,10 +564,11 @@ fn aws_exception(name: &str) -> Option<ErrorCode> {
 
 /// Whether a Bedrock `ValidationException` carries the schema-enforcement
 /// failure that the provider asks clients to retry.
-fn bedrock_schema_enforcement_failure(message: &str) -> bool {
-    message
-        .to_ascii_lowercase()
-        .contains("the response could not be completed to match the schema")
+fn bedrock_schema_enforcement_failure(name: &str, message: &str) -> bool {
+    name.eq_ignore_ascii_case("ValidationException")
+        && message
+            .to_ascii_lowercase()
+            .contains("the response could not be completed to match the schema")
 }
 
 /// The overflow shapes `docs/errors.md` lists ("Recognising a context

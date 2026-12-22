@@ -645,6 +645,36 @@ const FAILED_AT_ONCE_START: &[&str] = &[
 const FAILED_AT_ONCE_END: &[&str] = &["turn_completed", "fiber_exited"];
 const FAILED_AT_ONCE_KINDS: &[&[&str]] = &[FAILED_AT_ONCE_START, FAILED_AT_ONCE_END];
 
+const SCHEMA_FAILURE_TOOL_DELTA: &[&str] = &["tool_call_arguments_delta"];
+const SCHEMA_FAILURE_RETRIED_END: &[&str] = &[
+    "retry_scheduled",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SCHEMA_FAILURE_RETRIED_KINDS: &[&[&str]] = &[
+    RETRIED_HELLO_START,
+    SCHEMA_FAILURE_TOOL_DELTA,
+    SCHEMA_FAILURE_RETRIED_END,
+];
+const SCHEMA_FAILURE_EXHAUSTED_END: &[&str] = &[
+    "retry_scheduled",
+    "assistant_message_started",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "fiber_exited",
+];
+const SCHEMA_FAILURE_EXHAUSTED_KINDS: &[&[&str]] = &[
+    RETRIED_HELLO_START,
+    SCHEMA_FAILURE_TOOL_DELTA,
+    SCHEMA_FAILURE_EXHAUSTED_END,
+];
+
 #[test]
 fn retry_scheduled_carries_last_attempt_from_configured_attempts() {
     // `last_attempt` is 1 + the config-file attempts: each run fails
@@ -738,8 +768,7 @@ fn a_schema_enforcement_failure_retries_without_running_or_recording_its_tool_ca
 
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.retried(), ["stream_incomplete"]);
-    assert_eq!(run.last()["payload"]["text"], "Hello.");
+    assert_expected_kinds(&run.lines, SCHEMA_FAILURE_RETRIED_KINDS);
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].body, requests[1].body);
@@ -769,6 +798,7 @@ fn schema_enforcement_failure_after_retries_fails_the_turn_as_stream_incomplete(
 
     let run = setup.retry_ask();
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert_expected_kinds(&run.lines, SCHEMA_FAILURE_EXHAUSTED_KINDS);
     assert_eq!(run.retried(), ["stream_incomplete"]);
     let completed = run
         .lines
