@@ -84,34 +84,65 @@ fn example_directory(executable: &Path) -> Option<PathBuf> {
     match executable_dir.file_name()? {
         name if name == "deps" => Some(executable_dir.parent()?.join("examples")),
         name if name == "out" => {
-            let build_dir = executable_dir.parent()?.parent()?;
-            if build_dir.file_name()? != "build" {
+            let hash_dir = executable_dir.parent()?;
+            let package_or_build_dir = hash_dir.parent()?;
+            let enclosing_dir = package_or_build_dir.parent()?;
+            let build_dir = if enclosing_dir.file_name()? == "build" {
+                enclosing_dir
+            } else if package_or_build_dir.file_name()? == "build" {
+                package_or_build_dir
+            } else {
                 return None;
-            }
+            };
             Some(build_dir.parent()?.join("examples"))
         }
         _ => None,
     }
 }
 
-/// Finds a built example beside the current test binary, warms it with
-/// `args`, and returns its path after it exits with `expected_status`.
+/// Finds a built example in the Cargo profile's examples directory and warms
+/// it with `args`, returning its path after it exits with `expected_status`.
 ///
-/// Every example jig test derives its binary from the same `target/<profile>/examples`
-/// directory as the test executable, so it never starts cargo or waits on a build lock.
+/// Cargo test executables live either in the profile's `deps` directory or
+/// somewhere under its `build` directory; each layout uses the same examples directory.
 #[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
 #[track_caller]
 pub fn example_path(name: &str, args: &[&str], expected_status: i32) -> WarmedJig {
+    cold_example_path(name).warm(args, expected_status)
+}
+
+/// A built example path that can be hard-linked or warmed, but not executed
+/// before its freshness check and start bound have run.
+pub struct ColdJigSource(PathBuf);
+
+impl ColdJigSource {
+    /// Creates a hard link to the built example at `link`.
+    pub fn hard_link(&self, link: &Path) -> std::io::Result<()> {
+        std::fs::hard_link(&self.0, link)
+    }
+
+    /// Checks freshness and warms the built example with `args` and `expected_status`.
+    #[track_caller]
+    pub fn warm(&self, args: &[&str], expected_status: i32) -> WarmedJig {
+        WarmedJig::warm(self.0.clone(), args, expected_status)
+    }
+}
+
+/// Finds a built example in the Cargo profile's examples directory without
+/// warming it. The returned source exposes only hard-link and warm operations.
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn cold_example_path(name: &str) -> ColdJigSource {
     let executable = std::env::current_exe().expect("the test binary knows its path");
     let examples = example_directory(&executable)
-        .expect("Cargo test binary is under deps or build/<package-hash>/out");
+        .expect("Cargo test binary is under its profile's deps or build directory");
     let path = examples.join(name);
     assert!(
         path.exists(),
         "{} is not built; run cargo build --examples (scripts/check does this for you)",
         path.display()
     );
-    WarmedJig::warm(path, args, expected_status)
+    ColdJigSource(path)
 }
 
 /// Sets Unix permission bits on a test path.
@@ -258,6 +289,9 @@ pub fn mcp_fixture() -> PathBuf {
 /// process: nextest runs a test binary in one process, so the first lookup
 /// warms and later lookups skip it.
 static MCP_WARMED: OnceLock<()> = OnceLock::new();
+
+#[cfg(test)]
+mod example_path_tests;
 
 #[cfg(test)]
 mod fixture_tests;

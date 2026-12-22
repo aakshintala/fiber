@@ -31,19 +31,38 @@ fn child_env() -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
         .filter_map(|name| std::env::var_os(name).map(|value| (name, value)))
 }
 
-/// The built `framing` example beside the test binary: the jig the tests drive.
+/// The built `framing` example in the Cargo profile's examples directory.
 /// Warming before returning absorbs the first-exec stall before each test.
 fn example_executable() -> PathBuf {
-    let path = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/framing");
+    let executable = std::env::current_exe().expect("the test binary knows its path");
+    let examples = example_directory(&executable).expect("Cargo test executable layout");
+    let path = examples.join("framing");
     assert_jig_fresh(&path);
     warm_up(&path);
     path
+}
+
+// Keep this resolver aligned with `fakes::example_directory` in
+// `crates/fakes/src/lib.rs` without adding a workspace dependency to support.
+fn example_directory(executable: &Path) -> Option<PathBuf> {
+    let executable_dir = executable.parent()?;
+    match executable_dir.file_name()? {
+        name if name == "deps" => Some(executable_dir.parent()?.join("examples")),
+        name if name == "out" => {
+            let hash_dir = executable_dir.parent()?;
+            let package_or_build_dir = hash_dir.parent()?;
+            let enclosing_dir = package_or_build_dir.parent()?;
+            let build_dir = if enclosing_dir.file_name()? == "build" {
+                enclosing_dir
+            } else if package_or_build_dir.file_name()? == "build" {
+                package_or_build_dir
+            } else {
+                return None;
+            };
+            Some(build_dir.parent()?.join("examples"))
+        }
+        _ => None,
+    }
 }
 
 // debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
@@ -265,6 +284,54 @@ fn run_case(bytes: &[u8], extra: &[&str]) -> String {
     let file: PathBuf = temp.path().join("input");
     std::fs::write(&file, bytes).unwrap();
     Jig::spawn(&file, extra).output()
+}
+
+#[test]
+fn example_directory_follows_both_cargo_test_executable_layouts() {
+    let cases = [
+        ("target/debug/deps/framing-1234", "target/debug/examples"),
+        (
+            "target/release/deps/framing-1234",
+            "target/release/examples",
+        ),
+        (
+            "target/debug/build/support-1234/out/framing-1234",
+            "target/debug/examples",
+        ),
+        (
+            "custom-target/release/build/support-1234/out/framing-1234",
+            "custom-target/release/examples",
+        ),
+        (
+            "target/debug/build/support/1234/out/framing-1234",
+            "target/debug/examples",
+        ),
+        (
+            "target/release/build/support/1234/out/framing-1234",
+            "target/release/examples",
+        ),
+        (
+            "custom-target/release/build/support/1234/out/framing-1234",
+            "custom-target/release/examples",
+        ),
+        (
+            "target/debug/build/build/1234/out/framing-1234",
+            "target/debug/examples",
+        ),
+    ];
+    for (executable, expected) in cases {
+        assert_eq!(
+            example_directory(Path::new(executable)),
+            Some(PathBuf::from(expected)),
+            "executable {executable}"
+        );
+    }
+    for executable in [
+        "target/debug/framing-1234",
+        "target/debug/builds/support-1234/out/framing-1234",
+    ] {
+        assert_eq!(example_directory(Path::new(executable)), None);
+    }
 }
 
 #[test]
