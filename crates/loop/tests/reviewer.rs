@@ -1988,6 +1988,41 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     assert!(tool.ran().is_empty());
 }
 
+/// With no answer possible, a failed review tells the agent that nobody
+/// judged the call, not that the reviewer blocked it: after an unreadable
+/// second verdict and after a provider failure.
+#[test]
+fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
+    for replies in [
+        vec![Scripted::text("maybe"), Scripted::text("perhaps")],
+        vec![timed_out(), timed_out()],
+    ] {
+        let mut session = Session::with_tools(
+            vec![
+                calls_reply("", &[("shell", paris())]),
+                Scripted::text("Done."),
+            ],
+            None,
+            vec![shell(None, None) as Arc<dyn Tool>],
+        )
+        .retry(instant_retry())
+        .answerable(false);
+        session.reviewer(replies);
+        let lines = go(&mut session);
+        let reason = line(&lines, "permission_resolved").payload["reason"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            text_first(completed(&lines)[0]),
+            format!(
+                "The review of this call failed: {reason} Nobody judged the call, and it did \
+                 not run. Do not work around it. Report the failure if the task needs this call."
+            )
+        );
+    }
+}
+
 #[test]
 fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     // A delegate's escalation is a block, as for any unattended run: with
@@ -2358,9 +2393,19 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
     );
     assert_eq!(resolved[1].payload["reason"], "second reason");
     assert_eq!(resolved[1].payload.get("request_id"), None);
-    for done in completed(&lines) {
+    for (done, reason) in completed(&lines)
+        .into_iter()
+        .zip(["first reason", "second reason"])
+    {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            format!(
+                "The reviewer blocked this call: {reason} Respect this boundary and find \
+                 another way to do the task. It did not run."
+            )
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
@@ -2471,9 +2516,16 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         resolved[1].payload["reviewer"],
         json!({"model": REVIEWER_MODEL, "stage": 1})
     );
+    // The closed call and the later one both say the review failed.
     for done in completed(&lines) {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            "The review of this call failed: the reviewer timed out Nobody judged the call, \
+             and it did not run. Do not work around it. Report the failure if the task needs \
+             this call."
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
