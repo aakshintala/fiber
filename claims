@@ -83,3 +83,4 @@ crates/main/tests/extension_host/memory.rs:299-299	fiber-6388	plan	2026-12-22T09
 crates/main/tests/extension_host/memory.rs:302-304	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
 xtask/src/models_dev_table.rs	fiber-6384	plan	2026-12-22T09:36:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 xtask/tests/models_dev.rs	fiber-6384	plan	2026-12-22T09:36:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+xtask/src/models_dev_table/bedrock.rs	fiber-6384	plan	2026-12-22T09:45:24Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
