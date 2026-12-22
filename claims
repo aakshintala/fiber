@@ -28,6 +28,3 @@ crates/tui/tests/paging_open.rs:90-90	fiber-5982	plan	2026-12-22T01:10:20Z	round
 crates/tui/tests/paging_open.rs:94-94	fiber-5982	plan	2026-12-22T01:10:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
 crates/tui/tests/support/jig.rs:20-31	fiber-5982	plan	2026-12-22T01:10:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
 crates/tui/tests/support/jig.rs:36-36	fiber-5982	plan	2026-12-22T01:10:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/5982-example-lookup	
-.github/workflows/ci.yml	fiber-6381	grant	2026-12-22T01:13:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6381-mutants-fake-check	
-.github/workflows/mutants-scheduled.yml	fiber-6381	grant	2026-12-22T01:13:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6381-mutants-fake-check	
-docs/ci.md	fiber-6381	grant	2026-12-22T01:13:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/6381-mutants-fake-check	
