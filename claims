@@ -5,7 +5,8 @@ crates/hub/src/resume.rs	fiber-6364	grant	2026-12-22T22:01:27Z	roundhouse-1:/srv
 crates/hub/src/resume_tests.rs	fiber-6364	grant	2026-12-22T22:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
 crates/main/tests/screens/resume_missing_worktree.rs	fiber-6364	grant	2026-12-22T22:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
 docs/invocation.md	fiber-6364	grant	2026-12-22T22:01:27Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
-crates/doors/src/drive.rs	fiber-6294	grant	2026-12-22T22:11:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
-crates/doors/src/drive_tests.rs	fiber-6294	grant	2026-12-22T22:11:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
-docs/extensions.md	fiber-6294	grant	2026-12-22T22:11:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
-docs/sandbox.md	fiber-6294	grant	2026-12-22T22:11:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
+crates/doors/src/drive.rs:38-39	fiber-6294	plan	2026-12-22T22:59:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
+crates/doors/src/drive.rs:125-126	fiber-6294	plan	2026-12-22T22:59:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
+crates/doors/src/drive_tests.rs:426-427	fiber-6294	plan	2026-12-22T22:59:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
+docs/extensions.md:492-493	fiber-6294	plan	2026-12-22T22:59:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
+docs/sandbox.md:28-28	fiber-6294	plan	2026-12-22T22:59:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6294-drive-refuses-protection-off	
