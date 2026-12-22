@@ -1112,11 +1112,15 @@ impl<B: Backend> Loop<B> {
                         self.app.on_image_inner(ticket, Err(notice));
                     }
                 }
-                Effect::Feedback { description } => {
+                Effect::Feedback {
+                    description,
+                    workspace,
+                } => {
                     if let Some(notice) = crate::feedback::start(
                         self.app.feedback_writer(),
                         Some(&self.files_out),
                         description,
+                        workspace,
                         self.app.session().cloned(),
                         self.screen.frame_shapes(),
                     ) {

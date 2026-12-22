@@ -58,6 +58,9 @@ mod command_reference_tests;
 #[path = "exit_state_tests.rs"]
 mod exit_state_tests;
 #[cfg(test)]
+#[path = "feedback_writer_tests.rs"]
+mod feedback_writer_tests;
+#[cfg(test)]
 #[path = "live_tests.rs"]
 mod live_tests;
 #[cfg(test)]
@@ -1203,6 +1206,41 @@ fn terminal_guards(
         .map(|(cancel, watcher)| (reads, cancel, watcher))
 }
 
+fn terminal_feedback_writer(
+    home: PathBuf,
+    fallback_workspace: PathBuf,
+    version: String,
+    clock: Arc<dyn contract::clock::Clock>,
+) -> tui::WriteFeedback {
+    Arc::new(
+        move |description: &str,
+              workspace: Option<&Path>,
+              session: Option<&SessionId>,
+              shapes: &[tui::FrameShape]| {
+            // A remote home has no current workspace; keep its launch-directory fallback.
+            let report_workspace = workspace.unwrap_or(fallback_workspace.as_path());
+            let context = ::cli::ReportContext {
+                version: &version,
+                cwd: report_workspace,
+                clock: clock.as_ref(),
+                doctor: &|| {
+                    ::cli::capture(
+                        &home,
+                        report_workspace,
+                        &version,
+                        clock.as_ref(),
+                        &McpClient,
+                    )
+                    .map_err(|error| ::cli::FeedbackError::Doctor(error.to_string()))
+                },
+                diagnostics: &|id| ::cli::diagnostics(&home, clock.as_ref(), id),
+                frames: shapes,
+            };
+            ::cli::write(description, session, &context).map_err(|error| error.to_string())
+        },
+    )
+}
+
 /// `fiber` with no arguments: the terminal on this tty, a client of the
 /// hub `target` names (`docs/invocation.md`, "Two doors"). Without a tty
 /// it is a usage error naming `fiber ask`. The local hub starts when none
@@ -1354,29 +1392,11 @@ fn terminal(
         sources,
         Arc::clone(&clock),
     )));
-    // The interactive feedback writer keeps its existing text boundary;
-    // `cli::capture` renders the shared structured report for the saved file.
-    let feedback: tui::WriteFeedback = std::sync::Arc::new(
-        move |description: &str, session: Option<&SessionId>, shapes: &[tui::FrameShape]| {
-            let context = ::cli::ReportContext {
-                version: &feedback_version,
-                cwd: &feedback_workspace,
-                clock: feedback_clock.as_ref(),
-                doctor: &|| {
-                    ::cli::capture(
-                        &feedback_home,
-                        &feedback_workspace,
-                        &feedback_version,
-                        feedback_clock.as_ref(),
-                        &McpClient,
-                    )
-                    .map_err(|error| ::cli::FeedbackError::Doctor(error.to_string()))
-                },
-                diagnostics: &|id| ::cli::diagnostics(&feedback_home, feedback_clock.as_ref(), id),
-                frames: shapes,
-            };
-            ::cli::write(description, session, &context).map_err(|error| error.to_string())
-        },
+    let feedback = terminal_feedback_writer(
+        feedback_home,
+        feedback_workspace,
+        feedback_version,
+        feedback_clock,
     );
     launch.feedback = Some(feedback);
     // The `/doctor` view receives the structured report through the

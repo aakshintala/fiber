@@ -216,12 +216,15 @@ pub(crate) enum Effect {
     /// Read an image from the clipboard for this ticket, off the loop
     /// thread: the worker posts the base64 or the notice to show.
     ReadImage(u64),
-    /// Write a feedback report for `description`, off the loop thread:
-    /// the worker posts the path with the issue link, or the notice
-    /// saying why there is none.
+    /// Write a feedback report for `description`, for the workspace and
+    /// session on screen when there is one, with the screen's captured frame
+    /// shapes, and post the path with the issue link or the notice saying
+    /// why there is none.
     Feedback {
         /// The description `/feedback` ran with.
         description: String,
+        /// The workspace when `/feedback` was submitted, or none when no workspace is available.
+        workspace: Option<PathBuf>,
     },
     /// Open this file in the editor (`docs/tui.md`, "Swapped views").
     OpenFile(crate::editor::OpenFile),

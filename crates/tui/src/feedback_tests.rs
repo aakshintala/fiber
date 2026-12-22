@@ -13,12 +13,13 @@ fn session() -> SessionId {
     SessionId("s_aaaaaaaaaaaaaaaa".to_owned())
 }
 
-/// What a writer saw: the description, the session id and the frame
+/// What a writer saw: the description, workspace, session id and frame
 /// shapes it was given.
 type Seen = Arc<
     Mutex<
         Vec<(
             String,
+            Option<PathBuf>,
             Option<SessionId>,
             Vec<contract::feedback::FrameShape>,
         )>,
@@ -31,11 +32,15 @@ fn stub(done: crate::FeedbackDone) -> (crate::WriteFeedback, Seen) {
     let writer: crate::WriteFeedback = Arc::new({
         let seen = Arc::clone(&seen);
         move |description: &str,
+              workspace: Option<&std::path::Path>,
               session: Option<&SessionId>,
               shapes: &[contract::feedback::FrameShape]| {
-            seen.lock()
-                .unwrap()
-                .push((description.to_owned(), session.cloned(), shapes.to_vec()));
+            seen.lock().unwrap().push((
+                description.to_owned(),
+                workspace.map(std::path::Path::to_path_buf),
+                session.cloned(),
+                shapes.to_vec(),
+            ));
             Ok(done.clone())
         }
     });
@@ -79,6 +84,7 @@ fn start_runs_the_writer_and_posts_its_answer() {
             Some(writer),
             Some(&tx),
             "the sound".to_owned(),
+            Some(PathBuf::from("/submitted")),
             Some(session()),
             vec![shape()],
         ),
@@ -90,7 +96,12 @@ fn start_runs_the_writer_and_posts_its_answer() {
     assert_eq!(result.unwrap(), expected);
     assert_eq!(
         *seen.lock().unwrap(),
-        [("the sound".to_owned(), Some(session()), vec![shape()])]
+        [(
+            "the sound".to_owned(),
+            Some(PathBuf::from("/submitted")),
+            Some(session()),
+            vec![shape()],
+        )]
     );
 }
 
@@ -104,6 +115,7 @@ fn start_hands_the_writer_no_session_when_none_is_attached() {
             Some(&tx),
             "the sound".to_owned(),
             None,
+            None,
             vec![shape()],
         ),
         None
@@ -111,14 +123,15 @@ fn start_hands_the_writer_no_session_when_none_is_attached() {
     posted(&rx, "feedback answer");
     assert_eq!(
         *seen.lock().unwrap(),
-        [("the sound".to_owned(), None, vec![shape()])]
+        [("the sound".to_owned(), None, None, vec![shape()])]
     );
 }
 
 #[test]
 fn start_without_a_writer_says_so_and_posts_nothing() {
     let (tx, rx) = mpsc::channel();
-    let notice = crate::feedback::start(None, Some(&tx), "the sound".to_owned(), None, vec![]);
+    let notice =
+        crate::feedback::start(None, Some(&tx), "the sound".to_owned(), None, None, vec![]);
     assert_eq!(notice, Some(crate::feedback::NO_WRITER.to_owned()));
     assert!(rx.try_recv().is_err());
 }
@@ -126,7 +139,14 @@ fn start_without_a_writer_says_so_and_posts_nothing() {
 #[test]
 fn start_without_a_channel_says_so_and_writes_nothing() {
     let (writer, seen) = stub(done());
-    let notice = crate::feedback::start(Some(writer), None, "the sound".to_owned(), None, vec![]);
+    let notice = crate::feedback::start(
+        Some(writer),
+        None,
+        "the sound".to_owned(),
+        None,
+        None,
+        vec![],
+    );
     assert_eq!(notice, Some(crate::feedback::NO_CHANNEL.to_owned()));
     assert!(seen.lock().unwrap().is_empty());
 }
