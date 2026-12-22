@@ -987,18 +987,27 @@ jobs:
           BASE: ${{ needs.select.outputs.base }}
           GH_TOKEN: ${{ github.token }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             BASE=$(git rev-parse HEAD^1)
           fi
-          number=$(cargo xtask ticket <<<"$PR_BODY")
           labels=""
           issue_text="$RUNNER_TEMP/stress-issue.txt"
           : > "$issue_text"
-          if [ -n "$number" ]; then
-            # A failed lookup fails the step rather than skipping the run.
-            labels=$(gh issue view "$number" --json labels -q '.labels[].name')
-            gh issue view "$number" -R aakshintala/fiber --json body,comments --jq '.body, (.comments[].body)' > "$issue_text"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            ticket_context=$(cargo xtask stress-tickets --repo "$GITHUB_REPOSITORY" --issue-text "$issue_text" <<<"$COMMIT_MESSAGE")
+            echo "$ticket_context"
+            labels=$(sed -n 's/^labels=//p' <<<"$ticket_context")
+          else
+            number=$(cargo xtask ticket <<<"$PR_BODY")
+            if [ -n "$number" ]; then
+              echo "Stress ticket: #$number"
+              labels=$(gh issue view "$number" --json labels -q '.labels[].name')
+              gh issue view "$number" -R aakshintala/fiber --json body,comments --jq '.body, (.comments[].body)' > "$issue_text"
+            else
+              echo "Stress ticket: none"
+            fi
           fi
           test_only=false
           if printf '%s\n' "$labels" | grep -sqxF 'test-only'; then
