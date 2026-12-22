@@ -18,3 +18,14 @@ crates/loop/src/lib.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/la
 crates/loop/src/rewind.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 crates/loop/src/rewind_tests.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 crates/loop/tests/fork.rs	fiber-6379	plan	2026-12-22T11:09:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
+crates/contract/src/feedback.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/main/src/main.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app/aliases_tests.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app/commands.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/app/commands_tests.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/event_loop.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/event_loop_tests.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/feedback.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+crates/tui/src/feedback_tests.rs	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
+docs/tui.md	fiber-6322	plan	2026-12-22T12:43:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6322-feedback-current-workspace	
