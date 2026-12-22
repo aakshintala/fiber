@@ -41,6 +41,7 @@ fiber.provider("anthropic", {
               id = item.id,
               protocol = "anthropic-messages",
               base_url = "https://api.anthropic.com/v1",
+              compat = { thinking_display = true },
             }
           end
         end
