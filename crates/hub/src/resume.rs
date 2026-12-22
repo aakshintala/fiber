@@ -570,7 +570,7 @@ fn unrecoverable_workspace(recorded: &Recorded) -> Option<&Path> {
     let mut ancestor = recorded.workspace.parent();
     while let Some(path) = ancestor {
         if !missing(path) {
-            return access(path, Access::WRITE_OK | Access::EXEC_OK)
+            return access(path, Access::WRITE_OK.union(Access::EXEC_OK))
                 .is_err()
                 .then_some(recorded.workspace.as_path());
         }
