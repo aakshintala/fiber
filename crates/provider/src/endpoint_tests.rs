@@ -22,8 +22,25 @@ fn output_limit_is_the_smaller_of_the_two_that_are_set() {
 
 #[test]
 fn compat_flags_are_read_from_data_with_thinking_budget_unset_when_absent() {
-    assert!(!Compat::from_data(&serde_json::Map::new()).thinking_budget);
-    assert!(!Compat::from_data(&serde_json::Map::new()).bearer);
+    let no_display = Compat::from_data(&serde_json::Map::new());
+    assert_eq!(no_display, Compat::default());
+    assert_ne!(
+        Compat::from_data(json!({"thinking_display": true}).as_object().unwrap()),
+        no_display
+    );
+    for data in [
+        json!({"thinking_display": false}),
+        json!({"thinking_display": "yes"}),
+        json!({"thinking_display": 1}),
+    ] {
+        assert_eq!(
+            Compat::from_data(data.as_object().unwrap()),
+            no_display,
+            "{data}"
+        );
+    }
+    assert!(!no_display.thinking_budget);
+    assert!(!no_display.bearer);
     for (data, want) in [
         (json!({"thinking_budget": true}), true),
         (json!({"thinking_budget": false}), false),

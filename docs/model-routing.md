@@ -1297,6 +1297,17 @@ none, the level's budget is sent; at or below 1024, no `thinking` key is
 sent; otherwise the budget is capped so at least 1024 tokens stay for the
 reply, and is never below 1024.
 
+The `compat.thinking_display` flag opts an `anthropic-messages` model into
+Anthropic's summarized thinking. When the model uses adaptive thinking and
+the level is not `off`, Fiber sends
+`thinking: {type: "adaptive", display: "summarized"}` with the existing
+`output_config.effort`. Budget-form requests ignore the flag; those models
+already default to summarized display. The `anthropic` and `bedrock` packages
+set the flag on adaptive Claude rows. The Anthropic API list sets it for
+models without a static row. Static compat fields remain authoritative when
+the API lists a model, so budget-form models keep their budget behavior.
+Databricks and OpenCode do not opt in.
+
 On `bedrock-converse` a model takes a level only through the field its data
 names in `compat.reasoning_field`, sent in `additionalModelRequestFields`:
 `reasoning_effort` sends `{reasoning_effort: <level>}`, as gpt-oss takes it,

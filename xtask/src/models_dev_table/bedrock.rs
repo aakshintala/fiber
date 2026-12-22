@@ -17,6 +17,10 @@ const INVOKE: &str = r#"{"compat":{"bedrock_invoke":true}}"#;
 const BEDROCK_THINKING_BUDGET: &str =
     r#"{"compat":{"bedrock_invoke":true,"thinking_budget":true}}"#;
 
+/// Adaptive Claude models use Invoke and ask for summarized reasoning.
+const BEDROCK_THINKING_DISPLAY: &str =
+    r#"{"compat":{"bedrock_invoke":true,"thinking_display":true}}"#;
+
 /// Nova Micro, Lite and Pro: `cachePoint` blocks wrote and read
 /// (`research/bedrock-converse-probe/raw/cache-write*.json`).
 const NOVA: &str = r#"{"compat":{"cache_point":true}}"#;
@@ -315,6 +319,67 @@ pub(super) const BEDROCK: Package = Package {
             "us.anthropic.claude-opus-4-5-20251101-v1:0",
             BEDROCK_THINKING_BUDGET,
         ),
+        ("au.anthropic.claude-haiku-5-5", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-opus-4-6-v1", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-opus-4-7", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-opus-4-8", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-opus-5", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-opus-5-5", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-sonnet-4-6", BEDROCK_THINKING_DISPLAY),
+        ("au.anthropic.claude-sonnet-5", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-haiku-5-5", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-opus-4-6-v1", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-opus-4-7", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-opus-4-8", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-opus-5", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-opus-5-5", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-sonnet-4-6", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-sonnet-5", BEDROCK_THINKING_DISPLAY),
+        ("eu.anthropic.claude-sonnet-5-5", BEDROCK_THINKING_DISPLAY),
+        ("global.anthropic.claude-fable-5", BEDROCK_THINKING_DISPLAY),
+        (
+            "global.anthropic.claude-fable-5-1",
+            BEDROCK_THINKING_DISPLAY,
+        ),
+        (
+            "global.anthropic.claude-haiku-5-5",
+            BEDROCK_THINKING_DISPLAY,
+        ),
+        (
+            "global.anthropic.claude-opus-4-6-v1",
+            BEDROCK_THINKING_DISPLAY,
+        ),
+        ("global.anthropic.claude-opus-4-7", BEDROCK_THINKING_DISPLAY),
+        ("global.anthropic.claude-opus-4-8", BEDROCK_THINKING_DISPLAY),
+        ("global.anthropic.claude-opus-5", BEDROCK_THINKING_DISPLAY),
+        ("global.anthropic.claude-opus-5-5", BEDROCK_THINKING_DISPLAY),
+        (
+            "global.anthropic.claude-sonnet-4-6",
+            BEDROCK_THINKING_DISPLAY,
+        ),
+        ("global.anthropic.claude-sonnet-5", BEDROCK_THINKING_DISPLAY),
+        (
+            "global.anthropic.claude-sonnet-5-5",
+            BEDROCK_THINKING_DISPLAY,
+        ),
+        ("in.anthropic.claude-opus-5", BEDROCK_THINKING_DISPLAY),
+        ("in.anthropic.claude-sonnet-5", BEDROCK_THINKING_DISPLAY),
+        ("jp.anthropic.claude-haiku-5-5", BEDROCK_THINKING_DISPLAY),
+        ("jp.anthropic.claude-opus-4-7", BEDROCK_THINKING_DISPLAY),
+        ("jp.anthropic.claude-opus-4-8", BEDROCK_THINKING_DISPLAY),
+        ("jp.anthropic.claude-opus-5-5", BEDROCK_THINKING_DISPLAY),
+        ("jp.anthropic.claude-sonnet-4-6", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-fable-5", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-fable-5-1", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-haiku-5-5", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-opus-4-6-v1", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-opus-4-7", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-opus-4-8", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-opus-5", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-opus-5-5", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-sonnet-4-6", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-sonnet-5", BEDROCK_THINKING_DISPLAY),
+        ("us.anthropic.claude-sonnet-5-5", BEDROCK_THINKING_DISPLAY),
     ],
     thinking: &[
         ("amazon.nova-2-lite-v1:0", OFF_LOW_MEDIUM_HIGH, None),

@@ -210,7 +210,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -247,7 +248,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -275,7 +277,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -304,7 +307,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -333,7 +337,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -361,7 +366,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -389,7 +395,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -417,7 +424,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -606,7 +614,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -643,7 +652,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -671,7 +681,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -700,7 +711,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -729,7 +741,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -757,7 +770,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -785,7 +799,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -813,7 +828,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -842,7 +858,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -898,7 +915,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -926,7 +944,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -983,7 +1002,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1020,7 +1040,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1048,7 +1069,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1077,7 +1099,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1106,7 +1129,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1134,7 +1158,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1162,7 +1187,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1190,7 +1216,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1219,7 +1246,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1527,7 +1555,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1555,7 +1584,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1697,7 +1727,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1734,7 +1765,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1763,7 +1795,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1792,7 +1825,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -1820,7 +1854,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2196,7 +2231,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2224,7 +2260,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2281,7 +2318,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2318,7 +2356,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2346,7 +2385,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2375,7 +2415,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2404,7 +2445,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2432,7 +2474,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2460,7 +2503,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2488,7 +2532,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {
@@ -2517,7 +2562,8 @@
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "compat": {
-        "bedrock_invoke": true
+        "bedrock_invoke": true,
+        "thinking_display": true
       },
       "context_window": 1000000,
       "cost": {

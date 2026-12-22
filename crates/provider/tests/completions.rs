@@ -1197,6 +1197,7 @@ fn compat_flags_are_read_from_the_models_data_and_unset_when_absent() {
             gemini: true,
             cache_key_field: Some("session_id".into()),
             thinking_budget: false,
+            thinking_display: false,
             bearer: false,
             no_strict: false,
             bedrock_invoke: false,

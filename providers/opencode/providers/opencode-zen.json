@@ -360,6 +360,34 @@
       },
       "context_window": 1000000,
       "cost": {
+        "cache_read": 0.2,
+        "cache_write": 5,
+        "input": 4,
+        "output": 20
+      },
+      "id": "claude-opus-5-6",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "Claude Opus 5.6",
+      "protocol": "anthropic-messages",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 1000000,
+      "cost": {
         "cache_read": 0.3,
         "cache_write": 3.75,
         "input": 3,
@@ -429,6 +457,34 @@
       ],
       "max_output_tokens": 128000,
       "name": "Claude Sonnet 5.5",
+      "protocol": "anthropic-messages",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "input": 2,
+        "output": 10
+      },
+      "id": "claude-sonnet-5-6",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "Claude Sonnet 5.6",
       "protocol": "anthropic-messages",
       "thinking_levels": [
         "low",
@@ -2198,6 +2254,9 @@
       "claude-opus-5-5": [
         "compat"
       ],
+      "claude-opus-5-6": [
+        "compat"
+      ],
       "claude-sonnet-4-6": [
         "compat"
       ],
@@ -2205,6 +2264,9 @@
         "compat"
       ],
       "claude-sonnet-5-5": [
+        "compat"
+      ],
+      "claude-sonnet-5-6": [
         "compat"
       ],
       "deepseek-v4-pro": [

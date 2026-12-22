@@ -89,8 +89,11 @@ const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
 const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
-/// The layer a probed model carries: deferral works through its provider.
-const DEFERRED: &str = r#"{"deferred_tools":true}"#;
+/// Anthropic's adaptive models return summarized reasoning blocks.
+const THINKING_DISPLAY: &str = r#"{"compat":{"thinking_display":true}}"#;
+/// Anthropic's deferred adaptive models return summarized reasoning blocks.
+const DEFERRED_THINKING_DISPLAY: &str =
+    r#"{"compat":{"thinking_display":true},"deferred_tools":true}"#;
 
 /// The compat layer for Codex's probed forced-choice model.
 const CODEX_FORCED_TOOL_CHOICE: &str =
@@ -124,16 +127,20 @@ const ANTHROPIC: Package = Package {
         ("claude-haiku-4-5-20251001", THINKING_BUDGET_DEFERRED),
         ("claude-opus-4-5", THINKING_BUDGET_DEFERRED),
         ("claude-opus-4-5-20251101", THINKING_BUDGET_DEFERRED),
-        ("claude-fable-5", DEFERRED),
-        ("claude-fable-5-1", DEFERRED),
-        ("claude-haiku-5-5", DEFERRED),
-        ("claude-opus-4-6", DEFERRED),
-        ("claude-opus-4-7", DEFERRED),
-        ("claude-opus-4-8", DEFERRED),
-        ("claude-opus-5-5", DEFERRED),
-        ("claude-sonnet-4-6", DEFERRED),
-        ("claude-sonnet-5", DEFERRED),
-        ("claude-sonnet-5-5", DEFERRED),
+        ("claude-fable-5", DEFERRED_THINKING_DISPLAY),
+        ("claude-fable-5-1", DEFERRED_THINKING_DISPLAY),
+        ("claude-fable-5-2", THINKING_DISPLAY),
+        ("claude-haiku-5-5", DEFERRED_THINKING_DISPLAY),
+        ("claude-opus-4-6", DEFERRED_THINKING_DISPLAY),
+        ("claude-opus-4-7", DEFERRED_THINKING_DISPLAY),
+        ("claude-opus-4-8", DEFERRED_THINKING_DISPLAY),
+        ("claude-opus-5", THINKING_DISPLAY),
+        ("claude-opus-5-5", DEFERRED_THINKING_DISPLAY),
+        ("claude-opus-5-6", THINKING_DISPLAY),
+        ("claude-sonnet-4-6", DEFERRED_THINKING_DISPLAY),
+        ("claude-sonnet-5", DEFERRED_THINKING_DISPLAY),
+        ("claude-sonnet-5-5", DEFERRED_THINKING_DISPLAY),
+        ("claude-sonnet-5-6", THINKING_DISPLAY),
     ],
     thinking: &[
         ("claude-fable-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
@@ -145,9 +152,11 @@ const ANTHROPIC: Package = Package {
         ("claude-opus-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-haiku-5-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-5-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-opus-5-6", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-sonnet-4-6", OFF_LOW_MEDIUM_HIGH_MAX, None),
         ("claude-sonnet-5", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-sonnet-5-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-sonnet-5-6", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-haiku-4-5", OFF_MINIMAL_LOW_MEDIUM_HIGH, None),
         (
             "claude-haiku-4-5-20251001",
