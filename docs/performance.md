@@ -381,6 +381,12 @@ include diagnostic timer overhead on boxed timing paths:
 `Diag::timings()` boxes each `Timer` after `start_timer` returns, so that
 box's allocation and live bytes fall inside the measured operation.
 
+A one-off comparison, such as a build time before and after a change, holds
+everything but the change equal: the same machine, workload, environment and
+metric. Take at least three interleaved base and head pairs, compare the
+medians, and record both SHAs beside the numbers. Measure again when a rebase
+changes either tree in a way that could move the result.
+
 ## When a budget is exceeded
 
 An exact or memory budget fails the pull request from its first run. Its

@@ -7,6 +7,7 @@
 )]
 
 use fakes::MUST_SUCCEED_WITHIN;
+use std::collections::BTreeSet;
 use std::process::{Command, Stdio};
 
 use fakes::TempDir;
@@ -44,7 +45,7 @@ const CODE_QUALITY: &str = "# Code quality
 /// 20 s, under half of nextest's 120 s kill. A passing run never waits on
 /// the bound.
 fn xtask(dir: &TempDir, args: &[&str], env: &[(&str, &str)], stdin: &str) -> (i32, String) {
-    xtask_without(dir, args, env, &[], stdin)
+    xtask_without(dir, args, env, &["GITHUB_EVENT_NAME"], stdin)
 }
 
 /// `xtask`, with the `unset` variables removed from the child's environment
@@ -1820,6 +1821,201 @@ fn ticket_reads_the_body_on_stdin() {
     );
 }
 
+#[test]
+fn ticket_selection_on_push_reports_closing_issue_as_a_set() {
+    let dir = TempDir::new("xtask-ticket-selection-one");
+    let (code, output) = xtask(
+        &dir,
+        &["ticket"],
+        &[("GITHUB_EVENT_NAME", "push")],
+        "Resolves #42\n",
+    );
+    assert_eq!(code, 0);
+    let tickets: BTreeSet<_> = output.lines().collect();
+    assert_eq!(tickets, BTreeSet::from(["42"]));
+}
+
+#[test]
+fn ticket_selection_on_push_reports_closing_issues_without_pinning_order() {
+    let dir = TempDir::new("xtask-ticket-selection-many");
+    let (_, output) = xtask(
+        &dir,
+        &["ticket"],
+        &[("GITHUB_EVENT_NAME", "push")],
+        "Resolves #42\nCloses #17\nResolves #42\n",
+    );
+    let tickets: BTreeSet<_> = output.lines().collect();
+    assert_eq!(tickets, BTreeSet::from(["42", "17"]));
+}
+
+#[test]
+fn ticket_selection_on_push_without_a_closing_issue_prints_nothing() {
+    let dir = TempDir::new("xtask-ticket-selection-none");
+    assert_eq!(
+        xtask(
+            &dir,
+            &["ticket"],
+            &[("GITHUB_EVENT_NAME", "push")],
+            "No ticket here.\n",
+        ),
+        (0, String::new())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stress_tickets_write_one_test_only_issue_body_and_comments() {
+    let dir = TempDir::new("xtask-stress-tickets-one");
+    let path = fake_gh(
+        &dir,
+        "#!/bin/sh\n[ \"$3\" = 42 ] && [ \"$5\" = owner/repo ] || exit 3\nprintf '%s\\n' '{\"labels\":[{\"name\":\"test-only\"}],\"body\":\"issue body\",\"comments\":[{\"body\":\"issue comment\"}]}'\n",
+    );
+    let (code, output) = xtask(
+        &dir,
+        &[
+            "stress-tickets",
+            "--repo",
+            "owner/repo",
+            "--issue-text",
+            "issue-text.txt",
+        ],
+        &[("PATH", path.as_str())],
+        "Fixes #42\n",
+    );
+    assert_eq!(code, 0);
+    let lines: BTreeSet<_> = output.lines().collect();
+    assert_eq!(
+        lines,
+        BTreeSet::from(["Stress ticket: #42", "labels=test-only"])
+    );
+    let issue_text = std::fs::read_to_string(dir.path().join("issue-text.txt")).unwrap();
+    let issue_lines: BTreeSet<_> = issue_text.lines().collect();
+    assert_eq!(issue_lines, BTreeSet::from(["issue body", "issue comment"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn stress_tickets_accumulate_only_distinct_test_only_issues() {
+    let dir = TempDir::new("xtask-stress-tickets-many");
+    let calls = dir.path().join("calls");
+    std::fs::create_dir_all(&calls).unwrap();
+    let calls = calls.display().to_string();
+    let path = fake_gh(
+        &dir,
+        "#!/bin/sh\n[ \"$5\" = owner/repo ] || exit 3\ncase \"$3\" in\n  42) [ ! -e \"$CALLS/42\" ] || exit 5; touch \"$CALLS/42\" || exit 6; printf '%s\\n' '{\"labels\":[{\"name\":\"test-only\"}],\"body\":\"named body\",\"comments\":[{\"body\":\"named comment\"}]}' ;;\n  17) printf '%s\\n' '{\"labels\":[{\"name\":\"test-only\"}],\"body\":\"second body\",\"comments\":[{\"body\":\"second comment\"}]}' ;;\n  18) printf '%s\\n' '{\"labels\":[{\"name\":\"enhancement\"}],\"body\":\"ignored body\",\"comments\":[{\"body\":\"ignored comment\"}]}' ;;\n  *) exit 4 ;;\nesac\n",
+    );
+    let (code, output) = xtask(
+        &dir,
+        &[
+            "stress-tickets",
+            "--repo",
+            "owner/repo",
+            "--issue-text",
+            "issue-text.txt",
+        ],
+        &[("PATH", path.as_str()), ("CALLS", calls.as_str())],
+        "Closes #42\nResolves #17\nCloses #18\nResolves #42\n",
+    );
+    assert_eq!(code, 0);
+    let lines: BTreeSet<_> = output.lines().collect();
+    assert_eq!(
+        lines,
+        BTreeSet::from([
+            "Stress ticket: #42",
+            "Stress ticket: #17",
+            "Stress ticket: #18",
+            "labels=test-only",
+        ])
+    );
+    let issue_text = std::fs::read_to_string(dir.path().join("issue-text.txt")).unwrap();
+    let issue_lines: BTreeSet<_> = issue_text.lines().collect();
+    assert_eq!(
+        issue_lines,
+        BTreeSet::from([
+            "named body",
+            "named comment",
+            "second body",
+            "second comment"
+        ])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stress_tickets_without_a_test_only_label_leave_issue_text_empty() {
+    let dir = TempDir::new("xtask-stress-tickets-not-test-only");
+    let path = fake_gh(
+        &dir,
+        "#!/bin/sh\nprintf '%s\\n' '{\"labels\":[{\"name\":\"enhancement\"}],\"body\":\"ignored body\",\"comments\":[{\"body\":\"ignored comment\"}]}'\n",
+    );
+    let (code, output) = xtask(
+        &dir,
+        &[
+            "stress-tickets",
+            "--repo",
+            "owner/repo",
+            "--issue-text",
+            "issue-text.txt",
+        ],
+        &[("PATH", path.as_str())],
+        "Resolves #18\n",
+    );
+    assert_eq!(code, 0);
+    let lines: BTreeSet<_> = output.lines().collect();
+    assert_eq!(lines, BTreeSet::from(["Stress ticket: #18", "labels="]));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("issue-text.txt")).unwrap(),
+        ""
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stress_tickets_without_a_closing_issue_write_no_issue_text() {
+    let dir = TempDir::new("xtask-stress-tickets-none");
+    let path = fake_gh(&dir, "#!/bin/sh\nexit 1\n");
+    let (code, output) = xtask(
+        &dir,
+        &[
+            "stress-tickets",
+            "--repo",
+            "owner/repo",
+            "--issue-text",
+            "issue-text.txt",
+        ],
+        &[("PATH", path.as_str())],
+        "No ticket here.\n",
+    );
+    assert_eq!(code, 0);
+    let lines: BTreeSet<_> = output.lines().collect();
+    assert_eq!(lines, BTreeSet::from(["Stress ticket: none", "labels="]));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("issue-text.txt")).unwrap(),
+        ""
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stress_tickets_fail_when_an_issue_lookup_fails() {
+    let dir = TempDir::new("xtask-stress-tickets-gh-fails");
+    let path = fake_gh(&dir, "#!/bin/sh\nexit 1\n");
+    let (code, output) = xtask(
+        &dir,
+        &[
+            "stress-tickets",
+            "--repo",
+            "owner/repo",
+            "--issue-text",
+            "issue-text.txt",
+        ],
+        &[("PATH", path.as_str())],
+        "Fixes #42\n",
+    );
+    assert_eq!(code, 2);
+    assert!(output.contains("gh issue view #42:"), "{output}");
+}
+
 /// A `gh` that runs `script` through `/bin/sh`: `fakes::script` links `bin/gh`
 /// to a checked-in trampoline, so no test executes a file it wrote
 /// (`docs/testing.md`, "Waits and timeouts").
@@ -1833,6 +2029,28 @@ fn fake_gh(dir: &TempDir, script: &str) -> String {
         dir.path().join("bin").display(),
         std::env::var("PATH").unwrap_or_default()
     )
+}
+
+#[cfg(unix)]
+#[test]
+fn ticket_selection_on_pull_request_keeps_bug_preference() {
+    let dir = TempDir::new("xtask-ticket-selection-pr");
+    let path = fake_gh(
+        &dir,
+        "#!/bin/sh\nif [ \"$3\" = \"2\" ]; then echo bug; else echo enhancement; fi\n",
+    );
+    let (code, output) = xtask(
+        &dir,
+        &["ticket"],
+        &[
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("PATH", path.as_str()),
+        ],
+        "Resolves #1\nResolves #2\n",
+    );
+    assert_eq!(code, 0);
+    let tickets: BTreeSet<_> = output.lines().collect();
+    assert_eq!(tickets, BTreeSet::from(["2"]));
 }
 
 #[cfg(unix)]
