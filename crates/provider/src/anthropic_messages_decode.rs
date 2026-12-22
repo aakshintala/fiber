@@ -609,3 +609,7 @@ fn tokens(usage: &Value) -> Tokens {
 fn index(event: &Value) -> u64 {
     event.get("index").and_then(Value::as_u64).unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "anthropic_messages_decode_tests.rs"]
+mod tests;
