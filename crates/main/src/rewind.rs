@@ -47,26 +47,18 @@ pub(crate) fn fork_source_dir(home: &Path, sessions: &Path, from: &mut Point) ->
 fn continuation_overrides(
     source: &log::SessionDir,
     parent: Option<&Parent>,
-    overrides: Vec<String>,
-) -> Result<Vec<String>, log::Error> {
-    if parent.is_some() {
-        return Ok(overrides);
-    }
-    let mut recorded = crate::resume::filtered_saved_overrides(source.path());
-    recorded.extend(overrides);
-    crate::resume::reviewer_mode_overrides(source.path(), recorded)
-}
-
-#[cfg(test)]
-fn checked_continuation_overrides(
-    source: &log::SessionDir,
-    parent: Option<&Parent>,
-    overrides: Vec<String>,
-    _sources: config::Sources,
+    explicit: Vec<String>,
+    sources: config::Sources,
 ) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
-    let overrides = continuation_overrides(source, parent, overrides)
+    if parent.is_some() {
+        return Ok((explicit, Vec::new()));
+    }
+    let (mut recorded, notices) =
+        crate::resume::filtered_saved_overrides(source.path(), &explicit, sources)?;
+    recorded.extend(explicit);
+    let recorded = crate::resume::reviewer_mode_overrides(source.path(), recorded)
         .map_err(|error| failed(error.code(), error))?;
-    Ok((overrides, Vec::new()))
+    Ok((recorded, notices))
 }
 
 /// The process context both session starts share: one reads for the
@@ -87,6 +79,18 @@ struct Context {
     reads: Arc<crate::switch::Reads>,
     /// Cancels the reads when the caller returns.
     _cancel: crate::switch::CancelOnDrop,
+}
+
+fn continuation_sources(context: &Context) -> Result<config::Sources, Failure> {
+    let workspace = std::env::current_dir().map_err(|error| failed(ErrorCode::IoFailed, error))?;
+    let (_, project) = ::cli::project_of(&context.home, &workspace)
+        .map_err(|error| failed(error.code(), error))?;
+    Ok(config::Sources {
+        home: context.home.clone(),
+        workspace,
+        project,
+        overrides: Vec::new(),
+    })
 }
 
 fn context() -> Result<Context, i32> {
@@ -189,9 +193,17 @@ pub(crate) fn session_forked(
             ),
         ));
     }
-    let overrides = match continuation_overrides(&from_dir, parent.as_ref(), overrides) {
-        Ok(overrides) => overrides,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+    let (overrides, recorded_notices) = if parent.is_some() {
+        (overrides, Vec::new())
+    } else {
+        let sources = match continuation_sources(&context) {
+            Ok(sources) => sources,
+            Err(error) => return ask_failed(error),
+        };
+        match continuation_overrides(&from_dir, None, overrides, sources) {
+            Ok(continuation) => continuation,
+            Err(error) => return ask_failed(error),
+        }
     };
     let name = r#loop::Rewound::effective_name(from_dir.path(), from.seq, from_dir.path());
     let worktree = folded.worktree.clone();
@@ -256,6 +268,7 @@ pub(crate) fn session_forked(
     match super::session_command::run_new(
         new,
         overrides.clone(),
+        recorded_notices,
         Vec::new(),
         task,
         parent.is_some(),
@@ -437,13 +450,16 @@ pub(crate) fn session_rewound(
     // Prefer the selected-point name; otherwise use the continuation's
     // latest non-null name or cleaned first-prompt fallback.
     let name = r#loop::Rewound::effective_name(&dir, point.seq, old_dir.path());
-    let overrides = match continuation_overrides(&old_dir, None, Vec::new()) {
-        Ok(overrides) => overrides,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+    let (overrides, recorded_notices) = match continuation_sources(&context)
+        .and_then(|sources| continuation_overrides(&old_dir, None, Vec::new(), sources))
+    {
+        Ok(continuation) => continuation,
+        Err(error) => return ask_failed(error),
     };
     match super::session_command::run_new(
         new,
         overrides.clone(),
+        recorded_notices,
         Vec::new(),
         None,
         false,
@@ -550,13 +566,16 @@ fn session_moved(
     }
     // Use the moved session's effective name, including its cleaned first prompt.
     let name = r#loop::Rewound::effective_name(old_dir.path(), moved.seq, old_dir.path());
-    let overrides = match continuation_overrides(&old_dir, None, Vec::new()) {
-        Ok(overrides) => overrides,
-        Err(error) => return ask_failed(failed(error.code(), error)),
+    let (overrides, recorded_notices) = match continuation_sources(&context)
+        .and_then(|sources| continuation_overrides(&old_dir, None, Vec::new(), sources))
+    {
+        Ok(continuation) => continuation,
+        Err(error) => return ask_failed(error),
     };
     match super::session_command::run_new(
         new,
         overrides.clone(),
+        recorded_notices,
         Vec::new(),
         None,
         false,

@@ -48,6 +48,15 @@ fn located_migrated_session_matches_recorded_project_and_refuses_another() {
     assert!(super::located_session(&context, &id).is_none());
 }
 
+fn test_sources(home: &Path) -> config::Sources {
+    config::Sources {
+        home: home.to_path_buf(),
+        workspace: home.to_path_buf(),
+        project: config::ProjectKey::new("rewind-overrides").unwrap(),
+        overrides: Vec::new(),
+    }
+}
+
 fn event_line(id: &str, seq: u64, kind: &str, payload: serde_json::Value) -> String {
     format!(
         "{}\n",
@@ -110,7 +119,10 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let first_fork_mode = continuation_overrides(&rewind_child, None, Vec::new()).unwrap();
+    let first_fork_mode =
+        continuation_overrides(&rewind_child, None, Vec::new(), test_sources(home.path()))
+            .unwrap()
+            .0;
     assert_eq!(
         first_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -131,7 +143,10 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let second_fork_mode = continuation_overrides(&fork_child, None, Vec::new()).unwrap();
+    let second_fork_mode =
+        continuation_overrides(&fork_child, None, Vec::new(), test_sources(home.path()))
+            .unwrap()
+            .0;
     assert_eq!(
         second_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -146,9 +161,11 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
         &rewind_child,
         Some(&parent),
         vec!["reviewer.enabled=true".to_owned()],
+        test_sources(home.path()),
     )
     .unwrap();
-    assert_eq!(delegated, ["reviewer.enabled=true"]);
+    assert_eq!(delegated.0, ["reviewer.enabled=true"]);
+    assert!(delegated.1.is_empty());
 }
 
 #[test]
@@ -167,17 +184,24 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
             json!({
                 "workspace": "/source",
                 "variables": {"path": "", "names": [], "source": "inherited"},
-                "overrides": ["layout.mode=compact"]
+                "overrides": ["compaction.tokens=200000"]
             }),
         ),
     )
     .unwrap();
 
     assert_eq!(
-        continuation_overrides(&source, None, vec!["layout.mode=spacious".to_owned()],).unwrap(),
+        continuation_overrides(
+            &source,
+            None,
+            vec!["compaction.tokens=300000".to_owned()],
+            test_sources(home.path()),
+        )
+        .unwrap()
+        .0,
         [
-            "layout.mode=compact",
-            "layout.mode=spacious",
+            "compaction.tokens=200000",
+            "compaction.tokens=300000",
             "reviewer.enabled=true"
         ]
     );
@@ -190,10 +214,12 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
         continuation_overrides(
             &source,
             Some(&parent),
-            vec!["layout.mode=delegate".to_owned()],
+            vec!["compaction.tokens=400000".to_owned()],
+            test_sources(home.path()),
         )
-        .unwrap(),
-        ["layout.mode=delegate"]
+        .unwrap()
+        .0,
+        ["compaction.tokens=400000"]
     );
 }
 
@@ -220,15 +246,8 @@ fn an_ignored_recorded_sandbox_key_stops_a_continuation_before_a_child_log() {
     .unwrap();
     let source_before = fs::read(source.events()).unwrap();
     let child = log::SessionDir::new(&sessions, &SessionId("s_bbbbbbbbbbbbbbbb".into()));
-    let sources = config::Sources {
-        home: home.path().to_path_buf(),
-        workspace: home.path().to_path_buf(),
-        project: config::ProjectKey::new("rewind-overrides").unwrap(),
-        overrides: Vec::new(),
-    };
-
     let failure =
-        super::checked_continuation_overrides(&source, None, Vec::new(), sources).unwrap_err();
+        continuation_overrides(&source, None, Vec::new(), test_sources(home.path())).unwrap_err();
 
     assert_eq!(failure.code, contract::ErrorCode::ConfigInvalid);
     assert!(failure.message.contains("sandbox.typo"));
@@ -276,8 +295,10 @@ fn continuations_do_not_restore_tracked_source_overrides() {
                 "compaction.tokens=300000".to_owned(),
                 "reviewer.enabled=false".to_owned(),
             ],
+            test_sources(home.path()),
         )
-        .unwrap(),
+        .unwrap()
+        .0,
         [
             "compaction.tokens=200000",
             "compaction.tokens=300000",

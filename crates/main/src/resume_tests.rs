@@ -333,7 +333,15 @@ fn resume_drops_tracked_leaves_inside_object_overrides() {
         ],
     );
 
-    let overrides = super::filtered_saved_overrides(&dir);
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+    let overrides = super::filtered_saved_overrides(&dir, &[], sources)
+        .unwrap()
+        .0;
 
     assert_eq!(
         overrides,

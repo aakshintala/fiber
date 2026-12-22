@@ -772,35 +772,70 @@ pub(crate) fn reviewer_mode_overrides(
     Ok(overrides)
 }
 
-/// The run-layer settings supplied when the session began, followed by
-/// this process's explicit resume settings. Old logs have no starting list.
-pub(crate) fn filtered_saved_overrides(dir: &Path) -> Vec<String> {
-    recorded_overrides(dir)
-        .into_iter()
-        .filter_map(without_tracked_override)
-        .collect()
-}
-
-/// Restores the accepted starting run layer, then validates it with explicit
-/// resume values last. A refused saved sandbox value fails closed; a refused
-/// saved value elsewhere is removed and reported by key only.
-fn restore_run_overrides(
+/// The session's run-layer settings, after lifecycle-tracked values, refused
+/// settings and ignored keys have been removed. Explicit `sandbox.*` values
+/// replace recorded values at the same parsed path before validation.
+pub(crate) fn filtered_saved_overrides(
     dir: &Path,
-    explicit: Vec<String>,
+    explicit: &[String],
     sources: config::Sources,
 ) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
-    let mut saved = filtered_saved_overrides(dir);
+    let mut saved = recorded_overrides(dir)
+        .into_iter()
+        .filter_map(without_tracked_override)
+        .collect::<Vec<_>>();
+    let explicit_sandbox = explicit
+        .iter()
+        .filter(|arg| {
+            parse_override(arg)
+                .is_some_and(|parsed| parsed.path.first().is_some_and(|key| key == "sandbox"))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    remove_explicitly_replaced(&mut saved, &explicit_sandbox);
     let mut notices = Vec::new();
     loop {
-        let overrides: Vec<String> = saved
-            .iter()
-            .cloned()
-            .chain(explicit.iter().cloned())
-            .collect();
         let mut current = sources.clone();
-        current.overrides.clone_from(&overrides);
+        current.overrides.clone_from(&saved);
         match config::Config::load(current) {
-            Ok(_) => return Ok((overrides, notices)),
+            Ok(config) => {
+                let mut changed = false;
+                for notice in config.notices() {
+                    let Some(path) = ignored_run_path(notice) else {
+                        continue;
+                    };
+                    let removed_paths = remove_ignored_saved_paths(&mut saved, &path);
+                    if removed_paths.is_empty() {
+                        continue;
+                    }
+                    changed = true;
+                    for removed_path in removed_paths {
+                        let key = config::path::display(&removed_path);
+                        if removed_path
+                            .first()
+                            .is_some_and(|segment| segment == "sandbox")
+                        {
+                            return Err(failed(
+                                ErrorCode::ConfigInvalid,
+                                format!(
+                                    "Recorded `-c` override for `{key}` is ignored because this Fiber does not recognize it."
+                                ),
+                            ));
+                        }
+                        notices.push(contract::events::Notice {
+                            code: ErrorCode::ConfigInvalid,
+                            message: format!(
+                                "ignored recorded `-c` override for `{key}` because this Fiber does not recognize it."
+                            ),
+                            extension: None,
+                        });
+                    }
+                }
+                if changed {
+                    continue;
+                }
+                return Ok((saved, notices));
+            }
             Err(error) => {
                 let key = if let config::ConfigError::WrongType {
                     source_name, key, ..
@@ -817,12 +852,14 @@ fn restore_run_overrides(
                 let Some(path) = config::path::parse(&key) else {
                     return Err(failed(error.code(), error));
                 };
-                if path.first().is_some_and(|segment| segment == "sandbox")
-                    || explicit.iter().any(|arg| override_sets_path(arg, &path))
-                {
+                if path.first().is_some_and(|segment| segment == "sandbox") {
                     return Err(failed(error.code(), error));
                 }
-                if !remove_saved_path(&mut saved, &path) {
+                let mut removed = false;
+                while remove_saved_path(&mut saved, &path) {
+                    removed = true;
+                }
+                if !removed {
                     return Err(failed(error.code(), error));
                 }
                 notices.push(contract::events::Notice {
@@ -832,6 +869,49 @@ fn restore_run_overrides(
                     ),
                     extension: None,
                 });
+            }
+        }
+    }
+}
+
+/// Restores the saved run layer, then applies this process's explicit values.
+fn restore_run_overrides(
+    dir: &Path,
+    explicit: Vec<String>,
+    sources: config::Sources,
+) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
+    let (saved, notices) = filtered_saved_overrides(dir, &explicit, sources)?;
+    let overrides = saved.into_iter().chain(explicit).collect();
+    Ok((overrides, notices))
+}
+
+/// Finds the parsed key named by a `-c` ignored-key notice.
+fn ignored_run_path(notice: &contract::events::Notice) -> Option<Vec<String>> {
+    if notice.code != ErrorCode::ConfigKeyIgnored {
+        return None;
+    }
+    let text = notice.message.strip_prefix("-c: ignored `")?;
+    let (key, _) = text.split_once('`')?;
+    config::path::parse(key)
+}
+
+/// Removes saved values that an explicit setting replaces, by parsed path.
+fn remove_explicitly_replaced(saved: &mut Vec<String>, explicit: &[String]) {
+    for arg in explicit {
+        let Some(parsed) = parse_override(arg) else {
+            continue;
+        };
+        while remove_saved_path(saved, &parsed.path) {}
+        let mut index = saved.len();
+        while index > 0 {
+            index -= 1;
+            let Some(saved_arg) = saved.get(index) else {
+                continue;
+            };
+            if parse_override(saved_arg)
+                .is_some_and(|saved_override| saved_override.path.starts_with(&parsed.path))
+            {
+                saved.remove(index);
             }
         }
     }
@@ -853,6 +933,7 @@ fn parse_override(arg: &str) -> Option<ParsedOverride> {
 
 /// Whether an explicit override sets exactly this parsed configuration path,
 /// including a leaf inside an object-form value.
+#[cfg(test)]
 fn override_sets_path(arg: &str, target: &[String]) -> bool {
     let Some(parsed) = parse_override(arg) else {
         return false;
@@ -868,6 +949,45 @@ fn override_sets_path(arg: &str, target: &[String]) -> bool {
         value = child.clone();
     }
     true
+}
+
+/// Removes ignored saved paths and returns the recorded paths it removed.
+/// A config notice may name an ignored parent of a dotted override, so it
+/// removes those children too and reports their parsed keys.
+fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Vec<Vec<String>> {
+    let mut removed_paths = Vec::new();
+    let mut index = saved.len();
+    while index > 0 {
+        index -= 1;
+        let Some(arg) = saved.get(index) else {
+            continue;
+        };
+        let Some(parsed) = parse_override(arg) else {
+            continue;
+        };
+        if parsed.path.starts_with(ignored) {
+            if !removed_paths.contains(&parsed.path) {
+                removed_paths.push(parsed.path.clone());
+            }
+            saved.remove(index);
+            continue;
+        }
+        let Some(suffix) = ignored.strip_prefix(parsed.path.as_slice()) else {
+            continue;
+        };
+        let mut value = parsed.value;
+        if !remove_nested_path(&mut value, suffix) {
+            continue;
+        }
+        if !removed_paths.contains(&ignored.to_vec()) {
+            removed_paths.push(ignored.to_vec());
+        }
+        if let Some(entry) = saved.get_mut(index) {
+            *entry = format!("{}={value}", config::path::display(&parsed.path));
+        }
+    }
+    removed_paths.reverse();
+    removed_paths
 }
 
 /// Removes a refused saved setting from its last object-form or dotted
