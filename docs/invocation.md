@@ -147,7 +147,11 @@ refresh; logout hides their models without deleting their caches.
 `-c <key>=<value>` sets one configuration key for one run, the per-run layer
 (`docs/configuration.md`, "Layers"). Both doors take it, as they take
 `--model`, and it may be given more than once. The terminal passes it to each
-session it asks the hub to start, in `start`'s `overrides` ("The hub").
+session it asks the hub to start, in `start`'s `overrides` ("The hub"). A new
+session records its accepted override strings in `session_started.overrides`.
+When a process resumes, Fiber restores that list after file layers, then applies
+explicit resume-time `-c` values. Resume-time values do not replace the saved
+list (`docs/events.md`, "Session and turn").
 
 `--yolo` on either session door sets `reviewer.enabled=false` for a new
 session. It does not change a resumed session's saved mode. Fiber applies the
@@ -158,9 +162,10 @@ force (`docs/permissions.md`, "The order a call is judged in").
 The terminal's new-session screen offers Auto or Yolo, defaulting to the
 effective `reviewer.enabled` setting. It sends the selected value explicitly
 in `start.overrides`, so inherited configuration cannot change the choice.
-The session log records the starting mode. A resume restores that mode and
-ignores resume-time configuration and flags; `reviewer_disabled` means Yolo,
-and its absence means Auto (`docs/events.md`).
+The session log records the starting mode. A resume restores it from
+`reviewer_disabled`; neither a saved nor a resume-time `reviewer.enabled`
+value changes it. Other accepted starting `-c` values restore from
+`session_started.overrides` before explicit resume-time values.
 
 `--credential <label>` on a resume switches the session to another credential
 label, and the log records the switch (`docs/model-routing.md`, "Which

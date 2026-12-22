@@ -16,9 +16,25 @@ See [Lifecycle](../invocation.md#lifecycle), [The session list](../tui.md#the-se
 
 ## Keep the model and thinking level
 
-When a resume starts a session process, Fiber uses the model and thinking level from the session. On `fiber ask --resume`, `--model` and `-c` overrides take effect only when the resume starts the process; Fiber ignores them if the session is still running.
+When a resume starts a process, Fiber restores the accepted starting `-c`
+settings from the session's first `session_started` event after loading the
+current configuration files. Explicit `-c` values and `--model` on
+`fiber ask --resume` apply later for that process; they do not replace the
+saved starting list. If the session is still running, Fiber attaches to it
+and ignores those new values.
 
-See [Choosing the model](../model-routing.md#choosing-the-model) and [Lifecycle](../invocation.md#lifecycle).
+The model, thinking level, credential and reviewer mode keep their own
+lifecycle rules. Fiber does not restore them from the saved `-c` list.
+
+If Fiber refuses a saved non-sandbox setting, it skips that setting and adds
+a `config_invalid` notice that names the key but not its value. If Fiber
+refuses a saved `sandbox.*` setting, resume fails with `config_invalid`.
+An explicit resume-time value for the same parsed key replaces the saved
+value before validation.
+
+See [Choosing the model](../model-routing.md#choosing-the-model),
+[Lifecycle](../invocation.md#lifecycle), and
+[configuration layers](../configuration.md#layers).
 
 ## Change the model or thinking level
 

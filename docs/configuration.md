@@ -65,13 +65,24 @@ gitignored file in the working tree would be missing from
 every new worktree.
 
 `-c` works on both doors: `fiber ask`, and the terminal, which passes it to
-each session it asks the hub to start.
-The key is a dotted path and the value is JSON, or a bare string when it does
-not parse as JSON: `-c compaction.tokens=200000`, `-c model=openai/gpt-5.6`. It
-may be given more than once. A named flag such as `--model` is shorthand for
-the same thing, read before every `-c`, so `-c model=` wins over `--model`.
+each session it asks the hub to start. The key is a dotted path and the value
+is JSON, or a bare string when it does not parse as JSON: `-c
+compaction.tokens=200000`, `-c model=openai/gpt-5.6`. It may be given more
+than once. A named flag such as `--model` is shorthand for the same thing,
+read before every `-c`, so `-c model=` wins over `--model`.
+
+A new session records its accepted `-c` strings in
+`session_started.overrides`. Fiber restores that list after file layers when
+it starts a resumed process, then applies explicit resume-time values. Model,
+thinking, credential and reviewer settings keep their separate lifecycle
+rules. Rewinds, workspace moves and top-level forks carry the source list;
+delegate forks do not record it. Saved `sandbox.*` overrides remain in the
+list across resumes, so the same sandbox settings apply to each process in
+the session.
+
 `FIBER_HOME` names Fiber home, and `FIBER_CHANNEL` names the release channel `fiber update` follows: the `--channel` flag beats the environment, and an empty setting means stable. `install.sh` reads the same channel setting, plus `FIBER_INSTALL_DIR` and `FIBER_VERSION` (`docs/releasing.md`); the shell tool sets `FIBER_GREP_MATCHES` for the built-in `grep` it runs (`docs/tools.md`, "Shell"), and each command a session's tools run gets `FIBER_SESSION_ID` set to that session's id (`docs/invocation.md`, "A session's environment"); no environment variable overrides a key. Fiber also honours the platform's proxy
 variables (`docs/dependencies.md`, "Proxies").
+
 `FIBER_MODELS_DEV_URL` overrides the models.dev catalog endpoint (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them").
 
 ## What a repository may set
