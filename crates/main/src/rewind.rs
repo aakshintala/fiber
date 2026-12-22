@@ -39,9 +39,10 @@ pub(crate) fn fork_source_dir(home: &Path, sessions: &Path, from: &mut Point) ->
     log::SessionDir::new(&source_sessions, &from.session_id)
 }
 
-/// A top-level continuation carries the source's starting run layer and
-/// reviewer mode. A delegate fork keeps only its launch overrides: its
-/// parent already supplied the effective run layer, and the loop omits it
+/// A top-level continuation carries the source's saved run-layer settings
+/// except values tracked through their own event lifecycle, plus the
+/// starting reviewer mode. A delegate fork keeps only its launch overrides:
+/// its parent already supplied the effective run layer, and the loop omits it
 /// from the delegate's first event.
 fn continuation_overrides(
     source: &log::SessionDir,
@@ -51,7 +52,7 @@ fn continuation_overrides(
     if parent.is_some() {
         return Ok(overrides);
     }
-    let mut recorded = crate::resume::recorded_overrides(source.path());
+    let mut recorded = crate::resume::filtered_saved_overrides(source.path());
     recorded.extend(overrides);
     crate::resume::reviewer_mode_overrides(source.path(), recorded)
 }

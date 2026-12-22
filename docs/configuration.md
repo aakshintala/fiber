@@ -72,13 +72,13 @@ than once. A named flag such as `--model` is shorthand for the same thing,
 read before every `-c`, so `-c model=` wins over `--model`.
 
 A new session records its accepted `-c` strings in
-`session_started.overrides`. Fiber restores that list after file layers when
-it starts a resumed process, then applies explicit resume-time values. Model,
-thinking, credential and reviewer settings keep their separate lifecycle
-rules. Rewinds, workspace moves and top-level forks carry the source list;
-delegate forks do not record it. Saved `sandbox.*` overrides remain in the
-list across resumes, so the same sandbox settings apply to each process in
-the session.
+`session_started.overrides`. Fiber restores saved settings without separate
+lifecycle rules after file layers when it starts a resumed process, then
+applies explicit resume-time settings. Model, thinking, credential and
+reviewer settings follow their separate lifecycle rules. Rewinds, workspace
+moves and top-level forks carry the source's other saved run-layer settings; a
+delegate records none. Saved `sandbox.*` overrides stay in the list and apply
+to each process in the session.
 
 `FIBER_HOME` names Fiber home, and `FIBER_CHANNEL` names the release channel `fiber update` follows: the `--channel` flag beats the environment, and an empty setting means stable. `install.sh` reads the same channel setting, plus `FIBER_INSTALL_DIR` and `FIBER_VERSION` (`docs/releasing.md`); the shell tool sets `FIBER_GREP_MATCHES` for the built-in `grep` it runs (`docs/tools.md`, "Shell"), and each command a session's tools run gets `FIBER_SESSION_ID` set to that session's id (`docs/invocation.md`, "A session's environment"); no environment variable overrides a key. Fiber also honours the platform's proxy
 variables (`docs/dependencies.md`, "Proxies").

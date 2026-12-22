@@ -364,9 +364,10 @@ the envelope's `ts`.
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 
-A resumed process restores the starting overrides from this field without
-rewriting it. A rewind, workspace move, or top-level fork carries the source
-session's list; a delegate fork records none.
+A resumed process restores settings from this field that have no separate
+lifecycle rule, without rewriting it. A rewind, workspace move, or top-level
+fork carries the source session's saved run-layer settings except values
+tracked through their own event lifecycle; a delegate records none.
 
 A fork, rewind or moved child starts with the source name when one exists. The
 child's first lines after `session_started` include the source name with a

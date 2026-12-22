@@ -198,6 +198,53 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
 }
 
 #[test]
+fn continuations_do_not_restore_tracked_source_overrides() {
+    let home = fakes::TempDir::new("main-rewind-tracked-start-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": "/source",
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": [
+                    "model=acme/old",
+                    "thinking=high",
+                    "providers.acme.credential=old",
+                    "reviewer.enabled=true",
+                    "compaction.tokens=200000"
+                ]
+            }),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        continuation_overrides(
+            &source,
+            None,
+            vec![
+                "compaction.tokens=300000".to_owned(),
+                "reviewer.enabled=false".to_owned(),
+            ],
+        )
+        .unwrap(),
+        [
+            "compaction.tokens=200000",
+            "compaction.tokens=300000",
+            "reviewer.enabled=false",
+            "reviewer.enabled=true",
+        ]
+    );
+}
+
+#[test]
 fn point_dir_keeps_the_physical_parent_directory_after_a_project_move() {
     let home = fakes::TempDir::new("main-rewind-migrated-parent");
     let source = Path::new("/source/repository");

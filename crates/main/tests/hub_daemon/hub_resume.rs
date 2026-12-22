@@ -275,6 +275,103 @@ fn init_identity_repo_roots(workspace: &Path) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn ask_resume_restores_the_recorded_compaction_trigger() {
+    let setup = Setup::new_with_fr_root();
+    fs::write(setup.workspace().join("note.txt"), "alpha line\n").unwrap();
+    let server = ProviderServer::start([
+        hello(),
+        fakes::wire::stream_above_trigger(&[fakes::wire::function_call(
+            "call_read",
+            "read",
+            &json!({"path": "note.txt"}),
+        )]),
+        hello(),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+
+    let (code, initial) = setup.run(&["ask", "-c", "compaction.tokens=1000", "one"]);
+    assert_eq!(code, Some(0));
+    let id = initial
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str())
+        .expect("the first ask starts a session");
+    assert_eq!(
+        setup.log(id)[0]["payload"]["overrides"],
+        json!(["compaction.tokens=1000"])
+    );
+
+    let (code, resumed) = setup.run(&["ask", "--resume", id, "read the note"]);
+
+    assert_eq!(code, Some(0));
+    let preamble = resumed
+        .iter()
+        .find(|line| line["kind"] == "preamble_built")
+        .expect("the resumed process builds its preamble");
+    assert_eq!(
+        preamble["payload"]["trigger_at"], 1000,
+        "the resumed run uses the recorded compaction threshold"
+    );
+    assert!(
+        resumed
+            .iter()
+            .any(|line| line["kind"] == "compaction_started"),
+        "the recorded threshold starts compaction for the scripted large reply"
+    );
+    assert!(
+        !resumed.iter().any(|line| line["kind"] == "notice"),
+        "an accepted recorded override needs no refusal notice"
+    );
+}
+
+#[test]
+fn ask_resume_reports_a_refused_recorded_override_without_its_value() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let (code, initial) = setup.run(&["ask", "-c", "compaction.tokens=1000", "one"]);
+    assert_eq!(code, Some(0));
+    let id = initial
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str())
+        .expect("the first ask starts a session");
+
+    // Model an older saved override that this process no longer accepts.
+    let mut events = setup.log(id);
+    events[0]["payload"]["overrides"] = json!(["compaction.tokens=\"resume-private-value\""]);
+    let log = setup.sessions().join(id).join("events.jsonl");
+    let text = format!(
+        "{}\n",
+        events
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    fs::write(log, text).unwrap();
+
+    let (code, resumed) = setup.run(&["ask", "--resume", id, "two"]);
+
+    assert_eq!(code, Some(0));
+    let notices: Vec<_> = resumed
+        .iter()
+        .filter(|line| line["kind"] == "notice" && line["payload"]["code"] == "config_invalid")
+        .collect();
+    assert_eq!(
+        notices.len(),
+        1,
+        "the refused setting reaches the session log"
+    );
+    let message = notices[0]["payload"]["message"].as_str().unwrap();
+    assert!(message.contains("compaction.tokens"), "{message}");
+    assert!(!message.contains("resume-private-value"), "{message}");
+}
+
 /// A hub the test started, and every session process it starts: each
 /// carries the workspace path on its command line. Dropping it kills the
 /// hub's group and every process holding the path; the watchdogs do the
