@@ -539,7 +539,10 @@ fn a_stored_key_queues_a_reviewer_read_on_a_fresh_ticket() {
     let start = start_key_reviewer(&mut app, &seam);
     assert_eq!(start.ticket, crate::login_worker::LoginTicket(1));
     assert_eq!(start.name, "acme");
-    assert!(matches!(start.job, crate::login_worker::LoginJob::Reviewer));
+    assert!(matches!(
+        start.job,
+        crate::login_worker::LoginJob::Reviewer { label: Some(label) } if label == "default"
+    ));
     assert!(app.take_login_start().is_none());
     // The preparing step shows while the read runs.
     let rows = screen(&app);

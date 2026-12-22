@@ -328,10 +328,134 @@ fn remote_operations_round_trip_their_wire_shapes() {
     );
     let error = call(&seam, "store_key", json!({"name":"acme","key":"sk-hidden"})).unwrap_err();
     assert!(!error.message.contains("sk-hidden"));
+    let configured_key = "configured-fixture-key";
+    let entered_key = "entered-fixture-key";
+    let configured_authorization = fakes::fingerprint(&format!("Bearer {configured_key}"));
+    let entered_authorization = fakes::fingerprint(&format!("Bearer {entered_key}"));
+    let server = fakes::ProviderServer::start_responding(move |request| {
+        if request.header("authorization") == Some(configured_authorization.as_str()) {
+            fakes::Response::status(200, r#"{"data":[{"id":"m","context_length":1000}]}"#)
+        } else if request.header("authorization") == Some(entered_authorization.as_str()) {
+            fakes::Response::status(401, "{}")
+        } else {
+            fakes::Response::status(500, "unexpected fixture key")
+        }
+    })
+    .unwrap();
+    let base = server.url();
+    crate::test_support::install_extension(
+        &home,
+        "extensions/acme",
+        json!({"name":"acme","version":"v0.0.0","fiber":"0.0.0","api":1}),
+        &[(
+            "acme",
+            json!({
+                "name":"acme",
+                "reviewer_model":"m",
+                "models":[{
+                    "id":"m",
+                    "protocol":"openai-responses",
+                    "base_url":format!("{base}/v1"),
+                    "context_window":1000
+                }]
+            }),
+        )],
+    );
+    let lua = r#"
+fiber.provider("acme", {
+  models = {
+    timeout = 30000,
+    run = function(arg)
+      local reply = host.http({
+        method = "GET",
+        url = "@BASE@/v1/models",
+        headers = { authorization = "Bearer " .. arg.key },
+      })
+      if reply.status ~= 200 then
+        error("fixture models: unexpected status " .. tostring(reply.status), 0)
+      end
+      local models = {}
+      for _, item in ipairs(json.decode(reply.body).data) do
+        models[#models + 1] = {
+          id = item.id,
+          protocol = "openai-responses",
+          base_url = "@BASE@/v1",
+          context_window = item.context_length,
+        }
+      end
+      return models
+    end,
+  },
+})
+"#
+    .replace("@BASE@", &base);
+    fs::write(home.join("extensions/acme/providers/acme.lua"), lua).unwrap();
+    assert_eq!(
+        result(
+            &seam,
+            "store_key",
+            json!({"name":"acme","label":"configured","key":configured_key})
+        ),
+        json!({"path":"credentials/acme/configured","replaced":false})
+    );
+    assert_eq!(
+        result(
+            &seam,
+            "store_key",
+            json!({"name":"acme","label":"entered","key":entered_key})
+        ),
+        json!({"path":"credentials/acme/entered","replaced":false})
+    );
+    let config_path = home.join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["providers"]["acme"]["credential"] = json!("configured");
+    write(&config_path, &config.to_string());
+    let rejected = call(
+        &seam,
+        "reviewer_models",
+        json!({"name":"acme","label":"entered"}),
+    )
+    .unwrap_err();
+    assert_eq!(rejected.code, ErrorCode::AuthenticationFailed);
+    assert_eq!(
+        rejected.message,
+        "Rejected key for `acme` under label `entered`."
+    );
+    let requests = server.requests();
+    assert_eq!(
+        requests.len(),
+        1,
+        "entered-key discovery reaches the fixture"
+    );
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(fakes::fingerprint(&format!("Bearer {entered_key}")).as_str())
+    );
     assert_eq!(
         result(&seam, "reviewer_models", json!({"name":"acme"})),
         json!({"models":["m"],"selected":"m","notices":[]})
     );
+    let requests = server.requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "omitted-label discovery reaches the fixture"
+    );
+    assert_eq!(
+        requests[1].header("authorization"),
+        Some(fakes::fingerprint(&format!("Bearer {configured_key}")).as_str())
+    );
+    assert_eq!(
+        fs::read(home.join("credentials/acme/entered")).unwrap(),
+        entered_key.as_bytes()
+    );
+    let null_label = call(
+        &seam,
+        "reviewer_models",
+        json!({"name":"acme","label":null}),
+    )
+    .unwrap_err();
+    assert_eq!(null_label.code, ErrorCode::InvalidArguments);
     assert_eq!(
         call(&seam, "set_reviewer", json!({"name":"acme","id":"m"})).unwrap(),
         None

@@ -349,6 +349,25 @@
       },
       "context_window": 1000000,
       "cost": {
+        "cache_read": 0.2,
+        "cache_write": 5,
+        "input": 4,
+        "output": 20
+      },
+      "id": "claude-opus-5-6",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "Claude Opus 5.6",
+      "protocol": "anthropic-messages",
+      "web_search": "web_search_20250305"
+    },
+    {
+      "base_url": "https://api.anthropic.com/v1",
+      "context_window": 1000000,
+      "cost": {
         "cache_read": 0.3,
         "cache_write": 3.75,
         "input": 3,
@@ -432,6 +451,25 @@
         "max"
       ],
       "web_search": "web_search_20250305"
+    },
+    {
+      "base_url": "https://api.anthropic.com/v1",
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "input": 2,
+        "output": 10
+      },
+      "id": "claude-sonnet-5-6",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 128000,
+      "name": "Claude Sonnet 5.6",
+      "protocol": "anthropic-messages",
+      "web_search": "web_search_20250305"
     }
   ],
   "models_dev": {
@@ -480,6 +518,9 @@
         "deferred_tools",
         "web_search"
       ],
+      "claude-opus-5-6": [
+        "web_search"
+      ],
       "claude-sonnet-4-6": [
         "deferred_tools",
         "web_search"
@@ -490,6 +531,9 @@
       ],
       "claude-sonnet-5-5": [
         "deferred_tools",
+        "web_search"
+      ],
+      "claude-sonnet-5-6": [
         "web_search"
       ]
     },
