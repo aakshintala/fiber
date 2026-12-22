@@ -3680,7 +3680,7 @@ impl Starter for MissingStarter {
 }
 
 #[test]
-fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_target() {
+fn a_removed_worktree_with_a_gone_repository_is_refused_before_any_start() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3688,7 +3688,7 @@ fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_ta
         false,
         json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
     );
-    // Both paths are gone, so the read-only view names the repository.
+    // Both paths are gone, so the guard names the repository before a process starts.
     let starter = Arc::new(MissingStarter::new());
     let hub = temp.hub_with(starter.clone());
     let refused = refused(resumed(&hub));
@@ -3700,7 +3700,7 @@ fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_ta
             repository.display()
         )
     );
-    assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(starter.tried().is_empty(), "no process starts");
     assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
