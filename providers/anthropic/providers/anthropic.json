@@ -355,6 +355,7 @@
         "input": 4,
         "output": 20
       },
+      "deferred_tools": true,
       "id": "claude-opus-5-6",
       "input": [
         "text",
@@ -475,6 +476,7 @@
         "input": 2,
         "output": 10
       },
+      "deferred_tools": true,
       "id": "claude-sonnet-5-6",
       "input": [
         "text",
@@ -551,6 +553,7 @@
       ],
       "claude-opus-5-6": [
         "compat",
+        "deferred_tools",
         "web_search"
       ],
       "claude-sonnet-4-6": [
@@ -570,6 +573,7 @@
       ],
       "claude-sonnet-5-6": [
         "compat",
+        "deferred_tools",
         "web_search"
       ]
     },
