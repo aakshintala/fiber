@@ -18,7 +18,7 @@ fn fixture(
     PathBuf,
     (PathBuf, PathBuf),
 ) {
-    let root = fakes::TempDir::new(name);
+    let root = fakes::TempDir::under(Path::new("/tmp"), name);
     let home = root.path().join("home");
     let launch_workspace = root.path().join("launch-workspace");
     let submitted_workspace = root.path().join("submitted-workspace");
