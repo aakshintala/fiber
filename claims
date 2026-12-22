@@ -13,3 +13,5 @@ docs/model-routing.md	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lan
 docs/configuration.md	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 crates/extensions/src/models_dev.rs	fiber-6384	grant	2026-12-22T08:21:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 crates/provider/tests/completions.rs	fiber-6384	grant	2026-12-22T08:43:01Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/main/tests/delegation/ask.rs	fiber-6388	grant	2026-12-22T08:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/extension_host/memory.rs	fiber-6388	grant	2026-12-22T08:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
