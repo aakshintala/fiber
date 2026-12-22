@@ -332,9 +332,11 @@ local DEFERRED_CLAUDE = {
   ["claude-opus-4-7"] = true,
   ["claude-opus-4-8"] = true,
   ["claude-opus-5-5"] = true,
+  ["claude-opus-5-6"] = true,
   ["claude-sonnet-4-6"] = true,
   ["claude-sonnet-5"] = true,
   ["claude-sonnet-5-5"] = true,
+  ["claude-sonnet-5-6"] = true,
 }
 
 -- The Claude models whose entries carry `compat.no_strict`: the Databricks
