@@ -193,6 +193,10 @@ pub struct Compat {
     /// `thinking: {type: "enabled", budget_tokens}`, not in
     /// `thinking: {type: "adaptive"}` and `output_config: {effort}`.
     pub thinking_budget: bool,
+    /// `anthropic-messages`: the adaptive thinking request asks Anthropic to
+    /// return summarized thinking in reasoning blocks; budget-form requests
+    /// do not use this flag.
+    pub thinking_display: bool,
     /// `anthropic-messages`: the key goes in `authorization: Bearer`, not
     /// `x-api-key`, as the Databricks gateway's Anthropic route takes it
     /// (`docs/configuration.md`, "A provider's data").
@@ -257,6 +261,7 @@ impl Compat {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             thinking_budget: flag("thinking_budget").unwrap_or(false),
+            thinking_display: flag("thinking_display").unwrap_or(false),
             bearer: flag("bearer").unwrap_or(false),
             no_strict: flag("no_strict").unwrap_or(false),
             bedrock_invoke: flag("bedrock_invoke").unwrap_or(false),
