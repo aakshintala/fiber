@@ -433,7 +433,9 @@ every median over 50 ms, whether it fails or not. When there is no base, the
 base failed, a base metric is missing or malformed, or the base ran on a
 different CPU, the 50 ms bound holds on its own.
 Middle, unknown and few-run models stay advisory. The opening-pass-end row
-stays advisory reference data, with no timing gate. Each over-ceiling fixture
+stays advisory reference data, with no timing gate, so its class cells stay
+`—` however many stored files carry its metric; the fold-per-MiB row gates that
+cost. Each over-ceiling fixture
 produces one named failure; malformed attach data fails without duplicating errors.
 A numeric first-frame tolerance also fails a fixture whose median exceeds its
 comparable base median by that tolerance, even below 50 ms. Either breach
