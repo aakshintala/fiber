@@ -1,8 +1,6 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/main/tests/delegation/ask.rs	fiber-6388	grant	2026-12-22T08:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
-crates/main/tests/extension_host/memory.rs	fiber-6388	grant	2026-12-22T08:43:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
 crates/extensions/src/models_dev.rs:718-720	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 crates/extensions/tests/models.rs:5819-5820	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 crates/provider/src/anthropic_messages.rs:374-374	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
@@ -72,3 +70,14 @@ providers/bedrock/providers/bedrock.json:2435-2435	fiber-6384	plan	2026-12-22T09
 providers/bedrock/providers/bedrock.json:2463-2463	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 providers/bedrock/providers/bedrock.json:2491-2491	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
 providers/bedrock/providers/bedrock.json:2520-2520	fiber-6384	plan	2026-12-22T09:17:03Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/main/tests/delegation/ask.rs:1502-1503	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1515-1516	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1520-1520	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1536-1537	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1539-1539	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1545-1545	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/delegation/ask.rs:1613-1614	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/extension_host/memory.rs:285-286	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/extension_host/memory.rs:292-292	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/extension_host/memory.rs:299-299	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+crates/main/tests/extension_host/memory.rs:302-304	fiber-6388	plan	2026-12-22T09:28:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
