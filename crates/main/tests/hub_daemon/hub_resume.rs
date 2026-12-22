@@ -970,6 +970,7 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
                 source: VariablesSource::Inherited,
             },
             env: Vec::new(),
+            overrides: Vec::new(),
             parent: Some(Parent {
                 session_id: SessionId("s_1111111111111111".into()),
                 delegate_id: JobId("j_1".into()),
