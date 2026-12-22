@@ -245,6 +245,7 @@ fn an_empty_handover_uses_the_merged_resume_arm() {
             start: super::Start::Resume(resume),
             fiber_path,
             reads,
+            overrides: Vec::new(),
         },
         &signals,
         &process,
@@ -442,9 +443,15 @@ fn fresh_loop_dispatch_preserves_supervised_mode_and_environment() {
             },
         };
 
-        let _looped =
-            super::start_fresh_loop(session, None, vec!["CLIENT_MODE=worker".into()], supervised)
-                .unwrap();
+        let overrides = vec!["compaction.tokens=150000".to_owned()];
+        let _looped = super::start_fresh_loop(
+            session,
+            None,
+            vec!["CLIENT_MODE=worker".into()],
+            overrides.clone(),
+            supervised,
+        )
+        .unwrap();
 
         let lines = log::read(log.dir()).unwrap();
         assert_eq!(lines[0].kind(), EventKind::SessionStarted);
@@ -452,6 +459,7 @@ fn fresh_loop_dispatch_preserves_supervised_mode_and_environment() {
             serde_json::from_value(serde_json::Value::Object(lines[0].payload.clone())).unwrap();
         assert_eq!(started.supervised, supervised);
         assert_eq!(started.env, ["CLIENT_MODE=worker"]);
+        assert_eq!(started.overrides, overrides);
     }
 }
 

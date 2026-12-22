@@ -1650,6 +1650,7 @@ fn a_rewound_session_matches_the_parent_request_bytes() {
         },
         r#loop::Rewound {
             factory: Some(factory),
+            overrides: Vec::new(),
             from: Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),
@@ -1862,6 +1863,7 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
         },
         r#loop::Rewound {
             factory: Some(factory),
+            overrides: Vec::new(),
             from: Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),
@@ -2135,6 +2137,7 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
         },
         r#loop::Rewound {
             factory: Some(factory),
+            overrides: Vec::new(),
             from: Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),

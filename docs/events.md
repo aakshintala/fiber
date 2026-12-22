@@ -357,11 +357,17 @@ the envelope's `ts`.
 | `workspace` | string | yes | the workspace root |
 | `variables` | object | yes | the environment variables the session runs commands with, without their values: `path` (string, the `PATH`), `names` (array of strings, the other variables' names, sorted) and `source`, `login_shell` when the hub's login-shell capture succeeded, or `inherited` when it failed or for a session `fiber ask` started; a delegate carries its parent's (`docs/invocation.md`, "A session's environment") |
 | `env` | array of strings | no | the client's `NAME=value` pairs, in received order; new events include the list, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/invocation.md`, "A session's environment") |
+| `overrides` | array of strings | no | the accepted starting `-c key=value` settings, in received order; omitted when empty, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/configuration.md`, "Layers") |
 | `parent` | object | no | for a delegate: `session_id`, its parent session, and `delegate_id`, the delegate's `job_id` there (`docs/delegates.md`) |
 | `forked_from` | object | no | for a fork, a rewind, or a workspace move: `session_id` and `seq`, the parent session and the point it continues from; `project` (string, optional), the parent's project key when it differs from this session's (`docs/state.md`, "Projects"; `docs/delegates.md`, "Forks"; "Rewind" and "Change workspace" below) |
 | `rewind` | object | no | for a rewind: `summary` (string, optional) and `note` (string) |
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
+
+A resumed process restores settings from this field that have no separate
+lifecycle rule, without rewriting it. A rewind, workspace move, or top-level
+fork carries the source session's saved run-layer settings except values
+tracked through their own event lifecycle; a delegate records none.
 
 A fork, rewind or moved child starts with the source name when one exists. The
 child's first lines after `session_started` include the source name with a

@@ -151,7 +151,28 @@ fn session_started_constructor_keeps_workspace_and_variables_and_defaults_metada
     assert_eq!(started.forked_from, None);
     assert_eq!(started.rewind, None);
     assert_eq!(started.worktree, None);
+    assert!(started.overrides.is_empty());
     assert!(!started.supervised);
+}
+
+#[test]
+fn session_started_overrides_round_trip_in_order() {
+    let value = serde_json::json!({
+        "workspace": "/work",
+        "variables": {"path": "/bin", "names": [], "source": "inherited"},
+        "overrides": ["compaction.tokens=150000", "sandbox.allow_write=[\"/tmp\"]"]
+    });
+    let started: SessionStarted = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        started.overrides,
+        ["compaction.tokens=150000", "sandbox.allow_write=[\"/tmp\"]"]
+    );
+
+    let serialized = serde_json::to_value(started).unwrap();
+    assert_eq!(
+        serialized["overrides"],
+        serde_json::json!(["compaction.tokens=150000", "sandbox.allow_write=[\"/tmp\"]"])
+    );
 }
 
 #[test]
@@ -162,6 +183,7 @@ fn session_started_env_defaults_when_absent() {
     });
     let started: SessionStarted = serde_json::from_value(value).unwrap();
     assert!(started.env.is_empty());
+    assert!(started.overrides.is_empty());
 
     let mut started = started;
     started.env = vec!["RUST_TEST_THREADS=4".to_owned(), "TOKEN=a=b".to_owned()];

@@ -26,11 +26,232 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable, reviewer_mode_overrides,
+    chain_seed, enter, enter_worktree, finish, fork_seed, override_sets_path, recorded_env,
+    recorded_worktree, recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
+
+#[test]
+fn resume_restores_recorded_overrides_before_resume_overrides() {
+    let home = fakes::TempDir::new("main-resume-start-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, clock).unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            overrides: vec!["compaction.tokens=200000".to_owned()],
+            ..SessionStarted::new(
+                "/workspace".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+    let (overrides, notices) = super::restore_run_overrides(
+        &dir,
+        vec!["compaction.tokens=100000".to_owned()],
+        sources.clone(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        overrides,
+        ["compaction.tokens=200000", "compaction.tokens=100000"]
+    );
+    assert!(notices.is_empty());
+    let config = config::Config::load(config::Sources {
+        overrides,
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(
+        config.get("compaction.tokens", None).unwrap().0,
+        json!(100000)
+    );
+}
+
+#[test]
+fn resume_refuses_invalid_recorded_sandbox_but_explicit_value_replaces_it() {
+    let home = fakes::TempDir::new("main-resume-refused-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"sandbox={"enabled":"resume-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let failure = super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::ConfigInvalid);
+    assert!(failure.message.contains("sandbox.enabled"));
+    assert!(
+        !failure.message.contains("resume-private-value"),
+        "the refusal names the key, never its value: {}",
+        failure.message
+    );
+
+    let (overrides, notices) = super::restore_run_overrides(
+        &dir,
+        vec!["sandbox.enabled=true".to_owned()],
+        sources.clone(),
+    )
+    .unwrap();
+    assert!(notices.is_empty());
+    let config = config::Config::load(config::Sources {
+        overrides,
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(config.get("sandbox.enabled", None).unwrap().0, json!(true));
+}
+
+#[test]
+fn resume_handles_a_legacy_start_without_override_data() {
+    let home = fakes::TempDir::new("main-resume-legacy-start-overrides");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let _log = session_with_start_overrides(&dir, Vec::new());
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) =
+        super::restore_run_overrides(&dir, vec!["compaction.tokens=100000".to_owned()], sources)
+            .unwrap();
+
+    assert_eq!(overrides, ["compaction.tokens=100000"]);
+    assert!(notices.is_empty());
+}
+
+#[test]
+fn resume_skips_refused_non_sandbox_override_without_leaking_its_value() {
+    let home = fakes::TempDir::new("main-resume-refused-run-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"compaction={"tokens":"resume-private-value","enabled":false}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) =
+        super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
+
+    assert_eq!(overrides, [r#"compaction={"enabled":false}"#]);
+    assert_eq!(notices.len(), 1, "one refusal creates one notice");
+    assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
+    assert!(notices[0].message.contains("compaction.tokens"));
+    assert!(
+        !notices[0].message.contains("resume-private-value"),
+        "a refusal notice never contains its value: {}",
+        notices[0].message
+    );
+    let config = config::Config::load(config::Sources {
+        overrides,
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(
+        config.get("compaction.enabled", None).unwrap().0,
+        json!(false)
+    );
+}
+
+#[test]
+fn resume_drops_tracked_leaves_inside_object_overrides() {
+    let home = fakes::TempDir::new("main-resume-tracked-object-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![
+            "model=acme/start".to_owned(),
+            "thinking=high".to_owned(),
+            "reviewer.enabled=false".to_owned(),
+            r#"reviewer={"enabled":false,"model":"acme/reviewer"}"#.to_owned(),
+            r#"providers={"x":{"credential":"work","reviewer_model":"acme/reviewer"}}"#.to_owned(),
+            r#"models={"acme/model":{"thinking":"high","compaction":{"tokens":12}}}"#.to_owned(),
+            "compaction.tokens=200000".to_owned(),
+        ],
+    );
+
+    let overrides = super::filtered_saved_overrides(&dir);
+
+    assert_eq!(
+        overrides,
+        [
+            r#"reviewer={"model":"acme/reviewer"}"#,
+            r#"providers={"x":{"reviewer_model":"acme/reviewer"}}"#,
+            r#"models={"acme/model":{"compaction":{"tokens":12}}}"#,
+            "compaction.tokens=200000",
+        ]
+    );
+
+    let explicit = vec![
+        "model=acme/resume".to_owned(),
+        "thinking=low".to_owned(),
+        "providers.x.credential=resume".to_owned(),
+        "reviewer.enabled=false".to_owned(),
+    ];
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+    let (resumed, notices) =
+        super::restore_run_overrides(&dir, explicit.clone(), sources.clone()).unwrap();
+    assert!(notices.is_empty());
+    assert_eq!(&resumed[resumed.len() - explicit.len()..], explicit);
+    let config = config::Config::load(config::Sources {
+        overrides: resumed.clone(),
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(config.get("model", None).unwrap().0, json!("acme/resume"));
+    assert_eq!(config.get("thinking", None).unwrap().0, json!("low"));
+    assert_eq!(
+        config.get("providers.x.credential", None).unwrap().0,
+        json!("resume")
+    );
+    let reviewer = super::reviewer_mode_overrides(&dir, resumed).unwrap();
+    assert_eq!(
+        reviewer.last().map(String::as_str),
+        Some("reviewer.enabled=true")
+    );
+}
 
 #[test]
 fn resume_reviewer_mode_comes_from_the_initial_process_not_resume_flags() {
@@ -290,6 +511,30 @@ fn keeper_precheck_allows_pid_attach_and_stale_unlocked_recovery() {
             .unwrap(),
         (true, 0)
     );
+}
+
+fn session_with_start_overrides(dir: &Path, overrides: Vec<String>) -> Log {
+    let sessions = dir.parent().unwrap().to_path_buf();
+    let id = SessionId(dir.file_name().unwrap().to_string_lossy().into_owned());
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, clock).unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            overrides,
+            ..SessionStarted::new(
+                "/workspace".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    log
 }
 
 /// A session directory whose first line is `session_started` with
@@ -703,6 +948,76 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
+}
+
+#[test]
+fn override_sets_path_matches_exact_and_object_form_leaves() {
+    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
+
+    assert!(override_sets_path("compaction.tokens=200000", &tokens));
+    assert!(override_sets_path(
+        r#"compaction={"tokens":200000,"enabled":false}"#,
+        &tokens
+    ));
+    assert!(!override_sets_path("compaction.enabled=false", &tokens));
+    assert!(!override_sets_path(
+        r#"compaction={"enabled":false}"#,
+        &tokens
+    ));
+}
+
+#[test]
+fn remove_saved_path_only_removes_a_set_leaf() {
+    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
+    let mut saved = vec![
+        "compaction.enabled=false".to_owned(),
+        "thinking=high".to_owned(),
+    ];
+    let unchanged = saved.clone();
+    assert!(!remove_saved_path(&mut saved, &tokens));
+    assert_eq!(saved, unchanged);
+
+    let mut saved = vec![r#"compaction={"tokens":200000,"enabled":false}"#.to_owned()];
+    assert!(remove_saved_path(&mut saved, &tokens));
+    assert_eq!(saved, [r#"compaction={"enabled":false}"#]);
+}
+
+#[test]
+fn remove_nested_path_keeps_an_object_without_the_leaf_unchanged() {
+    let mut value = json!({"enabled": false});
+    let unchanged = value.clone();
+
+    assert!(!remove_nested_path(&mut value, &["tokens".to_owned()]));
+    assert_eq!(value, unchanged);
+}
+
+#[test]
+fn recorded_env_reads_the_session_started_entries() {
+    let home = fakes::TempDir::new("main-resume-recorded-env-values");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let id = SessionId("s_0123456789abcdef".into());
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, clock).unwrap();
+    let expected = vec!["MODE=local".to_owned(), "SAFE_FLAG=enabled".to_owned()];
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            env: expected.clone(),
+            ..SessionStarted::new(
+                "/workspace".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(recorded_env(&dir), expected);
 }
 
 #[test]

@@ -599,17 +599,18 @@ impl Loop {
     /// parent. `worktree` is the worktree the session runs in, when Fiber
     /// created one for it.
     pub fn start(session: Session, worktree: Option<Worktree>) -> Result<Self, Error> {
-        Self::start_with_env(session, worktree, Vec::new())
+        Self::start_with_env(session, worktree, Vec::new(), Vec::new())
     }
 
-    /// Starts a new session's loop with the accepted client environment,
-    /// recording it on `session_started` for resume.
+    /// Starts a new session's loop with the accepted client environment and
+    /// configuration overrides, recording them on `session_started`.
     pub fn start_with_env(
         session: Session,
         worktree: Option<Worktree>,
         env: Vec<String>,
+        overrides: Vec<String>,
     ) -> Result<Self, Error> {
-        Self::open(session, None, worktree, false, env)
+        Self::open(session, None, worktree, false, env, overrides)
     }
 
     /// A supervised session's loop: as [`Loop::start`], but the session
@@ -617,16 +618,18 @@ impl Loop {
     /// and the loop never answers an approval (`docs/permissions.md`,
     /// "Supervised sessions").
     pub fn supervised(session: Session, worktree: Option<Worktree>) -> Result<Self, Error> {
-        Self::supervised_with_env(session, worktree, Vec::new())
+        Self::supervised_with_env(session, worktree, Vec::new(), Vec::new())
     }
 
-    /// Starts a supervised session with the accepted client environment.
+    /// Starts a supervised session with the accepted environment and
+    /// configuration overrides.
     pub fn supervised_with_env(
         session: Session,
         worktree: Option<Worktree>,
         env: Vec<String>,
+        overrides: Vec<String>,
     ) -> Result<Self, Error> {
-        Self::open(session, None, worktree, true, env)
+        Self::open(session, None, worktree, true, env, overrides)
     }
 
     /// A Fiber delegate's loop: as [`Loop::start`], but the session's
@@ -637,7 +640,14 @@ impl Loop {
         parent: Parent,
         worktree: Option<Worktree>,
     ) -> Result<Self, Error> {
-        Self::open(session, Some(parent), worktree, false, Vec::new())
+        Self::open(
+            session,
+            Some(parent),
+            worktree,
+            false,
+            Vec::new(),
+            Vec::new(),
+        )
     }
 
     /// A fresh spawn delegate's loop: as [`Loop::delegate`], then each
@@ -681,6 +691,7 @@ impl Loop {
         worktree: Option<Worktree>,
         supervised: bool,
         env: Vec<String>,
+        overrides: Vec<String>,
     ) -> Result<Self, Error> {
         // Registered before `session_started`: a `Tool::definition()` may
         // read the log.
@@ -697,6 +708,7 @@ impl Loop {
                 worktree,
                 supervised: mode == Mode::Supervised,
                 env,
+                overrides,
                 ..SessionStarted::new(session.permissions.workspace.clone(), variables())
             }),
             None,
@@ -1067,10 +1079,15 @@ mod session_environment_tests {
             },
         };
 
+        let overrides = vec![
+            "compaction.tokens=150000".to_owned(),
+            "sandbox.allow_write=[\"/tmp\"]".to_owned(),
+        ];
         let _looped = Loop::start_with_env(
             session,
             None,
             vec!["CLIENT_MODE=worker".into(), "EMPTY_VALUE=".into()],
+            overrides.clone(),
         )
         .unwrap();
 
@@ -1080,5 +1097,59 @@ mod session_environment_tests {
             lines[0].payload["env"],
             serde_json::json!(["CLIENT_MODE=worker", "EMPTY_VALUE="]),
         );
+        assert_eq!(lines[0].payload["overrides"], serde_json::json!(overrides));
+    }
+
+    #[test]
+    fn delegate_start_omits_startup_overrides() {
+        use std::sync::{Arc, mpsc};
+
+        use contract::events::{EventKind, Parent};
+        use contract::{JobId, SessionId};
+        use fakes::clock::FakeClock;
+
+        let home = fakes::TempDir::new("fiber-loop-delegate-start-overrides");
+        let workspace = home.path().join("workspace");
+        let credentials = home.path().join("credentials");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&credentials).unwrap();
+        let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+        let id = SessionId::parse("s_05c85dd431fb8429").unwrap();
+        let log = Arc::new(Log::create(home.path(), id, Arc::clone(&clock)).unwrap());
+        let (_inbox, inbox_rx) = mpsc::channel();
+        let session = Session {
+            log: Arc::clone(&log),
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: Model {
+                reference: "fake/model".into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt: PromptInputs::new(
+                home.path().to_path_buf(),
+                "/bin/sh".into(),
+                log.dir().join("events.jsonl").display().to_string(),
+                Arc::clone(&clock),
+                fakes::CONTEXT_WINDOW,
+            ),
+            inbox: inbox_rx,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: workspace.display().to_string(),
+                credentials,
+                credential_files: Vec::new(),
+                rules: Arc::new(fakes::NoRules),
+            },
+        };
+        let parent = Parent {
+            session_id: SessionId::parse("s_05c85dd431fb8428").unwrap(),
+            delegate_id: JobId("j_0123456789abcdef".into()),
+        };
+
+        let _looped = Loop::delegate(session, parent, None).unwrap();
+
+        let lines = log::read(log.dir()).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        assert!(!lines[0].payload.contains_key("overrides"));
     }
 }

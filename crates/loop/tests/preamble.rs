@@ -945,6 +945,7 @@ fn a_forked_child_keeps_reasoning_with_its_inherited_preamble() {
             },
         },
         Rewound {
+            overrides: Vec::new(),
             from: Point {
                 session_id: parent_id,
                 seq: at,

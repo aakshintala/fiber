@@ -39,19 +39,22 @@ pub(crate) fn fork_source_dir(home: &Path, sessions: &Path, from: &mut Point) ->
     log::SessionDir::new(&source_sessions, &from.session_id)
 }
 
-/// A terminal fork takes its source session's reviewer mode. A delegate
-/// fork already carries the caller's resolved or explicit mode in its
-/// launch overrides, so the source history must not replace it.
-fn fork_mode_overrides(
+/// A top-level continuation carries the source's saved run-layer settings
+/// except values tracked through their own event lifecycle, plus the
+/// starting reviewer mode. A delegate fork keeps only its launch overrides:
+/// its parent already supplied the effective run layer, and the loop omits it
+/// from the delegate's first event.
+fn continuation_overrides(
     source: &log::SessionDir,
     parent: Option<&Parent>,
     overrides: Vec<String>,
 ) -> Result<Vec<String>, log::Error> {
     if parent.is_some() {
-        Ok(overrides)
-    } else {
-        crate::resume::reviewer_mode_overrides(source.path(), overrides)
+        return Ok(overrides);
     }
+    let mut recorded = crate::resume::filtered_saved_overrides(source.path());
+    recorded.extend(overrides);
+    crate::resume::reviewer_mode_overrides(source.path(), recorded)
 }
 
 /// The process context both session starts share: one reads for the
@@ -174,7 +177,7 @@ pub(crate) fn session_forked(
             ),
         ));
     }
-    let overrides = match fork_mode_overrides(&from_dir, parent.as_ref(), overrides) {
+    let overrides = match continuation_overrides(&from_dir, parent.as_ref(), overrides) {
         Ok(overrides) => overrides,
         Err(error) => return ask_failed(failed(error.code(), error)),
     };
@@ -240,7 +243,7 @@ pub(crate) fn session_forked(
         });
     match super::session_command::run_new(
         new,
-        overrides,
+        overrides.clone(),
         Vec::new(),
         task,
         parent.is_some(),
@@ -252,6 +255,7 @@ pub(crate) fn session_forked(
         parent.clone(),
         Some(r#loop::Rewound {
             factory: Some(crate::builtin::tool_search_factory()),
+            overrides,
             from,
             worktree,
             how: r#loop::Continuation::Fork { parent, name },
@@ -421,13 +425,13 @@ pub(crate) fn session_rewound(
     // Prefer the selected-point name; otherwise use the continuation's
     // latest non-null name or cleaned first-prompt fallback.
     let name = r#loop::Rewound::effective_name(&dir, point.seq, old_dir.path());
-    let overrides = match crate::resume::reviewer_mode_overrides(old_dir.path(), Vec::new()) {
+    let overrides = match continuation_overrides(&old_dir, None, Vec::new()) {
         Ok(overrides) => overrides,
         Err(error) => return ask_failed(failed(error.code(), error)),
     };
     match super::session_command::run_new(
         new,
-        overrides,
+        overrides.clone(),
         Vec::new(),
         None,
         false,
@@ -439,6 +443,7 @@ pub(crate) fn session_rewound(
         None,
         Some(r#loop::Rewound {
             factory: Some(crate::builtin::tool_search_factory()),
+            overrides,
             from: point,
             worktree,
             how: r#loop::Continuation::Rewind {
@@ -533,13 +538,13 @@ fn session_moved(
     }
     // Use the moved session's effective name, including its cleaned first prompt.
     let name = r#loop::Rewound::effective_name(old_dir.path(), moved.seq, old_dir.path());
-    let overrides = match crate::resume::reviewer_mode_overrides(old_dir.path(), Vec::new()) {
+    let overrides = match continuation_overrides(&old_dir, None, Vec::new()) {
         Ok(overrides) => overrides,
         Err(error) => return ask_failed(failed(error.code(), error)),
     };
     match super::session_command::run_new(
         new,
-        overrides,
+        overrides.clone(),
         Vec::new(),
         None,
         false,
@@ -551,6 +556,7 @@ fn session_moved(
         None,
         Some(r#loop::Rewound {
             factory: Some(crate::builtin::tool_search_factory()),
+            overrides,
             from: point,
             worktree: None,
             how: r#loop::Continuation::Rewind {

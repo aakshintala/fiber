@@ -448,6 +448,7 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: contract::shapes::Point {
                 session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(1),
@@ -589,6 +590,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: contract::shapes::Point {
                 session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(2),
@@ -661,6 +663,8 @@ fn assert_rewound_child_settings_round_trip(
     how: Continuation,
     is_fork: bool,
     expected_summary: Option<&str>,
+    overrides: Vec<String>,
+    expected_overrides: Vec<String>,
 ) {
     use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
 
@@ -728,6 +732,7 @@ fn assert_rewound_child_settings_round_trip(
         },
         Rewound {
             factory: None,
+            overrides,
             from: contract::shapes::Point {
                 session_id: parent_id,
                 seq: Seq(1),
@@ -745,6 +750,7 @@ fn assert_rewound_child_settings_round_trip(
     else {
         panic!("the child starts with session_started");
     };
+    assert_eq!(started.overrides, expected_overrides);
     if is_fork {
         assert!(started.rewind.is_none());
     } else {
@@ -826,6 +832,8 @@ fn rewound_child_fork_records_parent_model_thinking_and_credential() {
         },
         true,
         None,
+        Vec::new(),
+        Vec::new(),
     );
 }
 
@@ -839,6 +847,8 @@ fn rewound_child_without_summary_records_parent_model_thinking_and_credential() 
         },
         false,
         None,
+        Vec::new(),
+        Vec::new(),
     );
 }
 
@@ -852,6 +862,47 @@ fn rewound_child_with_summary_records_parent_model_thinking_and_credential() {
         },
         false,
         Some("summary before the point"),
+        Vec::new(),
+        Vec::new(),
+    );
+}
+
+#[test]
+fn continuation_records_starting_overrides_except_for_delegate_forks() {
+    let overrides = vec!["layout.mode=compact".to_owned()];
+    assert_rewound_child_settings_round_trip(
+        Continuation::Rewind {
+            note: String::new(),
+            summary: None,
+            name: None,
+        },
+        false,
+        None,
+        overrides.clone(),
+        overrides.clone(),
+    );
+    assert_rewound_child_settings_round_trip(
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        true,
+        None,
+        overrides.clone(),
+        overrides.clone(),
+    );
+    assert_rewound_child_settings_round_trip(
+        Continuation::Fork {
+            parent: Some(Parent {
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                delegate_id: contract::JobId("j_delegate".to_owned()),
+            }),
+            name: None,
+        },
+        true,
+        None,
+        overrides,
+        Vec::new(),
     );
 }
 
@@ -1990,6 +2041,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: contract::shapes::Point {
                 session_id: SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
                 seq: Seq(2),

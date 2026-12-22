@@ -229,6 +229,7 @@ fn start_b_with_continuation(
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from,
             worktree,
             how,
@@ -1405,6 +1406,7 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: Point {
                 session_id: SessionId::parse("s_e8343e7c109875c5").expect("canonical session ID"),
                 seq: Seq(1),
@@ -4074,6 +4076,7 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: at,

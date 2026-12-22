@@ -190,6 +190,8 @@ pub(crate) struct SessionInputs {
     pub(crate) start: Start,
     pub(crate) fiber_path: PathBuf,
     pub(crate) reads: Arc<crate::switch::Reads>,
+    /// The accepted override strings, recorded only for a top-level fresh start.
+    pub(crate) overrides: Vec<String>,
 }
 
 /// The startup contract: serve clients, or exit after an ask or delegate run.
@@ -608,6 +610,7 @@ pub(crate) fn run_new(
     // call: taking leaves the slot empty, so a panic leaves nothing
     // behind either.
     let opened: Option<doors::WorktreeOpener> = OPENED.with(|cell| cell.take());
+    let startup_overrides = overrides.clone();
     // Armed before the parts are read: from now a signal cancels the one
     // reads every startup credential command runs through.
     shutdown::arm(signals, &reads);
@@ -743,6 +746,7 @@ pub(crate) fn run_new(
         start,
         fiber_path: fiber_path.clone(),
         reads,
+        overrides: startup_overrides,
     };
     assemble_session(parts, inputs, signals, process)
 }
@@ -881,12 +885,13 @@ fn start_fresh_loop(
     session: r#loop::Session,
     worktree: Option<Worktree>,
     env: Vec<String>,
+    overrides: Vec<String>,
     supervised: bool,
 ) -> Result<Loop, r#loop::Error> {
     if supervised {
-        Loop::supervised_with_env(session, worktree, env)
+        Loop::supervised_with_env(session, worktree, env, overrides)
     } else {
-        Loop::start_with_env(session, worktree, env)
+        Loop::start_with_env(session, worktree, env, overrides)
     }
 }
 
@@ -904,6 +909,7 @@ pub(crate) fn assemble_session(
         start,
         fiber_path,
         reads,
+        overrides,
     } = inputs;
     let one_turn = startup_admission != StartupAdmission::Serve;
     let Parts {
@@ -1595,6 +1601,7 @@ pub(crate) fn assemble_session(
                             loop_session,
                             worktree,
                             session_env.clone(),
+                            overrides.clone(),
                             supervised,
                         ),
                     };
@@ -2043,6 +2050,7 @@ pub(crate) fn assemble_session(
                                 loop_session,
                                 worktree,
                                 session_env.clone(),
+                                overrides.clone(),
                                 supervised,
                             ),
                         };

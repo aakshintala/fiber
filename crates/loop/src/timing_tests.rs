@@ -1206,6 +1206,7 @@ fn a_rewound_loop_reuses_its_logged_preamble_silently() {
         },
         crate::Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: contract::shapes::Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: contract::Seq(1),
