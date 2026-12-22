@@ -702,6 +702,7 @@ fn resumed_session(
         start: crate::session_command::Start::Resume(resume),
         fiber_path: fiber_path.clone(),
         reads: Arc::clone(&reads),
+        overrides: Vec::new(),
     };
     crate::session_command::assemble_session(parts, inputs, signals, process)
 }
