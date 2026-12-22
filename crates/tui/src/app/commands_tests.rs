@@ -1956,9 +1956,10 @@ fn a_rejected_extension_command_returns_its_draft_with_the_notice() {
 /// A writer answering `done` for every description.
 fn feedback_writer(done: crate::FeedbackDone) -> crate::WriteFeedback {
     std::sync::Arc::new(
-        move |_: &str, _: Option<&contract::SessionId>, _: &[contract::feedback::FrameShape]| {
-            Ok(done.clone())
-        },
+        move |_: &str,
+              _: Option<&std::path::Path>,
+              _: Option<&contract::SessionId>,
+              _: &[contract::feedback::FrameShape]| { Ok(done.clone()) },
     )
 }
 
@@ -1993,7 +1994,11 @@ fn feedback_without_a_description_asks_for_one() {
 fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
     use std::sync::mpsc;
     let mut app = attached();
-    let Effect::Feedback { description } = enter(&mut app, "/feedback the sound") else {
+    let Effect::Feedback {
+        description,
+        workspace,
+    } = enter(&mut app, "/feedback the sound")
+    else {
         panic!("feedback effect");
     };
     assert_eq!(description, "the sound");
@@ -2004,6 +2009,7 @@ fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
             app.feedback_writer(),
             Some(&tx),
             description,
+            workspace,
             None,
             Vec::new()
         ),
@@ -2022,7 +2028,8 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
     assert_eq!(
         effect,
         Effect::Feedback {
-            description: "the sound".to_owned()
+            description: "the sound".to_owned(),
+            workspace: None,
         }
     );
     // The draft stays until the worker's answer lands.
@@ -2338,7 +2345,11 @@ fn feedback_renders_the_prompt_then_the_written_report() {
     );
     assert!(prompt.contains("/feedback"), "{prompt}");
     type_text(&mut app, "the sound");
-    let Effect::Feedback { description } = app.on_key(Key::Enter, now()) else {
+    let Effect::Feedback {
+        description,
+        workspace,
+    } = app.on_key(Key::Enter, now())
+    else {
         panic!("feedback effect");
     };
     let (tx, rx) = mpsc::channel();
@@ -2347,6 +2358,7 @@ fn feedback_renders_the_prompt_then_the_written_report() {
             app.feedback_writer(),
             Some(&tx),
             description,
+            workspace,
             None,
             Vec::new()
         ),

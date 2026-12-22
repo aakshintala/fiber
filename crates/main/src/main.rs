@@ -1356,7 +1356,10 @@ fn terminal(
     // The interactive feedback writer keeps its existing text boundary;
     // `cli::capture` renders the shared structured report for the saved file.
     let feedback: tui::WriteFeedback = std::sync::Arc::new(
-        move |description: &str, session: Option<&SessionId>, shapes: &[tui::FrameShape]| {
+        move |description: &str,
+              _workspace: Option<&std::path::Path>,
+              session: Option<&SessionId>,
+              shapes: &[tui::FrameShape]| {
             let context = ::cli::ReportContext {
                 version: &feedback_version,
                 cwd: &feedback_workspace,

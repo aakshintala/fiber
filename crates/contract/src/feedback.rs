@@ -3,18 +3,20 @@
 //! defines the writer type and `main` injects it. Vocabulary only: no
 //! behaviour beyond the types both sides name.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::SessionId;
 use crate::codes::ErrorCode;
 
-/// Writes a feedback report for `description` and the session on screen,
-/// when there is one, with the screen's captured frame shapes, and
-/// returns its path with the issue link: the injected writer `main`
-/// supplies, so the TUI names this seam and never `cli`.
+/// Writes a feedback report for `description` and the workspace and session
+/// on screen when there is one, with the screen's captured frame shapes, and
+/// returns its path with the issue link: the injected writer `main` supplies,
+/// so the TUI names this seam and never `cli`.
 pub type WriteFeedback = Arc<
-    dyn Fn(&str, Option<&SessionId>, &[FrameShape]) -> Result<FeedbackDone, String> + Send + Sync,
+    dyn Fn(&str, Option<&Path>, Option<&SessionId>, &[FrameShape]) -> Result<FeedbackDone, String>
+        + Send
+        + Sync,
 >;
 
 /// How many painted frames the screen keeps for a feedback report: 20
