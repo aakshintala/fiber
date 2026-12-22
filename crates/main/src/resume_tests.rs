@@ -26,8 +26,8 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable, reviewer_mode_overrides,
+    chain_seed, enter, enter_worktree, finish, fork_seed, override_sets_path, recorded_env,
+    recorded_worktree, recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
@@ -948,6 +948,76 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
+}
+
+#[test]
+fn override_sets_path_matches_exact_and_object_form_leaves() {
+    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
+
+    assert!(override_sets_path("compaction.tokens=200000", &tokens));
+    assert!(override_sets_path(
+        r#"compaction={"tokens":200000,"enabled":false}"#,
+        &tokens
+    ));
+    assert!(!override_sets_path("compaction.enabled=false", &tokens));
+    assert!(!override_sets_path(
+        r#"compaction={"enabled":false}"#,
+        &tokens
+    ));
+}
+
+#[test]
+fn remove_saved_path_only_removes_a_set_leaf() {
+    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
+    let mut saved = vec![
+        "compaction.enabled=false".to_owned(),
+        "thinking=high".to_owned(),
+    ];
+    let unchanged = saved.clone();
+    assert!(!remove_saved_path(&mut saved, &tokens));
+    assert_eq!(saved, unchanged);
+
+    let mut saved = vec![r#"compaction={"tokens":200000,"enabled":false}"#.to_owned()];
+    assert!(remove_saved_path(&mut saved, &tokens));
+    assert_eq!(saved, [r#"compaction={"enabled":false}"#]);
+}
+
+#[test]
+fn remove_nested_path_keeps_an_object_without_the_leaf_unchanged() {
+    let mut value = json!({"enabled": false});
+    let unchanged = value.clone();
+
+    assert!(!remove_nested_path(&mut value, &["tokens".to_owned()]));
+    assert_eq!(value, unchanged);
+}
+
+#[test]
+fn recorded_env_reads_the_session_started_entries() {
+    let home = fakes::TempDir::new("main-resume-recorded-env-values");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let id = SessionId("s_0123456789abcdef".into());
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let log = Log::create(&sessions, id, clock).unwrap();
+    let expected = vec!["MODE=local".to_owned(), "SAFE_FLAG=enabled".to_owned()];
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            env: expected.clone(),
+            ..SessionStarted::new(
+                "/workspace".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(recorded_env(&dir), expected);
 }
 
 #[test]
