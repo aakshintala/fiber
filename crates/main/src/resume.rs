@@ -938,8 +938,9 @@ fn tracked_setting(path: &[String]) -> bool {
 }
 
 /// The first line's starting run-layer settings, when it records them. Old
-/// logs and unreadable or malformed first lines resume with no saved settings.
-fn recorded_overrides(dir: &Path) -> Vec<String> {
+/// logs and unreadable or malformed first lines resume or continue with no
+/// saved settings.
+pub(crate) fn recorded_overrides(dir: &Path) -> Vec<String> {
     let Some(Ok(line)) = log::lines(dir).ok().and_then(|mut lines| lines.next()) else {
         return Vec::new();
     };

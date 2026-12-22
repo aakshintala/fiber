@@ -727,6 +727,7 @@ fn start_rewound(
         },
         r#loop::Rewound {
             factory: None,
+            overrides: Vec::new(),
             from: contract::shapes::Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: from,

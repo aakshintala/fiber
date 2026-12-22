@@ -11,7 +11,7 @@ use std::path::Path;
 use contract::{Seq, SessionId};
 use serde_json::json;
 
-use super::{Context, fork_mode_overrides, point_dir};
+use super::{Context, continuation_overrides, point_dir};
 
 fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> String {
     let mut payload = json!({
@@ -110,7 +110,7 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let first_fork_mode = fork_mode_overrides(&rewind_child, None, Vec::new()).unwrap();
+    let first_fork_mode = continuation_overrides(&rewind_child, None, Vec::new()).unwrap();
     assert_eq!(
         first_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -131,7 +131,7 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let second_fork_mode = fork_mode_overrides(&fork_child, None, Vec::new()).unwrap();
+    let second_fork_mode = continuation_overrides(&fork_child, None, Vec::new()).unwrap();
     assert_eq!(
         second_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -142,13 +142,59 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
         session_id: SessionId("s_dddddddddddddddd".into()),
         delegate_id: contract::JobId("j_delegate".into()),
     };
-    let delegated = fork_mode_overrides(
+    let delegated = continuation_overrides(
         &rewind_child,
         Some(&parent),
         vec!["reviewer.enabled=true".to_owned()],
     )
     .unwrap();
     assert_eq!(delegated, ["reviewer.enabled=true"]);
+}
+
+#[test]
+fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_not_copy_them() {
+    let home = fakes::TempDir::new("main-rewind-starting-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": "/source",
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": ["layout.mode=compact"]
+            }),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        continuation_overrides(&source, None, vec!["layout.mode=spacious".to_owned()],).unwrap(),
+        [
+            "layout.mode=compact",
+            "layout.mode=spacious",
+            "reviewer.enabled=true"
+        ]
+    );
+
+    let parent = contract::events::Parent {
+        session_id: SessionId("s_bbbbbbbbbbbbbbbb".into()),
+        delegate_id: contract::JobId("j_delegate".into()),
+    };
+    assert_eq!(
+        continuation_overrides(
+            &source,
+            Some(&parent),
+            vec!["layout.mode=delegate".to_owned()],
+        )
+        .unwrap(),
+        ["layout.mode=delegate"]
+    );
 }
 
 #[test]
