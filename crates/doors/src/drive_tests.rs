@@ -433,12 +433,6 @@ fn drive_sandbox_off_is_rejected_before_the_inbox() {
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
             let outcome = drive(&driver, "sandbox", serde_json::json!({"enabled": false}));
-            assert!(
-                Deadline::after(Duration::from_millis(100))
-                    .recv(&inbox)
-                    .is_err(),
-                "the refused sandbox command never reaches the inbox"
-            );
             let rejection = rejected(
                 Deadline::after(DEADLINE)
                     .recv(&outcome)
@@ -448,6 +442,10 @@ fn drive_sandbox_off_is_rejected_before_the_inbox() {
             assert_eq!(
                 rejection.message,
                 "An extension never turns the sandbox off."
+            );
+            assert!(
+                inbox.try_recv().is_err(),
+                "the refused sandbox command never reaches the inbox"
             );
             Ok(())
         })
@@ -506,9 +504,7 @@ fn drive_start_with_reviewer_off_override_is_unknown_command() {
             );
             assert_eq!(rejection.code, ErrorCode::UnknownCommand);
             assert!(
-                Deadline::after(Duration::from_millis(100))
-                    .recv(&inbox)
-                    .is_err(),
+                inbox.try_recv().is_err(),
                 "the unknown start command never reaches the inbox"
             );
             Ok(())
