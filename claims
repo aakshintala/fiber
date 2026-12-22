@@ -87,3 +87,5 @@ crates/main/tests/extension_host/memory.rs:292-292	fiber-6388	plan	2026-12-22T09
 crates/main/tests/extension_host/memory.rs:299-299	fiber-6388	plan	2026-12-22T09:53:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
 crates/main/tests/extension_host/memory.rs:302-304	fiber-6388	plan	2026-12-22T09:53:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
 crates/main/tests/extension_host/memory.rs:309-309	fiber-6388	plan	2026-12-22T09:53:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6388-stamped-extension-version	
+providers/databricks/thinking.lua	fiber-6384	grant	2026-12-22T10:39:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+providers/opencode/providers/opencode-zen.json	fiber-6384	grant	2026-12-22T10:39:13Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
