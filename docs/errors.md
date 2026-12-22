@@ -172,7 +172,7 @@ policy is `docs/model-routing.md`, "When a model call fails".
 | `connection_failed` | DNS, refusal, reset, drop or another transport failure without a more specific code; or a listed hub connection failed outside a TLS failure, timeout or HTTP-status refusal | yes |
 | `timeout` | a connection or read that timed out: the model call's 15-second per-address connect limit or 300-second idle limit elapsed, or a listed hub connection deadline passed | yes |
 | `tls_failed` | the model call's TLS handshake or certificate verification failed, or a listed hub's TLS handshake or verification failed | yes |
-| `stream_incomplete` | a stream that ended before its protocol's terminal event, an `openai-responses` terminal event whose status is `in_progress` or `queued`, or an error inside an HTTP 200 response that no other code matches | yes |
+| `stream_incomplete` | a stream that ended before its protocol's terminal event, an `openai-responses` terminal event whose status is `in_progress` or `queued`, an Anthropic Messages `schema_enforcement_failed` stop reason, a Bedrock `ValidationException` whose HTTP 400 body or stream message says `the response could not be completed to match the schema`, or an error inside an HTTP 200 response that no other code matches | yes |
 | `quota_exceeded` | quota, billing or a subscription limit, as an HTTP status or inside the stream ("Recognising a quota or billing error") | never |
 | `authentication_failed` | HTTP 401, a rejected key, an AWS exception refusing the signature or the credential ("Recognising an AWS exception"), an OAuth refresh the token endpoint rejected, a login with nobody attached, or a login that did not finish within `credential()`'s timeout | never |
 | `context_overflow` | the request does not fit the model's context window | the overflow rule (`docs/compaction.md`, "Overflow") |
@@ -289,9 +289,12 @@ matched without regard to case, decides the code:
 Any other name, `ValidationException` among them, leaves the code to the
 status and the body, as for any provider: Bedrock's "The provided model
 identifier is invalid." is `model_not_found`, "prompt is too long"
-`context_overflow`, and the rest of its 400s `invalid_request`. Inside the
-stream a `validationException` is `invalid_request`, unless its message is an
-overflow, and any other name `stream_incomplete`.
+`context_overflow`, and the rest of its 400s `invalid_request`. The exception
+is a `ValidationException` whose message includes `the response could not be
+completed to match the schema`: whether it appears in an HTTP 400 body or as a
+stream exception message, it is `stream_incomplete`. Inside the stream, a
+`validationException` without that phrase is `invalid_request`, unless its
+message is an overflow; any other exception name is `stream_incomplete`.
 
 A usage-limit body wins over the name, then authentication, then a quota or
 billing shape, as for every provider.

@@ -236,6 +236,29 @@ fn anthropic_hello() -> Response {
     ])
 }
 
+fn anthropic_schema_enforcement_failed_empty() -> Response {
+    anthropic_stream(&[
+        json!({"type": "message_start", "message": {"id": "msg_1"}}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "schema_enforcement_failed"}}),
+        json!({"type": "message_stop"}),
+    ])
+}
+
+fn anthropic_schema_enforcement_failed_with_completed_tool() -> Response {
+    anthropic_stream(&[
+        json!({"type": "message_start", "message": {"id": "msg_1"}}),
+        json!({"type": "content_block_start", "index": 0, "content_block": {
+            "type": "tool_use", "id": "toolu_failed", "name": "read", "input": {}
+        }}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {
+            "type": "input_json_delta", "partial_json": "{\"path\":\"read-me.txt\"}"
+        }}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": "schema_enforcement_failed"}}),
+        json!({"type": "message_stop"}),
+    ])
+}
+
 fn anthropic_stream(events: &[Value]) -> Response {
     let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
     Response::stream(body)
@@ -699,4 +722,63 @@ fn a_401_that_echoes_the_key_is_logged_redacted() {
     let log = fs::read_to_string(run.session_dir(&setup).join("events.jsonl")).unwrap();
     assert!(log.contains("[redacted]"), "the log redacts the key");
     assert!(!log.contains("sk-test"), "the log echoes the key");
+}
+
+#[test]
+fn a_schema_enforcement_failure_retries_without_running_or_recording_its_tool_call() {
+    let deadline = Deadline::start();
+    let setup = Setup::within(deadline);
+    fs::write(setup.root.path().join("w/read-me.txt"), "fixture content").unwrap();
+    let server = ProviderServer::start([
+        anthropic_schema_enforcement_failed_with_completed_tool(),
+        anthropic_hello(),
+    ])
+    .unwrap();
+    setup.provider_with_retry(&server, "anthropic-messages", 1);
+
+    let run = setup.retry_ask();
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.retried(), ["stream_incomplete"]);
+    assert_eq!(run.last()["payload"]["text"], "Hello.");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].body, requests[1].body);
+
+    let history = fs::read_to_string(run.session_dir(&setup).join("events.jsonl")).unwrap();
+    let history: Vec<Value> = history
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(history.iter().all(|line| {
+        !matches!(
+            line["kind"].as_str(),
+            Some("tool_call_requested" | "tool_call_started" | "tool_call_completed")
+        )
+    }));
+}
+
+#[test]
+fn schema_enforcement_failure_after_retries_fails_the_turn_as_stream_incomplete() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([
+        anthropic_schema_enforcement_failed_empty(),
+        anthropic_schema_enforcement_failed_empty(),
+    ])
+    .unwrap();
+    setup.provider_with_retry(&server, "anthropic-messages", 1);
+
+    let run = setup.retry_ask();
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert_eq!(run.retried(), ["stream_incomplete"]);
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .unwrap();
+    assert_eq!(completed["payload"]["outcome"], "failed");
+    assert_eq!(completed["payload"]["error"]["code"], "stream_incomplete");
+    assert_eq!(server.requests().len(), 2);
+    let scheduled = run.scheduled();
+    assert_eq!(scheduled.len(), 1);
+    assert_eq!(scheduled[0]["last_attempt"], json!(2));
 }
