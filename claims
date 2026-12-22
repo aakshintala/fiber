@@ -18,3 +18,10 @@ crates/loop/src/lib.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/la
 crates/loop/src/rewind.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 crates/loop/src/rewind_tests.rs	fiber-6379	plan	2026-12-22T11:07:15Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
 crates/loop/tests/fork.rs	fiber-6379	plan	2026-12-22T11:09:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6379-resume-overrides	
+xtask/src/models_dev_table.rs	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+providers/anthropic/providers/anthropic.json	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+xtask/src/models_dev_tests.rs	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+providers/databricks/providers/databricks.lua	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+providers/databricks/tests/models-deferred-tools.json	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+crates/config/tests/provider_deferral.rs	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
+docs/tools.md	fiber-6208	plan	2026-12-22T11:32:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6208-fable-deferred-tools	
