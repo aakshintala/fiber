@@ -695,6 +695,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "session_started",
             json!({"workspace": "/w",
             "env": ["CLIENT_VALUE=from-client"],
+            "overrides": ["compaction.tokens=150000"],
             "variables": {"path": "/usr/bin:/bin", "names": ["HOME"], "source": "login_shell"},
             "parent": {"session_id": "s", "delegate_id": "j"},
             "forked_from": {"session_id": "s", "seq": 3},
