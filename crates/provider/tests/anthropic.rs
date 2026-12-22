@@ -1606,6 +1606,32 @@ fn each_stop_reason_maps_as_the_docs_say_and_an_unknown_one_fails() {
 }
 
 #[test]
+fn schema_enforcement_failure_is_stream_incomplete() {
+    let end = finished("schema_enforcement_failed");
+    let server = ProviderServer::start([Response::stream(stream(&[
+        started(),
+        end[0].clone(),
+        end[1].clone(),
+    ]))])
+    .unwrap();
+    let result = run(Box::new(
+        Messages::new(endpoint(&server)).request(&request()),
+    ))
+    .0;
+    let Err(CallError::Failed { failure, .. }) = result else {
+        panic!("expected the provider to fail");
+    };
+    assert_eq!(failure.code, ErrorCode::StreamIncomplete);
+    let provider = failure.provider.unwrap();
+    assert_eq!(provider.status, Some(200));
+    assert!(
+        provider.message.contains("schema_enforcement_failed"),
+        "{}",
+        provider.message
+    );
+}
+
+#[test]
 fn a_context_overflow_is_recognised_only_in_its_seen_shape() {
     let body = |message: &str| {
         json!({"type": "error", "error": {"type": "invalid_request_error", "message": message}})
