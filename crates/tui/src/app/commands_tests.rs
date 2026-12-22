@@ -2071,6 +2071,30 @@ fn feedback_without_a_workspace_passes_none() {
 }
 
 #[test]
+fn feedback_on_remote_home_ignores_attached_row_workspace() {
+    let mut app = App::new(None);
+    app.set_home(crate::app::testkit::launch_remote("box"));
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    let mut row = crate::app::testkit::status(SESSION);
+    let Line::Session(envelope) = &mut row else {
+        panic!("session status");
+    };
+    envelope
+        .payload
+        .insert("workspace".to_owned(), json!("/remote/session"));
+    app.on_line(row);
+
+    assert_eq!(app.home_workspace(), Some(PathBuf::from("/remote/session")));
+    assert_eq!(
+        enter(&mut app, "/feedback the sound"),
+        Effect::Feedback {
+            description: "the sound".to_owned(),
+            workspace: None,
+        }
+    );
+}
+
+#[test]
 fn feedback_success_opens_feedback_overlay() {
     let mut app = attached();
     app.set_feedback(Some(feedback_writer(feedback_done())));

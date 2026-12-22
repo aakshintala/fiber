@@ -509,9 +509,13 @@ fn run_feedback(app: &mut App, rest: &str) -> Option<Effect> {
         return Some(Effect::None);
     }
     app.feedback_submitted = Some(app.draft.expand());
+    let local_launch = matches!(
+        &app.home.launch.location,
+        crate::LaunchLocation::Local { .. }
+    );
     Some(Effect::Feedback {
         description: description.to_owned(),
-        workspace: app.workspace(),
+        workspace: local_launch.then(|| app.workspace()).flatten(),
     })
 }
 
