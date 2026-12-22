@@ -54,3 +54,13 @@ crates/tui/src/remote_tests.rs:468-468	fiber-6375	plan	2026-12-22T07:39:08Z	roun
 crates/tui/src/remote_tests.rs:932-932	fiber-6375	plan	2026-12-22T07:39:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6375-login-new-key	
 crates/tui/src/remote_tests.rs:965-966	fiber-6375	plan	2026-12-22T07:39:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6375-login-new-key	
 docs/invocation.md:1453-1453	fiber-6375	plan	2026-12-22T07:39:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6375-login-new-key	
+crates/provider/src/lib.rs	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/provider/src/endpoint_tests.rs	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/provider/src/anthropic_messages.rs	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/provider/tests/anthropic.rs	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+providers/anthropic/providers/anthropic.json	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+providers/bedrock/providers/bedrock.json	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+providers/anthropic/providers/anthropic.lua	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+crates/extensions/tests/models.rs	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+docs/model-routing.md	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
+docs/configuration.md	fiber-6384	plan	2026-12-22T08:07:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6384-thinking-display	
