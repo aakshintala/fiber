@@ -8,3 +8,13 @@ providers/databricks/providers/databricks.lua	fiber-6395	plan	2026-12-22T16:39:3
 providers/databricks/tests/models-deferred-tools.json	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
 xtask/src/models_dev_table.rs	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
 xtask/src/models_dev_tests.rs	fiber-6395	plan	2026-12-22T16:39:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6395-deferred-tools-claude-5-6	
+crates/main/src/resume.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/src/resume_tests.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/src/rewind.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/src/rewind_tests.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/src/session_command.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/src/session_command_tests.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+crates/main/tests/commands/config.rs	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+docs/events.md	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+docs/invocation.md	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
+docs/user/resuming.md	fiber-6396	plan	2026-12-22T17:30:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6396-recorded-override-rules	
