@@ -283,25 +283,26 @@ fn a_fresh_install_lists_memory_enabled_and_starts_no_vm() {
     let setup = Setup::memory_new_with_fm_root();
     setup.memory();
 
+    let installed = setup.home().join("extensions").join(SLUG);
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(installed.join("extension.json")).unwrap())
+            .unwrap();
+    let version = manifest["version"].as_str().unwrap();
     let listed = setup.memory_run(&["extension", "list"]);
     assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
     assert!(
         listed
             .stdout
             .lines()
-            .any(|line| line == format!("{MEMORY} 0.0.0 local")),
+            .any(|line| line == format!("{MEMORY} {version} local")),
         "list output: {}",
         listed.stdout
     );
 
     // The shipped package holds no code: no entry script, no TUI scripts,
     // and no process program in its manifest.
-    let installed = setup.home().join("extensions").join(SLUG);
     assert!(!installed.join("init.lua").exists());
     assert!(!installed.join("tui").exists());
-    let manifest: Value =
-        serde_json::from_str(&fs::read_to_string(installed.join("extension.json")).unwrap())
-            .unwrap();
     assert!(manifest.get("process").is_none());
 
     let (run, _) = setup.memory_ask(vec![hello()]);
