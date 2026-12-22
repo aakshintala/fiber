@@ -96,9 +96,13 @@ workspace-local `.fiber/`. Unregistered nested repositories are out of scope.
 On Linux, Fiber records the named files and hooks directory before the call
 and restores changes afterward; it never snapshots a whole metadata
 directory. Fiber finds the repository's shared metadata with `git rev-parse
---git-common-dir`, given 10 s. In a workspace with a `.git` entry, a lookup
-that fails or times out fails the call, as an unapplied sandbox does; without
-one, the workspace itself is the identity. Git grants use the recorded
+--git-common-dir`, given 10 s. When that lookup fails or times out, Fiber
+decides from the nearest `.git` entry at or above the workspace, never from
+Git's message, whose wording varies by platform and version. With no entry, a
+`.git` file that has no `gitdir:` line, or one whose target is missing or
+has no `HEAD`, the workspace itself is the identity. Anything else, such as a
+`.git` directory or an entry Fiber cannot read, fails the call, as an
+unapplied sandbox does. Git grants use the recorded
 pointer and `commondir` bytes, never a running call's edits. The main
 repository's writable Git objects, refs and logs are not protected: commits
 must be able to update them. On macOS, the
