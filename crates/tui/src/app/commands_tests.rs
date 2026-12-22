@@ -2058,14 +2058,7 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
 #[test]
 fn feedback_without_a_workspace_passes_none() {
     let mut app = App::new(None);
-    app.set_home({
-        let mut launch = crate::app::testkit::launch();
-        launch.location = crate::LaunchLocation::Remote {
-            hub: "box".to_owned(),
-        };
-        launch.model = Some("test/model".to_owned());
-        launch
-    });
+    app.set_home(crate::app::testkit::launch_remote("box"));
     app.attach(contract::SessionId(SESSION.to_owned()));
     assert_eq!(app.workspace(), None);
     assert_eq!(
