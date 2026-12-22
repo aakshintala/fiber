@@ -2022,14 +2022,18 @@ fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
 
 #[test]
 fn feedback_sends_the_description_and_lands_path_plus_link() {
-    let mut app = attached();
+    let mut app = connected();
+    app.choose_workspace("/submitted".to_owned());
+    app.attach(contract::SessionId(
+        super::commands_testkit::SESSION.to_owned(),
+    ));
     app.set_feedback(Some(feedback_writer(feedback_done())));
     let effect = enter(&mut app, "/feedback the sound");
     assert_eq!(
         effect,
         Effect::Feedback {
             description: "the sound".to_owned(),
-            workspace: None,
+            workspace: Some(PathBuf::from("/submitted")),
         }
     );
     // The draft stays until the worker's answer lands.
@@ -2048,6 +2052,28 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
     assert!(
         screen.contains("https://example.test/new?title=x"),
         "{screen}"
+    );
+}
+
+#[test]
+fn feedback_without_a_workspace_passes_none() {
+    let mut app = App::new(None);
+    app.set_home({
+        let mut launch = crate::app::testkit::launch();
+        launch.location = crate::LaunchLocation::Remote {
+            hub: "box".to_owned(),
+        };
+        launch.model = Some("test/model".to_owned());
+        launch
+    });
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    assert_eq!(app.workspace(), None);
+    assert_eq!(
+        enter(&mut app, "/feedback the sound"),
+        Effect::Feedback {
+            description: "the sound".to_owned(),
+            workspace: None,
+        }
     );
 }
 

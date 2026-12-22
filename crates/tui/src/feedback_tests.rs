@@ -84,7 +84,7 @@ fn start_runs_the_writer_and_posts_its_answer() {
             Some(writer),
             Some(&tx),
             "the sound".to_owned(),
-            None,
+            Some(PathBuf::from("/submitted")),
             Some(session()),
             vec![shape()],
         ),
@@ -96,7 +96,12 @@ fn start_runs_the_writer_and_posts_its_answer() {
     assert_eq!(result.unwrap(), expected);
     assert_eq!(
         *seen.lock().unwrap(),
-        [("the sound".to_owned(), None, Some(session()), vec![shape()],)]
+        [(
+            "the sound".to_owned(),
+            Some(PathBuf::from("/submitted")),
+            Some(session()),
+            vec![shape()],
+        )]
     );
 }
 

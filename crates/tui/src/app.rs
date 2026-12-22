@@ -223,7 +223,7 @@ pub(crate) enum Effect {
     Feedback {
         /// The description `/feedback` ran with.
         description: String,
-        /// The workspace when `/feedback` was submitted, or none on a remote home.
+        /// The workspace when `/feedback` was submitted, or none when no workspace is available.
         workspace: Option<PathBuf>,
     },
     /// Open this file in the editor (`docs/tui.md`, "Swapped views").

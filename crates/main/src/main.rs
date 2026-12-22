@@ -1358,17 +1358,19 @@ fn terminal(
     // `cli::capture` renders the shared structured report for the saved file.
     let feedback: tui::WriteFeedback = std::sync::Arc::new(
         move |description: &str,
-              _workspace: Option<&std::path::Path>,
+              workspace: Option<&std::path::Path>,
               session: Option<&SessionId>,
               shapes: &[tui::FrameShape]| {
+            // A remote home has no current workspace; keep its launch-directory fallback.
+            let report_workspace = workspace.unwrap_or(feedback_workspace.as_path());
             let context = ::cli::ReportContext {
                 version: &feedback_version,
-                cwd: &feedback_workspace,
+                cwd: report_workspace,
                 clock: feedback_clock.as_ref(),
                 doctor: &|| {
                     ::cli::capture(
                         &feedback_home,
-                        &feedback_workspace,
+                        report_workspace,
                         &feedback_version,
                         feedback_clock.as_ref(),
                         &McpClient,

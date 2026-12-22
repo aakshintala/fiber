@@ -511,7 +511,7 @@ fn run_feedback(app: &mut App, rest: &str) -> Option<Effect> {
     app.feedback_submitted = Some(app.draft.expand());
     Some(Effect::Feedback {
         description: description.to_owned(),
-        workspace: None,
+        workspace: app.workspace(),
     })
 }
 

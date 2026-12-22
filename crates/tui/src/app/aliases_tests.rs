@@ -418,7 +418,7 @@ fn bug_writes_a_feedback_report_as_feedback_does() {
             run(&mut app, command),
             Effect::Feedback {
                 description: "the panel flickers".to_owned(),
-                workspace: None,
+                workspace: Some(PathBuf::from("/w")),
             },
             "{command}"
         );
