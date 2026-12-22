@@ -2045,6 +2045,22 @@ its tools are deferred, change only when the preamble is built.
   probe: pass
   spend: 19470 input, 312 output tokens
   ```
+- Probed 2026-12-22: `anthropic/claude-opus-5-6` pass, spend 19467 input and 153 output tokens. The run printed:
+  ```
+  probe: anthropic-messages claude-opus-5-6
+  load: pass (searched, loaded probe_calendar_create, then called it)
+  cache: pass (cache read 6328 of 6523 input tokens)
+  probe: pass
+  spend: 19467 input, 153 output tokens
+  ```
+- Probed 2026-12-22: `anthropic/claude-sonnet-5-6` pass, spend 19467 input and 153 output tokens. The run printed:
+  ```
+  probe: anthropic-messages claude-sonnet-5-6
+  load: pass (searched, loaded probe_calendar_create, then called it)
+  cache: pass (cache read 6328 of 6523 input tokens)
+  probe: pass
+  spend: 19467 input, 153 output tokens
+  ```
 - The other Databricks Claude rows follow their `providers/anthropic` counterparts: set when that row has `deferred_tools`, unset when unset or inconclusive (`databricks-claude-opus-5`); `databricks-claude-opus-5-5` is set from its direct 2026-11-04 probe. Exception: the `claude-sonnet-4-5` / `claude-sonnet-4-5-20250929` Databricks rows do not follow their Anthropic counterparts — those Anthropic rows carry `deferred_tools`, but the Databricks rows don't, because the gateway rejects their deferred load (probed 2026-11-11, #4617). Pass-through was proved only on that model; uniform handling across rows is assumed.
 - Anthropic and OpenAI Responses (gpt-5.4 and later) both defer natively.
   `openai-completions` and `google-generative-ai` do not.

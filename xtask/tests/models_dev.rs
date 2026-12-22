@@ -255,7 +255,7 @@ fn anthropic_56_models_keep_adaptive_thinking_and_summarized_display() {
             serde_json::json!(true),
             "{id}"
         );
-        assert!(model.get("deferred_tools").is_none(), "{id}");
+        assert_eq!(model["deferred_tools"], true, "{id}");
     }
 }
 

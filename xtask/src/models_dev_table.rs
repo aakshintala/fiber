@@ -136,11 +136,11 @@ const ANTHROPIC: Package = Package {
         ("claude-opus-4-8", DEFERRED_THINKING_DISPLAY),
         ("claude-opus-5", THINKING_DISPLAY),
         ("claude-opus-5-5", DEFERRED_THINKING_DISPLAY),
-        ("claude-opus-5-6", THINKING_DISPLAY),
+        ("claude-opus-5-6", DEFERRED_THINKING_DISPLAY),
         ("claude-sonnet-4-6", DEFERRED_THINKING_DISPLAY),
         ("claude-sonnet-5", DEFERRED_THINKING_DISPLAY),
         ("claude-sonnet-5-5", DEFERRED_THINKING_DISPLAY),
-        ("claude-sonnet-5-6", THINKING_DISPLAY),
+        ("claude-sonnet-5-6", DEFERRED_THINKING_DISPLAY),
     ],
     thinking: &[
         ("claude-fable-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),

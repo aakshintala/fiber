@@ -929,6 +929,10 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
     );
     assert!(fable.get("thinking_default").is_none());
     assert_eq!(fable["deferred_tools"], true);
+    for id in ["claude-opus-5-6", "claude-sonnet-5-6"] {
+        let model = model_for(anthropic_models, id);
+        assert_eq!(model["deferred_tools"], true, "{id}");
+    }
 
     let openai_models = generated_by_package
         .get("providers/openai/providers/openai.json")
