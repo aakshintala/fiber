@@ -189,17 +189,18 @@ fn resume_missing_worktree_on_surviving_branch(unwritable_worktrees: bool) {
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
     if unwritable_worktrees {
-        let grid = run.wait_screen_any("read-only or io_failed resume result", |grid| {
-            grid.contents.contains("io_failed")
-                || (grid.contents.contains("no longer exists. Read only.")
-                    && grid.contents.contains("Fork to continue ›"))
-        });
-        assert!(
+        let grid = run.wait_screen_any("the read-only resume result", |grid| {
             !grid.contents.contains("io_failed")
                 && grid.contents.contains("no longer exists. Read only.")
-                && grid.contents.contains("Fork to continue ›"),
-            "an unwritable worktrees directory opens read-only with Fork; screen:\n{}",
-            grid.contents
+                && grid.contents.contains("Fork to continue ›")
+        });
+        // settled: the read-only resume result checked the grid contents.
+        let contents = &grid.contents;
+        assert!(
+            !contents.contains("io_failed")
+                && contents.contains("no longer exists. Read only.")
+                && contents.contains("Fork to continue ›"),
+            "an unwritable worktrees directory opens read-only with Fork; screen:\n{contents}"
         );
     } else {
         let _grid = run.wait_screen_any("the restored worktree", |grid| {

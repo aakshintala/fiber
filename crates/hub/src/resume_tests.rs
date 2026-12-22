@@ -168,6 +168,37 @@ impl Temp {
         );
         (workspace, repository)
     }
+
+    /// Writes a session's missing worktree under the worktrees directory.
+    /// Creates that directory only when `create_worktrees_directory` is true.
+    fn missing_worktree_log(
+        &self,
+        create_worktrees_directory: bool,
+    ) -> (PathBuf, PathBuf, PathBuf) {
+        let worktrees = self.dir.join(format!("worktrees-{SECRET}"));
+        if create_worktrees_directory {
+            fs::create_dir(&worktrees).unwrap();
+        }
+        let workspace = worktrees.join("missing-worktree");
+        let repository = self.dir.join(format!("r-{SECRET}")).join(".git");
+        self.log(
+            &json!({
+                "kind": "session_started",
+                "seq": 0,
+                "session_id": SID,
+                "payload": {
+                    "workspace": workspace,
+                    "worktree": {
+                        "path": workspace,
+                        "branch": "fiber/s",
+                        "repository": repository,
+                    },
+                },
+            })
+            .to_string(),
+        );
+        (worktrees, workspace, repository)
+    }
 }
 
 /// Takes the relay thread's drain notice with the deadline, failing at
@@ -3528,26 +3559,7 @@ fn a_present_workspace_resumes_in_the_workspace_whatever_repository_is_recorded(
 #[test]
 fn a_missing_worktree_with_unwritable_parent_is_refused_before_start() {
     let temp = Temp::new();
-    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
-    fs::create_dir(&worktrees).unwrap();
-    let workspace = worktrees.join("missing-worktree");
-    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
-    temp.log(
-        &json!({
-            "kind": "session_started",
-            "seq": 0,
-            "session_id": SID,
-            "payload": {
-                "workspace": workspace,
-                "worktree": {
-                    "path": workspace,
-                    "branch": "fiber/s",
-                    "repository": repository,
-                },
-            },
-        })
-        .to_string(),
-    );
+    let (worktrees, workspace, repository) = temp.missing_worktree_log(true);
     fs::create_dir_all(&repository).unwrap();
     let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
     permissions.set_readonly(true);
@@ -4593,26 +4605,7 @@ fn a_worktree_whose_repository_exists_is_recoverable() {
 #[test]
 fn a_missing_worktree_with_unwritable_parent_is_readable_gone() {
     let temp = Temp::new();
-    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
-    fs::create_dir(&worktrees).unwrap();
-    let workspace = worktrees.join("missing-worktree");
-    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
-    temp.log(
-        &json!({
-            "kind": "session_started",
-            "seq": 0,
-            "session_id": SID,
-            "payload": {
-                "workspace": workspace,
-                "worktree": {
-                    "path": workspace,
-                    "branch": "fiber/s",
-                    "repository": repository,
-                },
-            },
-        })
-        .to_string(),
-    );
+    let (worktrees, workspace, repository) = temp.missing_worktree_log(true);
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
     let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
@@ -4636,25 +4629,7 @@ fn a_missing_worktree_with_unwritable_parent_is_readable_gone() {
 #[test]
 fn a_missing_worktrees_directory_with_writable_ancestor_remains_recoverable() {
     let temp = Temp::new();
-    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
-    let workspace = worktrees.join("missing-worktree");
-    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
-    temp.log(
-        &json!({
-            "kind": "session_started",
-            "seq": 0,
-            "session_id": SID,
-            "payload": {
-                "workspace": workspace,
-                "worktree": {
-                    "path": workspace,
-                    "branch": "fiber/s",
-                    "repository": repository,
-                },
-            },
-        })
-        .to_string(),
-    );
+    let (worktrees, _workspace, repository) = temp.missing_worktree_log(false);
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
     assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
