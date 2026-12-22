@@ -183,7 +183,7 @@ fn resume_missing_worktree_on_surviving_branch(unwritable_worktrees: bool) {
 
     let mut run = Run::spawn(
         &setup,
-        160,
+        320,
         48,
         &["resume", &id],
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
