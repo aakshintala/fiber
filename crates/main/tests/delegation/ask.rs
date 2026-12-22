@@ -1529,6 +1529,8 @@ fn install_in_a_terminal_shows_the_providers_and_their_urls_and_asks() {
     let run = setup.fiber_typing(&["extension", "install", path], "y\n");
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let version = installed_version(&setup, "opencode");
+    // The summary follows `docs/extensions.md`, "What an install shows";
+    // each installed extension is reported by "Installing" (`docs/extensions.md`).
     assert_eq!(
         run.stderr,
         format!(
@@ -1551,6 +1553,9 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     install(&setup, &muse);
     let name = "github.com/aakshintala/fiber/providers/muse";
     let installed_version = installed_version(&setup, "muse");
+    // The list's name, version and commit are in `docs/invocation.md`,
+    // "Commands and flags"; a path install shows `local` per
+    // `docs/extensions.md`, "Installing".
     let listed = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
     assert_eq!(listed.raw, [format!("{name} {installed_version} local")]);
@@ -1609,6 +1614,8 @@ fn extension_update_all_updates_every_requested_extension() {
     let run = setup.run_with_stdin(&["extension", "update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(run.raw.is_empty());
+    // `docs/extensions.md`, "Installing": each extension put in place prints
+    // one `installed <name>` line on stderr.
     for name in [
         "github.com/aakshintala/fiber/providers/muse",
         "github.com/aakshintala/fiber/providers/opencode",
@@ -1626,6 +1633,9 @@ fn extension_update_all_updates_every_requested_extension() {
     assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
     let listed = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
+    // Both list assertions use the name, version and commit contract in
+    // `docs/invocation.md`, "Commands and flags"; path installs show `local`
+    // per `docs/extensions.md`, "Installing".
     let expected = [
         format!(
             "github.com/aakshintala/fiber/providers/muse {} local",

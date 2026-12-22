@@ -307,7 +307,7 @@ fn a_fresh_install_lists_memory_enabled_and_starts_no_vm() {
 
     let (run, _) = setup.memory_ask(vec![hello()]);
     // The plain HELLO sequence: no `extension_failed`, no review.
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    support::assert_ask_kinds(&run.lines, &[&HELLO_KINDS[..]]);
     assert!(loads_memory(&run));
     // An empty store adds nothing to the opening message.
     assert!(
