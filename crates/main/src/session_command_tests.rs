@@ -44,6 +44,8 @@ fn accepted_start_overrides_drop_only_ignored_object_members() {
 
     let accepted = super::accepted_start_overrides(&overrides, &notices);
 
+    // `session_started.overrides` keeps accepted starting settings in received
+    // order (`docs/events.md`, "Session and turn").
     assert_eq!(
         accepted,
         [r#"compaction={"tokens":150000}"#, "layout.mode=compact"]

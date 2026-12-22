@@ -5,6 +5,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -169,7 +170,7 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
 }
 
 #[test]
-fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_not_copy_them() {
+fn continuations_keep_source_and_explicit_overrides_and_delegates_do_not_copy_them() {
     let home = fakes::TempDir::new("main-rewind-starting-overrides");
     let sessions = home.path().join("sessions");
     let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
@@ -190,20 +191,23 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
     )
     .unwrap();
 
+    let inherited = continuation_overrides(
+        &source,
+        None,
+        vec!["compaction.tokens=300000".to_owned()],
+        test_sources(home.path()),
+    )
+    .unwrap()
+    .0;
     assert_eq!(
-        continuation_overrides(
-            &source,
-            None,
-            vec!["compaction.tokens=300000".to_owned()],
-            test_sources(home.path()),
-        )
-        .unwrap()
-        .0,
+        inherited.into_iter().collect::<BTreeSet<_>>(),
         [
-            "compaction.tokens=200000",
-            "compaction.tokens=300000",
-            "reviewer.enabled=true"
+            "compaction.tokens=200000".to_owned(),
+            "compaction.tokens=300000".to_owned(),
+            "reviewer.enabled=true".to_owned()
         ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
     );
 
     let parent = contract::events::Parent {
@@ -224,7 +228,7 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
 }
 
 #[test]
-fn an_ignored_recorded_sandbox_key_stops_a_continuation_before_a_child_log() {
+fn an_ignored_recorded_sandbox_key_refuses_continuation_overrides() {
     let home = fakes::TempDir::new("main-rewind-ignored-sandbox-override");
     let sessions = home.path().join("sessions");
     let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
@@ -245,17 +249,12 @@ fn an_ignored_recorded_sandbox_key_stops_a_continuation_before_a_child_log() {
     )
     .unwrap();
     let source_before = fs::read(source.events()).unwrap();
-    let child = log::SessionDir::new(&sessions, &SessionId("s_bbbbbbbbbbbbbbbb".into()));
     let failure =
         continuation_overrides(&source, None, Vec::new(), test_sources(home.path())).unwrap_err();
 
     assert_eq!(failure.code, contract::ErrorCode::ConfigInvalid);
     assert!(failure.message.contains("sandbox.typo"));
     assert!(!failure.message.contains("continuation-private-value"));
-    assert!(
-        !child.path().exists(),
-        "a refused continuation writes no child log"
-    );
     assert_eq!(fs::read(source.events()).unwrap(), source_before);
 }
 

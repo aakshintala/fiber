@@ -801,10 +801,7 @@ pub(crate) fn filtered_saved_overrides(
             Ok(config) => {
                 let mut changed = false;
                 for notice in config.notices() {
-                    let Some(path) = ignored_run_path(notice) else {
-                        continue;
-                    };
-                    let removed_paths = remove_ignored_saved_paths(&mut saved, &path);
+                    let removed_paths = remove_ignored_notice_paths(&mut saved, notice);
                     if removed_paths.is_empty() {
                         continue;
                     }
@@ -885,6 +882,18 @@ fn restore_run_overrides(
     Ok((overrides, notices))
 }
 
+/// Filters override entries named by an ignored `-c` notice, retaining accepted
+/// siblings in an object-form override. Returns each parsed path it removed.
+pub(crate) fn remove_ignored_notice_paths(
+    overrides: &mut Vec<String>,
+    notice: &contract::events::Notice,
+) -> Vec<Vec<String>> {
+    let Some(path) = ignored_run_path(notice) else {
+        return Vec::new();
+    };
+    remove_ignored_saved_paths(overrides, &path)
+}
+
 /// Finds the parsed key named by a `-c` ignored-key notice.
 fn ignored_run_path(notice: &contract::events::Notice) -> Option<Vec<String>> {
     if notice.code != ErrorCode::ConfigKeyIgnored {
@@ -929,26 +938,6 @@ fn parse_override(arg: &str) -> Option<ParsedOverride> {
     let value =
         serde_json::from_str(text).unwrap_or_else(|_| serde_json::Value::String(text.to_owned()));
     Some(ParsedOverride { path, value })
-}
-
-/// Whether an explicit override sets exactly this parsed configuration path,
-/// including a leaf inside an object-form value.
-#[cfg(test)]
-fn override_sets_path(arg: &str, target: &[String]) -> bool {
-    let Some(parsed) = parse_override(arg) else {
-        return false;
-    };
-    let Some(suffix) = target.strip_prefix(parsed.path.as_slice()) else {
-        return false;
-    };
-    let mut value = parsed.value;
-    for segment in suffix {
-        let Some(child) = value.get(segment) else {
-            return false;
-        };
-        value = child.clone();
-    }
-    true
 }
 
 /// Removes ignored saved paths and returns the recorded paths it removed.

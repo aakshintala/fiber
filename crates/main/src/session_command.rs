@@ -591,70 +591,9 @@ fn accepted_start_overrides(
 ) -> Vec<String> {
     let mut accepted = overrides.to_vec();
     for notice in notices {
-        if notice.code != ErrorCode::ConfigKeyIgnored {
-            continue;
-        }
-        let Some(text) = notice.message.strip_prefix("-c: ignored `") else {
-            continue;
-        };
-        let Some((key, _)) = text.split_once('`') else {
-            continue;
-        };
-        let Some(path) = config::path::parse(key) else {
-            continue;
-        };
-        while remove_ignored_start_path(&mut accepted, &path) {}
+        let _ = crate::resume::remove_ignored_notice_paths(&mut accepted, notice);
     }
     accepted
-}
-
-/// Removes one ignored parsed path from an override, retaining object siblings.
-fn remove_ignored_start_path(overrides: &mut Vec<String>, target: &[String]) -> bool {
-    for index in (0..overrides.len()).rev() {
-        let Some(arg) = overrides.get(index) else {
-            continue;
-        };
-        let Some((key, text)) = arg.split_once('=') else {
-            continue;
-        };
-        let Some(path) = config::path::parse(key) else {
-            continue;
-        };
-        if let Some(suffix) = target.strip_prefix(path.as_slice()) {
-            if suffix.is_empty() {
-                overrides.remove(index);
-                return true;
-            }
-            let mut value = serde_json::from_str(text)
-                .unwrap_or_else(|_| serde_json::Value::String(text.to_owned()));
-            if remove_ignored_nested_start_path(&mut value, suffix)
-                && let Some(entry) = overrides.get_mut(index)
-            {
-                *entry = format!("{}={value}", config::path::display(&path));
-                return true;
-            }
-        } else if path.starts_with(target) {
-            overrides.remove(index);
-            return true;
-        }
-    }
-    false
-}
-
-fn remove_ignored_nested_start_path(value: &mut serde_json::Value, path: &[String]) -> bool {
-    let Some((name, rest)) = path.split_first() else {
-        return false;
-    };
-    let Some(object) = value.as_object_mut() else {
-        return false;
-    };
-    if rest.is_empty() {
-        object.remove(name).is_some()
-    } else {
-        object
-            .get_mut(name)
-            .is_some_and(|child| remove_ignored_nested_start_path(child, rest))
-    }
 }
 
 /// Builds and runs the session with an optional worktree. Every `Err` is

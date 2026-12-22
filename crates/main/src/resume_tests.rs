@@ -26,8 +26,8 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, override_sets_path, recorded_env,
-    recorded_worktree, recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
+    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
+    recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
@@ -70,6 +70,8 @@ fn resume_restores_recorded_overrides_before_resume_overrides() {
     )
     .unwrap();
 
+    // Lifecycle restores recorded settings before applying explicit resume-time values
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(
         overrides,
         ["compaction.tokens=200000", "compaction.tokens=100000"]
@@ -169,6 +171,8 @@ fn resume_skips_refused_non_sandbox_override_without_leaking_its_value() {
         super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
 
     assert_eq!(overrides, [r#"compaction={"enabled":false}"#]);
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(notices.len(), 1, "one refusal creates one notice");
     assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
     assert!(notices[0].message.contains("compaction.tokens"));
@@ -271,6 +275,8 @@ fn resume_skips_ignored_non_sandbox_key_inside_an_object_override() {
         super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
 
     assert_eq!(overrides, [r#"compaction={"tokens":200000}"#]);
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(notices.len(), 1, "one ignored saved key creates one notice");
     assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
     assert!(notices[0].message.contains("compaction.typo"));
@@ -308,6 +314,8 @@ fn resume_skips_ignored_key_whose_name_only_begins_with_sandbox() {
     let (overrides, notices) = super::restore_run_overrides(&dir, Vec::new(), sources).unwrap();
 
     assert!(overrides.is_empty());
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
     assert!(notices[0].message.contains("sandboxer.typo"));
@@ -1082,22 +1090,6 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
-}
-
-#[test]
-fn override_sets_path_matches_exact_and_object_form_leaves() {
-    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
-
-    assert!(override_sets_path("compaction.tokens=200000", &tokens));
-    assert!(override_sets_path(
-        r#"compaction={"tokens":200000,"enabled":false}"#,
-        &tokens
-    ));
-    assert!(!override_sets_path("compaction.enabled=false", &tokens));
-    assert!(!override_sets_path(
-        r#"compaction={"enabled":false}"#,
-        &tokens
-    ));
 }
 
 #[test]
