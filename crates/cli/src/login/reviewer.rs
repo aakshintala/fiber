@@ -212,7 +212,7 @@ pub fn reviewer_models(
 
 /// Reads reviewer choices after a key login, using only that invocation's key
 /// for model discovery even when another label is configured for the provider.
-pub(super) fn reviewer_models_for_login(
+pub fn reviewer_models_for_login(
     home: &Path,
     providers: &Providers,
     name: &str,

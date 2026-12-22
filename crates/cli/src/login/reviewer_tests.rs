@@ -30,7 +30,8 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
 use super::{
-    Pick, ReviewerModels, prompt_choice, reviewer_models, set_reviewer, unreachable_cause,
+    Pick, ReviewerModels, prompt_choice, reviewer_models, reviewer_models_for_login, set_reviewer,
+    unreachable_cause,
 };
 use crate::test_support::write_record;
 
@@ -2585,6 +2586,91 @@ fn login_discovery_of_a_host_that_answers_401_stays_a_rejected_key() {
     };
     assert_eq!(code, contract::ErrorCode::AuthenticationFailed);
     assert_eq!(message, "Rejected key for `databricks` under label `work`.");
+}
+
+#[test]
+fn login_discovery_for_new_key_uses_the_entered_label() {
+    let entered_key = "entered-fixture-key";
+    let entered_authorization = fakes::fingerprint(&format!("Bearer {entered_key}"));
+    let server = ProviderServer::start_responding(move |request| {
+        if request.header("authorization") == Some(entered_authorization.as_str()) {
+            Response::status(401, "{}")
+        } else {
+            Response::status(200, r#"{"data":[{"id":"m1","context_length":1000}]}"#)
+        }
+    })
+    .unwrap();
+    let base = server.url();
+    let setup = Setup::new();
+    setup.install(
+        "fixture",
+        "acme",
+        json!({
+            "name": "acme",
+            "models": [{
+                "id": "m1",
+                "protocol": "openai-responses",
+                "base_url": format!("{base}/v1"),
+                "context_window": 1000
+            }]
+        }),
+        &[&format!("{base}/v1")],
+        Some(&format!(
+            r#"
+fiber.provider("acme", {{
+  models = {{
+    timeout = 30000,
+    run = function(arg)
+      local reply = host.http({{
+        method = "GET",
+        url = "{base}/v1/models",
+        headers = {{ authorization = "Bearer " .. arg.key }},
+      }})
+      if reply.status ~= 200 then
+        error("fixture models: unexpected status " .. tostring(reply.status), 0)
+      end
+      return {{{{ id = "m1", protocol = "openai-responses", base_url = "{base}/v1", context_window = 1000 }}}}
+    end,
+  }},
+}})
+"#
+        )),
+    );
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "configured",
+        &Secret::new("configured-fixture-key".to_owned()),
+    )
+    .unwrap();
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "entered",
+        &Secret::new(entered_key.to_owned()),
+    )
+    .unwrap();
+    fs::write(
+        setup.home().join("config.json"),
+        r#"{"providers":{"acme":{"credential":"configured"}}}"#,
+    )
+    .unwrap();
+
+    let providers = setup.providers();
+    let error =
+        reviewer_models_for_login(&setup.home(), &providers, "acme", "entered", setup.clock())
+            .unwrap_err();
+    let CliError::Rejected { code, message } = error else {
+        panic!("a 401 is a rejected key: {error:?}");
+    };
+    assert_eq!(code, contract::ErrorCode::AuthenticationFailed);
+    assert_eq!(message, "Rejected key for `acme` under label `entered`.");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(fakes::fingerprint(&format!("Bearer {entered_key}")).as_str())
+    );
 }
 
 #[test]

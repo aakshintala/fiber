@@ -1030,11 +1030,15 @@ impl App {
                 // fresh ticket with the same saturation rule as a login.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
+                let label = match self.config_views.open.as_ref() {
+                    Some(Open::Login(login)) => login.reviewer_label(),
+                    _ => None,
+                };
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name: name.clone(),
                     seam,
-                    job: LoginJob::Reviewer,
+                    job: LoginJob::Reviewer { label },
                 });
                 if let Some(Open::Login(login)) = &mut self.config_views.open {
                     login.wait_reviewer(ticket, name);

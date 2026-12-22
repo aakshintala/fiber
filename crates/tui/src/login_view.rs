@@ -281,6 +281,9 @@ pub(crate) struct Login {
     said: Vec<String>,
     /// Whether this login has successfully stored a credential.
     stored: bool,
+    /// The label stored with the current provider key, retained across
+    /// host saves for its reviewer reads.
+    reviewer_label: Option<String>,
 }
 
 /// The note with the carried mask notes under it.
@@ -320,6 +323,7 @@ impl Login {
             mode: Mode::Rows,
             said,
             stored: false,
+            reviewer_label: None,
         };
         // Focus opens on the first target; with none it stays at 0.
         login.selected = login
@@ -625,6 +629,11 @@ impl Login {
     /// Whether this login has stored a credential successfully.
     pub(crate) fn stored(&self) -> bool {
         self.stored
+    }
+
+    /// The label just stored for a provider key, if any, for its reviewer read.
+    pub(crate) fn reviewer_label(&self) -> Option<String> {
+        self.reviewer_label.clone()
     }
 
     /// Whether the login's final step stored successfully.
@@ -1252,8 +1261,18 @@ impl Login {
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         };
         match ctx.seam.store_key(&name, label.as_deref(), secret) {
-            Ok(_) => {
+            Ok(stored) => {
                 self.stored = true;
+                self.reviewer_label = if kind == LoginKind::Key {
+                    stored
+                        .path
+                        .rsplit('/')
+                        .next()
+                        .filter(|label| !label.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                };
                 if kind == LoginKind::Secret {
                     self.mode = Mode::Ended(Ended {
                         name,

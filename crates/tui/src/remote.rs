@@ -867,11 +867,16 @@ impl Configure for Remote {
     fn reviewer_models(
         &self,
         name: &str,
+        label: Option<&str>,
         _clock: Arc<dyn Clock>,
     ) -> Result<ReviewerModels, ConfigureError> {
+        let mut args = Map::from_iter([("name".into(), json!(name))]);
+        if let Some(label) = label {
+            drop(args.insert("label".into(), json!(label)));
+        }
         self.call(
             "reviewer_models",
-            json!({"name":name}),
+            Value::Object(args),
             Caller::Worker(&Cancel::default()),
             decode::reviewer,
         )
