@@ -639,6 +639,104 @@ fn login_targets_with_an_unreadable_config_is_an_error() {
     assert_eq!(error.code, contract::ErrorCode::ConfigInvalid);
 }
 
+#[test]
+fn reviewer_models_after_new_key_store_rejects_that_key_even_when_another_label_is_configured() {
+    let configured_key = "configured-fixture-key";
+    let entered_key = "entered-fixture-key";
+    let entered_authorization = fakes::fingerprint(&format!("Bearer {entered_key}"));
+    let server = fakes::ProviderServer::start_responding(move |request| {
+        if request.header("authorization") == Some(entered_authorization.as_str()) {
+            fakes::Response::status(401, "{}")
+        } else {
+            fakes::Response::status(200, r#"{"data":[{"id":"m1","context_length":1000}]}"#)
+        }
+    })
+    .unwrap();
+    let base = server.url();
+    let setup = Setup::new();
+    crate::test_support::install_extension(
+        &setup.home(),
+        "extensions/acme",
+        json!({"name":"acme","version":"v0.0.0","fiber":"0.0.0","api":1}),
+        &[(
+            "acme",
+            json!({
+                "name":"acme",
+                "reviewer_model":"m1",
+                "models":[{
+                    "id":"m1",
+                    "protocol":"openai-responses",
+                    "base_url":format!("{base}/v1"),
+                    "context_window":1000
+                }]
+            }),
+        )],
+    );
+    let lua = r#"
+fiber.provider("acme", {
+  models = {
+    timeout = 30000,
+    run = function(arg)
+      local reply = host.http({
+        method = "GET",
+        url = "@BASE@/v1/models",
+        headers = { authorization = "Bearer " .. arg.key },
+      })
+      if reply.status ~= 200 then
+        error("fixture models: unexpected status " .. tostring(reply.status), 0)
+      end
+      local models = {}
+      for _, item in ipairs(json.decode(reply.body).data) do
+        models[#models + 1] = {
+          id = item.id,
+          protocol = "openai-responses",
+          base_url = "@BASE@/v1",
+          context_window = item.context_length,
+        }
+      end
+      return models
+    end,
+  },
+})
+"#
+    .replace("@BASE@", &base);
+    fs::write(setup.home().join("extensions/acme/providers/acme.lua"), lua).unwrap();
+
+    let seam = Seam::new(setup.home());
+    seam.store_key(
+        "acme",
+        Some("configured"),
+        contract::Secret::new(configured_key.to_owned()),
+    )
+    .unwrap();
+    seam.store_key(
+        "acme",
+        Some("entered"),
+        contract::Secret::new(entered_key.to_owned()),
+    )
+    .unwrap();
+
+    let error = seam
+        .reviewer_models("acme", clock())
+        .expect_err("reviewer discovery must check the key just entered");
+    assert_eq!(error.code, contract::ErrorCode::AuthenticationFailed);
+    assert_eq!(
+        error.message,
+        "Rejected key for `acme` under label `entered`."
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "the uncached model list is requested");
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(fakes::fingerprint(&format!("Bearer {entered_key}")).as_str()),
+        "discovery sends the newly entered key"
+    );
+    assert!(
+        fs::read(setup.home().join("credentials/acme/entered")).unwrap() == entered_key.as_bytes(),
+        "the rejected key remains stored"
+    );
+}
+
 #[cfg(test)]
 mod browser {
     use fakes::MUST_SUCCEED_WITHIN;
