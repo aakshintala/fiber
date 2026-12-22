@@ -492,6 +492,7 @@ pub(crate) fn new_session(
         return match run_new(
             id,
             overrides,
+            Vec::new(),
             env,
             prompt,
             one_turn,
@@ -583,6 +584,18 @@ pub(crate) fn new_session(
     }
 }
 
+/// The override entries that were applied at session start, in received order.
+fn accepted_start_overrides(
+    overrides: &[String],
+    notices: &[contract::events::Notice],
+) -> Vec<String> {
+    let mut accepted = overrides.to_vec();
+    for notice in notices {
+        let _ = crate::resume::remove_ignored_notice_paths(&mut accepted, notice);
+    }
+    accepted
+}
+
 /// Builds and runs the session with an optional worktree. Every `Err` is
 /// reported by [`report`], after the worktree ends when one was created.
 #[allow(
@@ -592,6 +605,7 @@ pub(crate) fn new_session(
 pub(crate) fn run_new(
     id: SessionId,
     overrides: Vec<String>,
+    recorded_notices: Vec<contract::events::Notice>,
     env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
@@ -629,7 +643,7 @@ pub(crate) fn run_new(
     } else {
         log::diag::Process::Session
     };
-    let parts = match &rewound {
+    let mut parts = match &rewound {
         Some(start) => {
             let (home, workspace) = crate::startup::startup()?;
             let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
@@ -718,6 +732,8 @@ pub(crate) fn run_new(
             .map_err(|failure| ::cli::with_fix(failure, &overrides_for_fix))?
         }
     };
+    parts.mcp.notices.extend(recorded_notices);
+    let startup_overrides = accepted_start_overrides(&startup_overrides, &parts.mcp.notices);
     let workspace_start = WorkspaceStart::new(worktree, opened)?;
     let start = match (parent, rewound) {
         (Some(parent), None) => Start::Delegate {
@@ -2184,6 +2200,7 @@ pub(crate) fn run_new_with(
     run_new(
         id,
         overrides,
+        Vec::new(),
         env,
         prompt,
         one_turn,

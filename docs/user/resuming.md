@@ -16,21 +16,29 @@ See [Lifecycle](../invocation.md#lifecycle), [The session list](../tui.md#the-se
 
 ## Keep the model and thinking level
 
-When a resume starts a process, Fiber restores the accepted starting `-c`
+When a resume starts a process, Fiber restores accepted starting `-c`
 settings from the session's first `session_started` event after loading the
-current configuration files. Explicit `-c` values and `--model` on
-`fiber ask --resume` apply later for that process; they do not replace the
-saved starting list. If the session is still running, Fiber attaches to it
-and ignores those new values.
+current configuration files. Fiber records only starting settings it applied:
+an ignored key still gets a `config_key_ignored` notice but is not saved. For
+an object-form setting, Fiber omits only ignored members and keeps accepted
+ones. Explicit `-c` values and `--model` on `fiber ask --resume` apply later
+for that process; they do not rewrite the saved list. If the session is still
+running, Fiber attaches to it and ignores those new values.
 
 The model, thinking level, credential and reviewer mode keep their own
 lifecycle rules. Fiber does not restore them from the saved `-c` list.
 
-If Fiber refuses a saved non-sandbox setting, it skips that setting and adds
-a `config_invalid` notice that names the key but not its value. If Fiber
-refuses a saved `sandbox.*` setting, resume fails with `config_invalid`.
-An explicit resume-time value for the same parsed key replaces the saved
-value before validation.
+If Fiber ignores or refuses a saved `sandbox.*` setting, resume fails with
+`config_invalid` and names the key, never its value. An explicit
+resume-time value for the same parsed sandbox key replaces the saved value
+before validation. Fiber skips any other saved key it ignores or refuses and
+adds a `config_invalid` notice with the key but not its value.
+
+Rewind, workspace move and top-level fork use the same rule. A continuation
+fails before it creates a child session if a saved `sandbox.*` key is ignored
+or refused, and the source stays unchanged. A child session records the
+inherited settings without skipped values. A delegate does not copy the source
+settings.
 
 See [Choosing the model](../model-routing.md#choosing-the-model),
 [Lifecycle](../invocation.md#lifecycle), and
