@@ -472,8 +472,12 @@ On Linux x86_64 alone:
   and still gate `CI`. Each shard runs `cargo mutants --in-place
   --baseline=skip --timeout 120`; `test_linux` already ran the head tests, and
   the base-red filter above leaves only tests that pass on the head. Shards
-  build the test fakes `scripts/check` builds
-  and fail if a scenario log shows a fake was missing. A systemd user scope caps the run at 12 GiB, leaving 4 GiB of the
+  build the test fakes `scripts/check` builds, then run the unmutated test
+  `process_extension_tests::startup_captures_each_json_line_exactly` before
+  `cargo mutants`. The test starts the process-extension fake, so the shard
+  fails if the test cannot find it. Mutant logs can contain the missing-fake
+  message even when the fake is built, so shards do not search those logs.
+  A systemd user scope caps the run at 12 GiB, leaving 4 GiB of the
   runner's 16 GiB for the host. `OOMPolicy=kill` kills the whole scope on an
   out-of-memory event, so the shard fails instead of counting a killed test as
   a caught mutant. If the run exits non-zero, the step prints the mutant in the
@@ -499,13 +503,17 @@ On Linux x86_64 alone:
   reported as a timeout.
 
   A separate workflow runs daily at 04:00 UTC against the scheduled commit,
-  generating mutants across every workspace package. Its shards build the test
-  fakes, run `cargo mutants --in-place`, and fail if a scenario log shows a fake
-  was missing. It runs one full-workspace
+  generating mutants across every workspace package. It runs one full-workspace
   nextest baseline under the `ci` profile, with the same retry as the test job
   (a failed binary-level test retries once), then a list job counts the workspace
   mutants and picks one rotation day's 16 shards, and the shards run once the
-  baseline passes; at most
+  baseline passes. Each scheduled shard builds the test fakes `scripts/check`
+  builds, then runs the unmutated test
+  `process_extension_tests::startup_captures_each_json_line_exactly` before
+  `cargo mutants --in-place`. The test starts the process-extension fake, so
+  the shard fails if the test cannot find it. Mutant logs can contain the
+  missing-fake message even when the fake is built, so scheduled shards do not
+  search those logs. At most
   16 shards run at once, and a concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
   ceil(count / 4800))` days, so each day runs 16 shards of about 300 mutants:
