@@ -1821,47 +1821,6 @@ fn ticket_reads_the_body_on_stdin() {
     );
 }
 
-#[test]
-fn ticket_selection_on_push_reports_closing_issue_as_a_set() {
-    let dir = TempDir::new("xtask-ticket-selection-one");
-    let (code, output) = xtask(
-        &dir,
-        &["ticket"],
-        &[("GITHUB_EVENT_NAME", "push")],
-        "Resolves #42\n",
-    );
-    assert_eq!(code, 0);
-    let tickets: BTreeSet<_> = output.lines().collect();
-    assert_eq!(tickets, BTreeSet::from(["42"]));
-}
-
-#[test]
-fn ticket_selection_on_push_reports_closing_issues_without_pinning_order() {
-    let dir = TempDir::new("xtask-ticket-selection-many");
-    let (_, output) = xtask(
-        &dir,
-        &["ticket"],
-        &[("GITHUB_EVENT_NAME", "push")],
-        "Resolves #42\nCloses #17\nResolves #42\n",
-    );
-    let tickets: BTreeSet<_> = output.lines().collect();
-    assert_eq!(tickets, BTreeSet::from(["42", "17"]));
-}
-
-#[test]
-fn ticket_selection_on_push_without_a_closing_issue_prints_nothing() {
-    let dir = TempDir::new("xtask-ticket-selection-none");
-    assert_eq!(
-        xtask(
-            &dir,
-            &["ticket"],
-            &[("GITHUB_EVENT_NAME", "push")],
-            "No ticket here.\n",
-        ),
-        (0, String::new())
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn stress_tickets_write_one_test_only_issue_body_and_comments() {

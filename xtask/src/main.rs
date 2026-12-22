@@ -28,9 +28,8 @@
 //!   (`docs/ci.md`, "On every pull request that changes code"). With
 //!   `--mutants-input`, writes a nextest profile excluding the head failures
 //!   proven to fail at base and prints whether that input is safe to run.
-//! - `ticket`: reads closing keywords from stdin; on push, prints each distinct
-//!   issue number in message order, one per line; otherwise prints the only
-//!   pull-request issue or, with several, the first labelled `bug`, else the first
+//! - `ticket`: reads closing keywords from stdin and prints the only issue they
+//!   name or, with several, the first labelled `bug`, else the first
 //! - `stress-tickets --repo REPO --issue-text FILE`: reads a commit message from stdin, looks up each closing issue, and prints the selected issues and aggregate labels while writing eligible issue text to FILE
 //! - `bug-filter FILE...`: the nextest filter and packages for the test files among FILE,
 //!   the `unrun` ones in `test = false` targets, and a `planned` line per test
@@ -471,15 +470,6 @@ fn run(args: &[String]) -> Result<bool, String> {
                 .read_to_string(&mut body)
                 .map_err(|e| format!("stdin: {e}"))?;
             let numbers = ticket::ticket(&body);
-            if matches!(std::env::var("GITHUB_EVENT_NAME").as_deref(), Ok("push")) {
-                let mut seen = BTreeSet::new();
-                for number in numbers {
-                    if seen.insert(number.clone()) {
-                        println!("{number}");
-                    }
-                }
-                return Ok(true);
-            }
             let chosen = match numbers.as_slice() {
                 [] => None,
                 [only] => Some(only.clone()),
