@@ -669,11 +669,8 @@ const SCHEMA_FAILURE_EXHAUSTED_END: &[&str] = &[
     "turn_completed",
     "fiber_exited",
 ];
-const SCHEMA_FAILURE_EXHAUSTED_KINDS: &[&[&str]] = &[
-    RETRIED_HELLO_START,
-    SCHEMA_FAILURE_TOOL_DELTA,
-    SCHEMA_FAILURE_EXHAUSTED_END,
-];
+const SCHEMA_FAILURE_EXHAUSTED_KINDS: &[&[&str]] =
+    &[RETRIED_HELLO_START, SCHEMA_FAILURE_EXHAUSTED_END];
 
 #[test]
 fn retry_scheduled_carries_last_attempt_from_configured_attempts() {
