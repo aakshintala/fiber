@@ -76,6 +76,31 @@ fn cold_example_source_warms_the_profile_example() {
 }
 
 #[test]
+fn cold_example_source_hard_links_the_built_jig() {
+    use std::os::unix::fs::MetadataExt;
+
+    let executable = std::env::current_exe().expect("the test binary knows its path");
+    let examples = crate::example_directory(&executable).expect("Cargo test executable layout");
+    let jig = examples.join("process-extension");
+    let dir = crate::TempDir::under(&examples, "fiber-jig-hard-link");
+    let link = dir.path().join("process-extension");
+    let source = crate::cold_example_path("process-extension");
+
+    source
+        .hard_link(&link)
+        .expect("the built jig can be hard-linked into the temp directory");
+
+    assert!(link.exists(), "the hard link exists in the temp directory");
+    let original = std::fs::metadata(jig).expect("the built jig exists");
+    let linked = std::fs::metadata(link).expect("the hard link exists");
+    assert_eq!(
+        (linked.dev(), linked.ino()),
+        (original.dev(), original.ino()),
+        "the hard link names the built jig's device and inode"
+    );
+}
+
+#[test]
 fn shared_example_path_is_warmed_and_uses_the_profile_examples_directory() {
     let executable = std::env::current_exe().expect("the test binary knows its path");
     let examples = crate::example_directory(&executable).expect("Cargo test executable layout");
