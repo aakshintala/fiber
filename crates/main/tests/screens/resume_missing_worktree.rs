@@ -103,7 +103,9 @@ impl UnwritableWorktrees {
 
 impl Drop for UnwritableWorktrees {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.path, self.original_permissions.clone());
+        if let Err(error) = fs::set_permissions(&self.path, self.original_permissions.clone()) {
+            eprintln!("could not restore worktrees directory permissions: {error}");
+        }
     }
 }
 
