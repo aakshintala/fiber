@@ -42,6 +42,9 @@ schedule.
 A release is one pull request that changes the version in `Cargo.toml` and
 adds that version's section to `CHANGELOG.md`. Merging it releases it.
 
+Fiber's role gives the go for a minor or patch release, and the chief ratifies
+it. The owner gives the go for a major version.
+
 The go/no-go for a stable release requires a passing install smoke on the
 nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
 enforces it: the person merging the release pull request checks the smoke's
