@@ -26,11 +26,84 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, override_sets_path, recorded_env,
-    recorded_worktree, recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
+    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
+    recreatable, remove_explicitly_replaced, remove_ignored_notice_paths,
+    remove_ignored_saved_paths, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
+
+#[test]
+fn remove_ignored_notice_paths_reports_dotted_and_object_paths_only_for_run_notices() {
+    let dotted_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "-c: ignored `compaction.typo`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut dotted = vec![
+        "compaction.tokens=200000".to_owned(),
+        "compaction.typo=true".to_owned(),
+    ];
+    assert_eq!(
+        remove_ignored_notice_paths(&mut dotted, &dotted_notice),
+        vec![vec!["compaction".to_owned(), "typo".to_owned()]]
+    );
+    assert_eq!(dotted, ["compaction.tokens=200000"]);
+
+    let object_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "-c: ignored `compaction.typo`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut object = vec![r#"compaction={"tokens":200000,"typo":"ignored"}"#.to_owned()];
+    assert_eq!(
+        remove_ignored_notice_paths(&mut object, &object_notice),
+        vec![vec!["compaction".to_owned(), "typo".to_owned()]]
+    );
+    assert_eq!(object, [r#"compaction={"tokens":200000}"#]);
+
+    let other_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "config.json: ignored `future`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut unchanged = vec!["compaction.tokens=200000".to_owned()];
+    assert!(remove_ignored_notice_paths(&mut unchanged, &other_notice).is_empty());
+    assert_eq!(unchanged, ["compaction.tokens=200000"]);
+}
+
+#[test]
+fn remove_explicit_object_override_replaces_saved_children() {
+    let mut saved = vec![
+        "sandbox.enabled=true".to_owned(),
+        "compaction.tokens=200000".to_owned(),
+    ];
+
+    remove_explicitly_replaced(
+        &mut saved,
+        &[r#"sandbox={"enabled":false,"strict":true}"#.to_owned()],
+    );
+
+    assert_eq!(saved, ["compaction.tokens=200000"]);
+}
+
+#[test]
+fn remove_ignored_saved_paths_reports_matches_in_saved_order() {
+    let mut saved = vec![
+        "sandbox.enabled=true".to_owned(),
+        "sandbox.strict=false".to_owned(),
+        "compaction.tokens=200000".to_owned(),
+    ];
+
+    assert_eq!(
+        remove_ignored_saved_paths(&mut saved, &["sandbox".to_owned()]),
+        vec![
+            vec!["sandbox".to_owned(), "enabled".to_owned()],
+            vec!["sandbox".to_owned(), "strict".to_owned()],
+        ]
+    );
+    assert_eq!(saved, ["compaction.tokens=200000"]);
+}
 
 #[test]
 fn resume_restores_recorded_overrides_before_resume_overrides() {
@@ -70,6 +143,8 @@ fn resume_restores_recorded_overrides_before_resume_overrides() {
     )
     .unwrap();
 
+    // Lifecycle restores recorded settings before applying explicit resume-time values
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(
         overrides,
         ["compaction.tokens=200000", "compaction.tokens=100000"]
@@ -169,6 +244,8 @@ fn resume_skips_refused_non_sandbox_override_without_leaking_its_value() {
         super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
 
     assert_eq!(overrides, [r#"compaction={"enabled":false}"#]);
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
     assert_eq!(notices.len(), 1, "one refusal creates one notice");
     assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
     assert!(notices[0].message.contains("compaction.tokens"));
@@ -186,6 +263,136 @@ fn resume_skips_refused_non_sandbox_override_without_leaking_its_value() {
         config.get("compaction.enabled", None).unwrap().0,
         json!(false)
     );
+}
+
+#[test]
+fn resume_rejects_an_ignored_recorded_sandbox_key() {
+    let home = fakes::TempDir::new("main-resume-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"sandbox={"enabled":true,"typo":"resume-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let failure = super::restore_run_overrides(&dir, Vec::new(), sources).unwrap_err();
+
+    assert_eq!(failure.code, ErrorCode::ConfigInvalid);
+    assert!(failure.message.contains("sandbox.typo"));
+    assert!(
+        !failure.message.contains("resume-private-value"),
+        "the refusal names the key, never its value: {}",
+        failure.message
+    );
+}
+
+#[test]
+fn an_explicit_same_key_replaces_an_ignored_recorded_sandbox_key() {
+    let home = fakes::TempDir::new("main-resume-replaced-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"sandbox={"enabled":true,"typo":"recorded-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) = super::restore_run_overrides(
+        &dir,
+        vec!["sandbox.typo=explicit-private-value".to_owned()],
+        sources,
+    )
+    .unwrap();
+
+    assert_eq!(
+        overrides,
+        [
+            r#"sandbox={"enabled":true}"#,
+            "sandbox.typo=explicit-private-value"
+        ]
+    );
+    assert!(notices.is_empty());
+}
+
+#[test]
+fn resume_skips_ignored_non_sandbox_key_inside_an_object_override() {
+    let home = fakes::TempDir::new("main-resume-ignored-object-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"compaction={"tokens":200000,"typo":"resume-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) =
+        super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
+
+    assert_eq!(overrides, [r#"compaction={"tokens":200000}"#]);
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
+    assert_eq!(notices.len(), 1, "one ignored saved key creates one notice");
+    assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
+    assert!(notices[0].message.contains("compaction.typo"));
+    assert!(
+        !notices[0].message.contains("resume-private-value"),
+        "a skipped-setting notice never contains its value: {}",
+        notices[0].message
+    );
+    let config = config::Config::load(config::Sources {
+        overrides,
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(
+        config.get("compaction.tokens", None).unwrap().0,
+        json!(200000)
+    );
+}
+
+#[test]
+fn resume_skips_ignored_key_whose_name_only_begins_with_sandbox() {
+    let home = fakes::TempDir::new("main-resume-sandbox-prefix-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log =
+        session_with_start_overrides(&dir, vec!["sandboxer.typo=resume-private-value".to_owned()]);
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) = super::restore_run_overrides(&dir, Vec::new(), sources).unwrap();
+
+    assert!(overrides.is_empty());
+    // Lifecycle says a skipped saved value writes a `config_invalid` notice
+    // (`docs/invocation.md`, "Lifecycle").
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
+    assert!(notices[0].message.contains("sandboxer.typo"));
+    assert!(!notices[0].message.contains("resume-private-value"));
 }
 
 #[test]
@@ -207,7 +414,15 @@ fn resume_drops_tracked_leaves_inside_object_overrides() {
         ],
     );
 
-    let overrides = super::filtered_saved_overrides(&dir);
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+    let overrides = super::filtered_saved_overrides(&dir, &[], sources)
+        .unwrap()
+        .0;
 
     assert_eq!(
         overrides,
@@ -948,22 +1163,6 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
-}
-
-#[test]
-fn override_sets_path_matches_exact_and_object_form_leaves() {
-    let tokens = vec!["compaction".to_owned(), "tokens".to_owned()];
-
-    assert!(override_sets_path("compaction.tokens=200000", &tokens));
-    assert!(override_sets_path(
-        r#"compaction={"tokens":200000,"enabled":false}"#,
-        &tokens
-    ));
-    assert!(!override_sets_path("compaction.enabled=false", &tokens));
-    assert!(!override_sets_path(
-        r#"compaction={"enabled":false}"#,
-        &tokens
-    ));
 }
 
 #[test]
