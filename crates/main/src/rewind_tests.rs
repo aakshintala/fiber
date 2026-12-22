@@ -198,6 +198,49 @@ fn continuations_keep_source_overrides_before_explicit_values_and_delegates_do_n
 }
 
 #[test]
+fn an_ignored_recorded_sandbox_key_stops_a_continuation_before_a_child_log() {
+    let home = fakes::TempDir::new("main-rewind-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": home.path().display().to_string(),
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": ["sandbox.typo=continuation-private-value"]
+            }),
+        ),
+    )
+    .unwrap();
+    let source_before = fs::read(source.events()).unwrap();
+    let child = log::SessionDir::new(&sessions, &SessionId("s_bbbbbbbbbbbbbbbb".into()));
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("rewind-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let failure =
+        super::checked_continuation_overrides(&source, None, Vec::new(), sources).unwrap_err();
+
+    assert_eq!(failure.code, contract::ErrorCode::ConfigInvalid);
+    assert!(failure.message.contains("sandbox.typo"));
+    assert!(!failure.message.contains("continuation-private-value"));
+    assert!(
+        !child.path().exists(),
+        "a refused continuation writes no child log"
+    );
+    assert_eq!(fs::read(source.events()).unwrap(), source_before);
+}
+
+#[test]
 fn continuations_do_not_restore_tracked_source_overrides() {
     let home = fakes::TempDir::new("main-rewind-tracked-start-overrides");
     let sessions = home.path().join("sessions");

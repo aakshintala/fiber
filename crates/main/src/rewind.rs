@@ -57,6 +57,18 @@ fn continuation_overrides(
     crate::resume::reviewer_mode_overrides(source.path(), recorded)
 }
 
+#[cfg(test)]
+fn checked_continuation_overrides(
+    source: &log::SessionDir,
+    parent: Option<&Parent>,
+    overrides: Vec<String>,
+    _sources: config::Sources,
+) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
+    let overrides = continuation_overrides(source, parent, overrides)
+        .map_err(|error| failed(error.code(), error))?;
+    Ok((overrides, Vec::new()))
+}
+
 /// The process context both session starts share: one reads for the
 /// process with its cancel guard, and the sessions dir. Home and current
 /// directory failures report before any session line is written, exactly

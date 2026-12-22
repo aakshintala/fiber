@@ -189,6 +189,132 @@ fn resume_skips_refused_non_sandbox_override_without_leaking_its_value() {
 }
 
 #[test]
+fn resume_rejects_an_ignored_recorded_sandbox_key() {
+    let home = fakes::TempDir::new("main-resume-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"sandbox={"enabled":true,"typo":"resume-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let failure = super::restore_run_overrides(&dir, Vec::new(), sources).unwrap_err();
+
+    assert_eq!(failure.code, ErrorCode::ConfigInvalid);
+    assert!(failure.message.contains("sandbox.typo"));
+    assert!(
+        !failure.message.contains("resume-private-value"),
+        "the refusal names the key, never its value: {}",
+        failure.message
+    );
+}
+
+#[test]
+fn an_explicit_same_key_replaces_an_ignored_recorded_sandbox_key() {
+    let home = fakes::TempDir::new("main-resume-replaced-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"sandbox={"enabled":true,"typo":"recorded-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) = super::restore_run_overrides(
+        &dir,
+        vec!["sandbox.typo=explicit-private-value".to_owned()],
+        sources,
+    )
+    .unwrap();
+
+    assert_eq!(
+        overrides,
+        [
+            r#"sandbox={"enabled":true}"#,
+            "sandbox.typo=explicit-private-value"
+        ]
+    );
+    assert!(notices.is_empty());
+}
+
+#[test]
+fn resume_skips_ignored_non_sandbox_key_inside_an_object_override() {
+    let home = fakes::TempDir::new("main-resume-ignored-object-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log = session_with_start_overrides(
+        &dir,
+        vec![r#"compaction={"tokens":200000,"typo":"resume-private-value"}"#.to_owned()],
+    );
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) =
+        super::restore_run_overrides(&dir, Vec::new(), sources.clone()).unwrap();
+
+    assert_eq!(overrides, [r#"compaction={"tokens":200000}"#]);
+    assert_eq!(notices.len(), 1, "one ignored saved key creates one notice");
+    assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
+    assert!(notices[0].message.contains("compaction.typo"));
+    assert!(
+        !notices[0].message.contains("resume-private-value"),
+        "a skipped-setting notice never contains its value: {}",
+        notices[0].message
+    );
+    let config = config::Config::load(config::Sources {
+        overrides,
+        ..sources
+    })
+    .unwrap();
+    assert_eq!(
+        config.get("compaction.tokens", None).unwrap().0,
+        json!(200000)
+    );
+}
+
+#[test]
+fn resume_skips_ignored_key_whose_name_only_begins_with_sandbox() {
+    let home = fakes::TempDir::new("main-resume-sandbox-prefix-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_0123456789abcdef".into());
+    let dir = sessions.join(&id.0);
+    let _log =
+        session_with_start_overrides(&dir, vec!["sandboxer.typo=resume-private-value".to_owned()]);
+    let sources = config::Sources {
+        home: home.path().to_path_buf(),
+        workspace: home.path().to_path_buf(),
+        project: config::ProjectKey::new("resume-overrides").unwrap(),
+        overrides: Vec::new(),
+    };
+
+    let (overrides, notices) = super::restore_run_overrides(&dir, Vec::new(), sources).unwrap();
+
+    assert!(overrides.is_empty());
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].code, ErrorCode::ConfigInvalid);
+    assert!(notices[0].message.contains("sandboxer.typo"));
+    assert!(!notices[0].message.contains("resume-private-value"));
+}
+
+#[test]
 fn resume_drops_tracked_leaves_inside_object_overrides() {
     let home = fakes::TempDir::new("main-resume-tracked-object-overrides");
     let sessions = home.path().join("sessions");

@@ -583,6 +583,14 @@ pub(crate) fn new_session(
     }
 }
 
+/// The override entries that were applied at session start, in received order.
+fn accepted_start_overrides(
+    overrides: &[String],
+    _notices: &[contract::events::Notice],
+) -> Vec<String> {
+    overrides.to_vec()
+}
+
 /// Builds and runs the session with an optional worktree. Every `Err` is
 /// reported by [`report`], after the worktree ends when one was created.
 #[allow(
@@ -718,6 +726,7 @@ pub(crate) fn run_new(
             .map_err(|failure| ::cli::with_fix(failure, &overrides_for_fix))?
         }
     };
+    let startup_overrides = accepted_start_overrides(&startup_overrides, &parts.mcp.notices);
     let workspace_start = WorkspaceStart::new(worktree, opened)?;
     let start = match (parent, rewound) {
         (Some(parent), None) => Start::Delegate {
