@@ -4591,6 +4591,85 @@ fn a_worktree_whose_repository_exists_is_recoverable() {
 }
 
 #[test]
+fn a_missing_worktree_with_unwritable_parent_is_readable_gone() {
+    let temp = Temp::new();
+    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
+    fs::create_dir(&worktrees).unwrap();
+    let workspace = worktrees.join("missing-worktree");
+    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
+    temp.log(
+        &json!({
+            "kind": "session_started",
+            "seq": 0,
+            "session_id": SID,
+            "payload": {
+                "workspace": workspace,
+                "worktree": {
+                    "path": workspace,
+                    "branch": "fiber/s",
+                    "repository": repository,
+                },
+            },
+        })
+        .to_string(),
+    );
+    fs::create_dir_all(&repository).unwrap();
+    temp.append("fiber_exited");
+    let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&worktrees, permissions).unwrap();
+
+    assert_eq!(
+        super::gone_readable(&temp.dir, &sid()),
+        Some((session_dir(&temp), workspace.clone()))
+    );
+    assert!(
+        worktrees.is_dir(),
+        "the access check leaves the parent in place"
+    );
+    assert!(
+        !workspace.exists(),
+        "the access check does not make the worktree"
+    );
+}
+
+#[test]
+fn a_missing_worktrees_directory_with_writable_ancestor_remains_recoverable() {
+    let temp = Temp::new();
+    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
+    let workspace = worktrees.join("missing-worktree");
+    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
+    temp.log(
+        &json!({
+            "kind": "session_started",
+            "seq": 0,
+            "session_id": SID,
+            "payload": {
+                "workspace": workspace,
+                "worktree": {
+                    "path": workspace,
+                    "branch": "fiber/s",
+                    "repository": repository,
+                },
+            },
+        })
+        .to_string(),
+    );
+    fs::create_dir_all(&repository).unwrap();
+    temp.append("fiber_exited");
+    assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
+
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    assert!(resumed(&hub).is_ok());
+    assert_eq!(starter.resumed(), [(sid(), repository)]);
+    assert!(
+        !worktrees.exists(),
+        "the check does not create the directory"
+    );
+}
+
+#[test]
 fn a_present_worktree_workspace_is_not_readable_gone() {
     // The workspace is still there: the session resumes in it, wherever
     // its recorded repository is.
