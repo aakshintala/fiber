@@ -333,6 +333,21 @@ fn remote_operations_round_trip_their_wire_shapes() {
         json!({"models":["m"],"selected":"m","notices":[]})
     );
     assert_eq!(
+        result(
+            &seam,
+            "reviewer_models",
+            json!({"name":"acme","label":"entered"})
+        ),
+        json!({"models":["m"],"selected":"m","notices":[]})
+    );
+    let null_label = call(
+        &seam,
+        "reviewer_models",
+        json!({"name":"acme","label":null}),
+    )
+    .unwrap_err();
+    assert_eq!(null_label.code, ErrorCode::InvalidArguments);
+    assert_eq!(
         call(&seam, "set_reviewer", json!({"name":"acme","id":"m"})).unwrap(),
         None
     );

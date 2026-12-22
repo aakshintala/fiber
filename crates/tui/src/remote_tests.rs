@@ -465,7 +465,7 @@ fn each_configure_operation_uses_the_hub_wire_shape() {
             "reviewer_models",
             json!({"name":"a"}),
             json!({"models":["m"],"notices":[]}),
-            |r| r.reviewer_models("a", fakes::clock::FakeClock::new())
+            |r| r.reviewer_models("a", None, fakes::clock::FakeClock::new())
         )
         .unwrap()
         .models,
@@ -929,7 +929,7 @@ fn reviewer_discovery_waits_for_the_link_before_sending() {
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
-        tx.send(remote.reviewer_models("acme", fakes::clock::FakeClock::new()))
+        tx.send(remote.reviewer_models("acme", None, fakes::clock::FakeClock::new()))
             .unwrap();
     });
     while hub.router.link_waiters() != 1 {
@@ -960,6 +960,30 @@ fn reviewer_discovery_waits_for_the_link_before_sending() {
     assert_eq!(
         d.recv_or_fail(&rx, "reviewer answer").unwrap().selected,
         Some("m".into())
+    );
+}
+
+#[test]
+fn reviewer_discovery_sends_the_entered_label() {
+    let hub = Hub::new(Arc::new(Fake::new(vec![])));
+    let d = Deadline::start();
+    let (tx, rx) = mpsc::channel();
+    let remote = Arc::clone(&hub.remote);
+    thread::spawn(move || {
+        tx.send(remote.reviewer_models("acme", Some("entered"), fakes::clock::FakeClock::new()))
+            .unwrap();
+    });
+    let line = d.recv_or_fail(&hub.lines, "labeled reviewer request");
+    assert_eq!(
+        line["args"],
+        json!({"operation":"reviewer_models","name":"acme","label":"entered"})
+    );
+    hub.reply(&line, json!({"models":["m"],"notices":[]}));
+    assert_eq!(
+        d.recv_or_fail(&rx, "labeled reviewer answer")
+            .unwrap()
+            .models,
+        ["m"]
     );
 }
 

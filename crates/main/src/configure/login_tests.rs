@@ -247,7 +247,7 @@ fn reviewer_models_preselects_the_saved_global_pick() {
     )
     .unwrap();
     let choices = Seam::new(setup.home())
-        .reviewer_models("acme", clock())
+        .reviewer_models("acme", None, clock())
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("saved-m"));
@@ -258,14 +258,14 @@ fn reviewer_models_falls_back_to_the_package_default_then_to_none() {
     let setup = Setup::new();
     install_reviewer(&setup, "acme", "pkg-m");
     let choices = Seam::new(setup.home())
-        .reviewer_models("acme", clock())
+        .reviewer_models("acme", None, clock())
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
     let setup = Setup::new();
     setup.install("beta");
     let choices = Seam::new(setup.home())
-        .reviewer_models("beta", clock())
+        .reviewer_models("beta", None, clock())
         .unwrap();
     assert_eq!(choices.models, ["m"]);
     assert_eq!(choices.selected, None);
@@ -282,7 +282,7 @@ fn reviewer_models_ignores_the_override_and_project_layers() {
     )
     .unwrap();
     let choices = Seam::new(setup.home())
-        .reviewer_models("acme", clock())
+        .reviewer_models("acme", None, clock())
         .unwrap();
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
 }
@@ -352,7 +352,7 @@ fn reviewer_choices_keep_the_stored_credential() {
     let seam = Seam::new(setup.home());
     seam.store_key("acme", None, contract::Secret::new("sk-a".to_owned()))
         .unwrap();
-    let choices = seam.reviewer_models("acme", clock()).unwrap();
+    let choices = seam.reviewer_models("acme", None, clock()).unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     seam.set_reviewer("acme", "m2").unwrap();
     assert_eq!(
@@ -717,7 +717,7 @@ fiber.provider("acme", {
     .unwrap();
 
     let error = seam
-        .reviewer_models("acme", clock())
+        .reviewer_models("acme", Some("entered"), clock())
         .expect_err("reviewer discovery must check the key just entered");
     assert_eq!(error.code, contract::ErrorCode::AuthenticationFailed);
     assert_eq!(

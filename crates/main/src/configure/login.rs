@@ -105,16 +105,20 @@ pub(super) fn browser_login(
 pub(super) fn reviewer_models(
     home: &Path,
     name: &str,
+    label: Option<&str>,
     clock: Arc<dyn Clock>,
 ) -> Result<tui::ReviewerModels, ConfigureError> {
     let providers = cli::providers_in(home).map_err(|e| super::from_failure(Failure::from(e)))?;
-    cli::reviewer_models(home, &providers, name, None, clock)
-        .map(|choices| tui::ReviewerModels {
-            models: choices.models,
-            selected: choices.selected,
-            notices: choices.notices,
-        })
-        .map_err(|e| super::from_failure(Failure::from(e)))
+    let choices = match label {
+        Some(label) => cli::reviewer_models_for_login(home, &providers, name, label, clock),
+        None => cli::reviewer_models(home, &providers, name, None, clock),
+    }
+    .map_err(|e| super::from_failure(Failure::from(e)))?;
+    Ok(tui::ReviewerModels {
+        models: choices.models,
+        selected: choices.selected,
+        notices: choices.notices,
+    })
 }
 
 /// Saves `id` as provider `name`'s reviewer: one main-owned global

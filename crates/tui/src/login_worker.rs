@@ -46,6 +46,8 @@ pub(crate) struct LoginStart {
     pub(crate) ticket: LoginTicket,
     /// The provider to log in to.
     pub(crate) name: String,
+    /// The label entered for a key login; browser login leaves it absent.
+    pub(crate) label: Option<String>,
     /// The seam the login runs through.
     pub(crate) seam: Arc<dyn Configure>,
     /// Whether the worker runs the login, or only the reviewer read.
@@ -168,12 +170,13 @@ pub(crate) fn start(start: LoginStart, clock: Arc<dyn Clock>, out: Sender<Input>
     let LoginStart {
         ticket,
         name,
+        label,
         seam,
         job,
     } = start;
     match job {
         LoginJob::Browser => start_browser(ticket, name, seam, clock, out),
-        LoginJob::Reviewer => start_reviewer(ticket, name, seam, clock, out),
+        LoginJob::Reviewer => start_reviewer(ticket, name, label, seam, clock, out),
     }
 }
 
@@ -209,7 +212,7 @@ fn start_browser(
                             step: LoginStep::Host(Ok(gaps)),
                         }));
                         if read_reviewer {
-                            let choices = seam.reviewer_models(&name, clock);
+                            let choices = seam.reviewer_models(&name, None, clock);
                             drop(out.send(Input::Login {
                                 ticket,
                                 step: LoginStep::Reviewer(choices),
@@ -242,6 +245,7 @@ fn start_browser(
 fn start_reviewer(
     ticket: LoginTicket,
     name: String,
+    label: Option<String>,
     seam: Arc<dyn Configure>,
     clock: Arc<dyn Clock>,
     out: Sender<Input>,
@@ -253,7 +257,7 @@ fn start_reviewer(
             ticket,
             step: LoginStep::Host(gaps),
         }));
-        let choices = seam.reviewer_models(&name, clock);
+        let choices = seam.reviewer_models(&name, label.as_deref(), clock);
         drop(out.send(Input::Login {
             ticket,
             step: LoginStep::Reviewer(choices),

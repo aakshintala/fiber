@@ -447,9 +447,10 @@ impl tui::Configure for Seam {
     fn reviewer_models(
         &self,
         name: &str,
+        label: Option<&str>,
         clock: std::sync::Arc<dyn contract::clock::Clock>,
     ) -> Result<tui::ReviewerModels, ConfigureError> {
-        login::reviewer_models(&self.home, name, clock)
+        login::reviewer_models(&self.home, name, label, clock)
     }
 
     fn set_reviewer(&self, name: &str, id: &str) -> Result<(), ConfigureError> {

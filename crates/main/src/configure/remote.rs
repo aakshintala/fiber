@@ -592,9 +592,13 @@ impl hub::Machine for Seam {
                 json!({"path":stored.path,"replaced":stored.replaced})
             }
             "reviewer_models" => {
-                a.shape(&["name"], &[])?;
+                a.shape(&["name"], &["label"])?;
+                let label = args
+                    .contains_key("label")
+                    .then(|| a.string("label"))
+                    .transpose()?;
                 let models = self
-                    .reviewer_models(a.string("name")?, clock)
+                    .reviewer_models(a.string("name")?, label, clock)
                     .map_err(from_view)?;
                 let mut value = Map::from_iter([
                     ("models".to_owned(), json!(models.models)),

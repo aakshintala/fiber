@@ -16,8 +16,12 @@ use contract::ErrorCode;
 use super::{LoginStart, LoginStep, LoginTicket, LoginWorker, start};
 use crate::configure::{BrowserLogin, ConfigureError, LoginTarget, Stored};
 use crate::configure_fake::Fake;
+use crate::keys::Key;
+use crate::login_view::Login;
+use crate::settings_view::{Act, Ctx};
 use crate::{Configure, Input};
 use fakes::Deadline;
+use std::path::Path;
 
 /// One named wall-clock deadline for every posted event.
 const WAIT: Duration = Duration::from_secs(10);
@@ -34,6 +38,42 @@ fn seam() -> Arc<Fake> {
         }]);
     }
     Arc::new(fake)
+}
+
+#[test]
+fn key_login_keeps_the_entered_label_for_reviewer_discovery() {
+    let seam = Fake::new(Vec::new());
+    if let Ok(mut targets) = seam.targets.lock() {
+        *targets = Ok(vec![LoginTarget {
+            name: "acme".to_owned(),
+            kind: crate::configure::LoginKind::Key,
+            label: None,
+        }]);
+    }
+    let context = Ctx {
+        seam: &seam,
+        workspace: Path::new("/w"),
+        canonical_workspace: None,
+        home: None,
+        widgets: Vec::new(),
+        height: 24,
+        width: 80,
+        usage: None,
+    };
+    let mut login = Login::open(&context);
+    assert!(matches!(login.key(&Key::Enter, &context), Act::Stay));
+    for ch in "fixture-key".chars() {
+        login.key(&Key::Char(ch), &context);
+    }
+    login.key(&Key::Tab, &context);
+    for ch in "entered".chars() {
+        login.key(&Key::Char(ch), &context);
+    }
+    assert!(matches!(
+        login.key(&Key::Enter, &context),
+        Act::Reviewer(name) if name == "acme"
+    ));
+    assert_eq!(login.reviewer_label().as_deref(), Some("entered"));
 }
 
 /// The next posted login event within the deadline.
@@ -54,6 +94,7 @@ fn start_posts_the_end_with_the_login_s_result() {
         LoginStart {
             ticket: LoginTicket(3),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -97,6 +138,7 @@ fn the_posting_show_sends_open_and_code_with_the_ticket() {
         LoginStart {
             ticket: LoginTicket(7),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -200,6 +242,7 @@ fn gaps_post_the_host_step_with_no_reviewer_read() {
         LoginStart {
             ticket: LoginTicket(9),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -251,6 +294,7 @@ fn a_browser_failure_posts_no_reviewer_read() {
         LoginStart {
             ticket: LoginTicket(5),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -289,6 +333,7 @@ fn a_browser_success_posts_done_then_the_reviewer_result() {
         LoginStart {
             ticket: LoginTicket(6),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -333,6 +378,35 @@ fn a_browser_success_posts_done_then_the_reviewer_result() {
         }
     }
     assert_eq!(seam.reviewer_reads(), ["codex"]);
+    assert_eq!(seam.reviewer_labels(), [None]);
+}
+
+#[test]
+fn a_reviewer_job_uses_the_label_from_key_login() {
+    let seam = seam();
+    let (tx, rx) = mpsc::channel();
+    let worker = start(
+        LoginStart {
+            ticket: LoginTicket(19),
+            name: "codex".to_owned(),
+            label: Some("entered".to_owned()),
+            seam: Arc::clone(&seam) as Arc<dyn Configure>,
+            job: super::LoginJob::Reviewer,
+        },
+        fakes::clock::FakeClock::new(),
+        tx,
+    );
+    let wait = Deadline::after(WAIT);
+    assert!(matches!(
+        next(&rx, &wait),
+        (LoginTicket(19), LoginStep::Host(Ok(_)))
+    ));
+    assert!(matches!(
+        next(&rx, &wait),
+        (LoginTicket(19), LoginStep::Reviewer(Ok(_)))
+    ));
+    assert_eq!(seam.reviewer_labels(), [Some("entered".to_owned())]);
+    drop(worker);
 }
 
 #[test]
@@ -352,6 +426,7 @@ fn a_failed_gaps_read_forwards_its_error_as_the_reviewer_result() {
         LoginStart {
             ticket: LoginTicket(14),
             name: "codex".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Browser,
         },
@@ -415,6 +490,7 @@ fn a_reviewer_only_job_reads_no_credential_and_stores_nothing() {
         LoginStart {
             ticket: LoginTicket(9),
             name: "acme".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Reviewer,
         },
@@ -464,6 +540,7 @@ fn a_reviewer_read_failure_posts_its_error() {
         LoginStart {
             ticket: LoginTicket(11),
             name: "acme".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Reviewer,
         },
@@ -501,6 +578,7 @@ fn an_empty_reviewer_read_posts_no_models() {
         LoginStart {
             ticket: LoginTicket(13),
             name: "acme".to_owned(),
+            label: None,
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
             job: super::LoginJob::Reviewer,
         },

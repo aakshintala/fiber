@@ -592,12 +592,15 @@ pub trait Configure: Send + Sync {
         clock: Arc<dyn Clock>,
     ) -> Arc<dyn BrowserLogin>;
 
-    /// Reads the reviewer choice for the installed provider `name`: its
-    /// models with the saved global pick preselected, else the package
-    /// default. Runs only off the loop thread: discovery blocks.
+    /// Reads the reviewer choice for installed provider `name`: its models
+    /// with the saved global pick preselected, else the package default.
+    /// `label` scopes discovery to the key just stored; `None` preserves the
+    /// configured-credential behavior. Runs only off the loop thread:
+    /// discovery blocks.
     fn reviewer_models(
         &self,
         name: &str,
+        label: Option<&str>,
         clock: Arc<dyn Clock>,
     ) -> Result<ReviewerModels, ConfigureError>;
 

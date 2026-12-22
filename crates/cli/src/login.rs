@@ -35,6 +35,7 @@ use crate::{CliError, Refusal, finish, project_of};
 use browser::login_with;
 pub use browser::{LoginCancel, browser_login};
 pub use host::save_host;
+pub use reviewer::reviewer_models_for_login;
 pub use reviewer::{ReviewerModels, reviewer_models, set_reviewer};
 
 /// The label a login stores under when `--as` is absent and the login
