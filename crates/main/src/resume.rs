@@ -799,13 +799,11 @@ pub(crate) fn filtered_saved_overrides(
         current.overrides.clone_from(&saved);
         match config::Config::load(current) {
             Ok(config) => {
-                let mut changed = false;
                 for notice in config.notices() {
                     let removed_paths = remove_ignored_notice_paths(&mut saved, notice);
                     if removed_paths.is_empty() {
                         continue;
                     }
-                    changed = true;
                     for removed_path in removed_paths {
                         let key = config::path::display(&removed_path);
                         if removed_path
@@ -827,9 +825,6 @@ pub(crate) fn filtered_saved_overrides(
                             extension: None,
                         });
                     }
-                }
-                if changed {
-                    continue;
                 }
                 return Ok((saved, notices));
             }
@@ -911,18 +906,10 @@ fn remove_explicitly_replaced(saved: &mut Vec<String>, explicit: &[String]) {
             continue;
         };
         while remove_saved_path(saved, &parsed.path) {}
-        let mut index = saved.len();
-        while index > 0 {
-            index -= 1;
-            let Some(saved_arg) = saved.get(index) else {
-                continue;
-            };
-            if parse_override(saved_arg)
+        saved.retain(|saved_arg| {
+            !parse_override(saved_arg)
                 .is_some_and(|saved_override| saved_override.path.starts_with(&parsed.path))
-            {
-                saved.remove(index);
-            }
-        }
+        });
     }
 }
 
@@ -945,9 +932,7 @@ fn parse_override(arg: &str) -> Option<ParsedOverride> {
 /// removes those children too and reports their parsed keys.
 fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Vec<Vec<String>> {
     let mut removed_paths = Vec::new();
-    let mut index = saved.len();
-    while index > 0 {
-        index -= 1;
+    for index in (0..saved.len()).rev() {
         let Some(arg) = saved.get(index) else {
             continue;
         };

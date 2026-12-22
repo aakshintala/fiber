@@ -27,10 +27,83 @@ use serde_json::{Value, json};
 
 use super::{
     chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
+    recreatable, remove_explicitly_replaced, remove_ignored_notice_paths,
+    remove_ignored_saved_paths, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
+
+#[test]
+fn remove_ignored_notice_paths_reports_dotted_and_object_paths_only_for_run_notices() {
+    let dotted_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "-c: ignored `compaction.typo`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut dotted = vec![
+        "compaction.tokens=200000".to_owned(),
+        "compaction.typo=true".to_owned(),
+    ];
+    assert_eq!(
+        remove_ignored_notice_paths(&mut dotted, &dotted_notice),
+        vec![vec!["compaction".to_owned(), "typo".to_owned()]]
+    );
+    assert_eq!(dotted, ["compaction.tokens=200000"]);
+
+    let object_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "-c: ignored `compaction.typo`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut object = vec![r#"compaction={"tokens":200000,"typo":"ignored"}"#.to_owned()];
+    assert_eq!(
+        remove_ignored_notice_paths(&mut object, &object_notice),
+        vec![vec!["compaction".to_owned(), "typo".to_owned()]]
+    );
+    assert_eq!(object, [r#"compaction={"tokens":200000}"#]);
+
+    let other_notice = contract::events::Notice {
+        code: ErrorCode::ConfigKeyIgnored,
+        message: "config.json: ignored `future`, which this Fiber does not know.".to_owned(),
+        extension: None,
+    };
+    let mut unchanged = vec!["compaction.tokens=200000".to_owned()];
+    assert!(remove_ignored_notice_paths(&mut unchanged, &other_notice).is_empty());
+    assert_eq!(unchanged, ["compaction.tokens=200000"]);
+}
+
+#[test]
+fn remove_explicit_object_override_replaces_saved_children() {
+    let mut saved = vec![
+        "sandbox.enabled=true".to_owned(),
+        "compaction.tokens=200000".to_owned(),
+    ];
+
+    remove_explicitly_replaced(
+        &mut saved,
+        &[r#"sandbox={"enabled":false,"strict":true}"#.to_owned()],
+    );
+
+    assert_eq!(saved, ["compaction.tokens=200000"]);
+}
+
+#[test]
+fn remove_ignored_saved_paths_reports_matches_in_saved_order() {
+    let mut saved = vec![
+        "sandbox.enabled=true".to_owned(),
+        "sandbox.strict=false".to_owned(),
+        "compaction.tokens=200000".to_owned(),
+    ];
+
+    assert_eq!(
+        remove_ignored_saved_paths(&mut saved, &["sandbox".to_owned()]),
+        vec![
+            vec!["sandbox".to_owned(), "enabled".to_owned()],
+            vec!["sandbox".to_owned(), "strict".to_owned()],
+        ]
+    );
+    assert_eq!(saved, ["compaction.tokens=200000"]);
+}
 
 #[test]
 fn resume_restores_recorded_overrides_before_resume_overrides() {
