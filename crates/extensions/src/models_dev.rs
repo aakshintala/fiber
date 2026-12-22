@@ -718,6 +718,10 @@ fn enrich(
                 if !discovered.compat.is_empty() {
                     model.compat = discovered.compat;
                 }
+                // Static compatibility declarations keep precedence over API data.
+                if !table.compat.is_empty() {
+                    model.compat.extend(table.compat.clone());
+                }
                 if discovered.deferred_tools {
                     model.deferred_tools = true;
                 }
