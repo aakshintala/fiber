@@ -19,24 +19,6 @@ use crate::Watchdog;
 use crate::deadline::Deadline;
 use serde_json::Value;
 
-#[allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "a test helper; a failure is the test's"
-)]
-#[track_caller]
-fn example_path() -> crate::WarmedJig {
-    let mut path = std::env::current_exe().expect("the test binary knows its path");
-    path.pop();
-    path.pop();
-    let path = path.join("examples").join("process-extension");
-    assert!(
-        path.exists(),
-        "crates/fakes/examples/process-extension is not built; run cargo build -p fakes --example process-extension (scripts/check does this for you)"
-    );
-    crate::WarmedJig::warm(path, &["bogus-mode"], 2)
-}
-
 /// One run of the fixture: the example's captured stdout lines, its stdin,
 /// and its reaper. Dropping it without [`ProcessFixture::finish`] kills its
 /// process group through the watchdog, so no child survives a failed test.
@@ -59,7 +41,7 @@ impl ProcessFixture {
     /// argv value for protocol modes; `echo` and `hold` ignore it.
     #[track_caller]
     pub fn command(mode: &str, configuration: Option<&Value>) -> (PathBuf, Vec<String>) {
-        let warmed = example_path();
+        let warmed = crate::example_path("process-extension", &["bogus-mode"], 2);
         let mut fixture_args = vec![mode.to_owned()];
         if let Some(configuration) = configuration {
             fixture_args.push(configuration.to_string());

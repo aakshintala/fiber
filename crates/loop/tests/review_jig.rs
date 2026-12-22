@@ -284,17 +284,6 @@ fn missing_notes_file_is_an_input_error_naming_the_path() {
     );
 }
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/review`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("review"), &["--bogus"], 2)
-}
-
 /// Runs the built `review` binary on `dir` with `answers` as its stdin
 /// and `args` after the directory. `keep_open` leaves stdin open, so a
 /// second read would block instead of seeing EOF. A [`START_BOUND`]
@@ -302,7 +291,7 @@ fn example_path() -> fakes::WarmedJig {
 /// [`JIG_DEADLINE`] covers the exchange and the exit; the watchdog reaps
 /// the process group on every path, including failure.
 fn run_jig(dir: &Path, answers: &str, keep_open: bool, args: &[&str]) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let mut child = Command::new(warmed.path())
         .arg(dir)
         .args(args)
@@ -1618,7 +1607,7 @@ fn bad_argv_and_notes_fail_through_the_binary() {
     );
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("/nonexistent/review-notes.md"));
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let none = Command::new(warmed.path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1935,7 +1924,7 @@ fn spawn_held_jig(dir: &Path, answers: &str, keep_open: bool, args: &[&str]) -> 
         .write(true)
         .open(&release_path)
         .unwrap();
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let mut child = Command::new("/bin/sh")
         .arg("-c")
         .arg(r#"printf '%s\n' "$$" > "$1"; IFS= read -r release < "$2"; shift 2; exec "$@""#)
