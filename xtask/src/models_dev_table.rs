@@ -129,7 +129,7 @@ const ANTHROPIC: Package = Package {
         ("claude-opus-4-5-20251101", THINKING_BUDGET_DEFERRED),
         ("claude-fable-5", DEFERRED_THINKING_DISPLAY),
         ("claude-fable-5-1", DEFERRED_THINKING_DISPLAY),
-        ("claude-fable-5-2", THINKING_DISPLAY),
+        ("claude-fable-5-2", DEFERRED_THINKING_DISPLAY),
         ("claude-haiku-5-5", DEFERRED_THINKING_DISPLAY),
         ("claude-opus-4-6", DEFERRED_THINKING_DISPLAY),
         ("claude-opus-4-7", DEFERRED_THINKING_DISPLAY),
