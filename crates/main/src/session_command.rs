@@ -627,11 +627,11 @@ fn remove_ignored_start_path(overrides: &mut Vec<String>, target: &[String]) -> 
             }
             let mut value = serde_json::from_str(text)
                 .unwrap_or_else(|_| serde_json::Value::String(text.to_owned()));
-            if remove_ignored_nested_start_path(&mut value, suffix) {
-                if let Some(entry) = overrides.get_mut(index) {
-                    *entry = format!("{}={value}", config::path::display(&path));
-                    return true;
-                }
+            if remove_ignored_nested_start_path(&mut value, suffix)
+                && let Some(entry) = overrides.get_mut(index)
+            {
+                *entry = format!("{}={value}", config::path::display(&path));
+                return true;
             }
         } else if path.starts_with(target) {
             overrides.remove(index);
