@@ -3526,6 +3526,48 @@ fn a_present_workspace_resumes_in_the_workspace_whatever_repository_is_recorded(
 }
 
 #[test]
+fn a_missing_worktree_with_unwritable_parent_is_refused_before_start() {
+    let temp = Temp::new();
+    let worktrees = temp.dir.join(format!("worktrees-{SECRET}"));
+    fs::create_dir(&worktrees).unwrap();
+    let workspace = worktrees.join("missing-worktree");
+    let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
+    temp.log(
+        &json!({
+            "kind": "session_started",
+            "seq": 0,
+            "session_id": SID,
+            "payload": {
+                "workspace": workspace,
+                "worktree": {
+                    "path": workspace,
+                    "branch": "fiber/s",
+                    "repository": repository,
+                },
+            },
+        })
+        .to_string(),
+    );
+    fs::create_dir_all(&repository).unwrap();
+    let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&worktrees, permissions).unwrap();
+
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, contract::ErrorCode::IoFailed);
+    assert_eq!(
+        refused.message,
+        format!(
+            "Session {SID} could not resume: {} no longer exists",
+            workspace.display()
+        )
+    );
+    assert!(starter.resumed().is_empty(), "no process starts");
+}
+
+#[test]
 fn a_removed_worktree_with_its_repository_resumes_through_serve_without_read_only_replay() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
