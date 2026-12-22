@@ -1037,6 +1037,7 @@ fn process_host_tool_model_delegate_live_and_sealed() {
             questions: None,
             usage: contract::shapes::Usage::default(),
             changed_by: None,
+            branches: None,
             worktree: None,
         })
     };

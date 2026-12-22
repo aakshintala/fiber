@@ -330,6 +330,7 @@ fn failed_delegate(registry: &Arc<Registry>, description: &str, output: &str) ->
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     );
     id.0.clone()
@@ -473,6 +474,7 @@ fn a_completed_fiber_delegate_with_its_log_lists_no_error() {
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     );
     let listed = run(&tool, json!({"action": "list"}), &cancel);

@@ -35,6 +35,7 @@ use crate::{CliError, Refusal, finish, project_of};
 use browser::login_with;
 pub use browser::{LoginCancel, browser_login};
 pub use host::save_host;
+pub use reviewer::reviewer_models_for_login;
 pub use reviewer::{ReviewerModels, reviewer_models, set_reviewer};
 
 /// The label a login stores under when `--as` is absent and the login
@@ -658,11 +659,11 @@ pub(crate) fn login(
             } else if !io.terminal && io.providers.get(&name).is_some() {
                 host::hosts(io, &name)?;
                 writeln!(io.err, "fiber: {done} {}", stored.path).map_err(CliError::Terminal)?;
-                let choices = reviewer::reviewer_models(
+                let choices = reviewer::reviewer_models_for_login(
                     home,
                     providers,
                     &name,
-                    Some(chosen_label(label, None)),
+                    chosen_label(label, None),
                     Arc::clone(&io.clock),
                 )?;
                 for notice in &choices.notices {
@@ -741,7 +742,12 @@ fn post_store_reviewer(
     let providers = io.providers;
     let terminal = io.terminal;
     let clock = Arc::clone(&io.clock);
-    let discover = || reviewer_models(home, providers, name, key_login_label, Arc::clone(&clock));
+    let discover = || match key_login_label {
+        Some(label) => {
+            reviewer::reviewer_models_for_login(home, providers, name, label, Arc::clone(&clock))
+        }
+        None => reviewer_models(home, providers, name, None, Arc::clone(&clock)),
+    };
     reviewer_stage_armed(
         home, name, io.stdin, io.err, &discover, &stopped, terminal, &clock, None,
     )

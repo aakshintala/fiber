@@ -156,27 +156,16 @@ fn delete_session_refuses_a_swap_after_the_open_and_removes_nothing() {
 }
 
 #[test]
-fn delete_session_without_a_log_is_io_naming_the_log_and_removes_nothing() {
+fn delete_session_after_its_log_was_unlinked_removes_the_remaining_tree() {
     let home = fakes::TempDir::new("log-delete-nolog");
     let home = home.path();
-    let dir = home.join("s_1");
-    fs::create_dir(&dir).unwrap();
+    let dir = session(home, "s_1");
     let lock = held(&dir);
-    let error = delete_session(&dir, &lock).unwrap_err();
-    match &error {
-        crate::Error::Io { path, .. } => assert_eq!(path, &dir.join("events.jsonl")),
-        crate::Error::NotFound(_)
-        | crate::Error::Held { .. }
-        | crate::Error::Poisoned { .. }
-        | crate::Error::Ended { .. }
-        | crate::Error::Ambiguous { .. }
-        | crate::Error::Exists(_)
-        | crate::Error::Pointer { .. }
-        | crate::Error::Unreadable { .. }
-        | crate::Error::Encode(_) => panic!("a missing log is Io: {error:?}"),
-    }
-    assert!(dir.is_dir());
-    assert!(dir.join("session.lock").is_file());
+    fs::remove_file(dir.join("events.jsonl")).unwrap();
+
+    delete_session(&dir, &lock).unwrap();
+
+    assert!(!dir.exists(), "the retry removes the remaining directory");
     drop(lock);
 }
 

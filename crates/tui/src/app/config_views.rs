@@ -620,10 +620,8 @@ impl App {
         let restore_blockers =
             *key == Key::Esc && matches!(self.config_views.open, Some(Open::Login(_)));
         let blocker = restore_blockers.then(|| {
-            self.config_views
-                .doctor_blocker
-                .as_ref()
-                .and_then(|read| read())
+            // Keep reader absence distinct from an installed reader with no blocker.
+            self.config_views.doctor_blocker.as_ref().map(|read| read())
         });
         let act = match &mut self.config_views.open {
             Some(Open::Settings(settings)) => settings.key(key, &ctx),
@@ -639,13 +637,13 @@ impl App {
             Some(Open::Credential(_)) | None => esc(key),
         };
         if restore_blockers && matches!(act, Act::Close) {
-            let mut lines = Vec::new();
-            let mut keys = Vec::new();
-            if let Some(Some((line, key))) = blocker {
-                lines.push(line);
-                keys.push(key);
+            if let Some(Some(blocker)) = blocker {
+                let (lines, keys) = match blocker {
+                    Some((line, key)) => (vec![line], vec![key]),
+                    None => (Vec::new(), Vec::new()),
+                };
+                self.set_home_blockers(lines, keys);
             }
-            self.set_home_blockers(lines, keys);
             self.config_views.automatic_login = false;
         }
         Some(self.config_act_then_requests(act))
@@ -1032,11 +1030,15 @@ impl App {
                 // fresh ticket with the same saturation rule as a login.
                 self.config_views.tickets = self.config_views.tickets.next();
                 let ticket = self.config_views.tickets;
+                let label = match self.config_views.open.as_ref() {
+                    Some(Open::Login(login)) => login.reviewer_label(),
+                    _ => None,
+                };
                 self.config_views.pending_login = Some(LoginStart {
                     ticket,
                     name: name.clone(),
                     seam,
-                    job: LoginJob::Reviewer,
+                    job: LoginJob::Reviewer { label },
                 });
                 if let Some(Open::Login(login)) = &mut self.config_views.open {
                     login.wait_reviewer(ticket, name);

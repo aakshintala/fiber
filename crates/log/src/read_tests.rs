@@ -377,6 +377,36 @@ fn find_session_returns_the_first_project_in_key_order() {
 }
 
 #[test]
+fn find_session_dir_finds_logless_directories_in_key_order_and_skips_symlinks() {
+    let home = fakes::TempDir::new("log-find-session-dir");
+    let id = SessionId::parse("s_e29d981844ba2750").expect("canonical session ID");
+    let target = home.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    let linked = home.path().join("projects/-a/sessions").join(id.as_str());
+    std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &linked).unwrap();
+    project(home.path(), "-b", id.as_str(), false);
+
+    assert_eq!(
+        crate::find_session_dir(home.path(), &id),
+        Some((
+            "-b".to_owned(),
+            home.path().join("projects/-b/sessions").join(id.as_str())
+        )),
+        "the earlier linked path is not a plain session directory"
+    );
+
+    std::fs::remove_file(&linked).unwrap();
+    project(home.path(), "-a", id.as_str(), false);
+    let found = crate::find_session_dir(home.path(), &id).unwrap();
+    assert_eq!(found.0, "-a", "the first plain directory in key order wins");
+    assert!(
+        !found.1.join("events.jsonl").exists(),
+        "the log is optional"
+    );
+}
+
+#[test]
 fn find_logged_session_skips_a_directory_without_a_log() {
     let home = fakes::TempDir::new("log-find-logged");
     let id = SessionId::parse("s_e29d981844ba2750").expect("canonical session ID");

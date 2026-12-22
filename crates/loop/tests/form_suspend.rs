@@ -1631,6 +1631,7 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
                 worktree: None,
 
                 changed_by: None,
+                branches: None,
             }),
         }))
         .unwrap();

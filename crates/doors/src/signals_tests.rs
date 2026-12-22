@@ -860,7 +860,7 @@ fn lifeline_query_routes_one_fixed_reply_and_rejects_malformed_frames() {
 }
 
 #[test]
-fn a_lifeline_eof_after_start_takes_the_sighup_path() {
+fn lifeline_eof_after_start_records_session_ended() {
     let clock = FakeClock::new();
     let (signals, did) = recorded(&clock);
     let (tx, calls) = mpsc::channel();
@@ -873,6 +873,34 @@ fn a_lifeline_eof_after_start_takes_the_sighup_path() {
         Deadline::after(DEADLINE).recv(&calls).unwrap(),
         Did::Signal(129),
         "EOF after start shuts down with the hangup code"
+    );
+    assert!(
+        signals.lifeline_closed(),
+        "the EOF marker is set before the shutdown callback"
+    );
+    clock.advance_when_parked(Some(until), None, KILL_AT, &Deadline::after(DEADLINE));
+    let ended = Deadline::after(DEADLINE);
+    assert_eq!(ended.recv(&calls).unwrap(), Did::Bound);
+    assert_eq!(ended.recv(&did).unwrap(), Did::Exit(129));
+}
+
+#[test]
+fn a_real_sighup_does_not_record_session_ended() {
+    let clock = FakeClock::new();
+    let (signals, did) = recorded(&clock);
+    let (tx, calls) = mpsc::channel();
+    arm(&signals, &tx);
+    assert_eq!(start(&signals, &tx), None);
+    let until = clock.now() + KILL_AT;
+    signals.handle(SIGHUP);
+    assert_eq!(
+        Deadline::after(DEADLINE).recv(&calls).unwrap(),
+        Did::Signal(129),
+        "a real SIGHUP keeps the existing exit code"
+    );
+    assert!(
+        !signals.lifeline_closed(),
+        "a real SIGHUP does not mark the lifeline closed"
     );
     clock.advance_when_parked(Some(until), None, KILL_AT, &Deadline::after(DEADLINE));
     let ended = Deadline::after(DEADLINE);

@@ -75,22 +75,35 @@ if [[ "${1-}" = xtask && "${2-}" = select ]]; then
     echo 'invalid base' >&2
     exit 2
   fi
-  if [[ "${RULES_MODE-}" = docs ]]; then
-    printf '%s\n' 'mode=docs' 'packages=' 'package_specs=' 'library_specs=' 'extension_packages='
-  else
-    printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' 'library_specs=log@0.0.0 main@0.0.0' 'extension_packages='
-  fi
+  case "${RULES_MODE-}" in
+    docs)
+      printf '%s\n' 'mode=docs' 'packages=' 'package_specs=' 'library_specs=' 'extension_packages='
+      ;;
+    crates|large|'')
+      printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' 'library_specs=log@0.0.0 main@0.0.0' 'extension_packages='
+      ;;
+    *)
+      printf '%s\n' 'mode=crates' "packages=${RULES_MODE}" "package_specs=${RULES_MODE}@0.0.0" "library_specs=${RULES_MODE}@0.0.0" 'extension_packages='
+      ;;
+  esac
 elif [[ "${1-}" = xtask && "${2-}" = rules-tests ]]; then
-  if [[ "${RULES_MODE-}" = large ]]; then
-    printf 'log@0.0.0\t'
-    python3 - <<'PY'
+  case "${RULES_MODE-}" in
+    large)
+      printf 'log@0.0.0\t'
+      python3 - <<'PY'
 for i in range(4000):
     print(f'(package(log) & test(=selected_{i:04}))', end=' | ' if i < 3999 else '')
 PY
-    printf '\t'
-  elif [[ "${RULES_MODE-}" != docs ]]; then
-    printf '%s\t%s\n' 'log@0.0.0' 'test(=log::cache::selected)' 'main@0.0.0' 'test(=cache::tests::selected)'
-  fi
+      printf '\t'
+      ;;
+    docs) ;;
+    crates|'')
+      printf '%s\t%s\n' 'log@0.0.0' 'test(=log::cache::selected)' 'main@0.0.0' 'test(=cache::tests::selected)'
+      ;;
+    *)
+      printf '%s\t%s\n' "${RULES_MODE}@0.0.0" "test(=${RULES_MODE}::selected)"
+      ;;
+  esac
 fi
 SH
 chmod +x "$work/bin/cargo"
@@ -179,6 +192,41 @@ if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; th
 fi
 if grep -Fq 'untouched' "$CARGO_TRACE"; then fail "an unrelated test entered the nextest filter"; fi
 if grep -Fq "$(printf 'CALL\tbuild\t-q\t-p\tfakes\t')" "$CARGO_TRACE"; then fail "rules-by-path built unrelated fakes examples"; fi
+
+# Discover ProcessFixture test packages from the test files themselves. A new
+# package then gets an isolated selected-test run and fails until scripts/check
+# adds its process fixture prerequisite.
+if [[ "${RULES_BY_PATH_SELFTEST_PROBE-}" != 1 || "${RULES_BY_PATH_PROCESS_FIXTURE_PROBE-}" = 1 ]]; then
+  process_fixture_root=${RULES_BY_PATH_PROCESS_FIXTURE_ROOT:-$top}
+  process_fixture_test_packages=$(git -C "$process_fixture_root" grep -l 'ProcessFixture' -- 'crates/*/tests/**' 'crates/*/src/*_tests.rs' 'crates/*/src/tests.rs' | cut -d/ -f2 | sort -u || true)
+  if [ -z "$process_fixture_test_packages" ]; then
+    if [[ "${RULES_BY_PATH_PROCESS_FIXTURE_PROBE-}" = 1 ]]; then
+      fail "ProcessFixture probe contains no matching test package"
+    fi
+  else
+    for package in $process_fixture_test_packages; do
+      run_rules "$package" "$package"
+      has_call nextest run -p "$package@0.0.0" -E "test(=${package}::selected)"
+      has_call build -p fakes --example process-extension
+      process_line=$(grep -nF "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess-extension\t')" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
+      test_line=$(grep -nF "$(printf 'CALL\tnextest\trun\t-p\t%s\t' "$package@0.0.0")" "$CARGO_TRACE" | cut -d: -f1 | head -1 || true)
+      [ -n "$process_line" ] || fail "$package selection omitted the process fixture prerequisite"
+      [ -n "$test_line" ] || fail "$package selection omitted its selected tests"
+      # `docs/testing/fakes.md`, "Jigs": build the process fixture before selected tests.
+      [ "$process_line" -lt "$test_line" ] || fail "$package process fixture followed its selected tests"
+      if [[ "$package" = main ]]; then
+        has_call build -p main --examples
+      elif grep -Fq "$(printf 'CALL\tbuild\t-p\tmain\t--examples\t')" "$CARGO_TRACE"; then
+        fail "$package selection built main examples"
+      fi
+    done
+  fi
+fi
+run_rules log log
+has_call nextest run -p log@0.0.0 -E 'test(=log::selected)'
+if grep -Fq "$(printf 'CALL\tbuild\t-p\tfakes\t--example\tprocess-extension\t')" "$CARGO_TRACE"; then
+  fail "log-only selection built the process fixture without ProcessFixture tests"
+fi
 
 # An oversized selection is split only at nextest's top-level union delimiter;
 # the calls retain every expression exactly once and stay below MAX_ARG_STRLEN.
@@ -294,6 +342,25 @@ fi
 grep -Fq 'missing cargo call: fmt --check -p log' "$work/broken-selection.out" || {
   cat "$work/broken-selection.out" >&2
   fail "broken selection failed for an unexpected reason"
+}
+
+# A new package using ProcessFixture must fail until scripts/check lists it.
+mkdir -p "$work/unlisted-process-fixture/crates/new-package/tests"
+init_selftest_repo "$work/unlisted-process-fixture"
+printf 'use fakes::ProcessFixture;\n' >"$work/unlisted-process-fixture/crates/new-package/tests/process.rs"
+git -C "$work/unlisted-process-fixture" add crates/new-package/tests/process.rs
+if (
+  cd "$work/unlisted-process-fixture" &&
+    RULES_BY_PATH_SELFTEST_PROBE=1 \
+    RULES_BY_PATH_PROCESS_FIXTURE_PROBE=1 \
+    RULES_BY_PATH_PROCESS_FIXTURE_ROOT="$work/unlisted-process-fixture" \
+    bash scripts/test-check-rules-by-path
+) >"$work/unlisted-process-fixture.out" 2>&1; then
+  fail "self-test accepted a new ProcessFixture package absent from scripts/check"
+fi
+grep -Fq 'missing cargo call: build -p fakes --example process-extension' "$work/unlisted-process-fixture.out" || {
+  cat "$work/unlisted-process-fixture.out" >&2
+  fail "unlisted ProcessFixture package failed for an unexpected reason"
 }
 fi
 

@@ -32,15 +32,18 @@ impl LoginTicket {
 /// What a login start asks the worker to run: a browser login, or only
 /// the reviewer read after a key was stored. The reviewer job owns no
 /// credential store and no cancel handle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LoginJob {
     /// The provider's `credential()` login, then its reviewer read.
     Browser,
     /// Only the reviewer read for an already stored credential.
-    Reviewer,
+    Reviewer {
+        /// The stored label to use for reviewer discovery.
+        label: Option<String>,
+    },
 }
 
-/// Starts a browser login: its ticket, the provider's name and the seam.
+/// A login's ticket, provider and seam.
 pub(crate) struct LoginStart {
     /// The waiting view's ticket: only its events land.
     pub(crate) ticket: LoginTicket,
@@ -173,7 +176,7 @@ pub(crate) fn start(start: LoginStart, clock: Arc<dyn Clock>, out: Sender<Input>
     } = start;
     match job {
         LoginJob::Browser => start_browser(ticket, name, seam, clock, out),
-        LoginJob::Reviewer => start_reviewer(ticket, name, seam, clock, out),
+        LoginJob::Reviewer { label } => start_reviewer(ticket, name, label, seam, clock, out),
     }
 }
 
@@ -209,7 +212,7 @@ fn start_browser(
                             step: LoginStep::Host(Ok(gaps)),
                         }));
                         if read_reviewer {
-                            let choices = seam.reviewer_models(&name, clock);
+                            let choices = seam.reviewer_models(&name, None, clock);
                             drop(out.send(Input::Login {
                                 ticket,
                                 step: LoginStep::Reviewer(choices),
@@ -242,6 +245,7 @@ fn start_browser(
 fn start_reviewer(
     ticket: LoginTicket,
     name: String,
+    label: Option<String>,
     seam: Arc<dyn Configure>,
     clock: Arc<dyn Clock>,
     out: Sender<Input>,
@@ -253,7 +257,7 @@ fn start_reviewer(
             ticket,
             step: LoginStep::Host(gaps),
         }));
-        let choices = seam.reviewer_models(&name, clock);
+        let choices = seam.reviewer_models(&name, label.as_deref(), clock);
         drop(out.send(Input::Login {
             ticket,
             step: LoginStep::Reviewer(choices),

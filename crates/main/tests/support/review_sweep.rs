@@ -757,7 +757,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 65] = [
+pub(crate) const COMMITTED_DIRS: [&str; 67] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -823,6 +823,8 @@ pub(crate) const COMMITTED_DIRS: [&str; 65] = [
     "s_6232000000000003",
     "s_6222000000000001",
     "s_6222000000000002",
+    "s_6344000000000001",
+    "s_6344000000000002",
 ];
 
 /// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.

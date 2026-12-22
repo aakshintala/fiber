@@ -350,8 +350,8 @@ the call fails the first command's start, every command of the extension
 rejects until reload, and its data stays until the next reload or session.
 Catching a forbidden or duplicate registration
 with `pcall` still fails the load. After a file finishes loading,
-`fiber.command`, `fiber.hook` and `fiber.provider` raise, including from a timer
-or callback.
+`fiber.command`, `fiber.hook`, `fiber.provider` and `fiber.tool` raise,
+including from a timer or callback.
 
 ### Host calls
 
@@ -2078,11 +2078,15 @@ approved is skipped, or fails the run when the repository marks it `required`
 ### Staying current
 
 `fiber update` updates the Fiber binary and every installed extension
-together, so a new Fiber and the extensions written for it arrive at the same
-time. The first-party extensions come from the same release's extensions
-archive, so they always match the binary. A repository's extensions are not among them: one changes only through a
-new offer ("Code a repository ships"). `fiber extension update <name>` updates one extension, and
-`fiber extension update` with no name updates every extension.
+together, so a new Fiber and the extensions written for it arrive at the
+same time. The first-party extensions come from the same release's extensions
+archive, so they always match the binary. Replacing the `fiber` binary by
+hand, whether upgrading or downgrading, leaves installed first-party
+extensions at their installed versions. Run `fiber extension update` to move
+them to their newest versions, or `fiber extension reinstall <name>` to
+refresh one from its recorded source and commit; reinstall does not advance it
+to a newer commit. A repository's extensions are not among them: one changes
+only through a new offer ("Code a repository ships").
 
 Nothing checks for updates on a timer. Extensions change only when someone runs
 one of these commands, so an idle Fiber does no work.

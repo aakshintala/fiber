@@ -1237,6 +1237,66 @@ fn adaptive_thinking_is_sent_as_an_effort_not_a_token_budget() {
 }
 
 #[test]
+fn thinking_display_is_summarized_only_for_opted_in_adaptive_requests() {
+    let server = ProviderServer::start(
+        (0..5)
+            .map(|_| Response::stream(Vec::new()))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let send = |compat: Value, level| {
+        let mut request = request();
+        request.thinking = Some(level);
+        let endpoint = Endpoint {
+            compat: provider::Compat::from_data(compat.as_object().unwrap()),
+            ..endpoint(&server)
+        };
+        let (reply, _) = run(Box::new(Messages::new(endpoint).request(&request)));
+        assert!(reply.is_err(), "the intentionally empty response must fail");
+    };
+
+    send(
+        json!({"thinking_display": true}),
+        contract::ThinkingLevel::Medium,
+    );
+    send(
+        json!({"thinking_display": true, "bedrock_invoke": true}),
+        contract::ThinkingLevel::Medium,
+    );
+    send(
+        json!({"thinking_display": true, "thinking_budget": true}),
+        contract::ThinkingLevel::Medium,
+    );
+    send(json!({}), contract::ThinkingLevel::Medium);
+    send(
+        json!({"thinking_display": true}),
+        contract::ThinkingLevel::Off,
+    );
+
+    let bodies: Vec<Value> = (0..5).map(|index| sent_body(&server, index)).collect();
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
+    assert_eq!(bodies[0]["output_config"], json!({"effort": "medium"}));
+    assert_eq!(
+        bodies[1]["thinking"],
+        json!({"type": "adaptive", "display": "summarized"})
+    );
+    assert_eq!(bodies[1]["output_config"], json!({"effort": "medium"}));
+    assert_eq!(
+        bodies[2]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 8192})
+    );
+    assert_eq!(bodies[2].get("output_config"), None);
+    assert_eq!(bodies[2]["thinking"].get("display"), None);
+    assert_eq!(bodies[3]["thinking"], json!({"type": "adaptive"}));
+    assert_eq!(bodies[3]["thinking"].get("display"), None);
+    assert_eq!(bodies[4].get("thinking"), None);
+    assert_eq!(bodies[4].get("output_config"), None);
+}
+
+#[test]
 fn tool_choice_names_a_tool_outside_anthropics_own_values() {
     let server = ProviderServer::start([completed_reply()]).unwrap();
     let mut request = request();
@@ -1603,6 +1663,32 @@ fn each_stop_reason_maps_as_the_docs_say_and_an_unknown_one_fails() {
     let (code, message) = error_code(end("frobnicate"));
     assert_eq!(code, ErrorCode::UnknownStopReason);
     assert!(message.contains("frobnicate"), "{message}");
+}
+
+#[test]
+fn schema_enforcement_failure_is_stream_incomplete() {
+    let end = finished("schema_enforcement_failed");
+    let server = ProviderServer::start([Response::stream(stream(&[
+        started(),
+        end[0].clone(),
+        end[1].clone(),
+    ]))])
+    .unwrap();
+    let result = run(Box::new(
+        Messages::new(endpoint(&server)).request(&request()),
+    ))
+    .0;
+    let Err(CallError::Failed { failure, .. }) = result else {
+        panic!("expected the provider to fail");
+    };
+    assert_eq!(failure.code, ErrorCode::StreamIncomplete);
+    let provider = failure.provider.unwrap();
+    assert_eq!(provider.status, Some(200));
+    assert!(
+        provider.message.contains("schema_enforcement_failed"),
+        "{}",
+        provider.message
+    );
 }
 
 #[test]

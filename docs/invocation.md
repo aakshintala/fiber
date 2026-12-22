@@ -1015,11 +1015,15 @@ wait for jobs without a cap. A supervisor that wants the work finished sends
 `close` without `now`; when its patience runs out, it sends `close` with `now`,
 or SIGTERM.
 
-**Three signals, one path.** SIGTERM, SIGINT and SIGHUP each start a
+**Three signals, one path.** SIGTERM, SIGINT and a real SIGHUP each start a
 shutdown. They differ only in the exit code: 143, 130 and 129. A second
 SIGTERM or SIGINT during a shutdown skips the grace period below: every
 process group still alive gets SIGKILL at once, and Fiber writes what it
 knows and exits.
+
+When a delegate's lifeline reaches EOF, the reader marks it closed before it
+handles SIGHUP. The delegate still exits 129, but its own `fiber_exited.error`
+carries `session_ended`. A real SIGHUP does not set this cause.
 
 A `close` with `now` takes the same path with exit code 0: the door answers
 it, then starts the shutdown a first signal would. A shutdown that already
@@ -1446,7 +1450,7 @@ required unless marked optional; unknown keys, wrong types and explicit
 | `revoke` | `workspace`, `scope`, `text` (strings), `line` (integer) | `revoked`, either `removed` or `stale`; `scope` is `global` or `project` |
 | `login_targets` | none | `targets`, objects with `name` and `kind` (`key`, `browser` or `secret`) |
 | `store_key` | `name`, `key` (strings), `label` (string, optional) | `path` (string, relative to Fiber home) and `replaced` (boolean), as `fiber login` stores it; the key is never returned or logged |
-| `reviewer_models` | `name` (string) | `models` (array of strings), optional `selected` (string), and `notices` (array of strings), from the hub's installed provider |
+| `reviewer_models` | `name` (string), `label` (string, optional) | `models` (array of strings), optional `selected` (string), and `notices` (array of strings), from the hub's installed provider; an absent label uses the configured credential |
 | `models` | `workspace` (string), `refresh` (string, optional: `cached`, `stale` or `every`; default `cached`) | `models`, `notices`, `lists`, `installable` and `left_out`, the hub's installed models as the terminal's picker lists them: a `models` element holds `reference`, `provider`, `id`, optional `name`, `levels`, optional `default_level` and `configured`, `roles`, `is_new` (boolean, true while the model carries the new-model mark), and optional `price` (`micros_per_mtok`, `input`, `output`, `tiers`); a `lists` element holds `provider`, optional `updated_ms` and `stale`; a `notices` element holds `code`, `message` and optional `extension`, naming the extension the notice concerns, absent when it groups items from more than one extension; `installable` (array of strings) names each first-party provider no installed extension declares, sorted; a `left_out` element holds `provider`, `extension`, `file`, `setting`, `login` and `models` for one provider and setting whose placeholder has no value, in provider then setting order, where `file` is the declaring extension's global configuration file, relative to Fiber home; a `left_out` model holds `id` and optional `name`; `cached` starts no extension, `stale` and `every` refresh the lists first (with and without the age check) |
 | `install_provider` | `workspace`, `provider` (strings) | `installed` and `summary` (arrays of strings) and `login` (array of objects): the first-party package serving `provider` installed as `fiber extension install` installs it, without asking; `installed` names each extension put in place, `summary` holds the lines "What an install shows" gives (`docs/extensions.md`), and `login` holds an object per provider it registered whose key is missing (`provider`) or could not be read (`provider` and `error`, string), for `fiber login <name>`; the configuration of `workspace` must load, or nothing is fetched; a provider no first-party package serves is rejected `invalid_arguments`, and a failed install installs nothing and is rejected with its code |
 | `blocking_hooks` | `workspace` (absolute string), `overrides` (array of strings, optional; absent means empty) | `names` (array of strings): sorted blocking hook names from the merged, repository-filtered configuration with the exact ordered overrides; empty when the hooks package is installed, even disabled or unloadable, or the filtered gate has no named blockers; configuration and listing errors retain their code and message |
@@ -1825,11 +1829,16 @@ session:
   refused if any of them is held. Finding them reads the first line of each
   session log and follows `moved.workspace` for a child in another project.
 - **When `expect` is supplied, a cascade removes only the sessions the person confirmed.** A client sends them in `delete`'s `expect` ("The hub"): the session and everything `--cascade` adds. When the sessions the hub would remove differ, such as a fork made while the question was open, the delete is rejected `stale_request`, the message names the sessions it would remove now, and nothing is deleted. `fiber sessions delete --hub` and `fiber sessions prune --hub` without `--yes` send the set their dry run named; otherwise the command line sends no `expect`.
-- **Delete is permanent.** It removes the session's directory: its log and its
-  artifacts together. There is no trash. The terminal asks first, naming the
-  session and everything `--cascade` adds. On the command line `--yes`
-  confirms; without it the command lists what it would delete and asks, and
-  with no terminal to ask on it is a usage error.
+- **Delete is permanent.** It removes the session directory, including its log
+  and artifacts. There is no trash. If a filesystem error interrupts removal
+  after Fiber unlinks `events.jsonl`, run `fiber sessions delete <id>` again.
+  The hub can find the remaining real directory without its log. The log treats
+  a missing event file as already removed. A partial cascade failure's
+  `io_failed` message names the sessions already removed and the session whose
+  removal failed. The terminal asks first, naming the session and everything
+  `--cascade` adds. On the command line, `--yes` confirms.
+  Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
+  returns a usage error.
 - **With `--hub`, the id resolves on that hub.** The command matches it
   against that hub's `sessions` answer, across every project, as
   `fiber resume --hub` does, then sends that hub `delete`. Without `--yes`

@@ -38,18 +38,6 @@ struct Jig {
     deadline: Deadline,
     reaped: bool,
 }
-/// The built `connect` example beside the test binary: the jig the tests drive.
-/// Warming before returning means every exec site holds only a warmed path.
-fn example_executable() -> fakes::WarmedJig {
-    let path = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples/connect");
-    fakes::WarmedJig::warm(path, &["--bogus"], 2)
-}
 impl Jig {
     fn spawn(home: &Path, args: &[&str]) -> Self {
         Self::spawn_inner(home, args, false)
@@ -61,7 +49,7 @@ impl Jig {
         Self::spawn_inner(home, args, true)
     }
     fn spawn_inner(home: &Path, args: &[&str], capture_stderr: bool) -> Self {
-        let warmed = example_executable();
+        let warmed = fakes::example_path("connect", &["--bogus"], 2);
         let mut child = Command::new(warmed.path())
             .args(args)
             .env_clear()

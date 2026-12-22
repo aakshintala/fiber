@@ -550,3 +550,13 @@ fn root_meets_accepts_a_nightly_release_and_refuses_a_malformed_one() {
         );
     }
 }
+
+#[test]
+fn major_conflict_keeps_its_existing_display_text() {
+    let w = wants(&[("openrouter", "1.2"), ("databricks", "2.0")]);
+    let error = pick("oauth-helper", &w, &tags(ALL)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`databricks` needs 2.0 `oauth-helper` and `openrouter` needs 1.2 `oauth-helper`: two major versions cannot both be installed."
+    );
+}

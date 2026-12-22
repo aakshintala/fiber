@@ -28,8 +28,10 @@
 //!   (`docs/ci.md`, "On every pull request that changes code"). With
 //!   `--mutants-input`, writes a nextest profile excluding the head failures
 //!   proven to fail at base and prints whether that input is safe to run.
-//! - `ticket`: the resolved issue the pull request body on stdin prints: the
-//!   only one, or with several the first one labelled `bug`, else the first
+//! - `ticket`: reads closing keywords from stdin; on push, prints each distinct
+//!   issue number in message order, one per line; otherwise prints the only
+//!   pull-request issue or, with several, the first labelled `bug`, else the first
+//! - `stress-tickets --repo REPO --issue-text FILE`: reads a commit message from stdin, looks up each closing issue, and prints the selected issues and aggregate labels while writing eligible issue text to FILE
 //! - `bug-filter FILE...`: the nextest filter and packages for the test files among FILE,
 //!   the `unrun` ones in `test = false` targets, and a `planned` line per test
 //!   function in those files, as tab-separated lines
@@ -62,9 +64,11 @@
 //!   in the exact release-commit backstop report; `--report` reads its commit
 //!   from a sibling `commit` file. Missing or mismatched evidence writes the
 //!   document unchanged (`docs/performance.md`, "When a budget is exceeded")
+//! - `nightly-pair ...`: the nightly release decisions
 //! - `models-dev [--from FILE]`: regenerates the first-party model lists
 //!   from models.dev, or from FILE instead of fetching
 //!   (`docs/model-routing.md`)
+//! - `release-publish-reachability [WORKFLOW]`: checks that stable and nightly publish jobs remain reachable across release trigger paths; defaults to `.github/workflows/release.yml`
 //! - `line-cap`, `unsafe-table`, `signal-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
 //! - `doc-citations --print`: prints the allow table for code citations
 //!   (`xtask/doc-citations.allow`); `check-docs` fails what the table
@@ -166,7 +170,6 @@ mod must_succeed;
 mod narrating_comments;
 mod nightly_fixture;
 mod nightly_pair;
-#[cfg(test)]
 mod nightly_publish_gate;
 mod rules;
 mod screen_ratchet;
@@ -468,6 +471,15 @@ fn run(args: &[String]) -> Result<bool, String> {
                 .read_to_string(&mut body)
                 .map_err(|e| format!("stdin: {e}"))?;
             let numbers = ticket::ticket(&body);
+            if matches!(std::env::var("GITHUB_EVENT_NAME").as_deref(), Ok("push")) {
+                let mut seen = BTreeSet::new();
+                for number in numbers {
+                    if seen.insert(number.clone()) {
+                        println!("{number}");
+                    }
+                }
+                return Ok(true);
+            }
             let chosen = match numbers.as_slice() {
                 [] => None,
                 [only] => Some(only.clone()),
@@ -487,6 +499,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             }
             Ok(true)
         }
+        "stress-tickets" => stress_tickets(rest),
         "bug-filter" => {
             let members = workspace_members()?;
             let sources = rust_files(&members)?;
@@ -601,6 +614,7 @@ fn run(args: &[String]) -> Result<bool, String> {
         ),
         "nightly-pair" => nightly_pair::run(rest),
         "nightly-fixture" => nightly_fixture::run(rest),
+        "release-publish-reachability" => nightly_publish_gate::release_publish_reachability(rest),
         "shellcheck-files" => shellcheck_files::run(rest),
         "threads" => {
             let (cpus, load) = match rest {
@@ -1010,6 +1024,91 @@ fn epoch_now() -> Result<u64, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .map_err(|e| format!("clock: {e}"))
+}
+
+fn stress_tickets(args: &[String]) -> Result<bool, String> {
+    let repo = flag(args, "--repo")?;
+    let issue_text_path = flag(args, "--issue-text")?;
+    let mut message = String::new();
+    std::io::stdin()
+        .read_to_string(&mut message)
+        .map_err(|error| format!("stdin: {error}"))?;
+
+    let mut seen = BTreeSet::new();
+    let mut issue_text = String::new();
+    let mut test_only = false;
+    let mut found = false;
+    for number in ticket::ticket(&message) {
+        if !seen.insert(number.clone()) {
+            continue;
+        }
+        found = true;
+        println!("Stress ticket: #{number}");
+        let issue = stress_issue(&repo, &number)?;
+        let labels = issue
+            .get("labels")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("gh issue view #{number}: labels is not an array"))?;
+        if !labels
+            .iter()
+            .any(|label| label.get("name").and_then(Value::as_str) == Some("test-only"))
+        {
+            continue;
+        }
+
+        test_only = true;
+        let body = issue
+            .get("body")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("gh issue view #{number}: body is not a string"))?;
+        issue_text.push_str(body);
+        issue_text.push('\n');
+        let comments = issue
+            .get("comments")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("gh issue view #{number}: comments is not an array"))?;
+        for comment in comments {
+            let body = comment
+                .get("body")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("gh issue view #{number}: comment body is not a string"))?;
+            issue_text.push_str(body);
+            issue_text.push('\n');
+        }
+    }
+    if !found {
+        println!("Stress ticket: none");
+    }
+    fs::write(&issue_text_path, issue_text)
+        .map_err(|error| format!("{issue_text_path}: {error}"))?;
+    println!("labels={}", if test_only { "test-only" } else { "" });
+    Ok(true)
+}
+
+fn stress_issue(repo: &str, number: &str) -> Result<Value, String> {
+    let args = [
+        "issue",
+        "view",
+        number,
+        "-R",
+        repo,
+        "--json",
+        "labels,body,comments",
+    ];
+    let output = Command::new("gh")
+        .args(args)
+        .output()
+        .map_err(|error| format!("gh issue view #{number}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "gh issue view #{number}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let output = String::from_utf8(output.stdout)
+        .map_err(|error| format!("gh issue view #{number}: {error}"))?;
+    serde_json::from_str(&output)
+        .map_err(|error| format!("gh issue view #{number}: invalid JSON: {error}"))
 }
 
 fn flag(args: &[String], name: &str) -> Result<String, String> {

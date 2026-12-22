@@ -77,7 +77,11 @@ fn delete_opened(dir: &Path, fd: &OwnedFd, expected: (u64, u64)) -> Result<(), E
         return Err(Error::NotFound(dir.to_owned()));
     }
     let log = dir.join(super::EVENTS);
-    unlinkat(fd, "events.jsonl", AtFlags::empty()).map_err(|source| io_at(&log, source))?;
+    if let Err(source) = unlinkat(fd, "events.jsonl", AtFlags::empty())
+        && source != rustix::io::Errno::NOENT
+    {
+        return Err(io_at(&log, source));
+    }
     for name in entry_names(dir, fd)? {
         if name.as_os_str() == OsStr::new(super::EVENTS) {
             continue;

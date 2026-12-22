@@ -134,13 +134,21 @@ fn valid_id(id: &SessionId) -> bool {
 
 type ProjectMatcher<'a> = dyn Fn(&str, &Path) -> bool + 'a;
 
-/// The first project in key order holding `id`, with `logged` choosing
-/// the predicate: a directory, or a directory with a log file. One
-/// `read_dir` of `projects/` per call; no `sessions/` is ever scanned.
+#[derive(Clone, Copy)]
+enum SessionPath {
+    Directory,
+    Logged,
+    PlainDirectory,
+}
+
+/// The first project in key order holding `id`, with `kind` choosing
+/// whether to accept a directory, require its event log, or require a plain
+/// directory. One `read_dir` of `projects/` per call; no `sessions/` is ever
+/// scanned.
 fn walk<'a>(
     home: &Path,
     id: &SessionId,
-    logged: bool,
+    kind: SessionPath,
     matches: Option<&'a ProjectMatcher<'a>>,
 ) -> Option<(String, PathBuf)> {
     if !valid_id(id) {
@@ -157,10 +165,10 @@ fn walk<'a>(
     projects.sort_by(|a, b| a.0.cmp(&b.0));
     projects.into_iter().find_map(|(key, project)| {
         let dir = project.join("sessions").join(id.as_str());
-        let held = if logged {
-            dir.join(EVENTS).is_file()
-        } else {
-            dir.is_dir()
+        let held = match kind {
+            SessionPath::Directory => dir.is_dir(),
+            SessionPath::Logged => dir.join(EVENTS).is_file(),
+            SessionPath::PlainDirectory => crate::is_plain_dir(&dir),
         };
         if !held || matches.is_some_and(|matches| !matches(&key, &project)) {
             return None;
@@ -175,7 +183,15 @@ fn walk<'a>(
 /// unreadable, no project holds it, or `id` is not one normal path
 /// component.
 pub fn find_session(home: &Path, id: &SessionId) -> Option<(String, PathBuf)> {
-    walk(home, id, false, None)
+    walk(home, id, SessionPath::Directory, None)
+}
+
+/// Finds session `id`'s plain directory under any project, whether or not
+/// it has an event log. A link is not a directory for this lookup. `None`
+/// when `projects/` is unreadable, no project holds it, or `id` is not one
+/// normal path component.
+pub fn find_session_dir(home: &Path, id: &SessionId) -> Option<(String, PathBuf)> {
+    walk(home, id, SessionPath::PlainDirectory, None)
 }
 
 /// Finds `id` under the project named by a persisted key, without reading
@@ -191,7 +207,7 @@ pub fn find_session_in_project(
     let (physical_key, dir) = walk(
         home,
         id,
-        false,
+        SessionPath::Directory,
         Some(&|physical_key, project| {
             physical_key == key
                 || legacy.is_some_and(|legacy| physical_key == legacy)
@@ -217,7 +233,7 @@ fn legacy_slug(key: &str) -> Option<&str> {
 /// before the first is chosen, so a log-less directory cannot mask a
 /// later log.
 pub fn find_logged_session(home: &Path, id: &SessionId) -> Option<(String, PathBuf)> {
-    walk(home, id, true, None)
+    walk(home, id, SessionPath::Logged, None)
 }
 
 /// Finds a logged session named by `id` in the identity's derived legacy or

@@ -1129,7 +1129,8 @@ fn run_turn(
     // A `fiber_exited` that cannot be written leaves a log that reads as a
     // process that died, which it then is.
     let summary = summary.unwrap_or_default();
-    match r#loop::fiber_exited(log, &summary, ran, one_turn, cancel.shutdown_code()) {
+    match r#loop::fiber_exited_with_lifeline(log, &summary, ran, one_turn, cancel.shutdown_cause())
+    {
         Ok(exited) => {
             // `fiber ask` names its failure on stderr, the sentence
             // `fiber_exited` just carried (`docs/errors.md`, "What a

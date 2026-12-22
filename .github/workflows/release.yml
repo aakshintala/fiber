@@ -1926,3 +1926,21 @@ jobs:
           name: benchmarks-macos-arm64-${{ env.VERSION }}
           path: ${{ runner.temp }}/bench/
           retention-days: 90
+
+  stable-release-publish-check:
+    name: Stable release publish result
+    needs: [preflight, publish]
+    if: always()
+    runs-on: ubuntu-24.04
+    # A five-minute shell check needs no network or build (docs/ci.md, "Job time limits").
+    timeout-minutes: 5
+    steps:
+      - name: Fail if stable publish did not succeed
+        if: >-
+          always() &&
+          needs.preflight.outputs.version-changed == 'true' &&
+          needs.preflight.result == 'success' &&
+          needs.publish.result != 'success'
+        run: |
+          echo "release: stable preflight selected a release, but publish did not succeed." >&2
+          exit 1

@@ -333,6 +333,36 @@ fn a_browser_success_posts_done_then_the_reviewer_result() {
         }
     }
     assert_eq!(seam.reviewer_reads(), ["codex"]);
+    assert_eq!(seam.reviewer_labels(), [None]);
+}
+
+#[test]
+fn a_reviewer_job_uses_the_label_from_key_login() {
+    let seam = seam();
+    let (tx, rx) = mpsc::channel();
+    let worker = start(
+        LoginStart {
+            ticket: LoginTicket(19),
+            name: "codex".to_owned(),
+            seam: Arc::clone(&seam) as Arc<dyn Configure>,
+            job: super::LoginJob::Reviewer {
+                label: Some("entered".to_owned()),
+            },
+        },
+        fakes::clock::FakeClock::new(),
+        tx,
+    );
+    let wait = Deadline::after(WAIT);
+    assert!(matches!(
+        next(&rx, &wait),
+        (LoginTicket(19), LoginStep::Host(Ok(_)))
+    ));
+    assert!(matches!(
+        next(&rx, &wait),
+        (LoginTicket(19), LoginStep::Reviewer(Ok(_)))
+    ));
+    assert_eq!(seam.reviewer_labels(), [Some("entered".to_owned())]);
+    drop(worker);
 }
 
 #[test]
@@ -416,7 +446,7 @@ fn a_reviewer_only_job_reads_no_credential_and_stores_nothing() {
             ticket: LoginTicket(9),
             name: "acme".to_owned(),
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
-            job: super::LoginJob::Reviewer,
+            job: super::LoginJob::Reviewer { label: None },
         },
         fakes::clock::FakeClock::new(),
         tx,
@@ -465,7 +495,7 @@ fn a_reviewer_read_failure_posts_its_error() {
             ticket: LoginTicket(11),
             name: "acme".to_owned(),
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
-            job: super::LoginJob::Reviewer,
+            job: super::LoginJob::Reviewer { label: None },
         },
         fakes::clock::FakeClock::new(),
         tx,
@@ -502,7 +532,7 @@ fn an_empty_reviewer_read_posts_no_models() {
             ticket: LoginTicket(13),
             name: "acme".to_owned(),
             seam: Arc::clone(&seam) as Arc<dyn Configure>,
-            job: super::LoginJob::Reviewer,
+            job: super::LoginJob::Reviewer { label: None },
         },
         fakes::clock::FakeClock::new(),
         tx,

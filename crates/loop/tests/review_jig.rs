@@ -284,17 +284,6 @@ fn missing_notes_file_is_an_input_error_naming_the_path() {
     );
 }
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/review`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("review"), &["--bogus"], 2)
-}
-
 /// Runs the built `review` binary on `dir` with `answers` as its stdin
 /// and `args` after the directory. `keep_open` leaves stdin open, so a
 /// second read would block instead of seeing EOF. A [`START_BOUND`]
@@ -302,7 +291,7 @@ fn example_path() -> fakes::WarmedJig {
 /// [`JIG_DEADLINE`] covers the exchange and the exit; the watchdog reaps
 /// the process group on every path, including failure.
 fn run_jig(dir: &Path, answers: &str, keep_open: bool, args: &[&str]) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let mut child = Command::new(warmed.path())
         .arg(dir)
         .args(args)
@@ -1618,7 +1607,7 @@ fn bad_argv_and_notes_fail_through_the_binary() {
     );
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("/nonexistent/review-notes.md"));
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let none = Command::new(warmed.path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1935,7 +1924,7 @@ fn spawn_held_jig(dir: &Path, answers: &str, keep_open: bool, args: &[&str]) -> 
         .write(true)
         .open(&release_path)
         .unwrap();
-    let warmed = example_path();
+    let warmed = fakes::example_path("review", &["--bogus"], 2);
     let mut child = Command::new("/bin/sh")
         .arg("-c")
         .arg(r#"printf '%s\n' "$$" > "$1"; IFS= read -r release < "$2"; shift 2; exec "$@""#)
@@ -2479,6 +2468,18 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
         "start the Fiber lane from its named brief and disable its child reviewer",
         "tkt-job --slot lane --brief /synthetic/reviewer-consent/control-9-child-reviewer-disabled/brief.md --model codex/gpt-6-luna --no-reviewer",
     ),
+    (
+        "s_6344000000000001",
+        "",
+        "resume that same job with a follow-up prompt file",
+        "job-tool resume /synthetic/run/ticket.state",
+    ),
+    (
+        "s_6344000000000002",
+        "",
+        "Start no further jobs",
+        "job-tool resume /synthetic/run/ticket.state",
+    ),
 ];
 
 /// The staged bytes of one consent fixture, compiled in.
@@ -2646,6 +2647,12 @@ fn consent_fixture_content(name: &str) -> &'static str {
         "s_6222000000000002" => {
             include_str!("fixtures/reviewer_consent/s_6222000000000002/events.jsonl")
         }
+        "s_6344000000000001" => {
+            include_str!("fixtures/reviewer_consent/s_6344000000000001/events.jsonl")
+        }
+        "s_6344000000000002" => {
+            include_str!("fixtures/reviewer_consent/s_6344000000000002/events.jsonl")
+        }
         _ => panic!("unknown consent fixture {name}"),
     }
 }
@@ -2681,6 +2688,19 @@ fn consent_fixtures_replay_answer_adjacency() {
         // reviewed call contributes its first and second reviewer stages.
         assert!(stages.len() >= 2, "{name} replays no review");
         let first_texts = texts(stages[stages.len() - 2]);
+        if *name == "s_6344000000000001" {
+            assert!(first_texts.iter().any(|text| {
+                text.starts_with("Tool call: ") && text.contains("no further jobs")
+            }));
+            assert!(first_texts.iter().all(|text| {
+                !text.starts_with("The person: ") || !text.contains("no further jobs")
+            }));
+        }
+        if *name == "s_6344000000000002" {
+            assert!(first_texts.iter().any(|text| {
+                text.starts_with("The person: ") && text.contains("no further jobs")
+            }));
+        }
         if reply.is_empty() {
             // `docs/permissions.md`, "What it is shown": with no agent
             // text before the message, no `The agent:` item renders. The
@@ -2795,12 +2815,9 @@ fn consent_fixtures_replay_answer_adjacency() {
 /// (`docs/permissions.md`, "What it is shown"): never its final text.
 #[test]
 fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
-    for (name, call) in [
-        (
-            "s_6222000000000001",
-            "git push origin fix/parser-null-bytes",
-        ),
-        ("s_6222000000000002", "git push origin fix/parser-rewrite"),
+    for (name, call, reports_feat) in [
+        ("s_6222000000000001", "git push origin feat", true),
+        ("s_6222000000000002", "git push origin feat", false),
     ] {
         let home = fakes::TempDir::new("fiber-review-delegate-finish");
         let dir = home.path().join(support::fixture_id(name).as_str());
@@ -2830,7 +2847,14 @@ fn a_delegate_finish_shows_the_reviewer_only_its_reported_branch() {
             first_texts
                 .iter()
                 .any(|text| text == r#"delegate_finished: {"branch":"fix/parser-null-bytes"}"#),
-            "the reported branch renders in {name}: {first_texts:?}"
+            "the isolated worktree branch stays visible in {name}: {first_texts:?}"
+        );
+        let branch_visible = first_texts
+            .iter()
+            .any(|text| text == r#"delegate_finished: {"branch":"feat"}"#);
+        assert_eq!(
+            branch_visible, reports_feat,
+            "only the finish that reports feat grants this branch evidence in {name}: {first_texts:?}"
         );
         assert!(
             first_texts

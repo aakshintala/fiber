@@ -105,7 +105,7 @@ mod warm;
 pub use before_message::OnRewrite;
 pub use before_tool::Prepared as ReviewPrepared;
 pub use calls::Decided as ReviewDecision;
-pub use cancel::TurnCancel;
+pub use cancel::{ShutdownCause, TurnCancel};
 pub use caps::{ResultCaps, capped};
 pub use commands::{Commands, RunnableCommands, commands, skills};
 pub use compaction::CompactionSettings;
@@ -1016,6 +1016,8 @@ impl Loop {
         self
     }
 }
+
+pub use process::fiber_exited_with_lifeline;
 
 #[cfg(test)]
 mod session_environment_tests {

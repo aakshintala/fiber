@@ -9,7 +9,6 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use contract::JobId;
 use contract::clock::{Clock, Wake};
 use contract::diag::Timing;
 use contract::emit::Emit;
@@ -21,6 +20,7 @@ use contract::jobs::{
     End, Foreground, Lines, OpenError, Opened, Opening, Stop, StopError, WriteError,
 };
 use contract::tool::Cancel;
+use contract::{ErrorCode, JobId};
 
 #[path = "registry/park.rs"]
 mod park;
@@ -1102,6 +1102,14 @@ pub(crate) fn mint_job_id() -> JobId {
     JobId(mint_id())
 }
 
+fn error_reason(error: &contract::shapes::Failure) -> &str {
+    if error.code == ErrorCode::SessionEnded {
+        "its session ended"
+    } else {
+        &error.message
+    }
+}
+
 /// One listing line, in start order. An ended Fiber delegate carries
 /// its stored failure message after its entry, so a failure before its
 /// session exists still names its cause. Its log path is shown unless
@@ -1133,7 +1141,7 @@ fn entry_text(job: &Job) -> String {
         line.push_str(&format!(" \u{2014} {}", job.path.display()));
     }
     if let Some(error) = failure {
-        line.push_str(&format!(" \u{2014} {}", error.message));
+        line.push_str(&format!(" \u{2014} {}", error_reason(error)));
     }
     line.push('\n');
     line
@@ -1224,8 +1232,9 @@ fn final_text(
         text.push_str(&format!("Killed by {signal}.\n"));
     }
     if let Some(error) = &completed.error {
-        text.push_str(&error.message);
-        if !error.message.ends_with('\n') {
+        let reason = error_reason(error);
+        text.push_str(reason);
+        if !reason.ends_with('\n') {
             text.push('\n');
         }
     }

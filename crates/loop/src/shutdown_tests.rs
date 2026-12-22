@@ -153,6 +153,7 @@ impl Listed {
                 worktree: None,
 
                 changed_by: None,
+                branches: None,
             }),
         );
     }
@@ -1050,6 +1051,7 @@ fn settle_writes_a_queued_delegate_finish_before_its_end() {
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     ));
     world.cancel.shutdown(143);
@@ -1712,6 +1714,7 @@ fn queued_notice(holds: bool, asked: &Arc<AtomicUsize>) -> crate::jobs::Queued {
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     };
     crate::jobs::Queued::Notice(notice)
@@ -1830,6 +1833,7 @@ fn queued_ahead_notice(
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     };
     crate::jobs::Queued::Notice(notice)
@@ -1937,6 +1941,7 @@ fn settle_writes_ahead_before_a_notice_delivered_while_settling() {
                 worktree: None,
 
                 changed_by: None,
+                branches: None,
             }),
         },
     );
@@ -2233,6 +2238,7 @@ fn settle_under_shutdown_runs_no_hook_and_writes_its_end_raw() {
             worktree: None,
 
             changed_by: None,
+            branches: None,
         }),
     ));
     world.cancel.shutdown(143);

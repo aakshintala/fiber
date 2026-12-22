@@ -220,6 +220,10 @@ code.
 - No comment narrates history: no "changed from", "previously", "now uses" or
   "fixed the bug where". `cargo xtask narrating-comments --base REV` checks
   added comment lines. Change the code and leave no trace. History is git's.
+- A deliberate shortcut carries `debt: <ceiling>, <upgrade trigger>`: the limit
+  it holds to, and the event that ends it. The trigger is something a reader
+  can tell has happened, such as a named failure or a ticket. "A measured
+  need" is not one.
 
 ## Prose
 
@@ -231,6 +235,9 @@ or an arrow are fine. A double hyphen (`--`) is never a dash.
 Before joining a thread, release every lock, lease or channel that thread may
 be waiting on. A join ahead of the release it needs deadlocks only under
 load ([fiber-zig#352](https://github.com/aakshintala/fiber-zig/issues/352)).
+
+A callback that may wait for a reply never runs on the thread that reads that
+reply from the connection. Run there, it blocks the read it is waiting for.
 
 ## What a reviewer checks
 

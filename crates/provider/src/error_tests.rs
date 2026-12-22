@@ -2556,6 +2556,64 @@ fn an_aws_validation_message_is_matched_as_every_body_is() {
 }
 
 #[test]
+fn a_bedrock_schema_enforcement_400_is_retryable_but_other_400s_are_not() {
+    let schema = r#"{"message":"The response could not be completed to match the schema."}"#;
+    for name in ["ValidationException", "validationException"] {
+        assert_eq!(
+            aws_status(400, name, schema),
+            ErrorCode::StreamIncomplete,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        aws_status(
+            400,
+            "ValidationException",
+            r#"{"message":"stream cannot be true when max_tokens is 0"}"#
+        ),
+        ErrorCode::InvalidRequest
+    );
+    assert_eq!(
+        aws_status(400, "OtherException", schema),
+        ErrorCode::InvalidRequest
+    );
+    assert_eq!(
+        aws_status(399, "ValidationException", schema),
+        ErrorCode::InvalidRequest
+    );
+    assert_eq!(
+        aws_status(401, "ValidationException", schema),
+        ErrorCode::AuthenticationFailed
+    );
+    assert_eq!(
+        aws_status(
+            400,
+            "ValidationException",
+            r#"{"message":"The response could not be completed to match schema."}"#
+        ),
+        ErrorCode::InvalidRequest
+    );
+}
+
+#[test]
+fn a_bedrock_schema_enforcement_exception_in_the_stream_is_retryable() {
+    let error = Error::ReplyFailed {
+        code: Some("validationException".to_owned()),
+        message: "The response could not be completed to match the schema.".to_owned(),
+    };
+    assert_eq!(error.code(), ErrorCode::StreamIncomplete);
+    assert_eq!(error.should_retry(), None);
+    assert_eq!(
+        Error::ReplyFailed {
+            code: Some("validationException".to_owned()),
+            message: "Bad field.".to_owned(),
+        }
+        .code(),
+        ErrorCode::InvalidRequest
+    );
+}
+
+#[test]
 fn authentication_and_quota_shapes_win_over_an_aws_exception() {
     // A usage-limit body wins over everything; an authentication exception
     // wins over a quota shape; a quota shape wins over any other exception.

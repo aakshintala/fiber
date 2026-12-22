@@ -105,11 +105,15 @@ pub(super) fn install(
     let register = lua.create_function(move |lua, (name, spec): (LuaValue, LuaValue)| {
         match read(&name, &spec) {
             Ok((tool, run, effects)) => {
-                let slot = lua.create_table()?;
-                slot.set("run", run)?;
-                slot.set("effects", effects)?;
-                functions.set(tool.name.as_str(), slot)?;
-                declared.borrow_mut().insert(tool.name.clone(), tool);
+                if declared.borrow().contains_key(&tool.name) {
+                    problems.raw_push(format!("`{}` tool is already registered", tool.name))?;
+                } else {
+                    let slot = lua.create_table()?;
+                    slot.set("run", run)?;
+                    slot.set("effects", effects)?;
+                    functions.set(tool.name.as_str(), slot)?;
+                    declared.borrow_mut().insert(tool.name.clone(), tool);
+                }
             }
             Err(why) => {
                 let shown = name

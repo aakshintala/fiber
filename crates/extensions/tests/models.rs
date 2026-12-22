@@ -5817,3 +5817,173 @@ fn models_dev_catalog_created_after_provider_load_is_projected_for_application()
     assert_eq!(model.context_window, Some(8192));
     assert!(!model.is_new);
 }
+
+#[test]
+fn anthropic_and_bedrock_adaptive_rows_opt_into_summarized_thinking() {
+    for (provider, source) in [
+        (
+            "anthropic",
+            include_str!("../../../providers/anthropic/providers/anthropic.json"),
+        ),
+        (
+            "bedrock",
+            include_str!("../../../providers/bedrock/providers/bedrock.json"),
+        ),
+    ] {
+        let data: serde_json::Value = serde_json::from_str(source).unwrap();
+        let models = data["models"].as_array().unwrap();
+        let mut adaptive = 0;
+        let mut budget = 0;
+        for model in models
+            .iter()
+            .filter(|model| model["protocol"] == "anthropic-messages")
+        {
+            let compat = model.get("compat").and_then(serde_json::Value::as_object);
+            let display = compat.and_then(|flags| flags.get("thinking_display"));
+            if compat
+                .and_then(|flags| flags.get("thinking_budget"))
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                budget += 1;
+                assert!(display.is_none(), "{provider}/{}", model["id"]);
+            } else {
+                adaptive += 1;
+                assert_eq!(
+                    display.and_then(serde_json::Value::as_bool),
+                    Some(true),
+                    "{provider}/{}",
+                    model["id"]
+                );
+            }
+        }
+        assert!(adaptive > 0, "{provider} has adaptive Claude rows");
+        assert!(budget > 0, "{provider} has budget-form Claude rows");
+    }
+}
+
+#[test]
+fn anthropic_api_models_opt_into_thinking_display() {
+    let setup = Setup::new();
+    let package = setup.root().join("anthropic-listing");
+    let lua_path = package.join("providers/anthropic.lua");
+    write(
+        &lua_path,
+        include_str!("../../../providers/anthropic/providers/anthropic.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/anthropic/tests/models-pages-follow-after-id.json"
+    ))
+    .unwrap();
+    let entries = fixture["host"]["http"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|http| extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        })
+        .collect();
+    let host = extensions::HostScript::new(entries, Vec::new(), Vec::new());
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "anthropic-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "anthropic");
+    let (models, _) = fakes::within(
+        "anthropic.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: Some(Secret::new("anthropic-test-key".to_owned())),
+                placeholders: Default::default(),
+            })
+        },
+    )
+    .unwrap();
+    let source_package =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/anthropic");
+    let models = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &source_package,
+        "anthropic",
+        models,
+        false,
+    );
+
+    let table: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/anthropic/providers/anthropic.json"
+    ))
+    .unwrap();
+    for id in [
+        "claude-test-active",
+        "claude-test-no-lifecycle",
+        "claude-test-deprecated",
+    ] {
+        assert!(
+            table["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|model| model["id"] != id),
+            "{id} must exercise a model without a static row"
+        );
+        let model = models.iter().find(|model| model.id == id).unwrap();
+        assert_eq!(
+            model
+                .compat
+                .get("thinking_display")
+                .and_then(serde_json::Value::as_bool),
+            Some(true),
+            "{id}"
+        );
+    }
+    assert_eq!(models.len(), 3);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn anthropic_discovery_keeps_static_thinking_budget_compatibility() {
+    let setup = Setup::new();
+    let package =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/anthropic");
+    let discovered: ModelData = serde_json::from_value(json!({
+        "id": "claude-haiku-4-5",
+        "protocol": "anthropic-messages",
+        "base_url": "https://api.anthropic.com/v1",
+        "compat": {"thinking_display": true}
+    }))
+    .unwrap();
+
+    let admitted = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &package,
+        "anthropic",
+        vec![discovered],
+        false,
+    );
+    let model = admitted.first().unwrap();
+    assert_eq!(
+        model
+            .compat
+            .get("thinking_budget")
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        model
+            .compat
+            .get("thinking_display")
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+}

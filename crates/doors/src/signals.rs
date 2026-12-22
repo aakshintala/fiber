@@ -173,6 +173,9 @@ pub struct Signals {
     exit: Box<dyn Fn(i32) + Send + Sync>,
     spawn: Spawn,
     lifeline_query: Mutex<Option<LifelineQuery>>,
+    /// Whether the lifeline reader observed closure, published before the
+    /// EOF's existing SIGHUP handling.
+    lifeline_closed: AtomicBool,
 }
 
 /// A one-shot request to learn the live keeper peer of this lifeline.
@@ -325,6 +328,7 @@ impl Signals {
             exit,
             spawn: Box::new(spawn_bound),
             lifeline_query: Mutex::new(None),
+            lifeline_closed: AtomicBool::new(false),
         }
     }
 
@@ -490,6 +494,7 @@ impl Signals {
                 } else {
                     drain(input);
                 }
+                signals.lifeline_closed.store(true, Ordering::SeqCst);
                 signals.handle(SIGHUP);
             });
         // No thread, no lifeline: without it a dead parent would leave
@@ -504,6 +509,12 @@ impl Signals {
     /// The handle created by [`Signals::lifeline`], if one was installed.
     pub fn lifeline_query(&self) -> Option<LifelineQuery> {
         lock(&self.lifeline_query).clone()
+    }
+
+    /// Whether the lifeline reader observed closure, published before it
+    /// invokes the existing SIGHUP handling.
+    pub fn lifeline_closed(&self) -> bool {
+        self.lifeline_closed.load(Ordering::SeqCst)
     }
 
     /// Handles one signal. The callbacks run outside the lock. A first

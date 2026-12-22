@@ -180,6 +180,39 @@ fn a_tool_registers_its_description_schema_effects_and_timeout() {
 }
 
 #[test]
+fn a_duplicate_tool_registration_is_refused_and_keeps_the_first() {
+    let (_dir, ext) = extension(
+        r#"
+        fiber.tool("same", {
+          description = "First registration",
+          input_schema = { type = "object" },
+          effects = { effects = {}, reversible = true },
+          timeout = 1000,
+          run = function() return "first" end,
+        })
+        fiber.tool("same", {
+          description = "Second registration",
+          input_schema = { type = "object" },
+          effects = { effects = {}, reversible = true },
+          timeout = 1000,
+          run = function() return "second" end,
+        })
+        "#,
+    );
+    assert_eq!(problems(&ext), ["`same` tool is already registered"]);
+    assert_eq!(tools(&ext)["same"].description, "First registration");
+    let running = Arc::clone(&ext);
+    let result = on_thread(move || running.tool_run("same", json!({}), &fakes::CancelToken::new()));
+    assert_eq!(
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&result)
+            .expect("the first tool run completes")
+            .expect("the first tool runs"),
+        Some(json!("first"))
+    );
+}
+
+#[test]
 fn an_effects_function_registers_with_no_static_effects() {
     let (_dir, ext) = extension(&format!(
         "fiber.tool(\"x\", {})\n",
@@ -413,16 +446,6 @@ fn a_name_is_one_to_128_letters_digits_underscores_and_hyphens() {
         .collect();
     expected.push("`42` tool not registered: the name must be a string".to_owned());
     assert_eq!(problems(&ext), expected);
-}
-
-#[test]
-fn a_name_registered_twice_keeps_the_second() {
-    let (_dir, ext) = extension(&format!(
-        "fiber.tool(\"x\", {})\nfiber.tool(\"x\", {})\n",
-        spec_with("description", "\"first\""),
-        spec_with("description", "\"second\""),
-    ));
-    assert_eq!(tools(&ext).get("x").unwrap().description, "second");
 }
 
 #[test]

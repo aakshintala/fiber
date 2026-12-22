@@ -16,6 +16,7 @@ use crate::home::{Foot, HomeFootPart, HomeScreen, ListLine, Spot};
 use crate::mouse::{self, Target, TargetId};
 use crate::text::to_u16;
 use crate::theme::{Role, style};
+use contract::ErrorCode;
 
 pub(crate) mod picker;
 pub(super) mod question;
@@ -164,7 +165,11 @@ fn layout(app: &App, screen: &HomeScreen, area: Rect) -> Placed {
     // width, staying while the list fills.
     let mut blockers = Vec::new();
     let mut blocker_indices = Vec::new();
+    let hooks_offer_open = app.hooks_offer_open();
     for (index, line) in screen.blockers.iter().enumerate() {
+        if hooks_offer_open && App::is_missing_hooks_refusal(&ErrorCode::ExtensionMissing, line) {
+            continue;
+        }
         for wrapped in wrap(line, usize::from(inner)) {
             blockers.push(wrapped);
             blocker_indices.push(index);

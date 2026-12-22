@@ -715,9 +715,8 @@ fn enrich(
                 if discovered.name.is_some() {
                     model.name = discovered.name;
                 }
-                if !discovered.compat.is_empty() {
-                    model.compat = discovered.compat;
-                }
+                // API compatibility data adds fields without dropping static declarations.
+                model.compat.extend(discovered.compat);
                 if discovered.deferred_tools {
                     model.deferred_tools = true;
                 }

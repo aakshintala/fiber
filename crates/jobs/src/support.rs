@@ -88,6 +88,7 @@ pub(crate) fn delegate_finished(id: &str, text: &str) -> contract::events::Deleg
         worktree: None,
 
         changed_by: None,
+        branches: None,
     }
 }
 

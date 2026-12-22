@@ -17,23 +17,12 @@ pub(crate) fn events_file() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/hover.jsonl")
 }
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/<name>`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-pub(crate) fn example_path(name: &str) -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().expect("the test binary path");
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join(name), &[], 2)
-}
-
-/// Runs the built `binary` with `args` and waits for it. The child is in
+/// Runs the built example with `args` and waits for it. The child is in
 /// its own process group under a watchdog, so a stall fails naming
 /// `finished` and leaves no process behind.
 #[track_caller]
 pub(crate) fn run_jig(binary: &str, args: &[&str], finished: &str, deadline: Deadline) -> Output {
-    let warmed = example_path(binary);
+    let warmed = fakes::example_path(binary, &[], 2);
     let child = Command::new(warmed.path())
         .args(args)
         .stdout(Stdio::piped())

@@ -203,6 +203,36 @@ fn first_run_all_providers_logged_out_opens_login_overlay() {
 }
 
 #[test]
+fn late_first_run_catalogue_waits_until_home() {
+    use crate::catalogue::LoggedOutProvider;
+
+    let mut app = home();
+    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
+        Vec::new(),
+    )));
+    app.defer_first_run();
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    assert!(!app.on_home());
+
+    let mut listed = catalogue();
+    listed.logged_out.push(LoggedOutProvider {
+        provider: "acme".to_owned(),
+        login: true,
+        hint: String::new(),
+    });
+    app.on_models(Ok(listed.clone()));
+    assert!(!app.config_view_open());
+    assert!(!app.model_picker_open());
+    assert!(app.first_run_pending);
+
+    app.go_home();
+    assert!(app.on_home());
+    app.on_models(Ok(listed));
+    assert!(app.config_view_open());
+    assert!(!app.model_picker_open());
+}
+
+#[test]
 fn a_read_error_is_one_notice_and_keeps_the_catalogue() {
     let mut app = home();
     app.on_models(Ok(catalogue()));

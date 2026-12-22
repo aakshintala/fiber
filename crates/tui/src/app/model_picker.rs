@@ -56,7 +56,7 @@ impl App {
                         .any(|row| row.provider == entry.provider)
                 })
         });
-        let first_run = self.first_run_pending && result.is_ok();
+        let first_run = self.first_run_pending && result.is_ok() && self.on_home();
         if first_run {
             self.first_run_pending = false;
             self.first_run_no_credential = !has_credential;

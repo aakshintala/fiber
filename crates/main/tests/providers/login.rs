@@ -2079,6 +2079,72 @@ fn install_login_discovery_provider(setup: &Setup, provider: &str, server: &Prov
     fs::write(config_path, config.to_string()).unwrap();
 }
 
+#[test]
+fn login_validates_the_supplied_key_when_another_credential_is_configured() {
+    let setup = Setup::new_with_fl_root();
+    let configured_key = "configured-test-key";
+    let supplied_key = "bad-supplied-test-key";
+    let configured_header = fakes::fingerprint(&format!("Bearer {configured_key}"));
+    let supplied_header = fakes::fingerprint(&format!("Bearer {supplied_key}"));
+    let expected_supplied_header = supplied_header.clone();
+    let server =
+        ProviderServer::start_responding(move |request| match request.header("authorization") {
+            Some(header) if header == configured_header => {
+                Response::status(200, r#"{"data":[{"id":"configured-test-model"}]}"#)
+            }
+            Some(header) if header == expected_supplied_header => {
+                Response::status(401, r#"{"error":{"message":"invalid test credential"}}"#)
+            }
+            _ => Response::status(500, r#"{"error":"unexpected test credential"}"#),
+        })
+        .unwrap();
+    install_login_discovery_provider(&setup, "openai", &server);
+    config::store_credential(
+        &setup.home(),
+        "openai",
+        "default",
+        &config::Secret::new(configured_key.to_owned()),
+    )
+    .unwrap();
+    fs::write(
+        setup.home().join("config.json"),
+        json!({
+            "model_lists": {"models_dev": false},
+            "providers": {"openai": {"credential": "default"}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let login = setup.login_run_with_input(
+        &["login", "openai", "--as", "work"],
+        &format!("{supplied_key}\n"),
+    );
+
+    assert_eq!(login.code, Some(1), "{}", login.stderr);
+    assert_eq!(login.stdout, "");
+    assert!(login.stderr.contains("Rejected key"), "{}", login.stderr);
+    assert!(login.stderr.contains("openai"), "{}", login.stderr);
+    assert!(login.stderr.contains("work"), "{}", login.stderr);
+    assert!(!login.stderr.contains(configured_key), "{}", login.stderr);
+    assert!(!login.stderr.contains(supplied_key), "{}", login.stderr);
+    assert_eq!(
+        fs::read_to_string(setup.home().join("credentials/openai/default")).unwrap(),
+        configured_key
+    );
+    assert_eq!(
+        fs::read_to_string(setup.home().join("credentials/openai/work")).unwrap(),
+        supplied_key
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(supplied_header.as_str()),
+        "login discovery must send the key just supplied, not the configured credential"
+    );
+}
+
 fn assert_login_rejected_key(provider: &str, terminal: bool) {
     let setup = Setup::new_with_fl_root();
     let server = ProviderServer::start([Response::status(

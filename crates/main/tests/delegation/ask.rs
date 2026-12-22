@@ -1500,6 +1500,21 @@ fn install(setup: &Setup, path: &Path) {
     assert!(!run.stderr.contains("Go ahead?"), "{}", run.stderr);
 }
 
+fn installed_version(setup: &Setup, name: &str) -> String {
+    let manifest: Value = serde_json::from_slice(
+        &fs::read(
+            setup
+                .home()
+                .join("extensions")
+                .join(name)
+                .join("extension.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    manifest["version"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn install_in_a_terminal_shows_the_providers_and_their_urls_and_asks() {
     let setup = Setup::new_with_started_deadline();
@@ -1513,11 +1528,14 @@ fn install_in_a_terminal_shows_the_providers_and_their_urls_and_asks() {
 
     let run = setup.fiber_typing(&["extension", "install", path], "y\n");
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let version = installed_version(&setup, "opencode");
+    // The summary follows `docs/extensions.md`, "What an install shows";
+    // each installed extension is reported by "Installing" (`docs/extensions.md`).
     assert_eq!(
         run.stderr,
         format!(
             "Install github.com/aakshintala/fiber/providers/opencode from {}\n\
-             Version 0.0.0\n\
+             Version {version}\n\
              Provider opencode-go: https://opencode.ai/zen/go/v1\n\
              Provider opencode-zen: https://opencode.ai/zen/v1\n\
              Go ahead? [y/N/s to show the full source] fiber: installed github.com/aakshintala/fiber/providers/opencode\n",
@@ -1534,15 +1552,19 @@ fn list_and_remove_show_and_delete_what_an_install_put_in_home() {
     let muse = package("muse");
     install(&setup, &muse);
     let name = "github.com/aakshintala/fiber/providers/muse";
+    let installed_version = installed_version(&setup, "muse");
+    // The list's name, version and commit are in `docs/invocation.md`,
+    // "Commands and flags"; a path install shows `local` per
+    // `docs/extensions.md`, "Installing".
     let listed = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
-    assert_eq!(listed.raw, [format!("{name} 0.0.0 local")]);
+    assert_eq!(listed.raw, [format!("{name} {installed_version} local")]);
     let updated = setup.run_with_stdin(&["extension", "update", "muse"], None);
     assert_eq!(updated.code, Some(0), "stderr: {}", updated.stderr);
     assert_eq!(updated.stderr, format!("fiber: installed {name}\n"));
     let relisted = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(relisted.code, Some(0), "stderr: {}", relisted.stderr);
-    assert_eq!(relisted.raw, [format!("{name} 0.0.0 local")]);
+    assert_eq!(relisted.raw, [format!("{name} {installed_version} local")]);
     let removed = setup.run_with_stdin(&["extension", "remove", "muse", "--yes"], None);
     assert_eq!(removed.code, Some(0), "stderr: {}", removed.stderr);
     assert_eq!(removed.stderr, format!("fiber: removed {name}\n"));
@@ -1592,6 +1614,8 @@ fn extension_update_all_updates_every_requested_extension() {
     let run = setup.run_with_stdin(&["extension", "update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert!(run.raw.is_empty());
+    // `docs/extensions.md`, "Installing": each extension put in place prints
+    // one `installed <name>` line on stderr.
     for name in [
         "github.com/aakshintala/fiber/providers/muse",
         "github.com/aakshintala/fiber/providers/opencode",
@@ -1609,9 +1633,18 @@ fn extension_update_all_updates_every_requested_extension() {
     assert_eq!(run.stderr.lines().count(), 2, "{}", run.stderr);
     let listed = setup.run_with_stdin(&["extension", "list"], None);
     assert_eq!(listed.code, Some(0), "stderr: {}", listed.stderr);
+    // Both list assertions use the name, version and commit contract in
+    // `docs/invocation.md`, "Commands and flags"; path installs show `local`
+    // per `docs/extensions.md`, "Installing".
     let expected = [
-        "github.com/aakshintala/fiber/providers/muse 0.0.0 local",
-        "github.com/aakshintala/fiber/providers/opencode 0.0.0 local",
+        format!(
+            "github.com/aakshintala/fiber/providers/muse {} local",
+            installed_version(&setup, "muse")
+        ),
+        format!(
+            "github.com/aakshintala/fiber/providers/opencode {} local",
+            installed_version(&setup, "opencode")
+        ),
     ];
     assert_eq!(listed.raw.len(), expected.len(), "{:?}", listed.raw);
     for line in expected {

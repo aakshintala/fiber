@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+tmp_root=${TMPDIR:-/tmp}
+tmp=$(mktemp -d "$tmp_root/fiber-release-publish-reachability.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "test-release-publish-reachability: $1" >&2
+  exit 1
+}
+
+run_check() {
+  local workflow=$1 output=$2
+  check_rc=0
+  bash "$top/scripts/check" --release-publish-reachability "$workflow" >"$output" 2>&1 || check_rc=$?
+}
+
+# The committed workflow must satisfy every trigger path.
+run_check "$top/.github/workflows/release.yml" "$tmp/current.out"
+[ "$check_rc" -eq 0 ] || {
+  cat "$tmp/current.out" >&2
+  fail "current release workflow exited $check_rc"
+}
+grep -Fqx 'release-publish-reachability: PASS' "$tmp/current.out" || fail "current workflow did not report PASS"
+if (cd "$tmp" && bash "$top/scripts/check" --release-publish-reachability) >"$tmp/current-from-other-cwd.out" 2>&1; then
+  :
+else
+  cat "$tmp/current-from-other-cwd.out" >&2
+  fail "check did not resolve release.yml from its own repository root"
+fi
+grep -Fqx 'release-publish-reachability: PASS' "$tmp/current-from-other-cwd.out" || fail "other-cwd workflow check did not report PASS"
+
+# This exact historical workflow has the original unguarded publish stanza.
+git show v0.0.1-nightly.20261210:.github/workflows/release.yml >"$tmp/historical.yml"
+run_check "$tmp/historical.yml" "$tmp/historical.out"
+[ "$check_rc" -eq 1 ] || {
+  cat "$tmp/historical.out" >&2
+  fail "historical workflow exited $check_rc, wanted 1"
+}
+grep -Fq "publish on trigger path 'stable version push' has skipped upstream job 'nightly-preflight'" "$tmp/historical.out" || {
+  cat "$tmp/historical.out" >&2
+  fail "historical workflow failed for a reason other than the original publish reachability defect"
+}
+
+# A small graph pins the trigger split: stable publish is reachable only on
+# the version push, while nightly publish is reachable only on a real nightly.
+cat >"$tmp/paths.yml" <<'YAML'
+jobs:
+  preflight:
+    if: github.event_name == 'push'
+  nightly-preflight:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true
+  publish:
+    needs: preflight
+    if: needs.preflight.outputs.version-changed == 'true'
+  nightly-publish:
+    needs: nightly-preflight
+    if: needs.nightly-preflight.outputs.nightly-needed == 'publish'
+YAML
+run_check "$tmp/paths.yml" "$tmp/paths.out"
+[ "$check_rc" -eq 1 ] || {
+  cat "$tmp/paths.out" >&2
+  fail "trigger fixture exited $check_rc, wanted 1"
+}
+for finding in \
+  "publish on trigger path 'nightly schedule' has skipped upstream job 'preflight'" \
+  "publish on trigger path 'nightly dispatch' has skipped upstream job 'preflight'" \
+  "publish on trigger path 'rehearsal dispatch' has skipped upstream job 'preflight'" \
+  "nightly-publish on trigger path 'stable version push' has skipped upstream job 'nightly-preflight'" \
+  "nightly-publish on trigger path 'rehearsal dispatch' has skipped upstream job 'nightly-preflight'"; do
+  grep -Fq "$finding" "$tmp/paths.out" || {
+    cat "$tmp/paths.out" >&2
+    fail "trigger fixture omitted: $finding"
+  }
+done
+if grep -Fq "release-publish-reachability: publish on trigger path 'stable version push'" "$tmp/paths.out"; then
+  fail "stable publish was treated as skipped on its selected path"
+fi
+if grep -Fq "nightly-publish on trigger path 'nightly schedule'" "$tmp/paths.out" || \
+   grep -Fq "nightly-publish on trigger path 'nightly dispatch'" "$tmp/paths.out"; then
+  fail "nightly publish was treated as skipped on its selected paths"
+fi
+
+# The stable-release job's exact guard and its result cases are tested by
+# `cargo nextest run -p xtask -E 'test(the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publish)'`.
+
+echo 'test-release-publish-reachability: PASS'

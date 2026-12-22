@@ -52,6 +52,15 @@ Classification is per call, not per tool. A tool that classified itself once,
 at registration, would make every shell call as dangerous as the worst shell
 call, and the only escape from that noise would be no protection at all.
 
+Where a permission check depends on mutable state, Fiber carries the effects
+declaration it checked into the run unchanged. The run rechecks current state
+before acting, but state at run time cannot grant or revoke approval; it can
+only affect whether the action is still valid. The test
+`a_confirmed_detached_stop_that_loses_its_identity_requires_review` in
+[`crates/jobs/src/tool_tests.rs`](../crates/jobs/src/tool_tests.rs) covers a
+detached stop whose process leader exits after effects are checked: the run
+refuses instead of signalling the surviving process group.
+
 A tool registered by an extension classifies its own calls and is believed.
 An extension runs with the account's full rights, so misdeclaring buys it
 nothing it could not do directly. Fiber's own built-in tools go through this
@@ -320,10 +329,11 @@ each human message answers.** The agent's tool calls include its extensions'
 inner calls, so a review sees what an earlier script did. The reply a human
 message answers is the model's text directly before it, marked as the agent's.
 A tool call between that text and the human message breaks the link, so no reply is shown.
-A `delegate_finished` line adds one item when it reports an isolated worktree's
-branch: the branch alone, never the delegate's final text, artifact, path or
-dirty flag. A finish that reports no branch adds nothing. Like a tool call, the
-item breaks that link and does not survive a compaction.
+A `delegate_finished` line adds one item for each branch it reports: the
+isolated worktree's branch and each branch the delegate created, each shown
+alone, never the delegate's final text, artifact, path or dirty flag. A finish
+that reports no branch adds nothing. Like a tool call, each item breaks that
+link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
 is built. The
 reviewer also gets the call under review, its declared effects, for a shell

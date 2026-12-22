@@ -30,35 +30,6 @@ use std::time::Duration;
 /// timeouts").
 const JIG_DEADLINE: Duration = Duration::from_secs(50);
 
-/// The built `paging` example beside this test binary
-/// (`target/<profile>/examples/paging`), wrapped so no path reference to
-/// it can reach an exec site: its uses are the hard-link source and the
-/// freshness-checked warm in [`Jig::new`], so the type exposes those two
-/// operations and nothing else — no `&Path`, no `AsRef<Path>`. The test
-/// starts no cargo and waits on no build lock.
-struct ColdJigSource(PathBuf);
-
-impl ColdJigSource {
-    /// Links the built example to `link` and reports link errors.
-    fn hard_link(&self, link: &Path) -> std::io::Result<()> {
-        std::fs::hard_link(&self.0, link)
-    }
-
-    /// Warms the built example at its own path: the freshness check reads
-    /// the dep-info beside the built binary, and the run absorbs the
-    /// first-exec stall for the inode the link will share.
-    fn warm(&self) {
-        fakes::WarmedJig::warm(self.0.clone(), &["--bogus"], 2);
-    }
-}
-
-fn example_path() -> ColdJigSource {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    ColdJigSource(path.join("examples").join("paging"))
-}
-
 /// The built jig through this test's own path, with a directory for its
 /// events file.
 struct Jig {
@@ -87,11 +58,11 @@ impl Jig {
         // Cargo's per-target temporary directory, which is on the target
         // directory's filesystem, in a directory named after the test's
         // directory.
-        let source = example_path();
+        let source = fakes::cold_example_path("paging");
         // The freshness check reads the dep-info beside the built example,
         // so the built path warms first; the link below has no dep-info
         // beside it and would warm unchecked.
-        source.warm();
+        source.warm(&["--bogus"], 2);
         let name = dir.path().file_name().unwrap();
         let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         std::fs::create_dir_all(&bin).unwrap();
