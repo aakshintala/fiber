@@ -229,7 +229,7 @@ jobs:
             exit 1
           fi
           cargo build -q -p fakes --example process-extension
-          cargo nextest run -p fakes -E 'test(=process_extension_tests::startup_captures_each_json_line_exactly)'
+          cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
           mutant_args=(
             --workspace
             --in-place

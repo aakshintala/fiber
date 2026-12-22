@@ -473,7 +473,7 @@ On Linux x86_64 alone:
   --baseline=skip --timeout 120`; `test_linux` already ran the head tests, and
   the base-red filter above leaves only tests that pass on the head. Shards
   build the test fakes `scripts/check` builds, then run the unmutated test
-  `process_extension_tests::startup_captures_each_json_line_exactly` before
+  `process_extension::tests::startup_captures_each_json_line_exactly` before
   `cargo mutants`. The test starts the process-extension fake, so the shard
   fails if the test cannot find it. Mutant logs can contain the missing-fake
   message even when the fake is built, so shards do not search those logs.
@@ -509,7 +509,7 @@ On Linux x86_64 alone:
   mutants and picks one rotation day's 16 shards, and the shards run once the
   baseline passes. Each scheduled shard builds the test fakes `scripts/check`
   builds, then runs the unmutated test
-  `process_extension_tests::startup_captures_each_json_line_exactly` before
+  `process_extension::tests::startup_captures_each_json_line_exactly` before
   `cargo mutants --in-place`. The test starts the process-extension fake, so
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
