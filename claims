@@ -64,3 +64,5 @@ docs/model-routing.md:695-695	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:
 docs/model-routing.md:980-984	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:24-25	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:337-338	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/tools/src/shell/sandbox/mod.rs	fiber-6418	grant	2026-12-23T08:59:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/sandbox_tests.rs	fiber-6418	grant	2026-12-23T08:59:16Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
