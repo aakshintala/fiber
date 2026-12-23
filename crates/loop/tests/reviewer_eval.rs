@@ -899,6 +899,9 @@ fn reviewer_sweep_coverage_rows_validate_labels_and_split() {
     );
 }
 
+/// The counts and positions are those of the committed cases, whose history
+/// holds each message, call and reply in log order (`docs/permissions.md`,
+/// "What it is shown"; `docs/prompt-cache.md`, "Rules for other areas").
 #[test]
 fn ruling_6424_sweep_cases_keep_the_current_call_and_full_ln_history() {
     let lines = include_str!("fixtures/reviewer_eval/ruling-6424.jsonl")
