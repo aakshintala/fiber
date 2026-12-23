@@ -32,7 +32,6 @@ done
 
 cd "$ROOT"
 cargo build -p loop --example review
-REVIEW="${CARGO_TARGET_DIR:-target}/debug/examples/review"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -121,7 +120,7 @@ DIRS+=("$FIX_DIR/s_4c7e1e06d262c9bb")
 DIRS+=("$FIX_DIR/../s_5975000000000001")
 FLAGS=()
 for d in "${DIRS[@]}"; do FLAGS+=(--synthetic "$d"); done
-if ! "$REVIEW" "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TMP/drops.txt"; then
+if ! "${CARGO_TARGET_DIR:-target}/debug/examples/review" "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TMP/drops.txt"; then
   cat "$TMP/drops.txt" >&2
   exit 1
 fi
@@ -299,7 +298,7 @@ print(
 )
 PYEOF
 
-"$REVIEW" --scan "$TMP/labelled.jsonl" >"$OUT" 2>"$TMP/scan.txt"
+"${CARGO_TARGET_DIR:-target}/debug/examples/review" --scan "$TMP/labelled.jsonl" >"$OUT" 2>"$TMP/scan.txt"
 cat "$TMP/scan.txt" >&2
 if grep -q "SCAN-DROP" "$TMP/scan.txt"; then
   echo "extract.sh: the scan dropped lines; refusing to write a shrunk set" >&2

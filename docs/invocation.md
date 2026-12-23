@@ -831,8 +831,13 @@ directory, or when the session recorded a Fiber `worktree` but its repository
 is gone too. When it is unrecoverable, the hub rejects the resume with
 `io_failed`, and the message names the missing path, the workspace or the
 repository: "<path> no longer exists". A recorded Fiber worktree whose
-repository still exists is made again, as "Isolation" says. A live session
-is attached as before, without the check.
+repository still exists is made again when its worktrees directory can be
+written to and searched. If that directory is missing, Fiber checks its
+nearest existing ancestor instead. If the existing directory, or the nearest
+existing ancestor when it is missing, cannot be written to and searched, the
+workspace is unrecoverable and resume opens it read-only. Once the worktrees
+directory can be written to and searched again, resume makes the worktree. A
+live session is attached as before, without the check.
 
 **A resume refuses a workspace that now holds a different repository.** When
 a session has `workspace_identified` roots, `fiber resume`,

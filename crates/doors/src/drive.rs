@@ -36,6 +36,9 @@ const NO_APPROVAL: &str = "An extension never answers an approval.";
 /// Why a driven `reply` answering an offer is refused.
 const NO_OFFER: &str = "An extension never answers an offer of a repository's code.";
 
+/// Why a driven `sandbox` command that turns the sandbox off is refused.
+const NO_SANDBOX_OFF: &str = "An extension never turns the sandbox off.";
+
 /// The refusal for an answer only a person gives: an approval's or an
 /// offer's.
 fn refused(answer: &ReplyAnswer) -> Option<&'static str> {
@@ -120,6 +123,18 @@ impl contract::extension::Drive for Driver {
             answer.0(Err(Rejection {
                 code: ErrorCode::InvalidArguments,
                 message: message.to_owned(),
+            }));
+            return;
+        }
+        if let Command::Sandbox(args) = &parsed.command
+            && !args.enabled
+        {
+            // drive_sandbox_off_is_rejected_before_the_inbox: only a person can
+            // turn the sandbox off.
+            gate.accepted.release(&parsed.id);
+            answer.0(Err(Rejection {
+                code: ErrorCode::InvalidArguments,
+                message: NO_SANDBOX_OFF.to_owned(),
             }));
             return;
         }

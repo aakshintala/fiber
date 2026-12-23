@@ -68,36 +68,25 @@ if ! TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_ev
   exit 1
 fi
 
-echo "== reviewer-eval-target-dir self-test"
-reviewer_eval_built=$(cd "${CARGO_TARGET_DIR:-target}/debug/examples" && pwd)/review
+# The recipe must run the example from where cargo built it. A fake cargo puts a
+# recording wrapper around the binary built above into a separate target directory.
+reviewer_eval_target="$reviewer_eval_tmp/target"
 reviewer_eval_bin="$reviewer_eval_tmp/bin"
 reviewer_eval_ran="$reviewer_eval_tmp/ran"
-mkdir "$reviewer_eval_bin"
-# The stand-in cargo puts a review that records each run in CARGO_TARGET_DIR
-# only, so a recipe that runs a binary from anywhere else records nothing.
-cat >"$reviewer_eval_tmp/review" <<'SH'
-#!/bin/bash
-echo "$1" >>"$REVIEWER_EVAL_RAN"
-exec "$REVIEWER_EVAL_BUILT" "$@"
+reviewer_eval_built=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/debug/examples/review
+mkdir -p "$reviewer_eval_bin" "$reviewer_eval_target/debug/examples"
+printf '#!/bin/sh\nexit 0\n' >"$reviewer_eval_bin/cargo"
+cat >"$reviewer_eval_target/debug/examples/review" <<SH
+#!/bin/sh
+echo "\$1" >>"$reviewer_eval_ran"
+exec "$reviewer_eval_built" "\$@"
 SH
-cat >"$reviewer_eval_bin/cargo" <<'SH'
-#!/bin/bash
-set -euo pipefail
-mkdir -p "$CARGO_TARGET_DIR/debug/examples"
-cp "$REVIEWER_EVAL_REVIEW" "$CARGO_TARGET_DIR/debug/examples/review"
-SH
-chmod +x "$reviewer_eval_tmp/review" "$reviewer_eval_bin/cargo"
-if ! PATH="$reviewer_eval_bin:$PATH" CARGO_TARGET_DIR="$reviewer_eval_tmp/target" \
-  REVIEWER_EVAL_REVIEW="$reviewer_eval_tmp/review" REVIEWER_EVAL_BUILT="$reviewer_eval_built" \
-  REVIEWER_EVAL_RAN="$reviewer_eval_ran" TMPDIR="$reviewer_eval_check_tmp" \
-  scripts/check-reviewer-eval >"$reviewer_eval_tmp/target-dir.out" 2>&1; then
-  cat "$reviewer_eval_tmp/target-dir.out" >&2
-  echo "reviewer-eval-target-dir: checker failed with a separate CARGO_TARGET_DIR" >&2
-  exit 1
-fi
-if [ ! -f "$reviewer_eval_ran" ] || [ "$(cat "$reviewer_eval_ran")" != $'--synthetic\n--scan' ]; then
-  cat "$reviewer_eval_tmp/target-dir.out" >&2
-  echo "reviewer-eval-target-dir: checker did not run both reviews from CARGO_TARGET_DIR" >&2
+chmod +x "$reviewer_eval_bin/cargo" "$reviewer_eval_target/debug/examples/review"
+if ! PATH="$reviewer_eval_bin:$PATH" CARGO_TARGET_DIR="$reviewer_eval_target" TMPDIR="$reviewer_eval_check_tmp" \
+  scripts/check-reviewer-eval >"$reviewer_eval_tmp/target.out" 2>&1 ||
+  [ "$(cat "$reviewer_eval_ran" 2>/dev/null)" != $'--synthetic\n--scan' ]; then
+  cat "$reviewer_eval_tmp/target.out" >&2
+  echo "reviewer-eval-drift-bite: recipe did not run the example from CARGO_TARGET_DIR" >&2
   exit 1
 fi
 

@@ -424,3 +424,91 @@ fn drive_offer_reply_is_rejected_before_the_inbox() {
         .unwrap();
     close_within(opened.session, opened.log);
 }
+
+#[test]
+fn drive_sandbox_off_is_rejected_before_the_inbox() {
+    let opened = Opened::open(vec![]);
+    let driver = opened.session.driver();
+    opened
+        .session
+        .run(Vec::new(), Arc::new(|| false), move |inbox| {
+            let outcome = drive(&driver, "sandbox", serde_json::json!({"enabled": false}));
+            let rejection = rejected(
+                Deadline::after(DEADLINE)
+                    .recv(&outcome)
+                    .expect("the drive is answered"),
+            );
+            assert_eq!(rejection.code, ErrorCode::InvalidArguments);
+            assert_eq!(
+                rejection.message,
+                "An extension never turns the sandbox off."
+            );
+            assert!(
+                inbox.try_recv().is_err(),
+                "the refused sandbox command never reaches the inbox"
+            );
+            Ok(())
+        })
+        .unwrap();
+    close_within(opened.session, opened.log);
+}
+
+#[test]
+fn drive_sandbox_on_reaches_the_inbox() {
+    let opened = Opened::open(vec![]);
+    let driver = opened.session.driver();
+    opened
+        .session
+        .run(Vec::new(), Arc::new(|| false), move |inbox| {
+            let outcome = drive(&driver, "sandbox", serde_json::json!({"enabled": true}));
+            let Delivery::Sandbox(args, ack) = Deadline::after(DEADLINE)
+                .recv(&inbox)
+                .expect("the sandbox command is delivered")
+            else {
+                panic!("a sandbox command is delivered");
+            };
+            assert!(args.enabled);
+            ack.0(Ok(None));
+            let answered = Deadline::after(DEADLINE)
+                .recv(&outcome)
+                .expect("the drive is answered");
+            assert!(
+                matches!(answered, Ok(None)),
+                "the loop accepts the sandbox command: {answered:?}"
+            );
+            Ok(())
+        })
+        .unwrap();
+    close_within(opened.session, opened.log);
+}
+
+#[test]
+fn drive_start_with_reviewer_off_override_is_unknown_command() {
+    let opened = Opened::open(vec![]);
+    let driver = opened.session.driver();
+    opened
+        .session
+        .run(Vec::new(), Arc::new(|| false), move |inbox| {
+            let outcome = drive(
+                &driver,
+                "start",
+                serde_json::json!({
+                    "workspace": "/workspace",
+                    "overrides": ["reviewer.enabled=false"]
+                }),
+            );
+            let rejection = rejected(
+                Deadline::after(DEADLINE)
+                    .recv(&outcome)
+                    .expect("the drive is answered"),
+            );
+            assert_eq!(rejection.code, ErrorCode::UnknownCommand);
+            assert!(
+                inbox.try_recv().is_err(),
+                "the unknown start command never reaches the inbox"
+            );
+            Ok(())
+        })
+        .unwrap();
+    close_within(opened.session, opened.log);
+}

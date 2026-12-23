@@ -510,7 +510,13 @@ pub fn remaining(dir: &Path) -> io::Result<Option<u64>> {
 
 /// A session's lock, held until it is dropped.
 pub struct SessionLock {
-    _file: File,
+    pub(crate) _file: File,
+}
+
+impl Drop for SessionLock {
+    fn drop(&mut self) {
+        self._file.unlock().unwrap_or(());
+    }
 }
 
 /// Opens `dir`'s lock file for locking: `Some` file when the lock takes,
