@@ -2816,7 +2816,12 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
         Path::new(""),
         "the forked child to end",
     );
-    quit_terminal(run);
+    let ended = run.write(b"\x03\x03\r");
+    run.wait_screen(ended, "the restored primary screen", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
 
     let mut resumed = Run::spawn(&setup, 120, 32, &["resume", &child], &env);
     resumed.wait_screen_any("the resumed session's first frame", |screen| {
