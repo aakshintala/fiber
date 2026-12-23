@@ -1,8 +1,11 @@
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
-crates/log/src/write.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
-crates/log/src/scan.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
-crates/log/src/write_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
-crates/log/src/scan_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
 crates/tui/src/ext_tests.rs	fiber-5167	grant	2026-12-23T00:40:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5167-ext-cache-key-table	
+crates/log/src/scan.rs:513-513	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/scan_tests.rs:491-492	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write.rs:183-183	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write.rs:1023-1023	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write.rs:1113-1114	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write.rs:1132-1132	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write_tests.rs:26-27	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
