@@ -2,8 +2,8 @@
 
 use super::{
     AnswerDisposition, CallState, Failure, FocusedInput, Handle, Input, KeyOutcome, LayoutInput,
-    LedgerResult, LedgerRow, Prompt, PromptImage, RawRect, RawSpan, Renderer, ReplyText, RowError,
-    ThinkingLine, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnGroupState,
+    LedgerResult, LedgerRow, PromptImage, RawRect, RawSpan, Renderer, RowError, ThinkingLine,
+    TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnGroupState,
 };
 use super::{Decision, Ext, FailureKind, SessionCtx, SlotSelection};
 use crate::layout::Region;
@@ -247,646 +247,1690 @@ fn base_row(base: &Base) -> LedgerRow<'_> {
     }
 }
 
-fn key_of(row: &LedgerRow<'_>) -> u64 {
-    row.key("ledger_row")
+/// One input pair in the cache-key sensitivity table.
+struct CacheKeyCase<'a> {
+    name: String,
+    base: CacheKeyInput<'a>,
+    varied: CacheKeyInput<'a>,
+    changes_key: bool,
+}
+
+/// The concrete cache-key input carried by a table row.
+enum CacheKeyInput<'a> {
+    Slot {
+        slot: &'static str,
+        input: Input<'a>,
+    },
+    Call(super::TurnCall<'a>),
+}
+
+impl CacheKeyInput<'_> {
+    fn key(&self) -> u64 {
+        match self {
+            Self::Slot { slot, input } => match input {
+                Input::LedgerRow(value) => value.key(slot),
+                Input::TurnCard(value) => value.key(slot),
+                Input::Prompt(value) => value.key(slot),
+                Input::Reply(value) => value.key(slot),
+                Input::ThinkingLine(value) => value.key(slot),
+                Input::GroupLine(value) => value.key(slot),
+                Input::Steer(value) => value.key(slot),
+                Input::Answers(value) => value.key(slot),
+                Input::CompactionBand(value) => value.key(slot),
+                Input::ErrorLine(value) => value.key(slot),
+                Input::Notice(value) => value.key(slot),
+                Input::Layout(_)
+                | Input::Home(_)
+                | Input::View(_)
+                | Input::WorkingLine(_)
+                | Input::SteeringQueue(_)
+                | Input::StatusRows(_)
+                | Input::InputStatus(_)
+                | Input::Card(_)
+                | Input::Approval(_)
+                | Input::QuestionForm(_)
+                | Input::RepositoryOffer(_) => {
+                    panic!("cache-key table contains a non-cache input")
+                }
+            },
+            Self::Call(call) => {
+                use std::hash::{DefaultHasher, Hasher};
+                let mut key = DefaultHasher::new();
+                call.hash_key(&mut key);
+                key.finish()
+            }
+        }
+    }
+}
+
+fn slot_input<'a>(slot: &'static str, input: Input<'a>) -> CacheKeyInput<'a> {
+    CacheKeyInput::Slot { slot, input }
+}
+
+fn changed_ledger<'a>(
+    mut row: LedgerRow<'a>,
+    change: impl FnOnce(&mut LedgerRow<'a>),
+) -> LedgerRow<'a> {
+    change(&mut row);
+    row
+}
+
+fn varied_card(change: impl FnOnce(&mut TurnCard<'static>)) -> TurnCard<'static> {
+    let mut varied = card();
+    change(&mut varied);
+    varied
+}
+
+fn message_card(source: &'static str, label: &'static str) -> TurnCard<'static> {
+    use super::TurnEntry;
+    use std::borrow::Cow;
+    TurnCard {
+        prompts: Vec::new(),
+        entries: vec![TurnEntry::Message {
+            source,
+            label: Cow::Borrowed(label),
+            text: "please check",
+            images: vec![PromptImage {
+                path: "a.png",
+                width: 10,
+                height: 8,
+            }],
+            ts: 12,
+        }],
+        started: 1,
+        calls: 0,
+        usage: contract::shapes::Usage {
+            tokens: contract::shapes::Tokens {
+                input: 0,
+                cache_read: 0,
+                cache_write: std::collections::BTreeMap::new(),
+                output: 0,
+            },
+            cost: None,
+            subscription_cost: 0.0,
+        },
+        state: TurnCardState::Running,
+        flat: false,
+    }
+}
+
+fn message_card_with(
+    change: impl FnOnce(&mut &'static str, &mut Vec<PromptImage<'static>>, &mut u64, &mut &'static str),
+) -> TurnCard<'static> {
+    use super::TurnEntry;
+    let mut card = message_card("session", "worker");
+    let TurnEntry::Message {
+        source,
+        text,
+        images,
+        ts,
+        ..
+    } = &mut card.entries[0]
+    else {
+        unreachable!()
+    };
+    change(text, images, ts, source);
+    card
 }
 
 #[test]
 fn cache_key_sensitivity_cases() {
-    // Each row keeps its former test name so failures identify their case.
-    let cases: [(&str, fn()); 36] = [
-        ("equal_inputs_share_a_key", equal_inputs_share_a_key),
-        ("the_slot_is_in_the_key", the_slot_is_in_the_key),
-        ("the_name_is_in_the_key", the_name_is_in_the_key),
-        (
-            "a_nested_argument_value_is_in_the_key",
-            a_nested_argument_value_is_in_the_key,
-        ),
-        (
-            "argument_key_order_is_not_in_the_key",
-            argument_key_order_is_not_in_the_key,
-        ),
-        ("the_status_is_in_the_key", the_status_is_in_the_key),
-        ("the_exit_is_in_the_key", the_exit_is_in_the_key),
-        ("the_duration_is_in_the_key", the_duration_is_in_the_key),
-        ("the_line_count_is_in_the_key", the_line_count_is_in_the_key),
-        ("a_change_is_in_the_key", a_change_is_in_the_key),
-        ("the_error_is_in_the_key", the_error_is_in_the_key),
-        ("the_output_is_in_the_key", the_output_is_in_the_key),
-        ("the_recipient_is_in_the_key", the_recipient_is_in_the_key),
-        ("the_answer_is_in_the_key", the_answer_is_in_the_key),
-        ("flat_is_in_the_key", flat_is_in_the_key),
-        (
-            "hook_rewrite_key_changed_by_is_in_the_ledger_row_key",
-            hook_rewrite_key_changed_by_is_in_the_ledger_row_key,
-        ),
-        (
-            "hook_rewrite_key_changed_by_is_in_the_turn_call_key",
-            hook_rewrite_key_changed_by_is_in_the_turn_call_key,
-        ),
-        (
-            "the_prompt_slot_is_in_the_key",
-            the_prompt_slot_is_in_the_key,
-        ),
-        ("a_prompt_image_is_in_the_key", a_prompt_image_is_in_the_key),
-        ("the_reply_is_in_the_key", the_reply_is_in_the_key),
-        (
-            "the_thinking_line_is_in_the_key",
-            the_thinking_line_is_in_the_key,
-        ),
-        (
-            "the_turn_card_slot_and_prompts_are_in_the_key",
-            the_turn_card_slot_and_prompts_are_in_the_key,
-        ),
-        (
-            "each_entry_kind_changes_the_key",
-            each_entry_kind_changes_the_key,
-        ),
-        (
-            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it",
-            a_message_entry_is_in_the_key_and_a_renamed_label_changes_it,
-        ),
-        (
-            "the_group_entry_is_in_the_key",
-            the_group_entry_is_in_the_key,
-        ),
-        (
-            "the_call_status_and_error_are_in_the_key",
-            the_call_status_and_error_are_in_the_key,
-        ),
-        ("the_band_state_is_in_the_key", the_band_state_is_in_the_key),
-        (
-            "the_steer_aside_and_answers_are_in_the_key",
-            the_steer_aside_and_answers_are_in_the_key,
-        ),
-        (
-            "the_ending_and_usage_are_in_the_key",
-            the_ending_and_usage_are_in_the_key,
-        ),
-        (
-            "a_group_calls_recipient_is_in_the_key",
-            a_group_calls_recipient_is_in_the_key,
-        ),
-        (
-            "every_group_line_field_is_in_the_key",
-            every_group_line_field_is_in_the_key,
-        ),
-        (
-            "every_steer_field_is_in_the_key",
-            every_steer_field_is_in_the_key,
-        ),
-        (
-            "every_answers_field_is_in_the_key",
-            every_answers_field_is_in_the_key,
-        ),
-        (
-            "every_compaction_band_field_is_in_the_key",
-            every_compaction_band_field_is_in_the_key,
-        ),
-        (
-            "every_error_line_field_is_in_the_key",
-            every_error_line_field_is_in_the_key,
-        ),
-        (
-            "every_notice_field_is_in_the_key",
-            every_notice_field_is_in_the_key,
-        ),
-    ];
-    let mut failures = Vec::new();
-    for &(name, case) in &cases {
-        if std::panic::catch_unwind(case).is_err() {
-            failures.push(name);
-        }
+    use super::{
+        Answers, CallState, CompactionBand, ErrorLine, GroupLine, Notice, Prompt, ReplyText, Steer,
+        TurnAnswers, TurnAside, TurnBand, TurnBandState, TurnCallResult, TurnEntry, TurnFailed,
+        TurnOrphan, TurnSizes, TurnStreaming, TurnThought,
+    };
+
+    let baseline = base();
+    let mut cases = Vec::new();
+    macro_rules! changed {
+        ($name:expr, $slot:expr, $base:expr, $varied:expr) => {
+            cases.push(CacheKeyCase {
+                name: $name.into(),
+                base: slot_input($slot, $base),
+                varied: slot_input($slot, $varied),
+                changes_key: true,
+            });
+        };
     }
-    assert!(
-        failures.is_empty(),
-        "cache-key sensitivity cases failed: {}",
-        failures.join(", ")
+    macro_rules! same {
+        ($name:expr, $slot:expr, $base:expr, $varied:expr) => {
+            cases.push(CacheKeyCase {
+                name: $name.into(),
+                base: slot_input($slot, $base),
+                varied: slot_input($slot, $varied),
+                changes_key: false,
+            });
+        };
+    }
+
+    macro_rules! slot_changed {
+        ($name:expr, $base_slot:literal, $varied_slot:literal, $input:expr) => {{
+            let input = $input;
+            cases.push(CacheKeyCase {
+                name: $name.into(),
+                base: slot_input($base_slot, input.clone()),
+                varied: slot_input($varied_slot, input),
+                changes_key: true,
+            });
+        }};
+    }
+
+    macro_rules! input_case {
+        ($name:expr, $slot:literal, $kind:ident, $base:expr, $varied:expr) => {
+            changed!($name, $slot, Input::$kind($base), Input::$kind($varied));
+        };
+    }
+
+    // Old ledger-row test names are the labels; suffixes name each varied field.
+    let row = base_row(&baseline);
+    macro_rules! ledger_case {
+        ($name:expr, $varied:expr) => {
+            input_case!($name, "ledger_row", LedgerRow, row, $varied);
+        };
+    }
+    same!(
+        "equal_inputs_share_a_key",
+        "ledger_row",
+        Input::LedgerRow(row),
+        Input::LedgerRow(base_row(&baseline))
     );
-}
-
-fn equal_inputs_share_a_key() {
-    let base = base();
-    assert_eq!(key_of(&base_row(&base)), key_of(&base_row(&base)));
-}
-
-fn the_slot_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    assert_ne!(row.key("ledger_row"), row.key("ledger_row:shell"));
-}
-
-fn the_name_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let renamed = LedgerRow {
-        changed_by: None,
-        name: "read",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&renamed));
-}
-
-fn a_nested_argument_value_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let changed = serde_json::json!({"command": "ls", "nested": {"depth": 2}});
-    let varied = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &changed,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&varied));
-}
-
-fn argument_key_order_is_not_in_the_key() {
+    cases.push(CacheKeyCase {
+        name: "the_slot_is_in_the_key".into(),
+        base: slot_input("ledger_row", Input::LedgerRow(row)),
+        varied: slot_input("ledger_row:shell", Input::LedgerRow(row)),
+        changes_key: true,
+    });
+    ledger_case!(
+        "the_name_is_in_the_key",
+        changed_ledger(row, |row| row.name = "read")
+    );
+    let changed_arguments = serde_json::json!({"command": "ls", "nested": {"depth": 2}});
+    ledger_case!(
+        "a_nested_argument_value_is_in_the_key",
+        changed_ledger(row, |row| row.arguments = &changed_arguments)
+    );
     let mut first = serde_json::Map::new();
     first.insert("a".to_owned(), serde_json::json!(1));
     first.insert("b".to_owned(), serde_json::json!(2));
     let mut second = serde_json::Map::new();
     second.insert("b".to_owned(), serde_json::json!(2));
     second.insert("a".to_owned(), serde_json::json!(1));
-    let base = base();
-    let row = base_row(&base);
-    let one_value = serde_json::Value::Object(first);
-    let two_value = serde_json::Value::Object(second);
-    let one = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &one_value,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    let two = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &two_value,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&one));
-    assert_eq!(key_of(&one), key_of(&two));
-}
-
-fn the_status_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let running = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Running,
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&running));
-}
-
-fn the_exit_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let failed = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(1),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&failed));
-}
-
-fn the_duration_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let slower = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(13),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&slower));
-}
-
-fn the_line_count_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let longer = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 8,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&longer));
-}
-
-fn a_change_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    for (index, varied) in [
+    let first_value = serde_json::Value::Object(first);
+    let second_value = serde_json::Value::Object(second);
+    let first_row = changed_ledger(row, |row| row.arguments = &first_value);
+    let second_row = changed_ledger(row, |row| row.arguments = &second_value);
+    ledger_case!(
+        "argument_key_order_is_not_in_the_key: differs from baseline",
+        first_row
+    );
+    same!(
+        "argument_key_order_is_not_in_the_key: insertion order is irrelevant",
+        "ledger_row",
+        Input::LedgerRow(first_row),
+        Input::LedgerRow(second_row)
+    );
+    ledger_case!(
+        "the_status_is_in_the_key",
+        changed_ledger(row, |row| row.state = CallState::Running)
+    );
+    ledger_case!(
+        "the_exit_is_in_the_key",
+        changed_ledger(row, |row| {
+            if let CallState::Failed { result, .. } = &mut row.state {
+                result.exit = Some(1);
+            }
+        })
+    );
+    ledger_case!(
+        "the_duration_is_in_the_key",
+        changed_ledger(row, |row| {
+            if let CallState::Failed { result, .. } = &mut row.state {
+                result.duration_ms = Some(13);
+            }
+        })
+    );
+    ledger_case!(
+        "the_line_count_is_in_the_key",
+        changed_ledger(row, |row| {
+            if let CallState::Failed { result, .. } = &mut row.state {
+                result.lines = 8;
+            }
+        })
+    );
+    let changed_changes = [
         vec![
             FileChange {
-                path: "c.rs".to_owned(),
+                path: "c.rs".into(),
                 added: 1,
                 removed: 2,
             },
             FileChange {
-                path: "b.rs".to_owned(),
+                path: "b.rs".into(),
                 added: 3,
                 removed: 4,
             },
         ],
         vec![
             FileChange {
-                path: "a.rs".to_owned(),
+                path: "a.rs".into(),
                 added: 9,
                 removed: 2,
             },
             FileChange {
-                path: "b.rs".to_owned(),
+                path: "b.rs".into(),
                 added: 3,
                 removed: 4,
             },
         ],
         vec![
             FileChange {
-                path: "a.rs".to_owned(),
+                path: "a.rs".into(),
                 added: 1,
                 removed: 9,
             },
             FileChange {
-                path: "b.rs".to_owned(),
+                path: "b.rs".into(),
                 added: 3,
                 removed: 4,
             },
         ],
         vec![
             FileChange {
-                path: "b.rs".to_owned(),
+                path: "b.rs".into(),
                 added: 3,
                 removed: 4,
             },
             FileChange {
-                path: "a.rs".to_owned(),
+                path: "a.rs".into(),
                 added: 1,
                 removed: 2,
             },
         ],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let other = LedgerRow {
-            changed_by: None,
-            name: "shell",
-            arguments: &base.arguments,
-            state: CallState::Failed {
-                result: LedgerResult {
-                    exit: Some(0),
-                    duration_ms: Some(12),
-                    lines: 7,
-                    changes: &varied,
-                    output: "first",
-                },
-                error: RowError {
-                    code: "nonzero_exit",
-                    message: "x: y",
-                },
+    ];
+    for (index, changes) in changed_changes.iter().enumerate() {
+        ledger_case!(
+            [
+                "a_change_is_in_the_key: path",
+                "a_change_is_in_the_key: added count",
+                "a_change_is_in_the_key: removed count",
+                "a_change_is_in_the_key: order",
+            ][index],
+            changed_ledger(row, |row| {
+                if let CallState::Failed { result, .. } = &mut row.state {
+                    result.changes = changes;
+                }
+            })
+        );
+    }
+    let error_row = |code, message| {
+        changed_ledger(row, |row| {
+            let CallState::Failed { result, .. } = row.state else {
+                unreachable!("the baseline ledger row is failed");
+            };
+            row.state = CallState::Failed {
+                result,
+                error: RowError { code, message },
+            };
+        })
+    };
+    ledger_case!(
+        "the_error_is_in_the_key: code",
+        error_row("tool_error", "x: y")
+    );
+    ledger_case!(
+        "the_error_is_in_the_key: message",
+        error_row("nonzero_exit", "x: z")
+    );
+    let completed = changed_ledger(row, |row| {
+        if let CallState::Failed { result, .. } = row.state {
+            row.state = CallState::Completed(result);
+        }
+    });
+    ledger_case!("the_error_is_in_the_key: missing error", completed);
+    ledger_case!(
+        "the_output_is_in_the_key",
+        changed_ledger(row, |row| {
+            if let CallState::Failed { result, .. } = &mut row.state {
+                result.output = "second";
+            }
+        })
+    );
+    let recipient_a = changed_ledger(row, |row| row.recipient = Some("Fix the parser"));
+    let recipient_b = changed_ledger(row, |row| row.recipient = Some("Review the fix"));
+    ledger_case!("the_recipient_is_in_the_key: present", recipient_a);
+    input_case!(
+        "the_recipient_is_in_the_key: changed text",
+        "ledger_row",
+        LedgerRow,
+        recipient_a,
+        recipient_b
+    );
+    ledger_case!(
+        "the_answer_is_in_the_key: changed text",
+        changed_ledger(row, |row| row.answer = Some("no"))
+    );
+    ledger_case!(
+        "the_answer_is_in_the_key: missing",
+        changed_ledger(row, |row| row.answer = None)
+    );
+    ledger_case!(
+        "flat_is_in_the_key",
+        changed_ledger(row, |row| row.flat = true)
+    );
+    let guard = ["guard".to_owned()];
+    let audit = ["audit".to_owned()];
+    let by_guard = changed_ledger(row, |row| row.changed_by = Some(&guard));
+    let by_audit = changed_ledger(row, |row| row.changed_by = Some(&audit));
+    ledger_case!(
+        "hook_rewrite_key_changed_by_is_in_the_ledger_row_key: attributed",
+        by_guard
+    );
+    input_case!(
+        "hook_rewrite_key_changed_by_is_in_the_ledger_row_key: changed attribution",
+        "ledger_row",
+        LedgerRow,
+        by_guard,
+        by_audit
+    );
+    same!(
+        "hook_rewrite_key_changed_by_is_in_the_ledger_row_key: stable attribution",
+        "ledger_row",
+        Input::LedgerRow(by_guard),
+        Input::LedgerRow(by_guard)
+    );
+    let plain_call = group_call("shell");
+    let guard_call = super::TurnCall {
+        changed_by: Some(&guard),
+        ..group_call("shell")
+    };
+    let audit_call = super::TurnCall {
+        changed_by: Some(&audit),
+        ..group_call("shell")
+    };
+    cases.push(CacheKeyCase {
+        name: "hook_rewrite_key_changed_by_is_in_the_turn_call_key: attributed".into(),
+        base: CacheKeyInput::Call(plain_call),
+        varied: CacheKeyInput::Call(guard_call.clone()),
+        changes_key: true,
+    });
+    cases.push(CacheKeyCase {
+        name: "hook_rewrite_key_changed_by_is_in_the_turn_call_key: changed attribution".into(),
+        base: CacheKeyInput::Call(guard_call.clone()),
+        varied: CacheKeyInput::Call(audit_call),
+        changes_key: true,
+    });
+    cases.push(CacheKeyCase {
+        name: "hook_rewrite_key_changed_by_is_in_the_turn_call_key: stable attribution".into(),
+        base: CacheKeyInput::Call(guard_call.clone()),
+        varied: CacheKeyInput::Call(guard_call),
+        changes_key: false,
+    });
+
+    // Prompt, reply and thought rows retain each former test's field labels.
+    let prompt = Prompt {
+        text: "go",
+        images: Vec::new(),
+        flat: false,
+    };
+    slot_changed!(
+        "the_prompt_slot_is_in_the_key: slot",
+        "prompt",
+        "reply",
+        Input::Prompt(prompt.clone())
+    );
+    input_case!(
+        "the_prompt_slot_is_in_the_key: image",
+        "prompt",
+        Prompt,
+        prompt.clone(),
+        Prompt {
+            images: vec![PromptImage {
+                path: "a.png",
+                width: 10,
+                height: 8
+            }],
+            ..prompt.clone()
+        }
+    );
+    input_case!(
+        "the_prompt_slot_is_in_the_key: flat",
+        "prompt",
+        Prompt,
+        prompt.clone(),
+        Prompt {
+            flat: true,
+            ..prompt.clone()
+        }
+    );
+    let image = PromptImage {
+        path: "a.png",
+        width: 10,
+        height: 8,
+    };
+    let prompt_with_image = Prompt {
+        text: "go",
+        images: vec![image],
+        flat: false,
+    };
+    for (name, varied) in [
+        (
+            "a_prompt_image_is_in_the_key: text",
+            Prompt {
+                text: "stop",
+                images: vec![image],
+                flat: false,
             },
-            answer: Some("yes"),
-            recipient: None,
-            flat: false,
+        ),
+        (
+            "a_prompt_image_is_in_the_key: path",
+            Prompt {
+                text: "go",
+                images: vec![PromptImage {
+                    path: "b.png",
+                    ..image
+                }],
+                flat: false,
+            },
+        ),
+        (
+            "a_prompt_image_is_in_the_key: width",
+            Prompt {
+                text: "go",
+                images: vec![PromptImage { width: 11, ..image }],
+                flat: false,
+            },
+        ),
+        (
+            "a_prompt_image_is_in_the_key: height",
+            Prompt {
+                text: "go",
+                images: vec![PromptImage { height: 9, ..image }],
+                flat: false,
+            },
+        ),
+        (
+            "a_prompt_image_is_in_the_key: count",
+            Prompt {
+                text: "go",
+                images: vec![image, image],
+                flat: false,
+            },
+        ),
+    ] {
+        input_case!(name, "prompt", Prompt, prompt_with_image.clone(), varied);
+    }
+    let reply = ReplyText {
+        text: "ok",
+        flat: false,
+    };
+    slot_changed!(
+        "the_reply_is_in_the_key: slot",
+        "reply",
+        "prompt",
+        Input::Reply(reply.clone())
+    );
+    input_case!(
+        "the_reply_is_in_the_key: text",
+        "reply",
+        Reply,
+        reply.clone(),
+        ReplyText {
+            text: "changed",
+            ..reply.clone()
+        }
+    );
+    input_case!(
+        "the_reply_is_in_the_key: flat",
+        "reply",
+        Reply,
+        reply.clone(),
+        ReplyText {
+            flat: true,
+            ..reply.clone()
+        }
+    );
+    let thought = thought("plan");
+    slot_changed!(
+        "the_thinking_line_is_in_the_key: slot",
+        "thinking_line",
+        "reply",
+        Input::ThinkingLine(thought.clone())
+    );
+    for (name, varied) in [
+        (
+            "the_thinking_line_is_in_the_key: text",
+            ThinkingLine {
+                text: "other",
+                ..thought.clone()
+            },
+        ),
+        (
+            "the_thinking_line_is_in_the_key: started",
+            ThinkingLine {
+                started: 2,
+                ..thought.clone()
+            },
+        ),
+        (
+            "the_thinking_line_is_in_the_key: ended",
+            ThinkingLine {
+                ended: None,
+                ..thought.clone()
+            },
+        ),
+        (
+            "the_thinking_line_is_in_the_key: open",
+            ThinkingLine {
+                open: true,
+                ..thought.clone()
+            },
+        ),
+        (
+            "the_thinking_line_is_in_the_key: flat",
+            ThinkingLine {
+                flat: true,
+                ..thought.clone()
+            },
+        ),
+    ] {
+        input_case!(name, "thinking_line", ThinkingLine, thought.clone(), varied);
+    }
+
+    // Turn-card rows use a fresh baseline card; each varied row holds its card.
+    let card_input = |card| Input::TurnCard(card);
+    macro_rules! card_case {
+        ($name:expr, $varied:expr) => {
+            changed!($name, "turn_card", card_input(card()), card_input($varied));
         };
-        assert_ne!(key_of(&row), key_of(&other), "case {index}");
     }
-}
-
-fn the_error_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let code = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "tool_error",
-                message: "x: y",
-            },
+    macro_rules! card_pair {
+        ($name:expr, $base:expr, $varied:expr) => {
+            changed!($name, "turn_card", card_input($base), card_input($varied));
+        };
+    }
+    slot_changed!(
+        "the_turn_card_slot_and_prompts_are_in_the_key: slot",
+        "turn_card",
+        "prompt",
+        card_input(card())
+    );
+    for (name, varied) in [
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: prompt text",
+            varied_card(|card| card.prompts[0].text = "stop"),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: image path",
+            varied_card(|card| card.prompts[0].images[0].path = "b.png"),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: image width",
+            varied_card(|card| card.prompts[0].images[0].width = 11),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: image height",
+            varied_card(|card| card.prompts[0].images[0].height = 9),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: image count",
+            varied_card(|card| card.prompts[0].images.clear()),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: started",
+            varied_card(|card| card.started = 2),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: calls",
+            varied_card(|card| card.calls = 1),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: state",
+            varied_card(|card| {
+                card.state = TurnCardState::Ended(TurnEnded::Completed { ended_ts: 0 })
+            }),
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key: flat",
+            varied_card(|card| card.flat = true),
+        ),
+    ] {
+        card_case!(name, varied);
+    }
+    let swaps = [
+        TurnEntry::Reply { text: "other" },
+        TurnEntry::Steer {
+            text: "wait",
+            images: Vec::new(),
+            ts: 2,
         },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    let message = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: z",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    let missing = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Completed(LedgerResult {
-            exit: Some(0),
-            duration_ms: Some(12),
-            lines: 7,
-            changes: &base.changes,
-            output: "first",
+        TurnEntry::Group(super::TurnGroup {
+            first: 9,
+            last: 9,
+            state: super::TurnGroupState::Finished,
+            open: false,
+            sections: Vec::new(),
+            streaming: Vec::new(),
         }),
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&code));
-    assert_ne!(key_of(&row), key_of(&message));
-    assert_ne!(key_of(&row), key_of(&missing));
-}
-
-fn the_output_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let other = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "second",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&other));
-}
-
-fn the_recipient_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let named = LedgerRow {
-        recipient: Some("Fix the parser"),
-        ..base_row(&base)
-    };
-    let other = LedgerRow {
-        recipient: Some("Review the fix"),
-        ..base_row(&base)
-    };
-    assert_ne!(key_of(&row), key_of(&named));
-    assert_ne!(key_of(&named), key_of(&other));
-}
-
-fn the_answer_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let other = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("no"),
-        recipient: None,
-        flat: false,
-    };
-    let missing = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: None,
-        recipient: None,
-        flat: false,
-    };
-    assert_ne!(key_of(&row), key_of(&other));
-    assert_ne!(key_of(&row), key_of(&missing));
-}
-
-fn flat_is_in_the_key() {
-    let base = base();
-    let row = base_row(&base);
-    let flat = LedgerRow {
-        changed_by: None,
-        name: "shell",
-        arguments: &base.arguments,
-        state: CallState::Failed {
-            result: LedgerResult {
-                exit: Some(0),
-                duration_ms: Some(12),
-                lines: 7,
-                changes: &base.changes,
-                output: "first",
-            },
-            error: RowError {
-                code: "nonzero_exit",
-                message: "x: y",
-            },
-        },
-        answer: Some("yes"),
-        recipient: None,
-        flat: true,
-    };
-    assert_ne!(key_of(&row), key_of(&flat));
-}
-
-fn hook_rewrite_key_changed_by_is_in_the_ledger_row_key() {
-    let base = base();
-    let guard = ["guard".to_owned()];
-    let audit = ["audit".to_owned()];
-    let plain = base_row(&base);
-    let by_guard = LedgerRow {
-        changed_by: Some(&guard),
-        ..plain
-    };
-    let by_audit = LedgerRow {
-        changed_by: Some(&audit),
-        ..plain
-    };
-    assert_ne!(key_of(&plain), key_of(&by_guard));
-    assert_ne!(key_of(&by_guard), key_of(&by_audit));
-    assert_eq!(key_of(&by_guard), key_of(&by_guard));
-}
-
-fn hook_rewrite_key_changed_by_is_in_the_turn_call_key() {
-    use std::hash::DefaultHasher;
-    fn call_key(call: &super::TurnCall<'_>) -> u64 {
-        let mut key = DefaultHasher::new();
-        call.hash_key(&mut key);
-        std::hash::Hasher::finish(&key)
+        TurnEntry::Aside(TurnAside::Warning { message: "up" }),
+        TurnEntry::Band(TurnBand {
+            trigger: "other",
+            ts: 6,
+            state: TurnBandState::Writing,
+        }),
+        TurnEntry::Answers(TurnAnswers::Declined),
+    ];
+    for (index, swap) in swaps.into_iter().enumerate() {
+        card_case!(
+            [
+                "each_entry_kind_changes_the_key: reply",
+                "each_entry_kind_changes_the_key: steer",
+                "each_entry_kind_changes_the_key: group",
+                "each_entry_kind_changes_the_key: aside",
+                "each_entry_kind_changes_the_key: band",
+                "each_entry_kind_changes_the_key: answers"
+            ][index],
+            varied_card(|card| card.entries[index] = swap)
+        );
     }
-    let guard = ["guard".to_owned()];
-    let audit = ["audit".to_owned()];
-    let plain = group_call("shell");
-    let by_guard = super::TurnCall {
-        changed_by: Some(&guard),
-        ..group_call("shell")
+    let message = message_card("session", "worker");
+    card_pair!(
+        "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: label",
+        message.clone(),
+        message_card("session", "renamed")
+    );
+    card_pair!(
+        "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: source",
+        message.clone(),
+        message_card("fiber", "Fiber")
+    );
+    for (name, varied) in [
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: text",
+            message_card_with(|text, _, _, _| *text = "check instead"),
+        ),
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: image path",
+            message_card_with(|_, images, _, _| images[0].path = "b.png"),
+        ),
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: image width",
+            message_card_with(|_, images, _, _| images[0].width = 11),
+        ),
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: timestamp",
+            message_card_with(|_, _, ts, _| *ts = 13),
+        ),
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it: image count",
+            message_card_with(|_, images, _, _| images.clear()),
+        ),
+    ] {
+        card_pair!(name, message.clone(), varied);
+    }
+
+    // Group-entry fields and nested call fields, each as its own varied card input.
+    macro_rules! group_case {
+        ($field:literal, $change:expr) => {
+            ($field, varied_card($change))
+        };
+    }
+    let group_changes = [
+        group_case!("group.first", |card| card_group(card).first = 10),
+        group_case!("group.last", |card| card_group(card).last = 10),
+        group_case!("group.finished", |card| card_group(card).state =
+            super::TurnGroupState::Finished),
+        group_case!("group.open", |card| card_group(card).open = true),
+        group_case!("group.cut", |card| card_group(card).state =
+            super::TurnGroupState::Cut),
+        group_case!("section.step", |card| card_group(card).sections[0].step = 4),
+        group_case!("thought.text", |card| card_group(card).sections[0]
+            .thoughts[0]
+            .text = "other"),
+        group_case!("thought.started", |card| card_group(card).sections[0]
+            .thoughts[0]
+            .started = 9),
+        group_case!("thought.ended", |card| card_group(card).sections[0]
+            .thoughts[0]
+            .ended = None),
+        group_case!("thought.open", |card| card_group(card).sections[0]
+            .thoughts[0]
+            .open = true),
+        group_case!("call.name", |card| card_group(card).sections[0].calls[0]
+            .name = "shell"),
+        group_case!("call.output", |card| card_result(card).output = "other"),
+        group_case!("call.failed state", |card| card_group(card).sections[0]
+            .calls[0]
+            .state = CallState::Failed {
+            result: TurnCallResult {
+                exit: None,
+                duration_ms: None,
+                lines: 1,
+                changes: &[],
+                output: "done",
+                content: "done",
+                images: Vec::new()
+            },
+            error: RowError {
+                code: "x",
+                message: "y"
+            },
+        }),
+        group_case!("call.content", |card| card_result(card).content = "other"),
+        group_case!("call.answer", |card| card_group(card).sections[0].calls
+            [0]
+        .answer = Some("yes")),
+        group_case!("call.open", |card| card_group(card).sections[0].calls[0]
+            .open = true),
+        group_case!("call.asking", |card| card_group(card).sections[0].calls
+            [0]
+        .asking = true),
+        group_case!("result.exit", |card| card_result(card).exit = Some(1)),
+        group_case!("result.duration", |card| card_result(card).duration_ms =
+            Some(3)),
+        group_case!("result.lines", |card| card_result(card).lines = 2),
+        group_case!("failed.code", |card| card_group(card).sections[0].failed
+            [0]
+        .code = "busy"),
+        group_case!("failed.attempt", |card| card_group(card).sections[0]
+            .failed[0]
+            .attempt = 2),
+        group_case!("streaming.text", |card| card_group(card).streaming[0]
+            .text = "other"),
+        group_case!("streaming.name", |card| card_group(card).streaming[0]
+            .name = Some("shell")),
+    ];
+    for (field, varied) in group_changes {
+        card_case!(["the_group_entry_is_in_the_key: ", field].concat(), varied);
+    }
+
+    let empty_result = || TurnCallResult {
+        exit: None,
+        duration_ms: None,
+        lines: 0,
+        changes: &[],
+        output: "",
+        content: "",
+        images: Vec::new(),
     };
-    let by_audit = super::TurnCall {
-        changed_by: Some(&audit),
-        ..group_call("shell")
+    let call_states = [
+        CallState::Pending,
+        CallState::Running,
+        CallState::Failed {
+            result: empty_result(),
+            error: RowError {
+                code: "x",
+                message: "y",
+            },
+        },
+        CallState::Denied {
+            result: empty_result(),
+            detail: "no",
+        },
+        CallState::Cancelled(empty_result()),
+        CallState::Unknown,
+    ];
+    for (index, state) in call_states.into_iter().enumerate() {
+        card_case!(
+            [
+                "the_call_status_and_error_are_in_the_key: pending",
+                "the_call_status_and_error_are_in_the_key: running",
+                "the_call_status_and_error_are_in_the_key: failed",
+                "the_call_status_and_error_are_in_the_key: denied",
+                "the_call_status_and_error_are_in_the_key: cancelled",
+                "the_call_status_and_error_are_in_the_key: unknown"
+            ][index],
+            varied_card(|card| card_group(card).sections[0].calls[0].state = state)
+        );
+    }
+    let failed_call = |code, message| CallState::Failed {
+        result: empty_result(),
+        error: RowError { code, message },
     };
-    assert_ne!(call_key(&plain), call_key(&by_guard));
-    assert_ne!(call_key(&by_guard), call_key(&by_audit));
-    assert_eq!(call_key(&by_guard), call_key(&by_guard));
+    card_pair!(
+        "the_call_status_and_error_are_in_the_key: error code",
+        varied_card(|card| card_group(card).sections[0].calls[0].state =
+            failed_call("nonzero_exit", "x: y")),
+        varied_card(
+            |card| card_group(card).sections[0].calls[0].state = failed_call("tool_error", "x: y")
+        )
+    );
+    card_pair!(
+        "the_call_status_and_error_are_in_the_key: error message",
+        varied_card(|card| card_group(card).sections[0].calls[0].state =
+            failed_call("nonzero_exit", "x: y")),
+        varied_card(|card| card_group(card).sections[0].calls[0].state =
+            failed_call("nonzero_exit", "x: z"))
+    );
+
+    let band = CompactionBand {
+        trigger: "the model compacted",
+        ts: 1,
+        state: TurnBandState::Done(TurnSizes {
+            before: 1,
+            after: Some(2),
+        }),
+        flat: false,
+    };
+    input_case!(
+        "the_band_state_is_in_the_key: trigger",
+        "compaction_band",
+        CompactionBand,
+        band.clone(),
+        CompactionBand {
+            trigger: "other",
+            ..band.clone()
+        }
+    );
+    input_case!(
+        "the_band_state_is_in_the_key: timestamp",
+        "compaction_band",
+        CompactionBand,
+        band.clone(),
+        CompactionBand {
+            ts: 9,
+            ..band.clone()
+        }
+    );
+    for (name, state) in [
+        (
+            "the_band_state_is_in_the_key: writing",
+            TurnBandState::Writing,
+        ),
+        (
+            "the_band_state_is_in_the_key: done after",
+            TurnBandState::Done(TurnSizes {
+                before: 7,
+                after: Some(9),
+            }),
+        ),
+        (
+            "the_band_state_is_in_the_key: done before",
+            TurnBandState::Done(TurnSizes {
+                before: 8,
+                after: None,
+            }),
+        ),
+        (
+            "the_band_state_is_in_the_key: unchanged",
+            TurnBandState::Unchanged { cancelled: false },
+        ),
+        (
+            "the_band_state_is_in_the_key: cancelled",
+            TurnBandState::Unchanged { cancelled: true },
+        ),
+    ] {
+        input_case!(
+            name,
+            "compaction_band",
+            CompactionBand,
+            band.clone(),
+            CompactionBand {
+                state,
+                ..band.clone()
+            }
+        );
+    }
+
+    let mut card_steer = card();
+    let TurnEntry::Steer { text, .. } = &mut card_steer.entries[1] else {
+        unreachable!()
+    };
+    *text = "other";
+    card_case!(
+        "the_steer_aside_and_answers_are_in_the_key: steer text",
+        card_steer
+    );
+    card_case!(
+        "the_steer_aside_and_answers_are_in_the_key: steer timestamp",
+        varied_card(|card| {
+            let TurnEntry::Steer { ts, .. } = &mut card.entries[1] else {
+                unreachable!()
+            };
+            *ts = 9;
+        })
+    );
+    card_case!(
+        "the_steer_aside_and_answers_are_in_the_key: aside line",
+        varied_card(|card| card.entries[3] = TurnEntry::Aside(TurnAside::Line {
+            text: "joined".into()
+        }))
+    );
+    for open in [false, true] {
+        card_case!(
+            if open {
+                "the_steer_aside_and_answers_are_in_the_key: open orphans"
+            } else {
+                "the_steer_aside_and_answers_are_in_the_key: closed orphans"
+            },
+            varied_card(
+                |card| card.entries[3] = TurnEntry::Aside(TurnAside::Orphans {
+                    jobs: vec![TurnOrphan {
+                        name: "job",
+                        message: "left"
+                    }],
+                    open
+                })
+            )
+        );
+    }
+    card_case!(
+        "the_steer_aside_and_answers_are_in_the_key: declined",
+        varied_card(|card| card.entries[5] = TurnEntry::Answers(TurnAnswers::Declined))
+    );
+    card_case!(
+        "the_steer_aside_and_answers_are_in_the_key: answer fields",
+        varied_card(|card| {
+            let TurnEntry::Answers(TurnAnswers::Given { parts, note, ts }) = &mut card.entries[5]
+            else {
+                unreachable!()
+            };
+            parts[0].disposition = AnswerDisposition::Answered { text: "other" };
+            *note = Some("note");
+            *ts = 9;
+        })
+    );
+
+    let completed =
+        varied_card(|card| card.state = TurnCardState::Ended(TurnEnded::Completed { ended_ts: 2 }));
+    card_case!(
+        "the_ending_and_usage_are_in_the_key: completed",
+        completed.clone()
+    );
+    for (name, ending) in [
+        (
+            "the_ending_and_usage_are_in_the_key: interrupted",
+            TurnEnded::Interrupted { ended_ts: 2 },
+        ),
+        (
+            "the_ending_and_usage_are_in_the_key: failed",
+            TurnEnded::Failed {
+                ended_ts: 2,
+                error: None,
+            },
+        ),
+        (
+            "the_ending_and_usage_are_in_the_key: cut short",
+            TurnEnded::CutShort { ended_ts: 2 },
+        ),
+    ] {
+        card_pair!(
+            name,
+            completed.clone(),
+            varied_card(|card| card.state = TurnCardState::Ended(ending))
+        );
+    }
+    let failed_end = varied_card(|card| {
+        card.state = TurnCardState::Ended(TurnEnded::Failed {
+            ended_ts: 3,
+            error: Some(super::TurnError {
+                code: contract::ErrorCode::IoFailed,
+                message: "boom",
+            }),
+        })
+    });
+    let failed_other_code = varied_card(|card| {
+        card.state = TurnCardState::Ended(TurnEnded::Failed {
+            ended_ts: 3,
+            error: Some(super::TurnError {
+                code: contract::ErrorCode::ConnectionFailed,
+                message: "boom",
+            }),
+        })
+    });
+    let failed_other_message = varied_card(|card| {
+        card.state = TurnCardState::Ended(TurnEnded::Failed {
+            ended_ts: 3,
+            error: Some(super::TurnError {
+                code: contract::ErrorCode::IoFailed,
+                message: "other",
+            }),
+        })
+    });
+    card_pair!(
+        "the_ending_and_usage_are_in_the_key: error",
+        completed,
+        failed_end.clone()
+    );
+    card_pair!(
+        "the_ending_and_usage_are_in_the_key: error code",
+        failed_end.clone(),
+        failed_other_code
+    );
+    card_pair!(
+        "the_ending_and_usage_are_in_the_key: error message",
+        failed_end,
+        failed_other_message
+    );
+    for (name, change) in [
+        ("input tokens", 0),
+        ("cache-read tokens", 1),
+        ("output tokens", 2),
+        ("cache-write tokens", 3),
+        ("cost", 4),
+        ("subscription cost", 5),
+    ] {
+        card_case!(
+            ["the_ending_and_usage_are_in_the_key: ", name].concat(),
+            varied_card(|card| match change {
+                0 => card.usage.tokens.input = 1,
+                1 => card.usage.tokens.cache_read = 1,
+                2 => card.usage.tokens.output = 1,
+                3 => {
+                    card.usage.tokens.cache_write.insert("default".into(), 1);
+                }
+                4 => card.usage.cost = Some(1.0),
+                _ => card.usage.subscription_cost = 1.0,
+            })
+        );
+    }
+
+    // Summary-row types use the same data table and runner.
+    let recipient_line = |recipient| GroupLine {
+        calls: vec![super::TurnCall {
+            recipient,
+            ..group_call("delegate_message")
+        }],
+        ..group_line(false)
+    };
+    let held = recipient_line(Some("Fix the parser"));
+    input_case!(
+        "a_group_calls_recipient_is_in_the_key: present",
+        "group_line",
+        GroupLine,
+        recipient_line(None),
+        held.clone()
+    );
+    input_case!(
+        "a_group_calls_recipient_is_in_the_key: changed",
+        "group_line",
+        GroupLine,
+        held,
+        recipient_line(Some("Review the fix"))
+    );
+    same!(
+        "a_group_calls_recipient_is_in_the_key: stable",
+        "group_line",
+        Input::GroupLine(recipient_line(Some("Fix the parser"))),
+        Input::GroupLine(recipient_line(Some("Fix the parser")))
+    );
+    let line = group_line(false);
+    slot_changed!(
+        "every_group_line_field_is_in_the_key: slot",
+        "group_line",
+        "ledger_row",
+        Input::GroupLine(line.clone())
+    );
+    let group_variations = [
+        (
+            "running",
+            GroupLine {
+                running: true,
+                ..line.clone()
+            },
+        ),
+        (
+            "first",
+            GroupLine {
+                first: 2,
+                ..line.clone()
+            },
+        ),
+        (
+            "last",
+            GroupLine {
+                last: 3,
+                ..line.clone()
+            },
+        ),
+        (
+            "open",
+            GroupLine {
+                open: true,
+                ..line.clone()
+            },
+        ),
+        (
+            "flat",
+            GroupLine {
+                flat: true,
+                ..line.clone()
+            },
+        ),
+        (
+            "calls",
+            GroupLine {
+                calls: vec![group_call("read")],
+                ..line.clone()
+            },
+        ),
+        (
+            "streaming",
+            GroupLine {
+                streaming: vec![TurnStreaming {
+                    message: "m",
+                    index: 0,
+                    name: None,
+                    text: "arg",
+                }],
+                ..line.clone()
+            },
+        ),
+        (
+            "thoughts",
+            GroupLine {
+                thoughts: vec![TurnThought {
+                    text: "plan",
+                    started: 1,
+                    ended: Some(2),
+                    open: false,
+                }],
+                ..line.clone()
+            },
+        ),
+        (
+            "failed",
+            GroupLine {
+                failed: vec![TurnFailed {
+                    code: "rate_limited",
+                    attempt: 1,
+                }],
+                ..line.clone()
+            },
+        ),
+    ];
+    for (field, varied) in group_variations {
+        input_case!(
+            ["every_group_line_field_is_in_the_key: ", field].concat(),
+            "group_line",
+            GroupLine,
+            line.clone(),
+            varied
+        );
+    }
+    input_case!(
+        "every_group_line_field_is_in_the_key: second call",
+        "group_line",
+        GroupLine,
+        line.clone(),
+        GroupLine {
+            calls: vec![group_call("read"), group_call("shell")],
+            ..line.clone()
+        }
+    );
+    input_case!(
+        "every_group_line_field_is_in_the_key: streaming index",
+        "group_line",
+        GroupLine,
+        line.clone(),
+        GroupLine {
+            streaming: vec![TurnStreaming {
+                message: "m",
+                index: 1,
+                name: None,
+                text: "arg"
+            }],
+            ..line.clone()
+        }
+    );
+    input_case!(
+        "every_group_line_field_is_in_the_key: thought open",
+        "group_line",
+        GroupLine,
+        line.clone(),
+        GroupLine {
+            thoughts: vec![TurnThought {
+                text: "plan",
+                started: 1,
+                ended: Some(2),
+                open: true
+            }],
+            ..line.clone()
+        }
+    );
+    input_case!(
+        "every_group_line_field_is_in_the_key: failed attempt",
+        "group_line",
+        GroupLine,
+        line.clone(),
+        GroupLine {
+            failed: vec![TurnFailed {
+                code: "rate_limited",
+                attempt: 2
+            }],
+            ..line.clone()
+        }
+    );
+    let steer = Steer {
+        text: "wait",
+        images: Vec::new(),
+        ts: 1,
+        flat: false,
+    };
+    slot_changed!(
+        "every_steer_field_is_in_the_key: slot",
+        "steer",
+        "reply",
+        Input::Steer(steer.clone())
+    );
+    for (name, varied) in [
+        (
+            "every_steer_field_is_in_the_key: text",
+            Steer {
+                text: "stop",
+                ..steer.clone()
+            },
+        ),
+        (
+            "every_steer_field_is_in_the_key: images",
+            Steer {
+                images: vec![PromptImage {
+                    path: "b.png",
+                    width: 10,
+                    height: 8,
+                }],
+                ..steer.clone()
+            },
+        ),
+        (
+            "every_steer_field_is_in_the_key: timestamp",
+            Steer {
+                ts: 2,
+                ..steer.clone()
+            },
+        ),
+        (
+            "every_steer_field_is_in_the_key: flat",
+            Steer {
+                flat: true,
+                ..steer.clone()
+            },
+        ),
+    ] {
+        input_case!(name, "steer", Steer, steer.clone(), varied);
+    }
+    let answers = Answers {
+        answers: TurnAnswers::Given {
+            parts: vec![super::TurnAnswerPart {
+                header: "Base",
+                disposition: AnswerDisposition::Answered { text: "main" },
+            }],
+            note: Some("go"),
+            ts: 1,
+        },
+        flat: false,
+    };
+    slot_changed!(
+        "every_answers_field_is_in_the_key: slot",
+        "answers",
+        "reply",
+        Input::Answers(answers.clone())
+    );
+    let answers_variations = [
+        (
+            "declined",
+            Answers {
+                answers: TurnAnswers::Declined,
+                flat: false,
+            },
+        ),
+        (
+            "parts count",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![
+                        super::TurnAnswerPart {
+                            header: "Base",
+                            disposition: AnswerDisposition::Answered { text: "main" },
+                        },
+                        super::TurnAnswerPart {
+                            header: "Name",
+                            disposition: AnswerDisposition::Skipped,
+                        },
+                    ],
+                    note: Some("go"),
+                    ts: 1,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "header",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Changed",
+                        disposition: AnswerDisposition::Answered { text: "main" },
+                    }],
+                    note: Some("go"),
+                    ts: 1,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "answer text",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Base",
+                        disposition: AnswerDisposition::Answered { text: "changed" },
+                    }],
+                    note: Some("go"),
+                    ts: 1,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "skipped",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Base",
+                        disposition: AnswerDisposition::Skipped,
+                    }],
+                    note: Some("go"),
+                    ts: 1,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "note",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Base",
+                        disposition: AnswerDisposition::Answered { text: "main" },
+                    }],
+                    note: None,
+                    ts: 1,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "timestamp",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Base",
+                        disposition: AnswerDisposition::Answered { text: "main" },
+                    }],
+                    note: Some("go"),
+                    ts: 2,
+                },
+                flat: false,
+            },
+        ),
+        (
+            "flat",
+            Answers {
+                answers: TurnAnswers::Given {
+                    parts: vec![super::TurnAnswerPart {
+                        header: "Base",
+                        disposition: AnswerDisposition::Answered { text: "main" },
+                    }],
+                    note: Some("go"),
+                    ts: 1,
+                },
+                flat: true,
+            },
+        ),
+    ];
+    for (field, varied) in answers_variations {
+        input_case!(
+            ["every_answers_field_is_in_the_key: ", field].concat(),
+            "answers",
+            Answers,
+            answers.clone(),
+            varied
+        );
+    }
+    let compact = CompactionBand {
+        trigger: "the model compacted",
+        ts: 1,
+        state: TurnBandState::Done(TurnSizes {
+            before: 1,
+            after: Some(2),
+        }),
+        flat: false,
+    };
+    slot_changed!(
+        "every_compaction_band_field_is_in_the_key: slot",
+        "compaction_band",
+        "reply",
+        Input::CompactionBand(compact.clone())
+    );
+    for (field, varied) in [
+        (
+            "trigger",
+            CompactionBand {
+                trigger: "automatic",
+                ..compact.clone()
+            },
+        ),
+        (
+            "timestamp",
+            CompactionBand {
+                ts: 2,
+                ..compact.clone()
+            },
+        ),
+        (
+            "writing",
+            CompactionBand {
+                state: TurnBandState::Writing,
+                ..compact.clone()
+            },
+        ),
+        (
+            "unchanged",
+            CompactionBand {
+                state: TurnBandState::Unchanged { cancelled: false },
+                ..compact.clone()
+            },
+        ),
+        (
+            "cancelled",
+            CompactionBand {
+                state: TurnBandState::Unchanged { cancelled: true },
+                ..compact.clone()
+            },
+        ),
+        (
+            "before",
+            CompactionBand {
+                state: TurnBandState::Done(TurnSizes {
+                    before: 2,
+                    after: Some(2),
+                }),
+                ..compact.clone()
+            },
+        ),
+        (
+            "after",
+            CompactionBand {
+                state: TurnBandState::Done(TurnSizes {
+                    before: 1,
+                    after: None,
+                }),
+                ..compact.clone()
+            },
+        ),
+        (
+            "flat",
+            CompactionBand {
+                flat: true,
+                ..compact.clone()
+            },
+        ),
+    ] {
+        input_case!(
+            ["every_compaction_band_field_is_in_the_key: ", field].concat(),
+            "compaction_band",
+            CompactionBand,
+            compact.clone(),
+            varied
+        );
+    }
+    let providers = [
+        contract::shapes::ProviderFailure {
+            name: "fake".into(),
+            status: Some(401),
+            message: "bad key".into(),
+        },
+        contract::shapes::ProviderFailure {
+            name: "other".into(),
+            status: Some(401),
+            message: "bad key".into(),
+        },
+        contract::shapes::ProviderFailure {
+            name: "fake".into(),
+            status: Some(500),
+            message: "bad key".into(),
+        },
+        contract::shapes::ProviderFailure {
+            name: "fake".into(),
+            status: None,
+            message: "bad key".into(),
+        },
+        contract::shapes::ProviderFailure {
+            name: "fake".into(),
+            status: Some(401),
+            message: "other".into(),
+        },
+    ];
+    let error = ErrorLine {
+        code: contract::ErrorCode::IoFailed,
+        message: "read failed",
+        provider: Some(&providers[0]),
+        flat: false,
+    };
+    slot_changed!(
+        "every_error_line_field_is_in_the_key: slot",
+        "error_line",
+        "reply",
+        Input::ErrorLine(error.clone())
+    );
+    for (field, varied) in [
+        (
+            "code",
+            ErrorLine {
+                code: contract::ErrorCode::AuthenticationFailed,
+                ..error.clone()
+            },
+        ),
+        (
+            "message",
+            ErrorLine {
+                message: "changed",
+                ..error.clone()
+            },
+        ),
+        (
+            "provider missing",
+            ErrorLine {
+                provider: None,
+                ..error.clone()
+            },
+        ),
+        (
+            "flat",
+            ErrorLine {
+                flat: true,
+                ..error.clone()
+            },
+        ),
+        (
+            "provider name",
+            ErrorLine {
+                provider: Some(&providers[1]),
+                ..error.clone()
+            },
+        ),
+        (
+            "provider status",
+            ErrorLine {
+                provider: Some(&providers[2]),
+                ..error.clone()
+            },
+        ),
+        (
+            "provider status missing",
+            ErrorLine {
+                provider: Some(&providers[3]),
+                ..error.clone()
+            },
+        ),
+        (
+            "provider message",
+            ErrorLine {
+                provider: Some(&providers[4]),
+                ..error.clone()
+            },
+        ),
+    ] {
+        input_case!(
+            ["every_error_line_field_is_in_the_key: ", field].concat(),
+            "error_line",
+            ErrorLine,
+            error.clone(),
+            varied
+        );
+    }
+    let notice = Notice {
+        code: "io_failed",
+        text: "read failed",
+        flat: false,
+    };
+    slot_changed!(
+        "every_notice_field_is_in_the_key: slot",
+        "notice",
+        "reply",
+        Input::Notice(notice.clone())
+    );
+    for (field, varied) in [
+        (
+            "code",
+            Notice {
+                code: "hook_failed",
+                ..notice.clone()
+            },
+        ),
+        (
+            "text",
+            Notice {
+                text: "changed",
+                ..notice.clone()
+            },
+        ),
+        (
+            "flat",
+            Notice {
+                flat: true,
+                ..notice.clone()
+            },
+        ),
+    ] {
+        input_case!(
+            ["every_notice_field_is_in_the_key: ", field].concat(),
+            "notice",
+            Notice,
+            notice.clone(),
+            varied
+        );
+    }
+
+    for case in cases {
+        assert_eq!(
+            case.base.key() != case.varied.key(),
+            case.changes_key,
+            "cache-key case: {}",
+            case.name,
+        );
+    }
 }
 
 #[test]
@@ -1244,20 +2288,6 @@ pub(crate) fn seam(
     )
 }
 
-/// A prompt input holding `text` with no images.
-pub(crate) fn prompt(text: &str) -> Prompt<'_> {
-    Prompt {
-        text,
-        images: Vec::new(),
-        flat: false,
-    }
-}
-
-/// A reply input holding `text`.
-pub(crate) fn reply(text: &str) -> ReplyText<'_> {
-    ReplyText { text, flat: false }
-}
-
 /// A thinking-line input for an ended thought.
 pub(crate) fn thought(text: &str) -> ThinkingLine<'_> {
     ThinkingLine {
@@ -1267,16 +2297,6 @@ pub(crate) fn thought(text: &str) -> ThinkingLine<'_> {
         open: false,
         flat: false,
     }
-}
-
-/// The cache key of a prompt holding `text` with `images`.
-fn prompt_key(text: &str, images: &[PromptImage<'_>]) -> u64 {
-    Prompt {
-        text,
-        images: images.to_vec(),
-        flat: false,
-    }
-    .key("prompt")
 }
 
 /// A card input holding one reply entry: the key tests vary it field
@@ -1380,252 +2400,6 @@ fn card() -> TurnCard<'static> {
     }
 }
 
-fn card_key(card: &TurnCard<'_>) -> u64 {
-    card.key("turn_card")
-}
-
-fn the_prompt_slot_is_in_the_key() {
-    let image = PromptImage {
-        path: "a.png",
-        width: 10,
-        height: 8,
-    };
-    let one = prompt("go").key("prompt");
-    assert_ne!(one, prompt("go").key("reply"));
-    assert_ne!(one, prompt_key("go", &[image]));
-    assert_ne!(
-        one,
-        Prompt {
-            text: "go",
-            images: Vec::new(),
-            flat: true,
-        }
-        .key("prompt")
-    );
-}
-
-fn a_prompt_image_is_in_the_key() {
-    let at = PromptImage {
-        path: "a.png",
-        width: 10,
-        height: 8,
-    };
-    let renamed = PromptImage {
-        path: "b.png",
-        width: 10,
-        height: 8,
-    };
-    let wider = PromptImage {
-        path: "a.png",
-        width: 11,
-        height: 8,
-    };
-    let taller = PromptImage {
-        path: "a.png",
-        width: 10,
-        height: 9,
-    };
-    let one = prompt_key("go", &[at]);
-    assert_ne!(one, prompt_key("stop", &[at]));
-    for (index, varied) in [
-        [renamed].as_slice(),
-        [wider].as_slice(),
-        [taller].as_slice(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, prompt_key("go", varied), "case {index}");
-    }
-    assert_ne!(one, prompt_key("go", &[at, at]));
-}
-
-fn the_reply_is_in_the_key() {
-    let one = reply("ok").key("reply");
-    assert_ne!(one, reply("ok").key("prompt"));
-    assert_ne!(one, reply("changed").key("reply"));
-    assert_ne!(
-        one,
-        ReplyText {
-            text: "ok",
-            flat: true,
-        }
-        .key("reply")
-    );
-}
-
-fn the_thinking_line_is_in_the_key() {
-    let one = thought("plan").key("thinking_line");
-    assert_ne!(one, thought("plan").key("reply"));
-    assert_ne!(one, thought("other").key("thinking_line"));
-    for (index, varied) in [
-        ThinkingLine {
-            text: "plan",
-            started: 2,
-            ended: Some(2),
-            open: false,
-            flat: false,
-        },
-        ThinkingLine {
-            text: "plan",
-            started: 1,
-            ended: None,
-            open: false,
-            flat: false,
-        },
-        ThinkingLine {
-            text: "plan",
-            started: 1,
-            ended: Some(2),
-            open: true,
-            flat: false,
-        },
-        ThinkingLine {
-            text: "plan",
-            started: 1,
-            ended: Some(2),
-            open: false,
-            flat: true,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("thinking_line"), "case {index}");
-    }
-}
-
-fn the_turn_card_slot_and_prompts_are_in_the_key() {
-    let one = card_key(&card());
-    assert_ne!(one, card().key("prompt"));
-    let mut varied = card();
-    varied.prompts[0].text = "stop";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.prompts[0].images[0].path = "b.png";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.prompts[0].images[0].width = 11;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.prompts[0].images[0].height = 9;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.prompts[0].images.clear();
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.started = 2;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.calls = 1;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.state = TurnCardState::Ended(TurnEnded::Completed { ended_ts: 0 });
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.flat = true;
-    assert_ne!(one, card_key(&varied));
-}
-
-fn each_entry_kind_changes_the_key() {
-    use super::{TurnAnswers, TurnAside, TurnBand, TurnBandState, TurnEntry, TurnGroup};
-    let one = card_key(&card());
-    let swaps = [
-        TurnEntry::Reply { text: "other" },
-        TurnEntry::Steer {
-            text: "wait",
-            images: Vec::new(),
-            ts: 2,
-        },
-        TurnEntry::Group(TurnGroup {
-            first: 9,
-            last: 9,
-            state: TurnGroupState::Finished,
-            open: false,
-            sections: Vec::new(),
-            streaming: Vec::new(),
-        }),
-        TurnEntry::Aside(TurnAside::Warning { message: "up" }),
-        TurnEntry::Band(TurnBand {
-            trigger: "other",
-            ts: 6,
-            state: TurnBandState::Writing,
-        }),
-        TurnEntry::Answers(TurnAnswers::Declined),
-    ];
-    for (index, swap) in swaps.into_iter().enumerate() {
-        let mut varied = card();
-        varied.entries[index] = swap;
-        assert_ne!(one, card_key(&varied), "entry {index}");
-    }
-}
-
-fn a_message_entry_is_in_the_key_and_a_renamed_label_changes_it() {
-    use super::TurnEntry;
-    use std::borrow::Cow;
-    let message = |source: &'static str, label: &'static str| TurnCard {
-        prompts: Vec::new(),
-        entries: vec![TurnEntry::Message {
-            source,
-            label: Cow::Borrowed(label),
-            text: "please check",
-            images: vec![PromptImage {
-                path: "a.png",
-                width: 10,
-                height: 8,
-            }],
-            ts: 12,
-        }],
-        started: 1,
-        calls: 0,
-        usage: contract::shapes::Usage {
-            tokens: contract::shapes::Tokens {
-                input: 0,
-                cache_read: 0,
-                cache_write: std::collections::BTreeMap::new(),
-                output: 0,
-            },
-            cost: None,
-            subscription_cost: 0.0,
-        },
-        state: TurnCardState::Running,
-        flat: false,
-    };
-    let one = card_key(&message("session", "worker"));
-    // The current label is in the key: a rename re-renders the card.
-    assert_ne!(
-        one,
-        card_key(&message("session", "renamed")),
-        "a renamed label re-renders the card"
-    );
-    assert_ne!(one, card_key(&message("fiber", "Fiber")));
-    let mut swaps = [
-        message("session", "worker"),
-        message("session", "worker"),
-        message("session", "worker"),
-        message("session", "worker"),
-        message("session", "worker"),
-    ];
-    if let TurnEntry::Message { text, .. } = &mut swaps[0].entries[0] {
-        *text = "check instead";
-    }
-    if let TurnEntry::Message { images, .. } = &mut swaps[1].entries[0] {
-        images[0].path = "b.png";
-    }
-    if let TurnEntry::Message { images, .. } = &mut swaps[2].entries[0] {
-        images[0].width = 11;
-    }
-    if let TurnEntry::Message { ts, .. } = &mut swaps[3].entries[0] {
-        *ts = 13;
-    }
-    if let TurnEntry::Message { images, .. } = &mut swaps[4].entries[0] {
-        images.clear();
-    }
-    for (index, varied) in swaps.iter().enumerate() {
-        assert_ne!(one, card_key(varied), "varying field {index}");
-    }
-}
-
 fn card_group<'a, 'x>(card: &'a mut TurnCard<'x>) -> &'a mut super::TurnGroup<'x>
 where
     'x: 'a,
@@ -1635,17 +2409,6 @@ where
         panic!("the third entry stays a group");
     };
     group
-}
-
-fn card_band<'a, 'x>(card: &'a mut TurnCard<'x>) -> &'a mut super::TurnBand<'x>
-where
-    'x: 'a,
-{
-    use super::TurnEntry;
-    let TurnEntry::Band(band) = &mut card.entries[4] else {
-        panic!("the fifth entry stays a band");
-    };
-    band
 }
 
 /// The base card's first group call: still Completed, so its result is
@@ -1662,314 +2425,6 @@ where
         panic!("the base call stays completed");
     };
     result
-}
-
-fn the_group_entry_is_in_the_key() {
-    let one = card_key(&card());
-    let mut varied = card();
-    card_group(&mut varied).first = 10;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).last = 10;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).state = TurnGroupState::Finished;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).open = true;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).state = TurnGroupState::Cut;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].step = 4;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].thoughts[0].text = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].thoughts[0].started = 9;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].thoughts[0].ended = None;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].thoughts[0].open = true;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].calls[0].name = "shell";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_result(&mut varied).output = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].calls[0].state = CallState::Failed {
-        result: TurnCallResult {
-            exit: None,
-            duration_ms: None,
-            lines: 1,
-            changes: &[],
-            output: "done",
-            content: "done",
-            images: Vec::new(),
-        },
-        error: RowError {
-            code: "x",
-            message: "y",
-        },
-    };
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_result(&mut varied).content = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].calls[0].answer = Some("yes");
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].calls[0].open = true;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].calls[0].asking = true;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_result(&mut varied).exit = Some(1);
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_result(&mut varied).duration_ms = Some(3);
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_result(&mut varied).lines = 2;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].failed[0].code = "busy";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).sections[0].failed[0].attempt = 2;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).streaming[0].text = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_group(&mut varied).streaming[0].name = Some("shell");
-    assert_ne!(one, card_key(&varied));
-}
-
-fn the_call_status_and_error_are_in_the_key() {
-    use super::{CallState, RowError, TurnCallResult, TurnEntry};
-    fn empty_result() -> TurnCallResult<'static> {
-        TurnCallResult {
-            exit: None,
-            duration_ms: None,
-            lines: 0,
-            changes: &[],
-            output: "",
-            content: "",
-            images: Vec::new(),
-        }
-    }
-    let one = card_key(&card());
-    for (index, state) in [
-        CallState::Pending,
-        CallState::Running,
-        CallState::Failed {
-            result: empty_result(),
-            error: RowError {
-                code: "x",
-                message: "y",
-            },
-        },
-        CallState::Denied {
-            result: empty_result(),
-            detail: "no",
-        },
-        CallState::Cancelled(empty_result()),
-        CallState::Unknown,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut varied = card();
-        let TurnEntry::Group(group) = &mut varied.entries[2] else {
-            panic!("the third entry stays a group");
-        };
-        group.sections[0].calls[0].state = state;
-        assert_ne!(one, card_key(&varied), "status {index}");
-    }
-    let failed = |code: &'static str, message: &'static str| CallState::Failed {
-        result: empty_result(),
-        error: RowError { code, message },
-    };
-    let mut varied = card();
-    let TurnEntry::Group(group) = &mut varied.entries[2] else {
-        panic!("the third entry stays a group");
-    };
-    group.sections[0].calls[0].state = failed("nonzero_exit", "x: y");
-    let erred = card_key(&varied);
-    assert_ne!(one, erred);
-    let mut varied = card();
-    let TurnEntry::Group(group) = &mut varied.entries[2] else {
-        panic!("the third entry stays a group");
-    };
-    group.sections[0].calls[0].state = failed("tool_error", "x: y");
-    assert_ne!(erred, card_key(&varied));
-    let mut varied = card();
-    let TurnEntry::Group(group) = &mut varied.entries[2] else {
-        panic!("the third entry stays a group");
-    };
-    group.sections[0].calls[0].state = failed("nonzero_exit", "x: z");
-    assert_ne!(erred, card_key(&varied));
-}
-
-fn the_band_state_is_in_the_key() {
-    use super::{TurnBandState, TurnSizes};
-    let one = card_key(&card());
-    let mut varied = card();
-    card_band(&mut varied).trigger = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    card_band(&mut varied).ts = 9;
-    assert_ne!(one, card_key(&varied));
-    for (index, state) in [
-        TurnBandState::Writing,
-        TurnBandState::Done(TurnSizes {
-            before: 7,
-            after: Some(9),
-        }),
-        TurnBandState::Done(TurnSizes {
-            before: 8,
-            after: None,
-        }),
-        TurnBandState::Unchanged { cancelled: false },
-        TurnBandState::Unchanged { cancelled: true },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut varied = card();
-        card_band(&mut varied).state = state;
-        assert_ne!(one, card_key(&varied), "state {index}");
-    }
-}
-
-fn the_steer_aside_and_answers_are_in_the_key() {
-    use super::{TurnAnswers, TurnAside, TurnEntry, TurnOrphan};
-    let one = card_key(&card());
-    let mut varied = card();
-    let TurnEntry::Steer { text, .. } = &mut varied.entries[1] else {
-        panic!("the second entry stays a steer");
-    };
-    *text = "other";
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    let TurnEntry::Steer { ts, .. } = &mut varied.entries[1] else {
-        panic!("the second entry stays a steer");
-    };
-    *ts = 9;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.entries[3] = TurnEntry::Aside(TurnAside::Line {
-        text: "joined".into(),
-    });
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.entries[3] = TurnEntry::Aside(TurnAside::Orphans {
-        jobs: vec![TurnOrphan {
-            name: "job",
-            message: "left",
-        }],
-        open: false,
-    });
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.entries[3] = TurnEntry::Aside(TurnAside::Orphans {
-        jobs: vec![TurnOrphan {
-            name: "job",
-            message: "left",
-        }],
-        open: true,
-    });
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.entries[5] = TurnEntry::Answers(TurnAnswers::Declined);
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    let TurnEntry::Answers(TurnAnswers::Given { parts, note, ts }) = &mut varied.entries[5] else {
-        panic!("the sixth entry stays given");
-    };
-    parts[0].disposition = AnswerDisposition::Answered { text: "other" };
-    *note = Some("note");
-    *ts = 9;
-    assert_ne!(one, card_key(&varied));
-}
-
-fn the_ending_and_usage_are_in_the_key() {
-    use super::{TurnCardState, TurnEnded, TurnError};
-    let one = card_key(&card());
-    let mut varied = card();
-    varied.state = TurnCardState::Ended(TurnEnded::Completed { ended_ts: 2 });
-    let ended = card_key(&varied);
-    assert_ne!(one, ended);
-    for (index, ending) in [
-        TurnEnded::Interrupted { ended_ts: 2 },
-        TurnEnded::Failed {
-            ended_ts: 2,
-            error: None,
-        },
-        TurnEnded::CutShort { ended_ts: 2 },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut varied = card();
-        varied.state = TurnCardState::Ended(ending);
-        assert_ne!(ended, card_key(&varied), "outcome {index}");
-    }
-    let mut varied = card();
-    varied.state = TurnCardState::Ended(TurnEnded::Failed {
-        ended_ts: 3,
-        error: Some(TurnError {
-            code: contract::ErrorCode::IoFailed,
-            message: "boom",
-        }),
-    });
-    let failed = card_key(&varied);
-    assert_ne!(ended, failed);
-    let mut varied = card();
-    varied.state = TurnCardState::Ended(TurnEnded::Failed {
-        ended_ts: 3,
-        error: Some(TurnError {
-            code: contract::ErrorCode::ConnectionFailed,
-            message: "boom",
-        }),
-    });
-    assert_ne!(failed, card_key(&varied));
-    let mut varied = card();
-    varied.state = TurnCardState::Ended(TurnEnded::Failed {
-        ended_ts: 3,
-        error: Some(TurnError {
-            code: contract::ErrorCode::IoFailed,
-            message: "other",
-        }),
-    });
-    assert_ne!(failed, card_key(&varied));
-    let mut varied = card();
-    varied.usage.tokens.input = 1;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.usage.tokens.cache_read = 1;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.usage.tokens.output = 1;
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.usage.tokens.cache_write.insert("default".into(), 1);
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.usage.cost = Some(1.0);
-    assert_ne!(one, card_key(&varied));
-    let mut varied = card();
-    varied.usage.subscription_cost = 1.0;
-    assert_ne!(one, card_key(&varied));
 }
 
 /// A group line with no nested rows: the key tests flip each scalar
@@ -2006,430 +2461,6 @@ fn group_call(name: &'static str) -> super::TurnCall<'static> {
         recipient: None,
         open: false,
         asking: false,
-    }
-}
-
-fn a_group_calls_recipient_is_in_the_key() {
-    let with = |recipient| super::GroupLine {
-        calls: vec![super::TurnCall {
-            recipient,
-            ..group_call("delegate_message")
-        }],
-        ..group_line(false)
-    };
-    let held = with(Some("Fix the parser")).key("group_line");
-    assert_ne!(with(None).key("group_line"), held);
-    assert_ne!(with(Some("Review the fix")).key("group_line"), held);
-    assert_eq!(with(Some("Fix the parser")).key("group_line"), held);
-}
-
-fn every_group_line_field_is_in_the_key() {
-    use super::{TurnFailed, TurnStreaming, TurnThought};
-    let one = group_line(false).key("group_line");
-    assert_ne!(one, group_line(false).key("ledger_row"));
-    assert_ne!(one, group_line(true).key("group_line"));
-    for (index, varied) in [
-        super::GroupLine {
-            first: 2,
-            ..group_line(false)
-        },
-        super::GroupLine {
-            last: 3,
-            ..group_line(false)
-        },
-        super::GroupLine {
-            open: true,
-            ..group_line(false)
-        },
-        super::GroupLine {
-            flat: true,
-            ..group_line(false)
-        },
-        super::GroupLine {
-            calls: vec![group_call("read")],
-            ..group_line(false)
-        },
-        super::GroupLine {
-            streaming: vec![TurnStreaming {
-                message: "m",
-                index: 0,
-                name: None,
-                text: "arg",
-            }],
-            ..group_line(false)
-        },
-        super::GroupLine {
-            thoughts: vec![TurnThought {
-                text: "plan",
-                started: 1,
-                ended: Some(2),
-                open: false,
-            }],
-            ..group_line(false)
-        },
-        super::GroupLine {
-            failed: vec![TurnFailed {
-                code: "rate_limited",
-                attempt: 1,
-            }],
-            ..group_line(false)
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("group_line"), "case {index}");
-    }
-    // One nested row's fields flip it too.
-    let mut varied = group_line(false);
-    varied.calls = vec![group_call("read"), group_call("shell")];
-    assert_ne!(one, varied.key("group_line"));
-    let mut varied = group_line(false);
-    varied.streaming = vec![TurnStreaming {
-        message: "m",
-        index: 1,
-        name: None,
-        text: "arg",
-    }];
-    assert_ne!(one, varied.key("group_line"));
-    let mut varied = group_line(false);
-    varied.thoughts = vec![TurnThought {
-        text: "plan",
-        started: 1,
-        ended: Some(2),
-        open: true,
-    }];
-    assert_ne!(one, varied.key("group_line"));
-    let mut varied = group_line(false);
-    varied.failed = vec![TurnFailed {
-        code: "rate_limited",
-        attempt: 2,
-    }];
-    assert_ne!(one, varied.key("group_line"));
-}
-
-fn every_steer_field_is_in_the_key() {
-    use super::Steer;
-    let one = Steer {
-        text: "wait",
-        images: Vec::new(),
-        ts: 1,
-        flat: false,
-    }
-    .key("steer");
-    assert_ne!(
-        one,
-        Steer {
-            text: "wait",
-            images: Vec::new(),
-            ts: 1,
-            flat: false,
-        }
-        .key("reply")
-    );
-    for (index, varied) in [
-        Steer {
-            text: "stop",
-            images: Vec::new(),
-            ts: 1,
-            flat: false,
-        },
-        Steer {
-            text: "wait",
-            images: vec![PromptImage {
-                path: "b.png",
-                width: 10,
-                height: 8,
-            }],
-            ts: 1,
-            flat: false,
-        },
-        Steer {
-            text: "wait",
-            images: Vec::new(),
-            ts: 2,
-            flat: false,
-        },
-        Steer {
-            text: "wait",
-            images: Vec::new(),
-            ts: 1,
-            flat: true,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("steer"), "case {index}");
-    }
-}
-
-fn every_answers_field_is_in_the_key() {
-    use super::{Answers, TurnAnswerPart, TurnAnswers};
-    let given = || Answers {
-        answers: TurnAnswers::Given {
-            parts: vec![TurnAnswerPart {
-                header: "Base",
-                disposition: AnswerDisposition::Answered { text: "main" },
-            }],
-            note: Some("go"),
-            ts: 1,
-        },
-        flat: false,
-    };
-    let one = given().key("answers");
-    assert_ne!(one, given().key("reply"));
-    let declined = Answers {
-        answers: TurnAnswers::Declined,
-        flat: false,
-    };
-    assert_ne!(one, declined.key("answers"));
-    for (index, varied) in [
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![
-                    TurnAnswerPart {
-                        header: "Base",
-                        disposition: AnswerDisposition::Answered { text: "main" },
-                    },
-                    TurnAnswerPart {
-                        header: "Name",
-                        disposition: AnswerDisposition::Skipped,
-                    },
-                ],
-                note: Some("go"),
-                ts: 1,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Changed",
-                    disposition: AnswerDisposition::Answered { text: "main" },
-                }],
-                note: Some("go"),
-                ts: 1,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Base",
-                    disposition: AnswerDisposition::Answered { text: "changed" },
-                }],
-                note: Some("go"),
-                ts: 1,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Base",
-                    disposition: AnswerDisposition::Skipped,
-                }],
-                note: Some("go"),
-                ts: 1,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Base",
-                    disposition: AnswerDisposition::Answered { text: "main" },
-                }],
-                note: None,
-                ts: 1,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Base",
-                    disposition: AnswerDisposition::Answered { text: "main" },
-                }],
-                note: Some("go"),
-                ts: 2,
-            },
-            flat: false,
-        },
-        Answers {
-            answers: TurnAnswers::Given {
-                parts: vec![TurnAnswerPart {
-                    header: "Base",
-                    disposition: AnswerDisposition::Answered { text: "main" },
-                }],
-                note: Some("go"),
-                ts: 1,
-            },
-            flat: true,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("answers"), "case {index}");
-    }
-}
-
-fn every_compaction_band_field_is_in_the_key() {
-    use super::{CompactionBand, TurnBandState, TurnSizes};
-    let band = || CompactionBand {
-        trigger: "the model compacted",
-        ts: 1,
-        state: TurnBandState::Done(TurnSizes {
-            before: 1,
-            after: Some(2),
-        }),
-        flat: false,
-    };
-    let one = band().key("compaction_band");
-    assert_ne!(one, band().key("reply"));
-    for (index, varied) in [
-        CompactionBand {
-            trigger: "automatic",
-            ..band()
-        },
-        CompactionBand { ts: 2, ..band() },
-        CompactionBand {
-            state: TurnBandState::Writing,
-            ..band()
-        },
-        CompactionBand {
-            state: TurnBandState::Unchanged { cancelled: false },
-            ..band()
-        },
-        CompactionBand {
-            state: TurnBandState::Unchanged { cancelled: true },
-            ..band()
-        },
-        CompactionBand {
-            state: TurnBandState::Done(TurnSizes {
-                before: 2,
-                after: Some(2),
-            }),
-            ..band()
-        },
-        CompactionBand {
-            state: TurnBandState::Done(TurnSizes {
-                before: 1,
-                after: None,
-            }),
-            ..band()
-        },
-        CompactionBand {
-            flat: true,
-            ..band()
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("compaction_band"), "case {index}");
-    }
-}
-
-fn every_error_line_field_is_in_the_key() {
-    use super::ErrorLine;
-    // One leaked provider per case: the key only reads the fields.
-    let failure = |name: &str, status: Option<u16>, message: &str| {
-        &*Box::leak(Box::new(contract::shapes::ProviderFailure {
-            name: name.to_owned(),
-            status,
-            message: message.to_owned(),
-        }))
-    };
-    let line = || ErrorLine {
-        code: contract::ErrorCode::IoFailed,
-        message: "read failed",
-        provider: Some(failure("fake", Some(401), "bad key")),
-        flat: false,
-    };
-    let one = line().key("error_line");
-    assert_ne!(one, line().key("reply"));
-    for (index, varied) in [
-        ErrorLine {
-            code: contract::ErrorCode::AuthenticationFailed,
-            ..line()
-        },
-        ErrorLine {
-            message: "changed",
-            ..line()
-        },
-        ErrorLine {
-            provider: None,
-            ..line()
-        },
-        ErrorLine {
-            flat: true,
-            ..line()
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("error_line"), "case {index}");
-    }
-    // The provider's every field flips it.
-    for (index, provider) in [
-        failure("other", Some(401), "bad key"),
-        failure("fake", Some(500), "bad key"),
-        failure("fake", None, "bad key"),
-        failure("fake", Some(401), "other"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let varied = ErrorLine {
-            provider: Some(provider),
-            ..line()
-        };
-        assert_ne!(one, varied.key("error_line"), "provider case {index}");
-    }
-}
-
-fn every_notice_field_is_in_the_key() {
-    use super::Notice;
-    let one = Notice {
-        code: "io_failed",
-        text: "read failed",
-        flat: false,
-    }
-    .key("notice");
-    assert_ne!(
-        one,
-        Notice {
-            code: "io_failed",
-            text: "read failed",
-            flat: false,
-        }
-        .key("reply")
-    );
-    for (index, varied) in [
-        Notice {
-            code: "hook_failed",
-            text: "read failed",
-            flat: false,
-        },
-        Notice {
-            code: "io_failed",
-            text: "changed",
-            flat: false,
-        },
-        Notice {
-            code: "io_failed",
-            text: "read failed",
-            flat: true,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("notice"), "case {index}");
     }
 }
 
