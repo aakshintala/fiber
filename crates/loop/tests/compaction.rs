@@ -496,6 +496,8 @@ fn a_compact_call_with_a_blank_note_still_fails_without_running() {
     assert!(tool.ran().is_empty());
 }
 
+type NoteCallCase = (Scripted, Vec<Arc<dyn Tool>>, usize);
+
 #[test]
 fn other_multiple_malformed_and_replaced_note_calls_still_fail_without_running() {
     let mut replacement = TestTool::reads("compact", "unused result");
@@ -506,7 +508,7 @@ fn other_multiple_malformed_and_replaced_note_calls_still_fail_without_running()
         "additionalProperties": false
     }));
     let replacement = Arc::new(replacement);
-    let cases: Vec<(Scripted, Vec<Arc<dyn Tool>>, usize)> = vec![
+    let cases: Vec<NoteCallCase> = vec![
         (
             calls_reply("", &[("other", json!({"city": "Rome"}))]),
             vec![Arc::new(TestTool::reads("other", "unused")) as Arc<dyn Tool>],

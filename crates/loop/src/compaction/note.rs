@@ -204,6 +204,13 @@ pub(super) enum Noted {
     Cancelled,
 }
 
+/// The facts needed to record one note request.
+struct NoteRecording {
+    usage_already_recorded: bool,
+    tail: Option<BackgroundTail>,
+    call_note: Option<String>,
+}
+
 pub(crate) fn failure(code: ErrorCode, message: &str) -> Failure {
     Failure {
         code,
@@ -491,8 +498,13 @@ impl Loop {
                         drop(request_timer);
                         if use_background {
                             match self.take_background_note()? {
-                                Some((reply, tail, action, call_note)) => self
-                                    .record_background_note(reply, tail, action, turn, call_note)?,
+                                Some(background) => self.record_background_note(
+                                    background.reply,
+                                    background.tail,
+                                    background.action,
+                                    turn,
+                                    background.call_note,
+                                )?,
                                 None => {
                                     self.invalidate_background_note();
                                     self.request_note(turn, request)?
@@ -632,7 +644,17 @@ impl Loop {
                 message,
             } => {
                 let call_note = self.compaction_call_note(&reply);
-                self.record_note(reply, reasoning, turn, message, false, None, call_note)
+                self.record_note(
+                    reply,
+                    reasoning,
+                    turn,
+                    message,
+                    NoteRecording {
+                        usage_already_recorded: false,
+                        tail: None,
+                        call_note,
+                    },
+                )
             }
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
             Attempted::Interrupted => Ok(Noted::Cancelled),
@@ -657,9 +679,11 @@ impl Loop {
             VecDeque::new(),
             turn,
             message,
-            true,
-            Some(tail),
-            call_note,
+            NoteRecording {
+                usage_already_recorded: true,
+                tail: Some(tail),
+                call_note,
+            },
         )
     }
 
@@ -693,10 +717,13 @@ impl Loop {
         reasoning: std::collections::VecDeque<ActionId>,
         turn: &TurnId,
         message: ActionId,
-        usage_already_recorded: bool,
-        tail: Option<BackgroundTail>,
-        call_note: Option<String>,
+        recording: NoteRecording,
     ) -> Result<Noted, Error> {
+        let NoteRecording {
+            usage_already_recorded,
+            tail,
+            call_note,
+        } = recording;
         let note = reply_note(&reply);
         let (calls, finish) = if usage_already_recorded {
             self.write_reply_without_usage(reply, reasoning, turn, &message)?

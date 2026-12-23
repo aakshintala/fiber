@@ -49,6 +49,14 @@ pub struct CompactionSettings {
     pub nudge: bool,
 }
 
+/// A completed background note that can be used after its usage is accounted.
+struct TakenBackgroundNote {
+    reply: contract::provider::Reply,
+    tail: BackgroundTail,
+    action: ActionId,
+    call_note: Option<String>,
+}
+
 impl Default for CompactionSettings {
     fn default() -> Self {
         Self {
@@ -506,17 +514,7 @@ impl Loop {
     /// Takes a completed note only when it covers this context's prefix.
     /// The uncovered inputs stay after the note; current turn inputs that are
     /// already carried before it are marked so the restart does not repeat them.
-    fn take_background_note(
-        &mut self,
-    ) -> Result<
-        Option<(
-            contract::provider::Reply,
-            BackgroundTail,
-            ActionId,
-            Option<String>,
-        )>,
-        Error,
-    > {
+    fn take_background_note(&mut self) -> Result<Option<TakenBackgroundNote>, Error> {
         let Some(mut pending) = self.compaction.background.take() else {
             return Ok(None);
         };
@@ -558,7 +556,12 @@ impl Loop {
         {
             return Ok(None);
         }
-        Ok(Some((reply, tail, pending.action().clone(), call_note)))
+        Ok(Some(TakenBackgroundNote {
+            reply,
+            tail,
+            action: pending.action().clone(),
+            call_note,
+        }))
     }
 
     /// The check before each request (`docs/loop.md`, "One step"): compacts
