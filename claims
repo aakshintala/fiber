@@ -147,3 +147,7 @@ crates/loop/src/reviewer.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/
 crates/loop/src/reviewer_tests.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
 crates/loop/tests/fixtures/reviewer_eval/	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
 docs/permissions.md	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/tui/src/app/panel.rs	fiber-6431	grant	2026-12-23T16:06:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
+crates/tui/src/app/panel_tests.rs	fiber-6431	grant	2026-12-23T16:06:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
+crates/tui/src/view_tests.rs	fiber-6431	grant	2026-12-23T16:06:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
+docs/tui.md	fiber-6431	grant	2026-12-23T16:06:04Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
