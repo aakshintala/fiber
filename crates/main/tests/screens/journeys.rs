@@ -2716,31 +2716,26 @@ fn wait_for_real_yolo_child_start(setup: &Setup, id: &str, parent: &str) -> Vec<
 }
 
 fn fork_child_id(setup: &Setup, parent: &str) -> String {
-    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
-    let parent = parent.to_owned();
-    let wait_parent = parent.clone();
-    fakes::wait_until(
-        "the forked session directory",
-        setup.deadline.start_wait(),
+    let path = support::session_dir(setup, parent).join("events.jsonl");
+    let what = format!("{parent}'s rewound line");
+    fakes::wait_until(&what, setup.deadline.start_wait(), {
+        let path = path.clone();
         move || {
-            fs::read_dir(&sessions).is_ok_and(|entries| {
-                entries
-                    .flatten()
-                    .any(|entry| entry.file_name().to_string_lossy() != wait_parent)
+            fs::read_to_string(&path).ok().is_some_and(|text| {
+                support::complete_lines(&text).iter().any(|line| {
+                    line["kind"] == "rewound"
+                        && line["payload"]["new_session_id"].as_str().is_some()
+                })
             })
-        },
-    );
-    let mut ids: Vec<String> = fs::read_dir(log::sessions_dir(
-        &setup.home(),
-        &worktree::project(&setup.workspace()),
-    ))
-    .unwrap()
-    .flatten()
-    .map(|entry| entry.file_name().to_string_lossy().into_owned())
-    .filter(|id| id != &parent)
-    .collect();
-    assert_eq!(ids.len(), 1, "the fork made one child session: {ids:?}");
-    ids.pop().unwrap()
+        }
+    });
+    let lines = support::complete_lines(&fs::read_to_string(path).unwrap());
+    lines
+        .iter()
+        .find(|line| line["kind"] == "rewound")
+        .and_then(|line| line["payload"]["new_session_id"].as_str())
+        .expect("the parent's rewound line names the forked child")
+        .to_owned()
 }
 
 #[test]
