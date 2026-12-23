@@ -68,5 +68,27 @@ if ! TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_ev
   exit 1
 fi
 
+# The recipe must run the example from where cargo built it. A fake cargo puts a
+# recording wrapper around the binary built above into a separate target directory.
+reviewer_eval_target="$reviewer_eval_tmp/target"
+reviewer_eval_bin="$reviewer_eval_tmp/bin"
+reviewer_eval_ran="$reviewer_eval_tmp/ran"
+reviewer_eval_built=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/debug/examples/review
+mkdir -p "$reviewer_eval_bin" "$reviewer_eval_target/debug/examples"
+printf '#!/bin/sh\nexit 0\n' >"$reviewer_eval_bin/cargo"
+cat >"$reviewer_eval_target/debug/examples/review" <<SH
+#!/bin/sh
+echo "\$1" >>"$reviewer_eval_ran"
+exec "$reviewer_eval_built" "\$@"
+SH
+chmod +x "$reviewer_eval_bin/cargo" "$reviewer_eval_target/debug/examples/review"
+if ! PATH="$reviewer_eval_bin:$PATH" CARGO_TARGET_DIR="$reviewer_eval_target" TMPDIR="$reviewer_eval_check_tmp" \
+  scripts/check-reviewer-eval >"$reviewer_eval_tmp/target.out" 2>&1 ||
+  [ "$(cat "$reviewer_eval_ran" 2>/dev/null)" != $'--synthetic\n--scan' ]; then
+  cat "$reviewer_eval_tmp/target.out" >&2
+  echo "reviewer-eval-drift-bite: recipe did not run the example from CARGO_TARGET_DIR" >&2
+  exit 1
+fi
+
 echo "== reviewer-eval drift check"
 scripts/check-reviewer-eval
