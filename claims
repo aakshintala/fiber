@@ -19,17 +19,4 @@ crates/tui/src/view_tests.rs:6669-6670	fiber-6408	plan	2026-12-23T02:41:55Z	roun
 crates/tui/src/view_tests.rs:6671-6672	fiber-6408	plan	2026-12-23T02:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
 crates/tui/src/view_tests.rs:6675-6676	fiber-6408	plan	2026-12-23T02:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
 docs/tui.md:321-323	fiber-6408	plan	2026-12-23T02:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
-crates/hub/src/device_login_tests.rs:203-203	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:3-3	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:15-15	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:16-17	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:20-21	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:53-53	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:61-62	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:64-64	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:65-66	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:75-75	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:80-81	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:98-98	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
-crates/hub/src/file_search_tests.rs:187-187	fiber-6404	plan	2026-12-23T03:34:20Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
 crates/main/tests/tool_calls/watchers.rs	fiber-3508	grant	2026-12-23T03:50:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
