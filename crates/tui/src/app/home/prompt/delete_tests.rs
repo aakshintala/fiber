@@ -2229,7 +2229,7 @@ fn discovery_answer_cannot_open_question_reports_nothing_deleted() {
         State::Idle
     ));
     let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
-    assert!(notice.contains("session on screen changed"), "{notice}");
+    assert!(notice.contains("session changed"), "{notice}");
     assert!(notice.contains("Nothing was deleted"), "{notice}");
     let shown = frame(&app);
     assert!(shown.contains("Not deleted:"), "{shown}");

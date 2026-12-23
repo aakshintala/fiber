@@ -269,6 +269,11 @@ impl App {
         let free = self.home.questions.prompt.is_none();
         if !attached || !free {
             self.delete_command_finish(false);
+            self.notices.push(
+                ErrorCode::StaleRequest,
+                "Not deleted: session changed or a question was open. Nothing was deleted."
+                    .to_owned(),
+            );
             return Some(Vec::new());
         }
         let question = command_question(&name, &target, &sessions);
