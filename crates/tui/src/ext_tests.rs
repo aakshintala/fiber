@@ -252,19 +252,130 @@ fn key_of(row: &LedgerRow<'_>) -> u64 {
 }
 
 #[test]
+fn cache_key_sensitivity_cases() {
+    // Each row keeps its former test name so failures identify their case.
+    let cases: [(&str, fn()); 36] = [
+        ("equal_inputs_share_a_key", equal_inputs_share_a_key),
+        ("the_slot_is_in_the_key", the_slot_is_in_the_key),
+        ("the_name_is_in_the_key", the_name_is_in_the_key),
+        (
+            "a_nested_argument_value_is_in_the_key",
+            a_nested_argument_value_is_in_the_key,
+        ),
+        (
+            "argument_key_order_is_not_in_the_key",
+            argument_key_order_is_not_in_the_key,
+        ),
+        ("the_status_is_in_the_key", the_status_is_in_the_key),
+        ("the_exit_is_in_the_key", the_exit_is_in_the_key),
+        ("the_duration_is_in_the_key", the_duration_is_in_the_key),
+        ("the_line_count_is_in_the_key", the_line_count_is_in_the_key),
+        ("a_change_is_in_the_key", a_change_is_in_the_key),
+        ("the_error_is_in_the_key", the_error_is_in_the_key),
+        ("the_output_is_in_the_key", the_output_is_in_the_key),
+        ("the_recipient_is_in_the_key", the_recipient_is_in_the_key),
+        ("the_answer_is_in_the_key", the_answer_is_in_the_key),
+        ("flat_is_in_the_key", flat_is_in_the_key),
+        (
+            "hook_rewrite_key_changed_by_is_in_the_ledger_row_key",
+            hook_rewrite_key_changed_by_is_in_the_ledger_row_key,
+        ),
+        (
+            "hook_rewrite_key_changed_by_is_in_the_turn_call_key",
+            hook_rewrite_key_changed_by_is_in_the_turn_call_key,
+        ),
+        (
+            "the_prompt_slot_is_in_the_key",
+            the_prompt_slot_is_in_the_key,
+        ),
+        ("a_prompt_image_is_in_the_key", a_prompt_image_is_in_the_key),
+        ("the_reply_is_in_the_key", the_reply_is_in_the_key),
+        (
+            "the_thinking_line_is_in_the_key",
+            the_thinking_line_is_in_the_key,
+        ),
+        (
+            "the_turn_card_slot_and_prompts_are_in_the_key",
+            the_turn_card_slot_and_prompts_are_in_the_key,
+        ),
+        (
+            "each_entry_kind_changes_the_key",
+            each_entry_kind_changes_the_key,
+        ),
+        (
+            "a_message_entry_is_in_the_key_and_a_renamed_label_changes_it",
+            a_message_entry_is_in_the_key_and_a_renamed_label_changes_it,
+        ),
+        (
+            "the_group_entry_is_in_the_key",
+            the_group_entry_is_in_the_key,
+        ),
+        (
+            "the_call_status_and_error_are_in_the_key",
+            the_call_status_and_error_are_in_the_key,
+        ),
+        ("the_band_state_is_in_the_key", the_band_state_is_in_the_key),
+        (
+            "the_steer_aside_and_answers_are_in_the_key",
+            the_steer_aside_and_answers_are_in_the_key,
+        ),
+        (
+            "the_ending_and_usage_are_in_the_key",
+            the_ending_and_usage_are_in_the_key,
+        ),
+        (
+            "a_group_calls_recipient_is_in_the_key",
+            a_group_calls_recipient_is_in_the_key,
+        ),
+        (
+            "every_group_line_field_is_in_the_key",
+            every_group_line_field_is_in_the_key,
+        ),
+        (
+            "every_steer_field_is_in_the_key",
+            every_steer_field_is_in_the_key,
+        ),
+        (
+            "every_answers_field_is_in_the_key",
+            every_answers_field_is_in_the_key,
+        ),
+        (
+            "every_compaction_band_field_is_in_the_key",
+            every_compaction_band_field_is_in_the_key,
+        ),
+        (
+            "every_error_line_field_is_in_the_key",
+            every_error_line_field_is_in_the_key,
+        ),
+        (
+            "every_notice_field_is_in_the_key",
+            every_notice_field_is_in_the_key,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for &(name, case) in &cases {
+        if std::panic::catch_unwind(case).is_err() {
+            failures.push(name);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "cache-key sensitivity cases failed: {}",
+        failures.join(", ")
+    );
+}
+
 fn equal_inputs_share_a_key() {
     let base = base();
     assert_eq!(key_of(&base_row(&base)), key_of(&base_row(&base)));
 }
 
-#[test]
 fn the_slot_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
     assert_ne!(row.key("ledger_row"), row.key("ledger_row:shell"));
 }
 
-#[test]
 fn the_name_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -292,7 +403,6 @@ fn the_name_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&renamed));
 }
 
-#[test]
 fn a_nested_argument_value_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -321,7 +431,6 @@ fn a_nested_argument_value_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&varied));
 }
 
-#[test]
 fn argument_key_order_is_not_in_the_key() {
     let mut first = serde_json::Map::new();
     first.insert("a".to_owned(), serde_json::json!(1));
@@ -379,7 +488,6 @@ fn argument_key_order_is_not_in_the_key() {
     assert_eq!(key_of(&one), key_of(&two));
 }
 
-#[test]
 fn the_status_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -395,7 +503,6 @@ fn the_status_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&running));
 }
 
-#[test]
 fn the_exit_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -423,7 +530,6 @@ fn the_exit_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&failed));
 }
 
-#[test]
 fn the_duration_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -451,7 +557,6 @@ fn the_duration_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&slower));
 }
 
-#[test]
 fn the_line_count_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -479,7 +584,6 @@ fn the_line_count_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&longer));
 }
 
-#[test]
 fn a_change_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -561,7 +665,6 @@ fn a_change_is_in_the_key() {
     }
 }
 
-#[test]
 fn the_error_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -627,7 +730,6 @@ fn the_error_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&missing));
 }
 
-#[test]
 fn the_output_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -655,7 +757,6 @@ fn the_output_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&other));
 }
 
-#[test]
 fn the_recipient_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -671,7 +772,6 @@ fn the_recipient_is_in_the_key() {
     assert_ne!(key_of(&named), key_of(&other));
 }
 
-#[test]
 fn the_answer_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -721,7 +821,6 @@ fn the_answer_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&missing));
 }
 
-#[test]
 fn flat_is_in_the_key() {
     let base = base();
     let row = base_row(&base);
@@ -749,7 +848,6 @@ fn flat_is_in_the_key() {
     assert_ne!(key_of(&row), key_of(&flat));
 }
 
-#[test]
 fn hook_rewrite_key_changed_by_is_in_the_ledger_row_key() {
     let base = base();
     let guard = ["guard".to_owned()];
@@ -768,7 +866,6 @@ fn hook_rewrite_key_changed_by_is_in_the_ledger_row_key() {
     assert_eq!(key_of(&by_guard), key_of(&by_guard));
 }
 
-#[test]
 fn hook_rewrite_key_changed_by_is_in_the_turn_call_key() {
     use std::hash::DefaultHasher;
     fn call_key(call: &super::TurnCall<'_>) -> u64 {
@@ -1287,7 +1384,6 @@ fn card_key(card: &TurnCard<'_>) -> u64 {
     card.key("turn_card")
 }
 
-#[test]
 fn the_prompt_slot_is_in_the_key() {
     let image = PromptImage {
         path: "a.png",
@@ -1308,7 +1404,6 @@ fn the_prompt_slot_is_in_the_key() {
     );
 }
 
-#[test]
 fn a_prompt_image_is_in_the_key() {
     let at = PromptImage {
         path: "a.png",
@@ -1345,7 +1440,6 @@ fn a_prompt_image_is_in_the_key() {
     assert_ne!(one, prompt_key("go", &[at, at]));
 }
 
-#[test]
 fn the_reply_is_in_the_key() {
     let one = reply("ok").key("reply");
     assert_ne!(one, reply("ok").key("prompt"));
@@ -1360,7 +1454,6 @@ fn the_reply_is_in_the_key() {
     );
 }
 
-#[test]
 fn the_thinking_line_is_in_the_key() {
     let one = thought("plan").key("thinking_line");
     assert_ne!(one, thought("plan").key("reply"));
@@ -1402,7 +1495,6 @@ fn the_thinking_line_is_in_the_key() {
     }
 }
 
-#[test]
 fn the_turn_card_slot_and_prompts_are_in_the_key() {
     let one = card_key(&card());
     assert_ne!(one, card().key("prompt"));
@@ -1435,7 +1527,6 @@ fn the_turn_card_slot_and_prompts_are_in_the_key() {
     assert_ne!(one, card_key(&varied));
 }
 
-#[test]
 fn each_entry_kind_changes_the_key() {
     use super::{TurnAnswers, TurnAside, TurnBand, TurnBandState, TurnEntry, TurnGroup};
     let one = card_key(&card());
@@ -1469,7 +1560,6 @@ fn each_entry_kind_changes_the_key() {
     }
 }
 
-#[test]
 fn a_message_entry_is_in_the_key_and_a_renamed_label_changes_it() {
     use super::TurnEntry;
     use std::borrow::Cow;
@@ -1574,7 +1664,6 @@ where
     result
 }
 
-#[test]
 fn the_group_entry_is_in_the_key() {
     let one = card_key(&card());
     let mut varied = card();
@@ -1665,7 +1754,6 @@ fn the_group_entry_is_in_the_key() {
     assert_ne!(one, card_key(&varied));
 }
 
-#[test]
 fn the_call_status_and_error_are_in_the_key() {
     use super::{CallState, RowError, TurnCallResult, TurnEntry};
     fn empty_result() -> TurnCallResult<'static> {
@@ -1732,7 +1820,6 @@ fn the_call_status_and_error_are_in_the_key() {
     assert_ne!(erred, card_key(&varied));
 }
 
-#[test]
 fn the_band_state_is_in_the_key() {
     use super::{TurnBandState, TurnSizes};
     let one = card_key(&card());
@@ -1764,7 +1851,6 @@ fn the_band_state_is_in_the_key() {
     }
 }
 
-#[test]
 fn the_steer_aside_and_answers_are_in_the_key() {
     use super::{TurnAnswers, TurnAside, TurnEntry, TurnOrphan};
     let one = card_key(&card());
@@ -1816,7 +1902,6 @@ fn the_steer_aside_and_answers_are_in_the_key() {
     assert_ne!(one, card_key(&varied));
 }
 
-#[test]
 fn the_ending_and_usage_are_in_the_key() {
     use super::{TurnCardState, TurnEnded, TurnError};
     let one = card_key(&card());
@@ -1924,7 +2009,6 @@ fn group_call(name: &'static str) -> super::TurnCall<'static> {
     }
 }
 
-#[test]
 fn a_group_calls_recipient_is_in_the_key() {
     let with = |recipient| super::GroupLine {
         calls: vec![super::TurnCall {
@@ -1939,7 +2023,6 @@ fn a_group_calls_recipient_is_in_the_key() {
     assert_eq!(with(Some("Fix the parser")).key("group_line"), held);
 }
 
-#[test]
 fn every_group_line_field_is_in_the_key() {
     use super::{TurnFailed, TurnStreaming, TurnThought};
     let one = group_line(false).key("group_line");
@@ -2025,7 +2108,6 @@ fn every_group_line_field_is_in_the_key() {
     assert_ne!(one, varied.key("group_line"));
 }
 
-#[test]
 fn every_steer_field_is_in_the_key() {
     use super::Steer;
     let one = Steer {
@@ -2082,7 +2164,6 @@ fn every_steer_field_is_in_the_key() {
     }
 }
 
-#[test]
 fn every_answers_field_is_in_the_key() {
     use super::{Answers, TurnAnswerPart, TurnAnswers};
     let given = || Answers {
@@ -2195,7 +2276,6 @@ fn every_answers_field_is_in_the_key() {
     }
 }
 
-#[test]
 fn every_compaction_band_field_is_in_the_key() {
     use super::{CompactionBand, TurnBandState, TurnSizes};
     let band = || CompactionBand {
@@ -2253,7 +2333,6 @@ fn every_compaction_band_field_is_in_the_key() {
     }
 }
 
-#[test]
 fn every_error_line_field_is_in_the_key() {
     use super::ErrorLine;
     // One leaked provider per case: the key only reads the fields.
@@ -2313,7 +2392,6 @@ fn every_error_line_field_is_in_the_key() {
     }
 }
 
-#[test]
 fn every_notice_field_is_in_the_key() {
     use super::Notice;
     let one = Notice {
