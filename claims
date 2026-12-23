@@ -120,3 +120,4 @@ docs/compaction.md:268-268	fiber-6423	plan	2026-12-23T11:34:09Z	roundhouse-1:/sr
 docs/events.md:1256-1257	fiber-6423	plan	2026-12-23T11:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/events.md:1702-1702	fiber-6423	plan	2026-12-23T11:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/tools.md:177-180	fiber-6423	plan	2026-12-23T11:34:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/extensions/src/lua.rs	fiber-6416	plan	2026-12-23T12:02:18Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
