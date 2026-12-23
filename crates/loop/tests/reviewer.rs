@@ -310,18 +310,24 @@ fn a_check_then_an_allow_sends_two_requests_identical_up_to_the_stage() {
         assert_eq!(request.thinking, None);
     }
     assert_eq!(requests[0].previous_end, None);
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(requests[0].conversation.len(), 4);
     assert_eq!(
         requests[1].previous_end,
         Some(requests[0].conversation.len())
     );
-    assert_eq!(requests[1].conversation.len(), 5);
+    assert_eq!(requests[1].conversation.len(), 6);
     assert_eq!(
         &requests[1].conversation[..requests[0].conversation.len()],
         &requests[0].conversation[..]
     );
     assert!(user_text(&requests[0].conversation[3]).starts_with("## first-pass\n"));
     assert!(user_text(&requests[1].conversation[4]).starts_with("## second-pass\n"));
+    assert!(
+        user_text(requests[1].conversation.last().unwrap())
+            .starts_with("The reviewer must judge this")
+    );
     assert_eq!(session.requests().len(), 2);
 }
 
@@ -3925,9 +3931,11 @@ fn a_transient_stage_2_failure_retries_then_allows() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 3);
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(requests[0].conversation.len(), 4);
-    assert_eq!(requests[1].conversation.len(), 5);
-    assert_eq!(requests[2].conversation.len(), 6);
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(requests[2].conversation.len(), 8);
     assert_eq!(
         requests[1].previous_end,
         Some(requests[0].conversation.len())
@@ -5220,7 +5228,11 @@ fn verdict_tool_on_a_forcing_route_forces_stage_two_and_reads_its_call() {
         requests[1].previous_end,
         Some(requests[0].conversation.len())
     );
-    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
+    let second_stage = &requests[1].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 2]).starts_with("## second-pass\n"));
+    assert!(user_text(second_stage.last().unwrap()).starts_with("The reviewer must judge this"));
     // The session's own requests never carry the reviewer's tool.
     for request in session.requests() {
         assert!(!tool_names(&request).contains(&"verdict"));
@@ -5357,7 +5369,11 @@ fn verdict_tool_a_stage_one_call_goes_to_stage_two_without_a_re_ask() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
-    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
+    let second_stage = &requests[1].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 2]).starts_with("## second-pass\n"));
+    assert!(user_text(second_stage.last().unwrap()).starts_with("The reviewer must judge this"));
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(
         resolved.payload["reviewer"],

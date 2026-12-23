@@ -511,6 +511,23 @@ struct Replay<'a> {
     turn: &'a TurnId,
 }
 
+/// The arguments a live call would run: a hook rewrite, then a repair,
+/// then the arguments the call itself carried.
+fn replay_arguments(started: &ToolCallStarted, call: &ToolCallRequested) -> Map<String, Value> {
+    if let Some(rewritten) = &started.arguments {
+        return rewritten.clone();
+    }
+    if let Some(repair) = &call.repair {
+        return repair.repaired.clone();
+    }
+    match &call.arguments {
+        Value::Object(arguments) => arguments.clone(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            Map::new()
+        }
+    }
+}
+
 /// The start a reviewed denial stands in for: the call's declared
 /// effects and rewrite, replayed where its start would have logged. The
 /// recorded `always_reviewed` rides along; the replay never shows it.
@@ -957,17 +974,7 @@ impl Driver {
             started,
             turn,
         } = replay;
-        let arguments = match started.arguments.clone() {
-            Some(rewritten) => rewritten,
-            None => match call.arguments.clone() {
-                Value::Object(arguments) => arguments,
-                Value::Null
-                | Value::Bool(_)
-                | Value::Number(_)
-                | Value::String(_)
-                | Value::Array(_) => Map::new(),
-            },
-        };
+        let arguments = replay_arguments(started, call);
         let rewritten = started
             .arguments
             .clone()
@@ -1533,17 +1540,7 @@ fn emit_sampled_call(
     let Some(started) = indexed.started.clone() else {
         return Ok(());
     };
-    let arguments = match started.arguments.clone() {
-        Some(rewritten) => Value::Object(rewritten),
-        None => match call.arguments.clone() {
-            Value::Object(arguments) => Value::Object(arguments),
-            Value::Null
-            | Value::Bool(_)
-            | Value::Number(_)
-            | Value::String(_)
-            | Value::Array(_) => Value::Object(Map::new()),
-        },
-    };
+    let arguments = Value::Object(replay_arguments(&started, call));
     let paths = started.declared.paths.clone().unwrap_or_default();
     let is_synthetic = matches!(mode, EmitMode::Synthetic(_));
     let action = id.0.clone();

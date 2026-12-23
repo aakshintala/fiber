@@ -348,13 +348,15 @@ A cache entry also expires after its lifetime with no request.
   leading bytes therefore match on every protocol. Responses needs no explicit
   cache marker: its serialized input starts with the same bytes. The first
   stage-two request starts with that call's complete stage-one request, then
-  adds the second-stage instruction. Every later stage-two request starts with
-  the previous stage-two request in full, then appends new material from the
-  latest stage-one request and the second-stage instruction. Neither chain
-  contains reviewer replies. The stage-one cursor moves past the whole batch
-  once, while stage-two requests extend their own chain serially in request
-  order. Both chains declare the same `verdict` tool, so the tool prefix
-  always hits. Stage one sends `tool_choice` `none` or `auto`, and stage two
+  adds the second-stage instruction, the final item naming the call to judge
+  and its actual arguments, and any re-ask note. Every later stage-two request
+  starts with the previous stage-two request in full, then appends new material
+  from the latest stage-one request, the second-stage instruction, the final
+  call item and any re-ask note. Earlier call items and stage instructions
+  remain inert history; no reviewer reply enters either chain. The stage-one
+  cursor moves past the whole batch once, while stage-two requests extend their
+  own chain serially in request order. Both chains declare the same `verdict`
+  tool, so the tool prefix always hits. Stage one sends `tool_choice` `none` or `auto`, and stage two
   forces the tool where the route allows it. The first stage-two request of a
   chain therefore misses the message cache once on a provider that keys the
   cache on `tool_choice`, and later stage-two requests match it
