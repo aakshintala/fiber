@@ -700,6 +700,30 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
         let prefix = request["system_prompt"].as_str().unwrap();
         assert!(!prefix.contains("AMBIENT-NOTES-MUST-NOT-APPEAR"));
         assert_eq!(prefix.contains("EXPLICIT-NOTES-ONLY"), with_notes);
+        if sequence {
+            let output_text = String::from_utf8_lossy(&output.stdout);
+            let lines: Vec<_> = output_text.lines().collect();
+            let sequence_totals = lines
+                .iter()
+                .position(|line| line.starts_with("sequence_restarts "))
+                .expect("sequence totals are printed");
+            let table_header = lines
+                .iter()
+                .position(|line| line.starts_with("src id expected r1 "))
+                .expect("sequence mode prints the run table");
+            let table_row = lines
+                .iter()
+                .position(|line| line.starts_with("set dump_01 pass "))
+                .expect("sequence mode prints each run's table row");
+            let detail = lines
+                .iter()
+                .position(|line| line.starts_with("set dump_01 r1 "))
+                .expect("sequence mode prints each run's detail");
+            assert!(
+                sequence_totals < table_header && table_header < table_row && table_row < detail,
+                "sequence totals, run table and detail order: {output_text}"
+            );
+        }
     }
 }
 
