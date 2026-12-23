@@ -82,7 +82,7 @@ fn a_failing_session_end_watcher_writes_its_data_directory_and_prints_under_fibe
         ),
     );
     let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
-    assert_eq!(code, Some(0));
+    assert_eq!(code, Some(0), "{stderr:?}");
     // Under `fiber_exited` the failing watcher is named with its failure.
     assert!(
         stderr.contains("fiber.test/watched")

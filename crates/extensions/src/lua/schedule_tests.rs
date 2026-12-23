@@ -99,6 +99,78 @@ fn a_started_watcher_arms_its_abandon_watch() {
     );
 }
 
+/// Resuming a watcher after an ordinary host call arms the existing watch
+/// again for the still-running delivery.
+#[test]
+fn a_resumed_watcher_arms_its_abandon_watch() {
+    let clock = fakes::clock::FakeClock::new();
+    let timeout = Duration::from_millis(25);
+    let (hub, id, deadline) = watcher_hub(&clock, timeout);
+    let Some(Work::Start(_, started_timeout, started_deadline)) =
+        next("fiber.test/watcher", &hub, &mut Vec::new())
+    else {
+        panic!("the queued watcher starts");
+    };
+    let target = Target::Watcher { index: 0 };
+    let lua = mlua::Lua::new();
+    let callback = lua
+        .create_function(|_, ()| Ok(()))
+        .expect("a test function builds");
+    let thread = lua.create_thread(callback).expect("a test thread builds");
+    let mut parked = Vec::new();
+    {
+        let mut shared = hub.lock();
+        park(
+            &mut parked,
+            &mut shared,
+            id,
+            thread,
+            target.clone(),
+            started_deadline,
+            started_timeout,
+            None,
+            None,
+            None,
+            Run::Parked,
+        );
+        assert!(shared.abandon.is_none(), "parking clears the running watch");
+    }
+    hub.notify();
+    hub.deliver(id, Reply::Slept);
+
+    let Some(Work::Resume(resumed, Reply::Slept)) = next("fiber.test/watcher", &hub, &mut parked)
+    else {
+        panic!("the parked watcher resumes");
+    };
+    assert!(matches!(resumed.target, Target::Watcher { index: 0 }));
+    let shared = hub.lock();
+    assert!(
+        shared.abandon.as_ref().is_some_and(|watch| {
+            watch.id == id
+                && watch.deadline == Some(deadline)
+                && matches!(&watch.target, Target::Watcher { index: 0 })
+        }),
+        "the resumed watcher is watched against its original deadline"
+    );
+    drop(shared);
+    let abandon_at = deadline.checked_add(GRACE).unwrap();
+    assert!(
+        clock.await_parked(abandon_at, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the resumed watch parks at the watcher deadline plus grace"
+    );
+    hub.dispose("fiber.test/watcher");
+    fakes::wait_until(
+        "the resumed watch to leave after shutdown",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            clock
+                .parked()
+                .iter()
+                .all(|until| *until != Some(abandon_at))
+        },
+    );
+}
+
 /// Parking a watcher on an ordinary host call clears the running-call watch:
 /// its own timeout still ends the watcher, and the extension can start later
 /// work instead of being abandoned for a callback that is no longer running.

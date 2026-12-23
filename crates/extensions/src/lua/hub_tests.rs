@@ -449,7 +449,16 @@ fn started_watcher_watch(
     let deadline = started.checked_add(Duration::from_millis(25)).unwrap();
     let (id, watch) = {
         let mut shared = hub.lock();
-        shared.phase = Phase::Ready(Default::default());
+        let mut timeouts = CallbackTimeouts::default();
+        timeouts
+            .watchers
+            .watchers
+            .push(super::super::declared::DeclaredWatcher {
+                kinds: vec!["notice".to_owned()],
+                timeout: Duration::from_millis(25),
+                entry: None,
+            });
+        shared.phase = Phase::Ready(timeouts);
         let id = shared.push(target.clone(), serde_json::Value::Null, started);
         shared.calls.insert(
             id,
@@ -481,6 +490,35 @@ fn wait_for_watch_thread(watch: std::thread::JoinHandle<()>) {
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&done_rx)
         .expect("the abandonment watch thread returned");
+}
+
+/// The drain waiter takes its timeout at the watcher deadline, but the
+/// watch armed by delivery start remains the only abandonment worker.
+#[test]
+fn a_timed_out_watcher_drain_reuses_its_started_watch() {
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, clock, id, deadline, watch) = started_watcher_watch(&clock);
+    let target = Target::Watcher { index: 0 };
+    let abandon_at = deadline.checked_add(super::super::GRACE).unwrap();
+    assert!(
+        clock.await_parked(abandon_at, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the started watcher watch is parked"
+    );
+
+    let (timed_out, unsent) =
+        hub.lock()
+            .judge("fiber.test/watcher", id, &target, deadline, deadline);
+    assert!(
+        matches!(timed_out, Next::Return(Err(crate::Error::Timeout { .. }))),
+        "the drain caller takes its timeout at the watcher deadline"
+    );
+    drop(unsent);
+    assert!(
+        !clock.await_parked_count(abandon_at, 2, Deadline::after(Duration::from_secs(1))),
+        "the drain timeout does not start a duplicate abandonment worker"
+    );
+    hub.stop_for_shutdown();
+    wait_for_watch_thread(watch);
 }
 
 /// The watch stops a running watcher at exactly its own timeout plus grace,

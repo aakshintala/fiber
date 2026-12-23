@@ -611,12 +611,12 @@ pub(crate) struct Shared {
     /// Raised into running Lua by the deadline hook while a cancelled call
     /// runs; set and cleared only under this lock.
     pub(super) interrupt: Arc<std::sync::atomic::AtomicBool>,
-    /// A hook or command whose caller took `Timeout` at its deadline while it still
-    /// ran on the thread. The worker may be stuck inside the VM — that is
-    /// when abandonment matters — so the next judge to see it past its
-    /// grace abandons the VM (the lane's choice: the next judge, not the
-    /// worker). One slot is enough: only one call runs on the thread at a
-    /// time, and parking or settling the watched hook disarms it.
+    /// A hook or command whose caller took `Timeout`, or a watcher delivery
+    /// still running on the thread. The worker may be stuck inside the VM — that
+    /// is when abandonment matters — so the one-shot watch abandons it after
+    /// its grace, and a judge can catch the same deadline. One slot is enough:
+    /// only one call runs on the thread at a time, and parking or settling the
+    /// watched callback disarms it.
     pub(super) abandon: Option<AbandonWatch>,
     /// Each started delegate job against its `run` handle and the per-call
     /// timeout the `host.delegate` yield carried, inserted by `bind` before
@@ -689,8 +689,9 @@ impl Drop for Unsent {
     }
 }
 
-/// A hook or command still on the thread after its caller answered `Timeout` at its
-/// deadline: which call to abandon, and the deadline its grace runs from.
+/// A hook or command still on the thread after its caller answered `Timeout`,
+/// or a watcher delivery still running: which call to abandon, and the deadline
+/// its grace runs from.
 pub(super) struct AbandonWatch {
     pub(super) id: u64,
     pub(super) target: Target,
@@ -963,10 +964,9 @@ impl Shared {
             self.forget(id);
             return (Next::Return(Err(e)), Unsent::default());
         }
-        // A watched hook or command still running past its grace: its caller took
-        // `Timeout` at its deadline and is gone, and the worker may be
-        // stuck in the VM, so the next judge to see it abandons the VM
-        // with the abandoned reason, as its own judge would below.
+        // A watched callback past its grace may still be running in the VM.
+        // Its one-shot worker abandons it, and this check catches an expired
+        // watch if a judge arrives first.
         let watch_due = self
             .abandon
             .as_ref()
@@ -1030,17 +1030,18 @@ impl Shared {
                 let unsent = self.abandon(reason);
                 return (Next::Return(Err(error)), unsent);
             }
-            // A hook or command past its timeout has failed: the caller takes the
-            // timeout at its deadline and the chain moves on, while the
-            // worker's stop lands late and is dropped. Waiting the grace
-            // would hold the answer on the worker's delivery. The watch
-            // leaves the abandonment to the next judge past the grace.
-            self.abandon = Some(AbandonWatch {
-                id,
-                target: target.clone(),
-                deadline: *deadline,
-            });
-            drop(self.schedule_abandon_watch(name, id, target, *deadline));
+            // A hook or command caller takes its timeout at the deadline and
+            // the chain moves on. A watcher has no caller, and its watch was
+            // armed when delivery started. The one-shot watch abandons the VM
+            // if the delivery is still running after its grace.
+            if !matches!(target, Target::Watcher { .. }) {
+                self.abandon = Some(AbandonWatch {
+                    id,
+                    target: target.clone(),
+                    deadline: *deadline,
+                });
+                drop(self.schedule_abandon_watch(name, id, target, *deadline));
+            }
             self.forget(id);
             return (
                 Next::Return(Err(timed_out(name, target, timeout, false))),
