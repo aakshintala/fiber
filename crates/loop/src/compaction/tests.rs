@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
 
 use crate::reviewer::{Reviewed, Shown};
-use contract::ActionId;
 use contract::events::{
-    CompactionCompleted, ContextNudged, Control, KeptMessage, Note, Outcome, SkillLoad,
-    ToolCallRequested, TurnOutcome,
+    CallStatus, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged, Control,
+    Event, EventKind, KeptMessage, Note, Outcome, SkillLoad, ToolCallCompleted, ToolCallRequested,
+    TurnOutcome,
 };
 use contract::provider::Input;
 use contract::shapes::{Question, Tokens};
+use contract::{ActionId, Envelope, Seq, SessionId};
 use serde_json::json;
 
 use super::{
@@ -1080,6 +1081,102 @@ fn completed(note: Option<Note>) -> CompactionCompleted {
     }
 }
 
+fn call_request(name: &str) -> Event {
+    Event::ToolCallRequested(ToolCallRequested {
+        name: name.into(),
+        arguments: json!({}),
+        provider_id: None,
+        repair: None,
+        ran_by: None,
+        provider_item: None,
+    })
+}
+
+fn call_result(note: &str, question_text: &str) -> Event {
+    Event::ToolCallCompleted(ToolCallCompleted {
+        status: CallStatus::Completed,
+        reason: None,
+        error: None,
+        process: None,
+        content: Vec::new(),
+        details: None,
+        artifact: None,
+        kept: None,
+        changes: None,
+        control: Some(Control {
+            compact: Some(note.into()),
+            questions: Some(vec![question(question_text)]),
+            skill: None,
+            name: None,
+        }),
+        changed_by: None,
+        hosts_surfaced: Vec::new(),
+        provider_item: None,
+        loaded: None,
+        protected_paths: None,
+    })
+}
+
+fn event_line(seq: u64, event: Event, action: Option<&ActionId>) -> Envelope {
+    Envelope {
+        kind: EventKind::from_name(event.kind()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").unwrap(),
+        ts: 1,
+        schema_version: contract::SCHEMA_VERSION,
+        turn_id: None,
+        action_id: action.cloned(),
+        seq: Some(Seq(seq)),
+        payload: event.payload().unwrap(),
+    }
+}
+
+fn carried_after_compaction(outcome: Option<Outcome>) -> Carry {
+    let before = ActionId("a_before_window".into());
+    let note = ActionId("a_note_reply".into());
+    let mut lines = vec![
+        event_line(1, call_request("before"), Some(&before)),
+        event_line(
+            2,
+            call_result("prior note", "prior question"),
+            Some(&before),
+        ),
+        event_line(
+            3,
+            Event::CompactionStarted(CompactionStarted {
+                trigger: CompactionTrigger::Auto,
+            }),
+            None,
+        ),
+        event_line(4, call_request("note reply"), Some(&note)),
+        event_line(
+            5,
+            call_result("discarded note", "discarded question"),
+            Some(&note),
+        ),
+    ];
+    if let Some(outcome) = outcome {
+        lines.push(event_line(
+            6,
+            Event::CompactionCompleted(CompactionCompleted {
+                outcome,
+                error: None,
+                note: None,
+                tokens_before: 100,
+                instructions: None,
+            }),
+            None,
+        ));
+    }
+    let (_, _, _, carry) = crate::conversation::rebuild_and_sent(
+        &lines,
+        "fake/model-1",
+        &Default::default(),
+        Carry::default(),
+    )
+    .unwrap();
+    carry
+}
+
 fn user(text: &str) -> Input {
     Input::User {
         text: text.into(),
@@ -1301,6 +1398,30 @@ fn a_compaction_note_alone_asks_nothing() {
     assert!(carry.asked().is_empty());
     assert_eq!(carry.noted(), [first]);
     assert_eq!(carry.step[0].note.as_deref(), Some("the note"));
+}
+
+#[test]
+fn failed_compaction_discards_only_calls_added_in_its_window_after_resume() {
+    let carry = carried_after_compaction(Some(Outcome::Failed));
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
+}
+
+#[test]
+fn cancelled_compaction_discards_only_calls_added_in_its_window_after_resume() {
+    let carry = carried_after_compaction(Some(Outcome::Cancelled));
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
+}
+
+#[test]
+fn resume_without_compaction_completion_discards_only_calls_added_in_its_window() {
+    let carry = carried_after_compaction(None);
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
 }
 
 fn skilled(name: &str, path: &str) -> Control {

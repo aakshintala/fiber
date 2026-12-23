@@ -205,10 +205,14 @@ pub(super) enum Noted {
 }
 
 /// The facts needed to record one note request.
-struct NoteRecording {
-    usage_already_recorded: bool,
-    tail: Option<BackgroundTail>,
-    call_note: Option<String>,
+enum NoteRecording {
+    /// A foreground note request records usage with its reply.
+    Foreground { call_note: Option<String> },
+    /// A background note request already recorded usage and carries a tail.
+    Background {
+        tail: BackgroundTail,
+        call_note: Option<String>,
+    },
 }
 
 pub(crate) fn failure(code: ErrorCode, message: &str) -> Failure {
@@ -649,11 +653,7 @@ impl Loop {
                     reasoning,
                     turn,
                     message,
-                    NoteRecording {
-                        usage_already_recorded: false,
-                        tail: None,
-                        call_note,
-                    },
+                    NoteRecording::Foreground { call_note },
                 )
             }
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
@@ -679,11 +679,7 @@ impl Loop {
             VecDeque::new(),
             turn,
             message,
-            NoteRecording {
-                usage_already_recorded: true,
-                tail: Some(tail),
-                call_note,
-            },
+            NoteRecording::Background { tail, call_note },
         )
     }
 
@@ -719,16 +715,17 @@ impl Loop {
         message: ActionId,
         recording: NoteRecording,
     ) -> Result<Noted, Error> {
-        let NoteRecording {
-            usage_already_recorded,
-            tail,
-            call_note,
-        } = recording;
         let note = reply_note(&reply);
-        let (calls, finish) = if usage_already_recorded {
-            self.write_reply_without_usage(reply, reasoning, turn, &message)?
-        } else {
-            self.write_reply(reply, reasoning, turn, &message)?
+        let (call_note, tail, calls, finish) = match recording {
+            NoteRecording::Foreground { call_note } => {
+                let (calls, finish) = self.write_reply(reply, reasoning, turn, &message)?;
+                (call_note, None, calls, finish)
+            }
+            NoteRecording::Background { tail, call_note } => {
+                let (calls, finish) =
+                    self.write_reply_without_usage(reply, reasoning, turn, &message)?;
+                (call_note, Some(tail), calls, finish)
+            }
         };
         let noted_action = match (call_note, calls.as_slice()) {
             (Some(note_text), [(action, _)]) if finish != Finish::OutputLimit => {

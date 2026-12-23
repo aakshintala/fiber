@@ -448,8 +448,8 @@ impl Turn {
     }
 }
 
-/// Folds `preamble_built`, `compaction_started`, `compaction_completed` and
-/// `context_nudged`; false when no card changed.
+/// Folds `preamble_built`, `compaction_started`, `compaction_completed`,
+/// `tool_call_completed` and `context_nudged`; false when no card changed.
 pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> bool {
     match envelope.kind() {
         EventKind::PreambleBuilt => {

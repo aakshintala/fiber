@@ -134,23 +134,22 @@ fn assert_note_call_events(lines: &[Envelope], note: &str) -> String {
             .any(|line| line.action_id.as_ref().is_some_and(|id| id.0 == action)),
         "the note call never starts"
     );
-    let requested_at = lines
+    let call_events: Vec<EventKind> = lines
         .iter()
-        .position(|line| {
-            line.kind() == EventKind::from_name("tool_call_requested")
-                && line.action_id.as_ref().is_some_and(|id| id.0 == action)
+        .filter(|line| {
+            line.action_id.as_ref().is_some_and(|id| id.0 == action)
+                && matches!(
+                    line.kind(),
+                    EventKind::ToolCallRequested | EventKind::ToolCallCompleted
+                )
         })
-        .unwrap();
-    let completed_at = lines
-        .iter()
-        .position(|line| {
-            line.kind() == EventKind::from_name("tool_call_completed")
-                && line.action_id.as_ref().is_some_and(|id| id.0 == action)
-        })
-        .unwrap();
-    assert!(
-        requested_at < completed_at,
-        "the request precedes completion"
+        .map(|line| line.kind())
+        .collect();
+    fakes::event_kinds::assert_order(
+        &call_events,
+        ("tool_call_requested", "tool_call_completed"),
+        fakes::event_kinds::Relation::After,
+        "`tool_call_requested` is followed by `tool_call_completed` with `status: completed`, empty `content` and `control.compact`. (`docs/events.md`, \"Compaction\")",
     );
     action
 }
@@ -278,6 +277,41 @@ const FAILED_AFTER_TEXT: &[&str] = &[
     "compaction_completed",
 ];
 
+/// The synthetic completion of one foreground compact-note call.
+const NOTE_CALL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+
+/// The synthetic completion of one background compact-note call; its usage
+/// was already recorded before the compaction opened.
+const BACKGROUND_NOTE_CALL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "tool_call_requested",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+
+fn failed_note_call_kinds(calls: usize) -> Vec<&'static str> {
+    let mut kinds = vec![
+        "compaction_started",
+        "assistant_message_started",
+        "assistant_message_delta",
+    ];
+    kinds.extend(std::iter::repeat_n("tool_call_arguments_delta", calls));
+    kinds.extend(std::iter::repeat_n("tool_call_requested", calls));
+    kinds.push("usage_recorded");
+    kinds.push("assistant_message_completed");
+    kinds.extend(std::iter::repeat_n("tool_call_completed", calls));
+    kinds.push("compaction_completed");
+    kinds
+}
+
 fn user(text: &str) -> Input {
     Input::User {
         text: text.into(),
@@ -342,6 +376,24 @@ fn a_note_reply_with_one_compact_call_keeps_the_call_note_live_and_after_resume(
     .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let completed = of_kind(&lines, "compaction_completed");
     assert_eq!(completed.len(), 1);
@@ -378,6 +430,26 @@ fn a_background_note_reply_with_one_compact_call_keeps_the_call_note() {
     Deadline::after(DEADLINE)
         .recv(&started_rx)
         .expect("the provider signaled the background note request");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded", "compaction_started"],
+            BACKGROUND_NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(session.requests().len(), 4);
     let completed = of_kind(&lines, "compaction_completed");
@@ -407,6 +479,24 @@ fn a_manual_compaction_uses_a_compact_call_note_live_and_after_resume() {
     .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(
         of_kind(&lines, "compaction_completed")[0].payload["outcome"],
@@ -442,6 +532,42 @@ fn an_overflow_compaction_uses_a_compact_call_note_live_and_after_resume() {
     .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(
         of_kind(&lines, "compaction_completed")[0].payload["outcome"],
@@ -478,6 +604,22 @@ fn a_compact_call_with_a_blank_note_still_fails_without_running() {
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done[0].payload["outcome"], "failed");
     assert_eq!(done[0].payload["error"]["code"], "unreadable_reply");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let call = of_kind(&lines, "tool_call_requested")
         .into_iter()
         .find(|line| line.payload["name"] == "compact")
@@ -555,6 +697,22 @@ fn other_multiple_malformed_and_replaced_note_calls_still_fail_without_running()
             .filter(|line| line.payload["name"] != "get_weather")
             .collect();
         assert_eq!(note_calls.len(), expected_calls);
+        fakes::event_kinds::assert_kinds_multiset(
+            &support::kinds(&lines),
+            &[
+                OPENING,
+                STEP,
+                CALL_BODY,
+                STEP,
+                failed_note_call_kinds(expected_calls).as_slice(),
+                REPLY,
+                ENDED,
+            ]
+            .concat(),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
         for call in note_calls {
             let action = call.action_id.as_ref().unwrap();
             assert_eq!(
@@ -596,6 +754,34 @@ fn a_compact_call_with_text_keeps_the_text_and_cancels_the_call() {
     let (_, lines) = run(&mut session, "hi");
     let done = of_kind(&lines, "compaction_completed");
     let message = of_kind(&lines, "assistant_message_started")[1];
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &[
+                "compaction_started",
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "compaction_completed",
+                "opening_message",
+            ],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(done[0].payload["outcome"], "completed");
     assert_eq!(
         done[0].payload["note"],
@@ -673,6 +859,35 @@ fn a_hosted_companion_makes_a_compact_note_call_ineligible() {
         .into_iter()
         .find(|line| line.payload["name"] == "compact")
         .unwrap();
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &[
+                "compaction_started",
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "compaction_completed",
+            ],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let action = compact.action_id.as_ref().unwrap();
     assert_eq!(
         of_kind(&lines, "tool_call_completed")
