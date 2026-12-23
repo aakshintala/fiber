@@ -14,10 +14,13 @@
 use crate::support;
 
 use std::fs;
+use std::path::Path;
+use std::process::Output;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
-use fakes::{ProviderServer, RequestMark};
+use fakes::{ProviderServer, RequestMark, Response};
 use serde_json::{Value, json};
 use support::{
     KillGroup, Setup, expired, function_call, hello, is_status, run_to_exit, spawn_watched, stream,
@@ -430,4 +433,236 @@ fn an_unappended_ephemeral_kind_replays_nothing_post_exit() {
     let events = fs::read_to_string(events_file(&setup, &lines)).unwrap();
     let last: Value = serde_json::from_str(events.lines().last().unwrap()).unwrap();
     assert_eq!(last["kind"], "fiber_exited");
+}
+
+struct AskExit {
+    group: u32,
+    watchdog: fakes::Watchdog,
+    guard: KillGroup,
+    done: mpsc::Receiver<std::io::Result<Output>>,
+}
+
+fn start_ask(setup: &Setup) -> AskExit {
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(setup.workspace());
+    let (child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let (done_tx, done) = mpsc::channel();
+    thread::spawn(move || {
+        let _ignored = done_tx.send(child.wait_with_output());
+    });
+    AskExit {
+        group,
+        watchdog,
+        guard,
+        done,
+    }
+}
+
+fn finish_ask(setup: &Setup, running: AskExit) -> Output {
+    let AskExit {
+        group,
+        watchdog,
+        guard,
+        done,
+    } = running;
+    let wait = setup.deadline.start_wait();
+    let output = match wait.recv(&done) {
+        Ok(output) => output.unwrap(),
+        Err(mpsc::RecvTimeoutError::Timeout) => expired(wait, group, &done, "`fiber ask` to exit"),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the wait thread of `fiber ask` ended before it exited")
+        }
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber ask` left a process in its group behind"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(wait.cleanup_phase());
+    output
+}
+
+fn three_message_model() -> ProviderServer {
+    let model = ProviderServer::start([
+        stream(&[
+            json!({"type": "response.output_item.done", "item": {
+                "type": "message", "content": [{"type": "output_text", "text": "one"}]}}),
+            function_call("call_1", "shell", &json!({"command": "echo hi"})),
+            json!({"type": "response.completed", "response": {
+                "id": "resp_1", "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 3}}}),
+        ]),
+        stream(&[
+            json!({"type": "response.output_item.done", "item": {
+                "type": "message", "content": [{"type": "output_text", "text": "two"}]}}),
+            function_call("call_2", "shell", &json!({"command": "echo hi"})),
+            json!({"type": "response.completed", "response": {
+                "id": "resp_2", "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 3}}}),
+        ]),
+        text_reply("three"),
+    ])
+    .unwrap();
+    model.hold_from(3, fakes::deadline::BUDGET);
+    model
+}
+
+fn setup_three_message_ask(
+    setup: &Setup,
+    model: &ProviderServer,
+    watcher_url: &str,
+    marker: &Path,
+) -> AskExit {
+    setup.provider(model);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "echo hi"})
+        ),
+    )
+    .unwrap();
+    setup.lua(
+        "third-request",
+        &format!(
+            "fiber.watch({{\"text_completed\"}}, {{ timeout = 2000, run = function() local ok, old = pcall(host.fs.read, {marker:?}) if not ok then old = \"\" end host.fs.write({marker:?}, old .. \"run\\n\") host.http({{ url = \"{watcher_url}\" }}) end }})"
+        ),
+    );
+    start_ask(setup)
+}
+
+fn before_final_message(setup: &Setup, model: &ProviderServer, watcher: &ProviderServer) {
+    assert!(
+        model.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third model request while its response stays held"
+    );
+    assert!(
+        watcher.await_requests(2, setup.deadline.start_wait()),
+        "waited for the first two watcher HTTP requests"
+    );
+    assert!(
+        watcher.await_idle(setup.deadline.start_wait()),
+        "waited for the first two watcher HTTP responses"
+    );
+}
+
+fn release_final_message(setup: &Setup, model: &ProviderServer) {
+    model.release();
+    assert!(
+        model.await_idle(setup.deadline.start_wait()),
+        "waited for the final model response"
+    );
+}
+
+fn assert_three_watcher_runs(setup: &Setup, marker: &Path) {
+    assert_eq!(
+        fs::read_to_string(marker).unwrap(),
+        "run\nrun\nrun\n",
+        "each of the three text completions reached its watcher; {}",
+        events_tail(setup)
+    );
+}
+
+fn third_request_to_an_unanswered_server_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+        Response::status(200, "held"),
+    ])
+    .unwrap();
+    watcher.hold_from(3, fakes::deadline::BUDGET);
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher.url(), &marker);
+    before_final_message(&setup, &model, &watcher);
+    release_final_message(&setup, &model);
+    assert!(
+        watcher.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request to be accepted"
+    );
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !watcher.await_idle(fakes::Deadline::after(Duration::ZERO)),
+        "the third HTTP response remained unanswered after `fiber ask` exited"
+    );
+    assert_three_watcher_runs(&setup, &marker);
+    watcher.release();
+    assert!(
+        watcher.await_idle(setup.deadline.start_wait()),
+        "waited for the held HTTP response to release during cleanup"
+    );
+}
+
+fn third_request_to_a_partial_close_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+        Response::stall(200, b"partial".to_vec(), 100),
+    ])
+    .unwrap();
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher.url(), &marker);
+    before_final_message(&setup, &model, &watcher);
+    release_final_message(&setup, &model);
+    assert!(
+        watcher.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request to be accepted"
+    );
+    assert!(
+        watcher.await_partial(1, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP response's partial body"
+    );
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        watcher.await_closed(1, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request's partial response to close"
+    );
+    assert_three_watcher_runs(&setup, &marker);
+}
+
+fn third_request_to_a_refused_server_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+    ])
+    .unwrap();
+    let watcher_url = watcher.url();
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher_url, &marker);
+    before_final_message(&setup, &model, &watcher);
+    drop(watcher);
+    release_final_message(&setup, &model);
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_three_watcher_runs(&setup, &marker);
+}
+
+/// Checks the third watcher HTTP request at session exit against a server
+/// that leaves it unanswered, closes it part way, or has already stopped.
+#[test]
+fn the_third_watcher_http_shutdown_outcomes_do_not_strand_fiber_ask() {
+    third_request_to_an_unanswered_server_does_not_strand_exit();
+    third_request_to_a_partial_close_does_not_strand_exit();
+    third_request_to_a_refused_server_does_not_strand_exit();
 }
