@@ -192,6 +192,14 @@ impl Drop for UsedGuard {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefreshMode {
+    /// Ordinary request and quota refreshes keep their existing login behavior.
+    Standard,
+    /// Model discovery refreshes only a credential already stored on disk.
+    ModelDiscovery,
+}
+
 #[derive(Default)]
 struct TokenState {
     current: Option<Token>,
@@ -480,8 +488,9 @@ impl LuaProvider {
     /// Calls `models()` and parses what it returned, without writing the
     /// cache or storing anything. A return that is not a model list is
     /// `Error::BadReturn` with callback `<provider>.models`. A failure
-    /// carrying the argument's key is redacted: no failure text from
-    /// `list_models` holds the key (`docs/errors.md`, "The shape").
+    /// carrying the argument's key, token or header values is redacted:
+    /// no failure text from `list_models` holds credential material
+    /// (`docs/errors.md`, "The shape").
     pub fn list_models(&self, arg: &ModelsArg) -> Result<(Vec<ModelData>, Value), Error> {
         self.list_models_with_http_status(arg).0
     }
@@ -496,10 +505,14 @@ impl LuaProvider {
             self.extension
                 .provider_call_with_http_status(&self.name, "models", arg.to_value())
         };
-        let redact = |message: &str| match &arg.key {
-            Some(key) => redact_values(message, std::slice::from_ref(key)),
-            None => message.to_owned(),
-        };
+        let secrets: Vec<Secret> = arg
+            .key
+            .iter()
+            .chain(arg.token.iter())
+            .chain(arg.headers.iter().flat_map(|headers| headers.values()))
+            .cloned()
+            .collect();
+        let redact = |message: &str| redact_values(message, &secrets);
         let returned = match returned {
             Ok(returned) => returned,
             Err(Error::Lua { extension, message }) => {
@@ -564,6 +577,26 @@ impl LuaProvider {
         Ok(self.current(pair)?.secret)
     }
 
+    /// The token and headers for `models()`, from the same cache read as a
+    /// request or `quota()` (`docs/model-routing.md`, "Model discovery").
+    pub(crate) fn model_credentials(
+        self: &Arc<Self>,
+        pair: &CredentialPair,
+    ) -> Result<(Secret, BTreeMap<String, Secret>), Error> {
+        let current = self
+            .current_with_mode(pair, RefreshMode::ModelDiscovery)
+            .map_err(|_| self.model_discovery_credential_failure())?;
+        Ok((current.secret, current.headers.into_iter().collect()))
+    }
+
+    /// A discovery failure never carries callback text or credential values.
+    fn model_discovery_credential_failure(&self) -> Error {
+        Error::Lua {
+            extension: self.extension.name().to_owned(),
+            message: "model discovery could not refresh the stored credential".to_owned(),
+        }
+    }
+
     /// The token and headers `credential()` last returned for `pair`. With
     /// none, or one that has expired, it calls `credential()` and waits.
     /// Within [`REFRESH_BEFORE`] of expiry it returns what it has and calls
@@ -572,6 +605,14 @@ impl LuaProvider {
     /// request never pairs a new token with old headers
     /// (`docs/model-routing.md`, "Keys, tokens and OAuth").
     fn current(self: &Arc<Self>, pair: &CredentialPair) -> Result<Token, Error> {
+        self.current_with_mode(pair, RefreshMode::Standard)
+    }
+
+    fn current_with_mode(
+        self: &Arc<Self>,
+        pair: &CredentialPair,
+        mode: RefreshMode,
+    ) -> Result<Token, Error> {
         let mut tokens = lock(&self.token);
         // Whether this call already waited on another fetch: a woken waiter
         // whose fetch failed fetches for itself at once, and never waits
@@ -597,7 +638,7 @@ impl LuaProvider {
                     )]
                     let _worker = thread::Builder::new()
                         .name("token-refresh".to_owned())
-                        .spawn(move || this.refresh_token(pair))
+                        .spawn(move || this.refresh_token(pair, mode))
                         .expect("starting token-refresh worker");
                 }
                 return Ok(current);
@@ -637,15 +678,15 @@ impl LuaProvider {
         // The fetch runs without the lock, so the cache stays readable
         // while it is held.
         drop(tokens);
-        let fresh = self.fetch_token(pair);
+        let fresh = self.fetch_token(pair, mode);
         self.finish_fetch(pair, fresh)
     }
 
     /// Runs `credential()` for `pair` on a background refresh: a failure
     /// keeps the old token, and clears the flag and wakes the waiters as a
     /// foreground fetch does.
-    fn refresh_token(self: &Arc<Self>, pair: CredentialPair) {
-        let fresh = self.fetch_token(&pair);
+    fn refresh_token(self: &Arc<Self>, pair: CredentialPair, mode: RefreshMode) {
+        let fresh = self.fetch_token(&pair, mode);
         let _finished = self.finish_fetch(&pair, fresh);
     }
 
@@ -773,22 +814,33 @@ impl LuaProvider {
     /// (`docs/extensions.md`, "What writing a provider looks like"). An
     /// empty table, and an empty table encoded as `[]`, mean no headers, as
     /// for `sign()`.
-    fn fetch_token(&self, pair: &CredentialPair) -> Result<Token, Error> {
+    fn fetch_token(&self, pair: &CredentialPair, mode: RefreshMode) -> Result<Token, Error> {
         if self.process.is_some() {
             // A process provider's `credential()` runs behind the
             // session's runtime, carrying the pair as its scope: the
             // refresh under it resolves this pair's file, never an
             // identity inferred from the wire arguments.
+            let scope = match mode {
+                RefreshMode::Standard => crate::lua::CredentialFor::Stored(pair.clone()),
+                RefreshMode::ModelDiscovery => {
+                    crate::lua::CredentialFor::StoredNoLogin(pair.clone())
+                }
+            };
             let returned = self.call(
                 "credential",
                 json!({"label": pair.label, "credential": pair.credential}),
-                Some(crate::lua::CredentialFor::Stored(pair.clone())),
+                Some(scope),
             )?;
             return self.check_token(&returned).map_err(Self::refresh_error);
         }
         self.extension.ensure_provider(&self.name)?;
         let inner: Result<Token, Error> = (|| {
-            let returned = self.extension.provider_credential(&self.name, pair)?;
+            let returned = match mode {
+                RefreshMode::Standard => self.extension.provider_credential(&self.name, pair)?,
+                RefreshMode::ModelDiscovery => {
+                    self.extension.provider_model_credential(&self.name, pair)?
+                }
+            };
             self.check_token(&returned)
         })();
         inner.map_err(Self::refresh_error)

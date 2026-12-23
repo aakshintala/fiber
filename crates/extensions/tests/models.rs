@@ -623,6 +623,8 @@ fn openai_recorded_list_filters_non_chat_models() {
             provider.list_models(&ModelsArg {
                 key: Some(Secret::new("openai-test-key".to_owned())),
                 placeholders: Default::default(),
+                token: None,
+                headers: None,
             })
         },
     )
@@ -688,6 +690,8 @@ fn muse_non_chat_models_are_filtered_by_shared_admission() {
             provider.list_models(&ModelsArg {
                 key: Some(Secret::new("muse-test-key".to_owned())),
                 placeholders: Default::default(),
+                token: None,
+                headers: None,
             })
         },
     )
@@ -4932,6 +4936,321 @@ fn the_workspace_host_falls_back_to_the_environment() {
 }
 
 #[test]
+fn models_refused_refresh_with_client_keeps_cache_and_opens_nothing() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct AttendedBrowser(Arc<AtomicUsize>);
+
+    impl extensions::Browser for AttendedBrowser {
+        fn open(&self, _url: &str) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn show(&self, _url: &str, _code: &str) {}
+
+        fn attended(&self) -> bool {
+            true
+        }
+    }
+
+    let setup = Setup::new();
+    let marker = setup.root().join("credential-source");
+    write(&marker, "present");
+    let mut package_manifest = manifest("acme-ext");
+    package_manifest["providers"] =
+        json!({"acme": ["https://vendor.example/v1", "http://127.0.0.1:1/v1"]});
+    let data = json!({
+        "name": "acme",
+        "credential_label": {
+            "names": "test account",
+            "default": "default",
+            "credential_paths": [{"path": marker.display().to_string()}]
+        },
+        "models": [{
+            "id": "cached-model",
+            "protocol": "openai-responses",
+            "base_url": "https://vendor.example/v1",
+            "context_window": 1000
+        }]
+    });
+    let source = setup.source("credentialed", &package_manifest, &[data]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    stale(&setup.home(), "acme", &["cached-model"]);
+    let (mut providers, load_notices) = Providers::load(&setup.home()).unwrap();
+    assert!(load_notices.is_empty(), "{load_notices:?}");
+
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"fiber.provider("acme", {
+          credential = { timeout = 1000, run = function()
+            local result = host.oauth.refresh(function(stored)
+              if stored == nil then
+                host.oauth.open("https://login.example")
+                return { token = "login-token", expires_at = 4102444800 }
+              end
+              return stored
+            end)
+            return { token = result.token, expires_at = result.expires_at }
+          end },
+          models = { timeout = 1000, run = function()
+            return {{ id = "unexpected-model", protocol = "openai-responses",
+                      base_url = "https://vendor.example/v1", context_window = 1000 }}
+          end },
+        })"#,
+    );
+    let opens = Arc::new(AtomicUsize::new(0));
+    let extension = Arc::new(
+        extensions::LuaExtension::new(
+            "acme-ext",
+            ext,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_browser(Arc::new(AttendedBrowser(Arc::clone(&opens)))),
+    );
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let admitted = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config,
+        &fakes::children::grouped_output,
+        &env_empty,
+    );
+    assert!(admitted.is_empty(), "{admitted:?}");
+
+    let started = extensions::refresh_lists(
+        &[Arc::clone(&lua)],
+        &providers,
+        &config,
+        None,
+        &fakes::children::grouped_output,
+        &env_empty,
+    );
+    assert_eq!(started.len(), 1, "the stale list gets one refresh attempt");
+    let (name, handle) = started.into_iter().next().unwrap();
+    assert_eq!(name, "acme");
+    let error = fakes::within(
+        "models refused credential refresh",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || handle.join().unwrap().unwrap_err(),
+    );
+    assert_eq!(error.code(), ErrorCode::ExtensionFailed);
+    assert_eq!(opens.load(Ordering::SeqCst), 0, "refresh never opens login");
+    assert_eq!(cached_ids(&setup.home(), "acme"), ["cached-model"]);
+
+    let file = config::CredentialFile::new(&setup.home(), "acme", "default").unwrap();
+    file.try_lock()
+        .unwrap()
+        .unwrap()
+        .write(&serde_json::Value::Null)
+        .unwrap();
+    let started = extensions::refresh_lists(
+        &[Arc::clone(&lua)],
+        &providers,
+        &config,
+        None,
+        &fakes::children::grouped_output,
+        &env_empty,
+    );
+    assert_eq!(started.len(), 1, "the stale list gets one refresh attempt");
+    let (name, handle) = started.into_iter().next().unwrap();
+    assert_eq!(name, "acme");
+    let error = fakes::within(
+        "models refused null credential refresh",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || handle.join().unwrap().unwrap_err(),
+    );
+    assert_eq!(error.code(), ErrorCode::ExtensionFailed);
+    assert_eq!(opens.load(Ordering::SeqCst), 0, "refresh never opens login");
+    assert_eq!(cached_ids(&setup.home(), "acme"), ["cached-model"]);
+}
+
+#[test]
+fn models_receives_token_and_headers_at_the_fake_vendor() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["https://vendor.example/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &Secret::new("stored".into()),
+    )
+    .unwrap();
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: json!({
+                "url": "https://vendor.example/v1/models",
+                "headers": {
+                    "authorization": "Bearer vendor-test-token",
+                    "chatgpt-account-id": "vendor-test-account"
+                }
+            }),
+            reply: Ok((
+                200,
+                br#"[{"id":"vendor-model","protocol":"openai-responses","base_url":"https://vendor.example/v1","context_window":1000}]"#.to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"fiber.provider("acme", {
+          credential = { timeout = 1000, run = function()
+            return { token = "vendor-test-token", expires_at = 4102444800,
+                     headers = { ["chatgpt-account-id"] = "vendor-test-account" } }
+          end },
+          models = { timeout = 1000, run = function(arg)
+            local reply = host.http({
+              url = "https://vendor.example/v1/models",
+              headers = {
+                authorization = "Bearer " .. arg.token,
+                ["chatgpt-account-id"] = arg.headers["chatgpt-account-id"],
+              },
+            })
+            return json.decode(reply.body)
+          end },
+        })"#,
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "acme-ext",
+            ext,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let (notices, cached) = fakes::within(
+        "providers.add_lua credentialed models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            let notices = providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            let cached = config::read_model_cache(&setup.home(), "acme")
+                .unwrap()
+                .map(|models| models.into_iter().map(|model| model.id).collect::<Vec<_>>());
+            (notices, cached)
+        },
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(cached, Some(vec!["vendor-model".to_owned()]));
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn models_refreshes_expired_credential_once_and_sends_new_token() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["https://vendor.example/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    let file = config::CredentialFile::new(&setup.home(), "acme", "default").unwrap();
+    file.try_lock()
+        .unwrap()
+        .unwrap()
+        .write(&json!({"token":"old-token","expires_at":1,"refresh_token":"fake-refresh"}))
+        .unwrap();
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: json!({
+                "url": "https://vendor.example/v1/models",
+                "headers": {
+                    "authorization": "Bearer refreshed-token",
+                    "chatgpt-account-id": "refreshed-account"
+                }
+            }),
+            reply: Ok((
+                200,
+                br#"[{"id":"refreshed-model","protocol":"openai-responses","base_url":"https://vendor.example/v1","context_window":1000}]"#.to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"local credential_calls = 0
+fiber.provider("acme", {
+  credential = { timeout = 1000, run = function()
+    credential_calls = credential_calls + 1
+    local fresh = host.oauth.refresh(function(stored)
+      assert(stored.token == "old-token")
+      return { token = "refreshed-token", expires_at = 4102444800,
+               headers = { ["chatgpt-account-id"] = "refreshed-account" } }
+    end)
+    return fresh
+  end },
+  models = { timeout = 1000, run = function(arg)
+    assert(credential_calls == 1)
+    local reply = host.http({
+      url = "https://vendor.example/v1/models",
+      headers = {
+        authorization = "Bearer " .. arg.token,
+        ["chatgpt-account-id"] = arg.headers["chatgpt-account-id"],
+      },
+    })
+    return json.decode(reply.body)
+  end },
+})"#,
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "acme-ext",
+            ext,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let (notices, cached) = fakes::within(
+        "providers.add_lua with expired credential",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            let notices = providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            let cached = cached_ids(&setup.home(), "acme");
+            (notices, cached)
+        },
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(cached, ["refreshed-model"]);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn models_receives_no_key_for_a_provider_that_registers_credential() {
     let setup = Setup::new();
     let providers = installed_placeholders(
@@ -4971,6 +5290,50 @@ fn models_receives_no_key_for_a_provider_that_registers_credential() {
     );
     assert!(notices.is_empty(), "{notices:?}");
     assert_eq!(cached, ["nil@static"]);
+}
+
+#[test]
+fn models_without_credential_callback_gets_no_token_or_headers() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["https://h.example/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    config::store_credential(&setup.home(), "acme", "default", &Secret::new("key".into())).unwrap();
+    let lua = lua_bare_arg(
+        &setup,
+        "ext",
+        "acme",
+        "{{ id = tostring(arg.token) .. '_' .. tostring(arg.headers), \
+          protocol = 'openai-responses', base_url = 'https://h.example/v1', \
+          context_window = 1000 }}",
+    );
+    let config = config(&setup, &[]);
+    let home = setup.home();
+    let (notices, cached) = fakes::within(
+        "provider without credential callback",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            let notices = providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            let cached = config::read_model_cache(&home, "acme")
+                .unwrap()
+                .map(|models| models.into_iter().map(|model| model.id).collect::<Vec<_>>());
+            (notices, cached)
+        },
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(cached, Some(vec!["nil_nil".to_owned()]));
 }
 
 #[test]
@@ -5165,9 +5528,86 @@ fn models_arg_debug_never_prints_the_key() {
         placeholders: [("workspace".to_owned(), "h.example".to_owned())]
             .into_iter()
             .collect(),
+        token: None,
+        headers: None,
     };
     let printed = format!("{arg:?}");
     assert!(!printed.contains("k1"), "{printed}");
+}
+
+#[test]
+fn models_failure_notice_and_debug_redact_token_and_headers() {
+    let token = "model-token-secret";
+    let header = "model-header-secret";
+    let arg = ModelsArg {
+        key: None,
+        placeholders: Default::default(),
+        token: Some(Secret::new(token.into())),
+        headers: Some(
+            [("x-model-secret".to_owned(), Secret::new(header.into()))]
+                .into_iter()
+                .collect(),
+        ),
+    };
+    let debug = format!("{arg:?}");
+    assert!(!debug.contains(token), "{debug}");
+    assert!(!debug.contains(header), "{debug}");
+
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["https://h.example/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &Secret::new("stored".into()),
+    )
+    .unwrap();
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"fiber.provider("acme", {
+  credential = { timeout = 1000, run = function()
+    return { token = "model-token-secret", expires_at = 4102444800,
+             headers = { ["x-model-secret"] = "model-header-secret" } }
+  end },
+  models = { timeout = 1000, run = function(arg)
+    error("saw " .. arg.token .. " " .. arg.headers["x-model-secret"])
+  end },
+})"#,
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        ext,
+        setup.home(),
+        fakes::clock::FakeClock::new(),
+    ));
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let notices = fakes::within(
+        "credentialed models failure",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            )
+        },
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert!(!notices[0].message.contains(token), "{:?}", notices[0]);
+    assert!(!notices[0].message.contains(header), "{:?}", notices[0]);
 }
 
 #[test]
@@ -5192,6 +5632,8 @@ fn a_models_failure_redacts_the_key() {
     let arg = ModelsArg {
         key: Some(Secret::new("dapi-secret".into())),
         placeholders: std::collections::BTreeMap::new(),
+        token: None,
+        headers: None,
     };
     let err = fakes::within(
         "lua.list_models",
@@ -5254,6 +5696,8 @@ fn a_models_non_list_return_redacts_the_key() {
     let arg = ModelsArg {
         key: Some(Secret::new("dapi-secret".into())),
         placeholders: std::collections::BTreeMap::new(),
+        token: None,
+        headers: None,
     };
     let err = fakes::within(
         "lua.list_models",
@@ -5906,6 +6350,8 @@ fn anthropic_api_models_opt_into_thinking_display() {
             provider.list_models(&ModelsArg {
                 key: Some(Secret::new("anthropic-test-key".to_owned())),
                 placeholders: Default::default(),
+                token: None,
+                headers: None,
             })
         },
     )

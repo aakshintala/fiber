@@ -15,7 +15,7 @@ use contract::events::{ExtensionFailure, Notice};
 use contract::shapes::Failure;
 
 use crate::git::short_name;
-use crate::{API, Error, LuaProvider, ModelsArg, SessionExtensions};
+use crate::{API, CredentialPair, Error, LuaProvider, ModelsArg, SessionExtensions};
 use contract::ThinkingLevel;
 
 mod declared;
@@ -1301,9 +1301,21 @@ impl Providers {
                 // per-account host").
                 Ok(None) => return Vec::new(),
                 Err(error) => {
+                    let code = error.code();
+                    let message = error.to_string();
+                    self.discovery_failures.push(ExtensionFailure {
+                        provider: name.clone(),
+                        extension: Some(extension.to_owned()),
+                        error: Failure {
+                            code: code.clone(),
+                            message: message.clone(),
+                            retry_after_ms: None,
+                            provider: None,
+                        },
+                    });
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
-                        code: error.code(),
-                        message: error.to_string(),
+                        code,
+                        message,
                         extension: Some(extension.to_owned()),
                     })];
                 }
@@ -1444,21 +1456,25 @@ impl Providers {
     fn models_arg(
         &self,
         extension: &str,
-        provider: &LuaProvider,
+        provider: &Arc<LuaProvider>,
         config: &Config,
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Option<ModelsArg>, Error> {
         let data = self.data(provider.name());
-        let key = if provider.registers("credential").unwrap_or(false) {
-            None
+        let credential = provider.registers("credential").unwrap_or(false);
+        let (key, token, headers) = if credential {
+            let label = config.credentials().credential_label(&data);
+            let pair = CredentialPair::for_provider(&data, label);
+            let (token, headers) = provider.model_credentials(&pair)?;
+            (None, Some(token), Some(headers))
         } else {
             let read = config.credentials().credential_with(
                 &data,
                 &config.credentials().credential_label(&data),
                 run,
             )?;
-            Some(read.secret)
+            (Some(read.secret), None, None)
         };
         let declared = data.placeholders;
         let lookup = |name: &str| placeholders::value(config, extension, &declared, name, env);
@@ -1468,6 +1484,8 @@ impl Providers {
         Ok(Some(ModelsArg {
             key,
             placeholders: hosts,
+            token,
+            headers,
         }))
     }
 
@@ -2069,7 +2087,21 @@ pub fn refresh_lists(
             .unwrap_or(provider.name());
         let arg = match providers.models_arg(extension, provider, config, run, env) {
             Ok(Some(arg)) => arg,
-            Ok(None) | Err(_) => continue,
+            Ok(None) => continue,
+            Err(error @ Error::Lua { .. }) => {
+                let name = provider.name().to_owned();
+                #[allow(
+                    clippy::expect_used,
+                    reason = "return an immediate discovery failure through the refresh handle"
+                )]
+                let worker = std::thread::Builder::new()
+                    .name("lua-discovery-failed".to_owned())
+                    .spawn(move || Err(error))
+                    .expect("starting lua-discovery failure worker");
+                started.push((name, worker));
+                continue;
+            }
+            Err(_) => continue,
         };
         if let Some(handle) = provider.refresh(max_age, arg) {
             started.push((provider.name().to_owned(), handle));

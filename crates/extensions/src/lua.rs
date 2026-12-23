@@ -911,6 +911,24 @@ impl LuaExtension {
         )
     }
 
+    /// Runs `credential` for model discovery, refusing a missing stored value
+    /// before the provider callback can start a login.
+    pub(crate) fn provider_model_credential(
+        &self,
+        provider: &str,
+        pair: &CredentialPair,
+    ) -> Result<Value, Error> {
+        self.ensure_provider(provider)?;
+        self.call(
+            Target::Provider {
+                name: provider.to_owned(),
+                function: "credential",
+                credential: Some(CredentialFor::StoredNoLogin(pair.clone())),
+            },
+            json!({"label": pair.label, "credential": pair.credential}),
+        )
+    }
+
     /// Runs `credential` of the provider `provider` as a login, passing the
     /// stored credential's name, the `--as` label when one was given, and
     /// whether the person chose the browser or a device code, and returns
@@ -1079,6 +1097,8 @@ impl Drop for Queued {
 pub(crate) enum CredentialFor {
     /// The session's stored credential and label.
     Stored(CredentialPair),
+    /// The session's stored credential for a refresh that must not start a login.
+    StoredNoLogin(CredentialPair),
     /// A login's result slot.
     Login(LoginSlot),
 }
@@ -1089,6 +1109,7 @@ impl std::fmt::Debug for CredentialFor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Stored(_) => f.write_str("CredentialFor::Stored(..)"),
+            Self::StoredNoLogin(_) => f.write_str("CredentialFor::StoredNoLogin(..)"),
             Self::Login(_) => f.write_str("CredentialFor::Login(..)"),
         }
     }

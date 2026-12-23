@@ -183,6 +183,45 @@ fn credential_functions_validate_their_arguments() {
     }
 }
 
+#[test]
+fn models_arg_accepts_optional_token_and_secret_headers() {
+    let arg = super::models_args(&json!({
+        "token": "token-secret",
+        "headers": {"chatgpt-account-id": "account-secret"},
+        "placeholders": {"workspace": "h.example"}
+    }))
+    .expect("credential values form a models argument");
+
+    assert_eq!(
+        arg.token.as_ref().map(config::Secret::expose),
+        Some("token-secret")
+    );
+    let headers = arg.headers.expect("the header table is preserved");
+    assert_eq!(
+        headers
+            .get("chatgpt-account-id")
+            .map(config::Secret::expose),
+        Some("account-secret")
+    );
+    assert_eq!(arg.placeholders["workspace"], "h.example");
+
+    for malformed in [
+        json!({"token": 7}),
+        json!({"headers": []}),
+        json!({"headers": {"chatgpt-account-id": 7}}),
+    ] {
+        assert!(
+            super::models_args(&malformed).is_err(),
+            "accepted malformed argument {malformed}"
+        );
+    }
+
+    let absent = super::models_args(&json!({"token": null, "headers": null}))
+        .expect("null is an absent optional value");
+    assert!(absent.token.is_none());
+    assert!(absent.headers.is_none());
+}
+
 fn returns(value: Value) -> CallOutcome {
     CallOutcome::Returns(value)
 }

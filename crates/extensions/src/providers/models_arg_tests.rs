@@ -191,6 +191,96 @@ fn models_arg_returns_a_credential_read_failure() {
 }
 
 #[test]
+fn models_arg_carries_credential_token_and_headers_as_secrets() {
+    let root = fakes::TempDir::new("fiber-models-arg-token-headers");
+    let home = root.path().join("home");
+    let workspace = root.path().join("workspace");
+    let extension_dir = root.path().join("ext");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(extension_dir.join("providers")).unwrap();
+    fs::write(
+        extension_dir.join("providers/p.lua"),
+        "fiber.provider(\"p\", { credential = { timeout = 1000, \
+             run = function() return { token = 'models-token', expires_at = 4102444800, \
+             headers = { ['x-account'] = 'models-account' } } end } })",
+    )
+    .unwrap();
+    let extension = Arc::new(crate::LuaExtension::new(
+        "ext",
+        extension_dir,
+        home.clone(),
+        FakeClock::new(),
+    ));
+    let provider = LuaProvider::new(extension, "p");
+    let providers = Providers {
+        by_name: BTreeMap::from([(
+            "p".to_owned(),
+            ProviderData {
+                recommended: Vec::new(),
+                name: "p".to_owned(),
+                credential_from: config::CredentialFrom::Stored {
+                    credential: None,
+                    login: None,
+                },
+                credential_name: None,
+                headers: BTreeMap::new(),
+                placeholders: BTreeMap::new(),
+                models: Vec::new(),
+                reviewer_model: None,
+            },
+        )]),
+        ..Default::default()
+    };
+    let config = Config::load(Sources {
+        home,
+        workspace,
+        project: ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    let arg = fakes::within(
+        "providers.models_arg credential fields",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            providers
+                .models_arg(
+                    "ext",
+                    &provider,
+                    &config,
+                    &fakes::children::grouped_output,
+                    &|_| None,
+                )
+                .unwrap()
+                .unwrap()
+        },
+    );
+    assert_eq!(arg.key, None);
+    assert_eq!(
+        arg.token.as_ref().map(config::Secret::expose),
+        Some("models-token")
+    );
+    assert_eq!(
+        arg.headers
+            .as_ref()
+            .and_then(|headers| headers.get("x-account"))
+            .map(config::Secret::expose),
+        Some("models-account")
+    );
+    assert_eq!(
+        arg.to_value(),
+        json!({
+            "token": "models-token",
+            "headers": {"x-account": "models-account"},
+            "placeholders": {}
+        })
+    );
+    let debug = format!("{arg:?}");
+    assert!(!debug.contains("models-token"), "{debug}");
+    assert!(!debug.contains("models-account"), "{debug}");
+}
+
+#[test]
 fn login_discovery_http_status_is_call_scoped() {
     let root = fakes::TempDir::new("fiber-login-discovery-http-status");
     let home = root.path().join("home");

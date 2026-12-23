@@ -639,23 +639,43 @@ fn credential_args(call: &Call) -> Result<Ready, String> {
     }
 }
 
-/// `models` takes an object with only an optional `key` and
+/// `models` takes an object with optional `key`, `token`, `headers` and
 /// `placeholders`, as `quota` takes `key`: what `models()` receives. A
-/// null key is no key; `placeholders` maps each name to its host.
+/// null secret is absent; `headers` maps names to secret values, and
+/// `placeholders` maps each name to its host.
 fn models_args(value: &Value) -> Result<crate::ModelsArg, String> {
     let map = value
         .as_object()
         .ok_or("call.arg: models expects an object")?;
     if map
         .keys()
-        .any(|key| !["key", "placeholders"].contains(&key.as_str()))
+        .any(|key| !["key", "token", "headers", "placeholders"].contains(&key.as_str()))
     {
-        return Err("call.arg: models takes only key and placeholders".to_owned());
+        return Err("call.arg: models takes only key, token, headers and placeholders".to_owned());
     }
     let key = match map.get("key") {
         None | Some(Value::Null) => None,
         Some(Value::String(key)) => Some(Secret::new(key.clone())),
         Some(_) => return Err("call.arg.key: expected a string or null".to_owned()),
+    };
+    let token = match map.get("token") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(token)) => Some(Secret::new(token.clone())),
+        Some(_) => return Err("call.arg.token: expected a string or null".to_owned()),
+    };
+    let headers = match map.get("headers") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(headers)) => {
+            let mut secrets = BTreeMap::new();
+            for (name, value) in headers {
+                let Some(value) = value.as_str() else {
+                    return Err("call.arg.headers: expected an object of strings".to_owned());
+                };
+                secrets.insert(name.clone(), Secret::new(value.to_owned()));
+            }
+            Some(secrets)
+        }
+        Some(_) => return Err("call.arg.headers: expected an object of strings or null".to_owned()),
     };
     let placeholders = match map.get("placeholders") {
         None => BTreeMap::new(),
@@ -673,7 +693,12 @@ fn models_args(value: &Value) -> Result<crate::ModelsArg, String> {
             return Err("call.arg.placeholders: expected an object of strings".to_owned());
         }
     };
-    Ok(crate::ModelsArg { key, placeholders })
+    Ok(crate::ModelsArg {
+        key,
+        placeholders,
+        token,
+        headers,
+    })
 }
 
 /// `quota` takes an object with only an optional `label` and `key`, as

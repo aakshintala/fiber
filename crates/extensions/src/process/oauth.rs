@@ -219,6 +219,12 @@ fn run_refresh(
                 Err((code, message)) => return End::Reject(code, message),
             }
         }
+        CredentialFor::StoredNoLogin(pair) => {
+            match credential.resolve(pair, clock, &callback.cancel, callback.deadline, live) {
+                Ok(holder) => holder,
+                Err((code, message)) => return End::Reject(code, message),
+            }
+        }
         CredentialFor::Login(slot) => Holder::Login(Arc::clone(slot)),
     };
     let stored = match &holder {
@@ -231,6 +237,12 @@ fn run_refresh(
         // A login holds no file: its function logs in when it sees nil.
         Holder::Login(_) => None,
     };
+    if stored.is_none() && matches!(&scope, CredentialFor::StoredNoLogin(_)) {
+        return End::Reject(
+            ErrorCode::AuthenticationFailed,
+            "host.oauth.refresh: model discovery requires a stored credential".to_owned(),
+        );
+    }
     let now = held::unix_seconds(clock.wall());
     if let Some(stored) = stored.as_ref()
         && !held::due_at(now, stored)
