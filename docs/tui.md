@@ -318,9 +318,10 @@ Each project's "exited · N", "… N more" and the rail's "N ✓" count from the
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
 read only: the hub replays its log (`docs/invocation.md`, "Lifecycle"), and
-the conversation shows as it would live, paging as any session does. A
-one-row bar replaces the input box: "<path> no longer exists. Read only.",
-dim, with the path in `attention`. It adds no rail card, takes no prompt,
+the conversation shows as it would live, paging as any session does. A one-row
+bar replaces the input box: "<path> no longer exists. Read only.", dim, with
+the path in `attention`. Long paths are cut from the left at a slash to keep
+the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
 focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row deletes that session through the hub, after asking, and the question names any session `--cascade` would add (`docs/invocation.md`,

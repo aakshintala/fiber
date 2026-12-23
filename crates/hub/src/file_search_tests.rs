@@ -1,6 +1,5 @@
 //! Search supersession is forced with a held walk and a reader barrier.
 use std::io::{BufRead, BufReader, Write};
-use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, atomic::AtomicBool, mpsc};
 
@@ -12,12 +11,15 @@ use fakes::{Deadline, TempDir};
 use serde_json::{Value, json};
 
 pub(crate) struct Client {
-    pub(crate) socket: UnixStream,
+    socket: Option<UnixStream>,
     pub(crate) answers: mpsc::Receiver<Value>,
+    reader_stop: support::stoppable::Stop,
+    reader_ended: mpsc::Receiver<()>,
     ended: mpsc::Receiver<()>,
     pub(crate) hub: Arc<Hub>,
     _home: TempDir,
 }
+
 impl Client {
     pub(crate) fn new(machine: Arc<FakeMachine>, fail: bool) -> Self {
         let home = TempDir::new("search-hub");
@@ -50,7 +52,8 @@ impl Client {
             done.send(()).unwrap_or(());
         });
         let (out, answers) = mpsc::channel();
-        let read = socket.try_clone().unwrap();
+        let (read, reader_stop) = support::stoppable::reader(socket.try_clone().unwrap()).unwrap();
+        let (reader_done, reader_ended) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(read).lines() {
                 let Ok(line) = line else { break };
@@ -59,10 +62,13 @@ impl Client {
                     break;
                 }
             }
+            reader_done.send(()).unwrap_or(());
         });
         let client = Self {
-            socket,
+            socket: Some(socket),
             answers,
+            reader_stop,
+            reader_ended,
             ended,
             hub: h,
             _home: home,
@@ -72,11 +78,18 @@ impl Client {
     }
     pub(crate) fn send(&mut self, id: &str, command: &str, args: Value) {
         writeln!(
-            self.socket,
+            self.socket.as_mut().unwrap(),
             "{}",
             json!({"id":id,"command":command,"args":args})
         )
         .unwrap();
+    }
+    pub(crate) fn hang_up(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            self.reader_stop.stop();
+            Deadline::after(DEADLINE).recv_or_fail(&self.reader_ended, "client reader ended");
+            drop(socket);
+        }
     }
     fn search(&mut self, id: &str, workspace: &str, text: &str, fresh: bool) {
         self.send(
@@ -95,7 +108,7 @@ impl Client {
 }
 impl Drop for Client {
     fn drop(&mut self) {
-        drop(self.socket.shutdown(Shutdown::Both));
+        self.hang_up();
         Deadline::after(DEADLINE).recv_or_fail(&self.ended, "reader ended");
     }
 }
@@ -184,7 +197,7 @@ fn disconnect_abandons_a_walk_before_its_rows_can_be_sent() {
     let mut client = Client::new(machine.clone(), false);
     client.search("s", "/w", "a", false);
     started(&starts, "a");
-    client.socket.shutdown(Shutdown::Both).unwrap();
+    client.hang_up();
     let hub = client.hub.clone();
     await_true("client disconnected", move || hub.clients() == 0);
     let gate = lock(&machine.search_gate).take().unwrap();
