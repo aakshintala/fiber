@@ -1,5 +1,12 @@
 use super::*;
 
+fn row_text(buf: &Buffer, area: Rect) -> String {
+    (area.x..area.right())
+        .map(|x| buf[(x, area.y)].symbol())
+        .collect::<Vec<_>>()
+        .join("")
+}
+
 #[test]
 fn action_is_drawn_only_inside_a_nonempty_area() {
     let area = Rect::new(4, 5, 20, 5);
@@ -36,13 +43,12 @@ fn action_keeps_its_right_alignment_colour_and_workspace_target() {
     let width = u16::try_from(crate::text::width(READ_ONLY_FORK_ACTION_LABEL))
         .expect("the action label is short");
     let expected = Rect::new(area.right() - width, 6, width, 1);
+    // `docs/tui.md`, "The session list" promises the right-aligned secondary
+    // action opens the workspace picker.
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].rect, expected);
     assert_eq!(targets[0].id, TargetId::Home(crate::home::Spot::Workspace));
-    let shown = (expected.x..expected.right())
-        .map(|x| buf[(x, expected.y)].symbol())
-        .collect::<Vec<_>>()
-        .join("");
+    let shown = row_text(&buf, expected);
     assert_eq!(shown, READ_ONLY_FORK_ACTION_LABEL);
     assert_eq!(buf[(expected.x, expected.y)].fg, Role::Secondary.color());
 }
@@ -69,10 +75,7 @@ fn action_width_keeps_its_label_at_and_above_the_boundary() {
             target.rect,
             Rect::new(area.right() - drawn_width, 5, drawn_width, 1)
         );
-        let shown = (target.rect.x..target.rect.right())
-            .map(|x| buf[(x, 5)].symbol())
-            .collect::<Vec<_>>()
-            .join("");
+        let shown = row_text(&buf, target.rect);
         assert_eq!(shown, expected_text);
     }
 }

@@ -992,13 +992,18 @@ fn put_spans(buf: &mut Buffer, area: Rect, bottom: &mut u16, spans: Vec<Span<'_>
 /// Label of the action over the read-only bar's right edge.
 const READ_ONLY_FORK_ACTION_LABEL: &str = "Fork to continue ›";
 
+/// The action's right-aligned cells, shared with the read-only bar's layout.
+fn read_only_fork_action_rect(area: Rect, row: u16) -> Rect {
+    let width = to_u16(crate::text::width(READ_ONLY_FORK_ACTION_LABEL)).min(area.width);
+    Rect::new(area.right().saturating_sub(width), row, width, 1)
+}
+
 /// Draws the read-only fork action over the right edge of its bar.
 fn draw_read_only_fork_action(area: Rect, row: u16, buf: &mut Buffer, targets: &mut Vec<Target>) {
     if row < area.y || row >= area.bottom() || area.is_empty() {
         return;
     }
-    let width = to_u16(crate::text::width(READ_ONLY_FORK_ACTION_LABEL)).min(area.width);
-    let rect = Rect::new(area.right().saturating_sub(width), row, width, 1);
+    let rect = read_only_fork_action_rect(area, row);
     buf.set_stringn(
         rect.x,
         rect.y,

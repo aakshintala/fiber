@@ -103,12 +103,8 @@ fn draw_read_only(area: Rect, bottom: &mut u16, buf: &mut Buffer, path: &str) ->
     };
     *bottom = y;
     let text = text_area(area);
-    let action_width =
-        crate::text::width(super::READ_ONLY_FORK_ACTION_LABEL).min(usize::from(area.width));
-    let action_left = area
-        .right()
-        .saturating_sub(crate::text::to_u16(action_width));
-    let room = usize::from(action_left.saturating_sub(text.x)).saturating_sub(1);
+    let action = super::read_only_fork_action_rect(area, y);
+    let room = usize::from(action.x.saturating_sub(text.x)).saturating_sub(1);
     let rest = "no longer exists. Read only.";
     let rest_width = format::width(rest);
     let dim = Style::new().add_modifier(Modifier::DIM);
