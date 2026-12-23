@@ -12,12 +12,38 @@ use fakes::{Deadline, TempDir};
 use serde_json::{Value, json};
 
 pub(crate) struct Client {
-    pub(crate) socket: UnixStream,
+    pub(crate) socket: ClientSocket,
     pub(crate) answers: mpsc::Receiver<Value>,
+    reader_stop: support::stoppable::Stop,
+    reader_ended: mpsc::Receiver<()>,
     ended: mpsc::Receiver<()>,
     pub(crate) hub: Arc<Hub>,
     _home: TempDir,
 }
+pub(crate) struct ClientSocket(Option<UnixStream>);
+
+impl ClientSocket {
+    fn new(socket: UnixStream) -> Self {
+        Self(Some(socket))
+    }
+
+    fn as_mut(&mut self) -> &mut UnixStream {
+        self.0.as_mut().unwrap()
+    }
+
+    fn close(&mut self) {
+        drop(self.0.take());
+    }
+}
+
+impl std::ops::Deref for ClientSocket {
+    type Target = UnixStream;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().unwrap()
+    }
+}
+
 impl Client {
     pub(crate) fn new(machine: Arc<FakeMachine>, fail: bool) -> Self {
         let home = TempDir::new("search-hub");
@@ -50,7 +76,8 @@ impl Client {
             done.send(()).unwrap_or(());
         });
         let (out, answers) = mpsc::channel();
-        let read = socket.try_clone().unwrap();
+        let (read, reader_stop) = support::stoppable::reader(socket.try_clone().unwrap()).unwrap();
+        let (reader_done, reader_ended) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(read).lines() {
                 let Ok(line) = line else { break };
@@ -59,10 +86,13 @@ impl Client {
                     break;
                 }
             }
+            reader_done.send(()).unwrap_or(());
         });
         let client = Self {
-            socket,
+            socket: ClientSocket::new(socket),
             answers,
+            reader_stop,
+            reader_ended,
             ended,
             hub: h,
             _home: home,
@@ -72,7 +102,7 @@ impl Client {
     }
     pub(crate) fn send(&mut self, id: &str, command: &str, args: Value) {
         writeln!(
-            self.socket,
+            self.socket.as_mut(),
             "{}",
             json!({"id":id,"command":command,"args":args})
         )
@@ -95,7 +125,9 @@ impl Client {
 }
 impl Drop for Client {
     fn drop(&mut self) {
-        drop(self.socket.shutdown(Shutdown::Both));
+        self.reader_stop.stop();
+        Deadline::after(DEADLINE).recv_or_fail(&self.reader_ended, "client reader ended");
+        self.socket.close();
         Deadline::after(DEADLINE).recv_or_fail(&self.ended, "reader ended");
     }
 }
