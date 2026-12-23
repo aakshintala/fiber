@@ -1825,7 +1825,7 @@ fn reviewer_requests_for_arguments(
         replies
             .iter()
             .map(|reply| fakes::Scripted::text(reply))
-            .collect(),
+            .collect::<Vec<_>>(),
     ));
     let mut looped = looped.reviewer(
         Ok(crate::Reviewer {
@@ -1859,7 +1859,8 @@ fn reviewer_requests_for_arguments(
             &TurnId("t_test".into()),
             prepared,
         )
-        .expect("the scripted reviewer completes");
+        .expect("the scripted reviewer completes")
+        .expect("the scripted reviewer allows the call");
     provider.requests()
 }
 
