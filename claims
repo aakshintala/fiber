@@ -6,3 +6,10 @@ providers/codex/providers/codex.lua	fiber-4638	grant	2026-12-23T04:24:57Z	roundh
 providers/codex/tests/	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 crates/extensions/tests/models.rs	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 docs/model-routing.md	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/lua_provider/models_arg.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/lua_provider.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/providers.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/case/call.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/case/call_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/src/providers/models_arg_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+docs/extensions.md	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
