@@ -127,13 +127,10 @@ pub use providers::{
     UnconfiguredModel, leave_out_invalid, leave_out_omitted, refresh_lists,
 };
 pub use providers::{closest_refs, distance, roles_line};
-pub use release::fetch_nightly_tag;
+pub use release::Release;
 pub use release::fetch_tag_commit_observed;
-pub use release::install_docs_if_missing;
-pub use release::latest_stable_tag;
-pub use release::{Release, install_release};
+pub use release::install_release_observed;
 pub use release::{fetch_nightly_tag_observed, latest_stable_tag_observed};
-pub use release::{install_docs_if_missing_observed, install_release_observed};
 pub use repository::{
     ApprovedExtension, ApprovedServer, CopyHold, CopyRemoval, Decision, Fetch, Index, KeptCopy,
     Pending, RepoItem, RepositorySet, ServerApproval, SessionOffer, SpawnGuard, Store,

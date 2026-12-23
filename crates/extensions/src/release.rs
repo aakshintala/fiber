@@ -96,54 +96,12 @@ pub(crate) fn swap_docs_in(home: &Path, fresh: &Path) -> Result<(), Error> {
     })
 }
 
-/// Puts the release's docs at `docs/` when it is absent: downloads and
-/// checks the docs archive, unpacks it and swaps it in. A present `docs/`
-/// is left alone without any download. The observed entry carries the
-/// downloads' lines; [`install_docs_if_missing`] stays silent.
-pub fn install_docs_if_missing(home: &Path, release: &Release) -> Result<(), Error> {
-    install_docs_if_missing_observed(
-        home,
-        release,
-        &Observe {
-            debug: None,
-            clock: &support::clock::System,
-        },
-    )
-}
-
-/// As [`install_docs_if_missing`], writing the downloads' lines on
-/// `observe`.
-pub fn install_docs_if_missing_observed(
-    home: &Path,
-    release: &Release,
-    observe: &Observe<'_>,
-) -> Result<(), Error> {
-    if fs::symlink_metadata(config::docs_dir(home)).is_ok() {
-        return Ok(());
-    }
-    let scratch = Scratch::in_fetch_dir(home, "fiber-release-docs")?;
-    let archive = fetch_verified_observed(release, DOCS, observe)?;
-    let fresh = stage_docs_from(home, &archive, scratch.path())?;
-    swap_docs_in(home, &fresh)
-}
-
 /// The newest stable release tag: the tag `releases/latest` redirects
 /// to. Returns `None` when that redirect path matches the configured
 /// `web_base` path joined to `/releases`, with no tag. A fetch failure is
 /// [`Error::Download`] naming the URL. The redirect target is read, never
-/// the body. The observed entry carries one line per actual request,
-/// including each redirect; [`latest_stable_tag`] stays silent.
-pub fn latest_stable_tag(web_base: &str) -> Result<Option<String>, Error> {
-    latest_stable_tag_observed(
-        web_base,
-        &Observe {
-            debug: None,
-            clock: &support::clock::System,
-        },
-    )
-}
-
-/// As [`latest_stable_tag`], writing one line per actual request on `observe`.
+/// the body. Writes one line per actual request, including each redirect,
+/// on `observe`.
 pub fn latest_stable_tag_observed(
     web_base: &str,
     observe: &Observe<'_>,
@@ -207,19 +165,7 @@ pub fn fetch_tag_commit_observed(
 /// `draft` false. Anything else in the list is skipped; no match is
 /// [`Error::NoNightly`] naming the channel, and a list that cannot be
 /// fetched or read is [`Error::Download`] naming the nightly list's URL.
-/// The observed entry carries the list's line; [`fetch_nightly_tag`]
-/// stays silent.
-pub fn fetch_nightly_tag(api_base: &str) -> Result<String, Error> {
-    fetch_nightly_tag_observed(
-        api_base,
-        &Observe {
-            debug: None,
-            clock: &support::clock::System,
-        },
-    )
-}
-
-/// As [`fetch_nightly_tag`], writing the list's line on `observe`.
+/// Writes the list's line on `observe`.
 pub fn fetch_nightly_tag_observed(api_base: &str, observe: &Observe<'_>) -> Result<String, Error> {
     use crate::resolve::nightly_parts;
     let url = format!("{}/releases?per_page=100", api_base.trim_end_matches('/'));
@@ -264,23 +210,7 @@ pub fn fetch_nightly_tag_observed(api_base: &str, observe: &Observe<'_>) -> Resu
 /// creating Fiber home if it is missing. Returns each extension installed,
 /// by full name, sorted. A failure before the first rename leaves Fiber
 /// home as it was.
-pub fn install_release(
-    home: &Path,
-    release: &Release,
-    clock: &dyn Clock,
-) -> Result<Vec<String>, Error> {
-    install_release_observed(
-        home,
-        release,
-        clock,
-        &Observe {
-            debug: None,
-            clock: &support::clock::System,
-        },
-    )
-}
-
-/// As [`install_release`], writing the downloads' lines on `observe`.
+/// Writes the downloads' lines on `observe`.
 pub fn install_release_observed(
     home: &Path,
     release: &Release,
@@ -296,8 +226,8 @@ pub fn install_release_observed(
     )
 }
 
-/// [`install_release`], with the rename the extensions commit and the docs
-/// swap use.
+/// [`install_release_observed`], with the rename the extensions commit and
+/// the docs swap use.
 pub(crate) fn install_release_with(
     home: &Path,
     release: &Release,

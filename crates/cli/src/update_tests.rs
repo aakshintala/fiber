@@ -353,7 +353,7 @@ impl World {
         let home = root.path().join("home");
         let base = format!("{}/releases", server.url());
         let commit = fakes::git::git(&fiber, &["rev-parse", "HEAD"]);
-        extensions::install_release(
+        extensions::install_release_observed(
             &home,
             &extensions::Release {
                 base,
@@ -361,6 +361,10 @@ impl World {
                 commit: commit.trim().into(),
             },
             &fakes::clock::SystemClock,
+            &extensions::Observe {
+                debug: None,
+                clock: &fakes::clock::SystemClock,
+            },
         )
         .unwrap();
         let bindir = root.path().join("bin");

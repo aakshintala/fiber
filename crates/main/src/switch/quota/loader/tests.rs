@@ -194,11 +194,13 @@ fn quota_load_uses_the_reloaded_set_and_startup_credential_labels() {
         ["extensions.qp.enabled=false"],
     );
     let mut now = fixture.switching.reloadable();
-    let extensions = now.loader.extensions.reload(
+    let extensions = now.loader.extensions.reload_repository(
         &fixture._root.path().join("home"),
         &config,
         now.loader.clock.clone(),
         now.loader.locks.clone(),
+        extensions::RepositorySet::default(),
+        None,
     );
     // Disabled non-provider code stays out of the loaded set; provider
     // handles remain available for quota with the startup labels.
