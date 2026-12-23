@@ -21,3 +21,4 @@ crates/tui/src/view_tests.rs:6675-6676	fiber-6408	plan	2026-12-23T02:41:55Z	roun
 docs/tui.md:321-323	fiber-6408	plan	2026-12-23T02:41:55Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
 crates/bench/examples/bench/idle.rs	fiber-6410	grant	2026-12-23T02:46:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6410-idle-bench-status-git	
 crates/bench/examples/bench/idle_tests.rs	fiber-6410	grant	2026-12-23T02:46:22Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6410-idle-bench-status-git	
+crates/hub/src/file_search_tests.rs	fiber-6404	grant	2026-12-23T02:56:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
