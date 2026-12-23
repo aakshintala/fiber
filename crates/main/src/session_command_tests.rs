@@ -18,6 +18,40 @@ use contract::ErrorCode;
 
 use super::{combine_close_result, report, validate_fork_args};
 
+#[test]
+fn accepted_start_overrides_drop_only_ignored_object_members() {
+    let overrides = vec![
+        r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#.to_owned(),
+        "layout.mode=compact".to_owned(),
+    ];
+    let notices = vec![
+        contract::events::Notice {
+            code: ErrorCode::ConfigKeyIgnored,
+            message: "-c: ignored `compaction.typo`, which no setting recognizes.".to_owned(),
+            extension: None,
+        },
+        contract::events::Notice {
+            code: ErrorCode::ConfigKeyIgnored,
+            message: "config.json: ignored `layout.mode`, which a file may not set.".to_owned(),
+            extension: None,
+        },
+        contract::events::Notice {
+            code: ErrorCode::ConfigInvalid,
+            message: "-c: ignored `compaction.tokens`, which has an invalid value.".to_owned(),
+            extension: None,
+        },
+    ];
+
+    let accepted = super::accepted_start_overrides(&overrides, &notices);
+
+    // `session_started.overrides` keeps accepted starting settings in received
+    // order (`docs/events.md`, "Session and turn").
+    assert_eq!(
+        accepted,
+        [r#"compaction={"tokens":150000}"#, "layout.mode=compact"]
+    );
+}
+
 fn session_args(flags: &[&str]) -> crate::cli::SessionArgs {
     let delegate = flags.contains(&"--parent");
     crate::cli::SessionArgs {

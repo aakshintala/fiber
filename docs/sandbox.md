@@ -25,7 +25,9 @@ reviewed; it takes no protected-path transaction.
 A confined call whose sandbox cannot be applied fails;
 Fiber never reruns it unconfined. `/sandbox on` turns the sandbox on for the
 running session only, until `/reload` drops it; `/sandbox off` turns it back
-off. Turning it on while the sandbox is unavailable sets the setting on
+off. An extension can turn it on through `host.drive`, but not off
+(`docs/extensions.md`, "Host calls"). Turning it on while the sandbox is
+unavailable sets the setting on
 anyway: no call is confined. Calls that need reviewer judgment go to the
 reviewer when enabled. When disabled, they run without review after earlier
 permission checks; the session says so once. Each delegate inherits the parent's

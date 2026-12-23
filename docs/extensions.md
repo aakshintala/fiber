@@ -489,8 +489,9 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   returns the value merged across layers; `set` writes the machine or the
   project file, as `scope` says. The files and layers are
   `docs/configuration.md` ("Extension settings").
-- **`host.drive`** sends any driver command except an answer to an approval
-  or to an offer of a repository's code.
+- **`host.drive`** sends any driver command except an answer to an approval or
+  to an offer of a repository's code, or a `sandbox` command that turns the
+  sandbox off.
   An extension never approves a tool call, here or in a hook. An inbox
   extension uses `steer` or `prompt`; a `/goal` extension may use `cancel`.
   This is the extension contract, not a wall: a process extension could open

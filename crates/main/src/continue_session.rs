@@ -83,6 +83,7 @@ pub(crate) fn session_continues(
     match super::session_command::run_new(
         new,
         overrides,
+        Vec::new(),
         env,
         None,
         false,
