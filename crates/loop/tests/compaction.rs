@@ -91,6 +91,21 @@ fn weather() -> Arc<TestTool> {
     Arc::new(TestTool::reads("get_weather", "abcd"))
 }
 
+fn compact_note_tool() -> Arc<TestTool> {
+    let mut tool = TestTool::reads("compact", "unused result");
+    tool.schema = Some(json!({
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "required": ["note"],
+        "additionalProperties": false
+    }));
+    Arc::new(tool)
+}
+
+fn compact_note(note: &str) -> Scripted {
+    calls_reply("", &[("compact", json!({"note": note}))])
+}
+
 /// A reply calling the weather tool, with `tokens` in its prompt. With the
 /// call's one-token result, the context is `tokens + 1` at the next check.
 fn called(tokens: u64) -> Scripted {
@@ -213,6 +228,86 @@ fn a_context_below_the_trigger_does_not_compact() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert!(of_kind(&lines, "compaction_started").is_empty());
     assert_eq!(session.requests().len(), 2);
+}
+
+#[test]
+fn a_note_reply_with_one_compact_call_keeps_the_call_note_live_and_after_resume() {
+    let note = "Continue with the checked change and its tests.";
+    let mut session = Session::with_tools(
+        vec![
+            called(TRIGGER - 1),
+            compact_note(note),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["arguments"]["note"] == note)
+        .expect("the note call is recorded");
+    assert_eq!(
+        completed[0].payload["note"],
+        json!([call.action_id.as_ref().unwrap().0])
+    );
+
+    let requests = session.requests();
+    assert_eq!(text_of(&requests[2].conversation[2]), note);
+    let rebuilt = session.rebuilt();
+    assert_eq!(text_of(&rebuilt[2]), note);
+}
+
+#[test]
+fn a_background_note_reply_with_one_compact_call_keeps_the_call_note() {
+    let note = "Keep the background note from the compact call.";
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            compact_note(note),
+            called(TRIGGER),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+    let (started_tx, started_rx) = mpsc::channel();
+    session.provider.on_before_call_at(2, move |_| {
+        started_tx.send(()).unwrap();
+    });
+
+    let (outcome, lines) = run(&mut session, "hi");
+    Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .expect("the provider signaled the background note request");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 4);
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["arguments"]["note"] == note)
+        .expect("the background note call is recorded");
+    assert_eq!(
+        completed[0].payload["note"],
+        json!([call.action_id.as_ref().unwrap().0])
+    );
+    let requests = session.requests();
+    assert_eq!(text_of(&requests[3].conversation[2]), note);
+    let rebuilt = session.rebuilt();
+    assert_eq!(text_of(&rebuilt[2]), note);
 }
 
 #[test]
