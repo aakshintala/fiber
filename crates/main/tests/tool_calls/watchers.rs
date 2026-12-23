@@ -845,3 +845,113 @@ fn the_third_watcher_http_shutdown_outcomes_do_not_strand_fiber_ask() {
     third_request_to_a_partial_close_does_not_strand_exit();
     third_request_to_a_refused_server_does_not_strand_exit();
 }
+
+fn fiber_exited_log(sessions: &Path) -> Option<(std::path::PathBuf, String)> {
+    let entries: Vec<_> = fs::read_dir(sessions).ok()?.flatten().collect();
+    let [session] = entries.as_slice() else {
+        return None;
+    };
+    let path = session.path().join("events.jsonl");
+    let text = fs::read_to_string(&path).ok()?;
+    let last = serde_json::from_str::<Value>(text.lines().last()?).ok()?;
+    (last["kind"] == "fiber_exited").then_some((path, text))
+}
+
+/// A finite Lua C matcher keeps a live watcher busy across `fiber_exited`.
+/// The marker proves the `turn_completed` delivery started first; the closed
+/// log and one stderr failure prove abandonment wakes the unbounded drain
+/// without appending after exit. A second extension still drains its watcher.
+#[test]
+fn a_c_stuck_session_end_watcher_does_not_strand_fiber_ask() {
+    let setup = Setup::new_with_fm_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let stuck_started = setup.workspace().join("stuck-started");
+    let healthy_done = setup.workspace().join("healthy-done");
+    setup.lua(
+        "a-stuck",
+        &format!(
+            "fiber.watch({{\"turn_completed\", \"fiber_exited\"}}, {{ timeout = 1000, run = function(ev) if ev.kind == \"turn_completed\" then host.fs.write({stuck_started:?}, \"started\") string.find(string.rep(\"a\", 24), \"^a*a*a*a*a*a*a*a*a*a*b\") end end }})"
+        ),
+    );
+    setup.lua(
+        "z-healthy",
+        &format!(
+            "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
+        ),
+    );
+    let sessions = sessions_dir(&setup);
+    let marker = stuck_started.clone();
+    let (done_tx, done_rx) = mpsc::channel();
+
+    thread::scope(|scope| {
+        let run_setup = &setup;
+        scope.spawn(move || {
+            let _sent = done_tx.send(run_ask(run_setup, &["ask", "hi"]));
+        });
+        fakes::wait_until(
+            "the session-end watcher to start its C call",
+            setup.deadline.start_wait(),
+            move || marker.exists(),
+        );
+        let log_dir = sessions.clone();
+        fakes::wait_until(
+            "the durable `fiber_exited` line before the stuck watcher",
+            setup.deadline.start_wait(),
+            move || fiber_exited_log(&log_dir).is_some(),
+        );
+        let (log_path, closed_log) =
+            fiber_exited_log(&sessions).expect("the last durable line is `fiber_exited`");
+        let last: Value = serde_json::from_str(closed_log.lines().last().unwrap()).unwrap();
+        assert_eq!(last["kind"], "fiber_exited");
+
+        let result = match fakes::Deadline::after(Duration::from_millis(2500)).recv(&done_rx) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Let the finite C call return before failing, so the red
+                // test leaves no live `fiber ask` process behind.
+                let (code, lines, stderr) = fakes::Deadline::after(Duration::from_secs(2))
+                    .recv(&done_rx)
+                    .expect("the finite C matcher lets the pre-fix drain finish");
+                let final_log = fs::read_to_string(events_file(&setup, &lines)).unwrap();
+                assert_eq!(final_log, closed_log, "the log stayed closed at exit");
+                panic!(
+                    "`fiber ask` stayed alive after `fiber_exited` past the failure bound; it exited later with {code:?} and stderr {stderr:?}"
+                );
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("the `fiber ask` waiter ended without its result")
+            }
+        };
+        let (code, lines, stderr) = result;
+        assert_eq!(code, Some(0), "{stderr:?}");
+        let failures: Vec<&str> = stderr
+            .lines()
+            .filter(|line| line.contains("failed at session end"))
+            .collect();
+        assert_eq!(
+            failures.len(),
+            1,
+            "one post-exit watcher failure: {stderr:?}"
+        );
+        assert!(
+            failures[0].contains("fiber.test/a-stuck") && failures[0].contains("watcher:0"),
+            "the stuck watcher is named once: {failures:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&healthy_done).unwrap(),
+            "fiber_exited",
+            "another extension's session-end watcher completed"
+        );
+        assert_eq!(
+            fs::read_to_string(events_file(&setup, &lines)).unwrap(),
+            closed_log,
+            "the log has no append after `fiber_exited`"
+        );
+        assert_eq!(
+            fs::read_to_string(log_path).unwrap(),
+            closed_log,
+            "the same closed log remains unchanged"
+        );
+    });
+}

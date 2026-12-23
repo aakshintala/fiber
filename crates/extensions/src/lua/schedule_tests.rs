@@ -17,9 +17,174 @@ use super::super::CredentialFor;
 use super::super::host_calls::{Pause, pause_settle, unpause_settle};
 use super::*;
 use crate::host::{Request, exec};
+use contract::clock::Clock as _;
 use fakes::Deadline;
 
 const STATE_INIT: &str = "fiber.hook('before_message',{timeout=5000,on_failure='blocking',run=function() state.set('k',1) end})";
+
+fn watcher_hub(
+    clock: &Arc<fakes::clock::FakeClock>,
+    timeout: Duration,
+) -> (Arc<Hub>, u64, Instant) {
+    use super::super::declared::{CallbackTimeouts, DeclaredCommand, DeclaredWatcher};
+
+    let hub = Hub::new(clock.clone());
+    let mut timeouts = CallbackTimeouts::default();
+    timeouts.watchers.watchers.push(DeclaredWatcher {
+        kinds: vec!["notice".to_owned()],
+        timeout,
+        entry: None,
+    });
+    timeouts.commands.insert(
+        "later".to_owned(),
+        DeclaredCommand {
+            timeout: Duration::from_millis(1000),
+            description: String::new(),
+        },
+    );
+    let asked = clock.now();
+    let id = {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(timeouts);
+        shared.push(
+            Target::Watcher { index: 0 },
+            serde_json::json!({"kind": "notice", "payload": {}}),
+            asked,
+        )
+    };
+    (hub, id, asked.checked_add(timeout).unwrap())
+}
+
+/// Starting a watcher arms the existing abandonment watch at its own
+/// deadline, even though no caller waits for a live delivery.
+#[test]
+fn a_started_watcher_arms_its_abandon_watch() {
+    let clock = fakes::clock::FakeClock::new();
+    let timeout = Duration::from_millis(25);
+    let (hub, id, deadline) = watcher_hub(&clock, timeout);
+    let Some(Work::Start(job, started_timeout, started_deadline)) =
+        next("fiber.test/watcher", &hub, &mut Vec::new())
+    else {
+        panic!("the queued watcher starts");
+    };
+    assert!(matches!(job.target, Target::Watcher { index: 0 }));
+    assert_eq!(started_timeout, timeout);
+    assert_eq!(started_deadline, Some(deadline));
+    {
+        let shared = hub.lock();
+        assert!(
+            shared.abandon.as_ref().is_some_and(|watch| {
+                watch.id == id
+                    && matches!(&watch.target, Target::Watcher { index: 0 })
+                    && watch.deadline == Some(deadline)
+            }),
+            "the started watcher has its own abandonment watch"
+        );
+    }
+    let abandon_at = deadline.checked_add(GRACE).unwrap();
+    assert!(
+        clock.await_parked(abandon_at, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the watcher watch parks at its timeout plus grace"
+    );
+    hub.finish_watcher("fiber.test/watcher", id, 0, Ok(serde_json::Value::Null));
+    let shared = hub.lock();
+    assert!(shared.abandon.is_none(), "completion clears the watch");
+    assert!(
+        shared.watcher_busy.is_empty(),
+        "completion clears busy state"
+    );
+    assert!(
+        matches!(shared.phase, Phase::Ready(_)),
+        "the hub stays ready"
+    );
+}
+
+/// Parking a watcher on an ordinary host call clears the running-call watch:
+/// its own timeout still ends the watcher, and the extension can start later
+/// work instead of being abandoned for a callback that is no longer running.
+#[test]
+fn a_parked_watcher_times_out_without_abandoning_usable_vm() {
+    let clock = fakes::clock::FakeClock::new();
+    let timeout = Duration::from_millis(25);
+    let (hub, id, deadline) = watcher_hub(&clock, timeout);
+    let Some(Work::Start(job, started_timeout, started_deadline)) =
+        next("fiber.test/watcher", &hub, &mut Vec::new())
+    else {
+        panic!("the queued watcher starts");
+    };
+    assert!(matches!(job.target, Target::Watcher { index: 0 }));
+    let lua = mlua::Lua::new();
+    let target = Target::Watcher { index: 0 };
+    let mut parked = Vec::new();
+    {
+        let mut shared = hub.lock();
+        park(
+            &mut parked,
+            &mut shared,
+            id,
+            entry(&lua, id).thread,
+            target.clone(),
+            started_deadline,
+            started_timeout,
+            None,
+            None,
+            None,
+            Run::Parked,
+        );
+        assert!(shared.abandon.is_none(), "parking clears the running watch");
+    }
+    hub.notify();
+
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let waiter = std::thread::current().id();
+    let driver_clock = Arc::clone(&clock);
+    let driver = std::thread::spawn(move || {
+        driver_clock.advance_when_parked(
+            Some(deadline),
+            Some(waiter),
+            timeout,
+            &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        );
+        let _sent = done_tx.send(());
+    });
+    assert!(
+        matches!(
+            next("fiber.test/watcher", &hub, &mut parked),
+            Some(Work::Collect(Target::Watcher { index: 0 }))
+        ),
+        "the scheduler collects the timed-out watcher"
+    );
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&done_rx)
+        .expect("the fake clock advanced after the scheduler parked");
+    driver.join().expect("the fake-clock driver returned");
+    {
+        let shared = hub.lock();
+        assert!(
+            matches!(shared.phase, Phase::Ready(_)),
+            "the VM stays usable"
+        );
+        assert!(
+            shared.abandon.is_none(),
+            "the expired watcher left no watch"
+        );
+        assert!(
+            shared.watcher_busy.is_empty(),
+            "the watcher is no longer busy"
+        );
+    }
+    let later = hub.lock().push(
+        Target::Command("later".to_owned()),
+        serde_json::Value::Null,
+        clock.now(),
+    );
+    assert!(matches!(
+        next("fiber.test/watcher", &hub, &mut Vec::new()),
+        Some(Work::Start(job, _, _))
+            if job.id == later
+                && matches!(&job.target, Target::Command(name) if name == "later")
+    ));
+}
 
 #[test]
 fn state_hook_trial_opens_at_push_and_never_reopens_at_a_late_start() {

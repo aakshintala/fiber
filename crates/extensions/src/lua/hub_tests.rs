@@ -433,3 +433,187 @@ fn finish_watcher_keeps_only_the_drains_result() {
         "the drain's own call is kept for collection"
     );
 }
+
+fn started_watcher_watch(
+    clock: &std::sync::Arc<fakes::clock::FakeClock>,
+) -> (
+    std::sync::Arc<Hub>,
+    std::sync::Arc<fakes::clock::FakeClock>,
+    u64,
+    Instant,
+    std::thread::JoinHandle<()>,
+) {
+    let hub = Hub::new(clock.clone());
+    let target = Target::Watcher { index: 0 };
+    let started = clock.now();
+    let deadline = started.checked_add(Duration::from_millis(25)).unwrap();
+    let (id, watch) = {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(Default::default());
+        let id = shared.push(target.clone(), serde_json::Value::Null, started);
+        shared.calls.insert(
+            id,
+            Progress::Started {
+                deadline: Some(deadline),
+                run: Run::Running,
+            },
+        );
+        shared.watcher_busy.insert(0);
+        shared.abandon = Some(AbandonWatch {
+            id,
+            target: target.clone(),
+            deadline: Some(deadline),
+        });
+        let watch = shared
+            .schedule_abandon_watch("fiber.test/watcher", id, &target, Some(deadline))
+            .unwrap();
+        (id, watch)
+    };
+    (hub, clock.clone(), id, deadline, watch)
+}
+
+fn wait_for_watch_thread(watch: std::thread::JoinHandle<()>) {
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _joined = watch.join();
+        let _sent = done_tx.send(());
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&done_rx)
+        .expect("the abandonment watch thread returned");
+}
+
+/// The watch stops a running watcher at exactly its own timeout plus grace,
+/// wakes the drain's unbounded idle wait, and leaves later calls unavailable
+/// after emitting one abandonment notice.
+#[test]
+fn a_watcher_abandon_watch_stops_at_deadline_plus_grace_and_wakes_the_drain() {
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, clock, _, deadline, watch) = started_watcher_watch(&clock);
+    let watch_thread = watch.thread().id();
+    let abandon_at = deadline.checked_add(super::super::GRACE).unwrap();
+    assert!(
+        clock.await_parked(abandon_at, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the watch parks at deadline plus grace"
+    );
+    assert!(
+        matches!(hub.lock().phase, Phase::Ready(_)),
+        "the watch does not stop the hub before its deadline"
+    );
+
+    let (waiter_tx, waiter_rx) = std::sync::mpsc::channel();
+    let (drained_tx, drained_rx) = std::sync::mpsc::channel();
+    let drain_hub = std::sync::Arc::clone(&hub);
+    std::thread::spawn(move || {
+        let _sent = waiter_tx.send(std::thread::current().id());
+        drain_hub.wait_for_watchers_idle();
+        let _sent = drained_tx.send(());
+    });
+    let waiter = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&waiter_rx)
+        .expect("the unbounded drain wait started");
+    assert!(
+        clock.await_thread_parked(waiter, None, Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the drain waits while the watcher is busy"
+    );
+    clock.advance_when_parked(
+        Some(abandon_at),
+        Some(watch_thread),
+        deadline.duration_since(clock.origin()) + super::super::GRACE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&drained_rx)
+        .expect("abandonment wakes the session-end drain");
+    wait_for_watch_thread(watch);
+
+    let notices = {
+        let shared = hub.lock();
+        assert!(
+            matches!(
+                shared.phase,
+                Phase::Stopped(StopReason::Abandoned { ref callback, .. })
+                    if callback == "watcher:0"
+            ),
+            "the watcher is abandoned at its own grace deadline"
+        );
+        shared
+            .router
+            .emitted_events()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    contract::events::Event::Notice(notice)
+                        if notice.code == contract::ErrorCode::ExtensionAbandoned
+                )
+            })
+            .count()
+    };
+    assert_eq!(notices, 1, "one watcher abandonment notice is emitted");
+
+    let now = clock.now();
+    let target = Target::Command("later".to_owned());
+    let (next, unsent) = {
+        let mut shared = hub.lock();
+        let id = shared.push(target.clone(), serde_json::Value::Null, now);
+        shared.judge("fiber.test/watcher", id, &target, now, now)
+    };
+    drop(unsent);
+    assert!(
+        matches!(
+            next,
+            super::Next::Return(Err(crate::Error::Abandoned { .. }))
+        ),
+        "later calls fail from the stopped extension"
+    );
+    assert_eq!(
+        hub.lock()
+            .router
+            .emitted_events()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    contract::events::Event::Notice(notice)
+                        if notice.code == contract::ErrorCode::ExtensionAbandoned
+                )
+            })
+            .count(),
+        1,
+        "later calls do not emit a second abandonment notice"
+    );
+}
+
+/// A completed watcher and a stopped hub both retire the watch without
+/// waiting for its deadline or emitting an abandonment notice.
+#[test]
+fn a_watcher_abandon_watch_exits_after_completion_or_stop() {
+    for stop in [false, true] {
+        let clock = fakes::clock::FakeClock::new();
+        let (hub, clock, id, deadline, watch) = started_watcher_watch(&clock);
+        assert!(
+            clock.await_parked(
+                deadline.checked_add(super::super::GRACE).unwrap(),
+                Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            ),
+            "the watch parks before it is retired"
+        );
+        if stop {
+            hub.stop_for_shutdown();
+        } else {
+            hub.finish_watcher("fiber.test/watcher", id, 0, Ok(serde_json::Value::Null));
+        }
+        wait_for_watch_thread(watch);
+        let shared = hub.lock();
+        assert!(shared.abandon.is_none(), "the retired watch is cleared");
+        assert!(
+            shared.router.emitted_events().iter().all(|event| !matches!(
+                event,
+                contract::events::Event::Notice(notice)
+                    if notice.code == contract::ErrorCode::ExtensionAbandoned
+            )),
+            "a completed or stopped watcher is not abandoned"
+        );
+    }
+}
