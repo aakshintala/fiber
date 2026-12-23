@@ -6653,6 +6653,27 @@ fn read_only_bar() {
     insta::assert_snapshot!("read_only_bar", shown);
 }
 
+/// A read-only attach keeps its explanation when a long path is left-cut.
+#[test]
+fn read_only_bar_long_path() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    app.on_line(turn_started(S_A, "run it"));
+    app.set_unwritable(
+        contract::SessionId(S_A.to_owned()),
+        "/workspace/with/a/long/directory/structure/file.rs".to_owned(),
+    );
+    let shown = sized(&mut app, WIDTH, HEIGHT);
+    assert!(
+        shown.contains("no longer exists. Read only."),
+        "the complete read-only explanation stays visible: {shown}"
+    );
+    assert!(
+        shown.contains("`…/"),
+        "the long path is cut from the left: {shown}"
+    );
+}
+
 /// A read-only attach at a narrow width draws the path-truncated branch:
 /// the head cut to the row, without the note.
 #[test]
