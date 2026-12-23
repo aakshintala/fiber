@@ -170,6 +170,103 @@ fn a_thread_snapshot_read_error_fails_without_retry() {
     assert!(clock.parked().is_empty());
 }
 
+enum StatusGitEvent {
+    Snapshot,
+    Slept,
+    WindowOpened,
+    Done(Result<(), String>),
+}
+
+fn status_git_event(rx: &mpsc::Receiver<StatusGitEvent>, expected: &'static str) -> StatusGitEvent {
+    Deadline::after(Duration::from_secs(30)).recv_or_fail(rx, expected)
+}
+
+fn scripted_status_git_window(
+    snapshots: Vec<BTreeMap<u32, Counts>>,
+) -> (
+    Arc<FakeClock>,
+    thread::JoinHandle<()>,
+    mpsc::Receiver<StatusGitEvent>,
+) {
+    let clock = FakeClock::with_sleep(Sleep::Waits);
+    let (tx, rx) = mpsc::channel();
+    let worker_clock = fakes::Overridden::wrap(&clock);
+    let parked = tx.clone();
+    *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        parked.send(StatusGitEvent::Slept).unwrap_or(());
+        sleep(duration);
+    }));
+    let worker = thread::spawn(move || {
+        let mut snapshots = snapshots.into_iter();
+        let mut notes = Vec::new();
+        let result = super::after_status_git_exit(
+            &worker_clock,
+            || {
+                tx.send(StatusGitEvent::Snapshot).unwrap_or(());
+                snapshots
+                    .next()
+                    .ok_or_else(|| "past the scripted status-git snapshots".to_owned())
+            },
+            &mut notes,
+            |_| {
+                tx.send(StatusGitEvent::WindowOpened).unwrap_or(());
+                Ok(())
+            },
+        );
+        tx.send(StatusGitEvent::Done(result)).unwrap_or(());
+    });
+    (clock, worker, rx)
+}
+
+#[test]
+fn the_idle_window_opens_only_after_status_git_is_absent() {
+    let sleeping = BTreeMap::from([(
+        4122,
+        Counts {
+            voluntary: 7,
+            involuntary: 2,
+            name: Some("status-git".to_owned()),
+            state: 'S',
+        },
+    )]);
+    let (clock, worker, rx) =
+        scripted_status_git_window(vec![sleeping.clone(), sleeping, BTreeMap::new()]);
+
+    assert!(matches!(
+        status_git_event(&rx, "the first status-git snapshot"),
+        StatusGitEvent::Snapshot
+    ));
+    assert!(matches!(
+        status_git_event(&rx, "the status-git poll park"),
+        StatusGitEvent::Slept
+    ));
+    // The status-git wait thread signals this park only after reading the
+    // still-sleeping snapshot; the event proves it is waiting on fake time.
+    step(&clock, &worker, PROBE);
+    assert!(matches!(
+        status_git_event(&rx, "the second status-git snapshot"),
+        StatusGitEvent::Snapshot
+    ));
+    assert!(matches!(
+        status_git_event(&rx, "the next status-git poll park"),
+        StatusGitEvent::Slept
+    ));
+    step(&clock, &worker, 2 * PROBE);
+    assert!(matches!(
+        status_git_event(&rx, "the absent status-git snapshot"),
+        StatusGitEvent::Snapshot
+    ));
+    assert!(matches!(
+        status_git_event(&rx, "the idle-window marker"),
+        StatusGitEvent::WindowOpened
+    ));
+    assert!(matches!(
+        status_git_event(&rx, "the completed status-git wait"),
+        StatusGitEvent::Done(Ok(()))
+    ));
+    worker.join().unwrap();
+}
+
 /// Past this many reads a reader errs, so a loop that never ends fails
 /// fast.
 const GUARD: usize = 10_000;
