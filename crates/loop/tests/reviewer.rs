@@ -1988,6 +1988,41 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     assert!(tool.ran().is_empty());
 }
 
+/// With no answer possible, a failed review tells the agent that nobody
+/// judged the call, not that the reviewer blocked it: after an unreadable
+/// second verdict and after a provider failure.
+#[test]
+fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
+    for replies in [
+        vec![Scripted::text("maybe"), Scripted::text("perhaps")],
+        vec![timed_out(), timed_out()],
+    ] {
+        let mut session = Session::with_tools(
+            vec![
+                calls_reply("", &[("shell", paris())]),
+                Scripted::text("Done."),
+            ],
+            None,
+            vec![shell(None, None) as Arc<dyn Tool>],
+        )
+        .retry(instant_retry())
+        .answerable(false);
+        session.reviewer(replies);
+        let lines = go(&mut session);
+        let reason = line(&lines, "permission_resolved").payload["reason"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            text_first(completed(&lines)[0]),
+            format!(
+                "The review of this call failed: {reason} Nobody judged the call, and it did \
+                 not run. Do not work around it. Report the failure if the task needs this call."
+            )
+        );
+    }
+}
+
 #[test]
 fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     // A delegate's escalation is a block, as for any unattended run: with
