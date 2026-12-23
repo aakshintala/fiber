@@ -12,4 +12,11 @@ crates/extensions/src/case/call.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhou
 crates/extensions/src/case/call_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 crates/extensions/src/providers/models_arg_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 docs/extensions.md	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
-crates/main/tests/screens/delegate_status.rs	fiber-6417	grant	2026-12-23T06:16:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:48-48	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:557-558	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:563-564	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:567-568	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:573-574	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:575-575	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:577-577	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
+crates/main/tests/screens/delegate_status.rs:1077-1078	fiber-6417	plan	2026-12-23T08:02:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
