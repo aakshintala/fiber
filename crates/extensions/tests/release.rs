@@ -20,7 +20,7 @@ use std::time::Duration;
 use common::{Setup, manifest};
 use contract::clock::Clock;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
-use extensions::{Error, Origin, Provenance, Release, Request, list, plan};
+use extensions::{Error, Observe, Origin, Provenance, Release, Request, list, plan};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 use serde_json::{Value, json};
 
@@ -163,13 +163,18 @@ fn release(server: &fakes::ProviderServer) -> Release {
     }
 }
 
+/// The release install, writing no debug line.
+fn install(home: &Path, release: &Release, clock: &dyn Clock) -> Result<Vec<String>, Error> {
+    let observe = Observe { debug: None, clock };
+    extensions::install_release_observed(home, release, clock, &observe)
+}
+
 fn install_release(
     home: &Path,
     files: &Files,
 ) -> (Result<Vec<String>, Error>, fakes::ProviderServer) {
     let server = files.serve();
-    let result =
-        extensions::install_release(home, &release(&server), &*fakes::clock::FakeClock::new());
+    let result = install(home, &release(&server), &*fakes::clock::FakeClock::new());
     (result, server)
 }
 
@@ -585,7 +590,7 @@ fn a_held_lock_is_busy_and_adds_nothing() {
     let before = snapshot(&setup.home());
     let started = clock.now();
     let server = Files::good().serve();
-    let err = extensions::install_release(&setup.home(), &release(&server), &*clock).unwrap_err();
+    let err = install(&setup.home(), &release(&server), &*clock).unwrap_err();
     assert!(matches!(err, Error::Busy), "{err:?}");
     assert_eq!(
         clock.now().saturating_duration_since(started),

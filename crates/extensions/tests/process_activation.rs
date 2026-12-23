@@ -323,7 +323,7 @@ impl Env {
             event_cursor: cursor,
         };
         let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        Arc::new(SessionExtensions::load_session(
+        Arc::new(SessionExtensions::load_session_with_diagnostics(
             &home,
             config,
             clock,
@@ -333,6 +333,7 @@ impl Env {
             RepositorySet::default(),
             start,
             std::collections::BTreeSet::new(),
+            None,
         ))
     }
 }

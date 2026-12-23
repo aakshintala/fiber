@@ -21,7 +21,7 @@ use super::{
     release_triple, stage_extensions_update_observed, stage_update, stage_update_observed,
 };
 use crate::manage::{ArchiveMember, Request, plan};
-use crate::release::{Release, install_release};
+use crate::release::{Release, install_release_observed};
 use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 use contract::ErrorCode;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
@@ -772,7 +772,7 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     fakes::git::git(&setup.fiber, &["tag", &format!("v{NIGHTLY}")]);
     let server = serve_nightly(b"marker", b"new", &[("memory", &manifest(memory, "0.2.1"))]);
     let clock = fakes::clock::FakeClock::new();
-    install_release(
+    install_release_observed(
         &setup.home(),
         &Release {
             base: server.url(),
@@ -780,6 +780,10 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
             commit: commit_of(&setup.fiber, &format!("v{NIGHTLY}")),
         },
         clock.as_ref(),
+        &Observe {
+            debug: None,
+            clock: clock.as_ref(),
+        },
     )
     .unwrap();
     let staged = stage_update(
