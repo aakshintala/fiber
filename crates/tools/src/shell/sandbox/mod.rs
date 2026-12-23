@@ -392,7 +392,6 @@ fn resolve_target(path: &Path) -> Result<Option<PathBuf>, Unavailable> {
     let absolute = normalize_absolute(path);
     let mut pending = path_components(&absolute);
     let mut current = PathBuf::from("/");
-    let mut visited: Vec<PathBuf> = Vec::new();
     let mut hops = 0;
     let mut saw_link = false;
     while let Some(component) = pending.pop_front() {
@@ -413,7 +412,7 @@ fn resolve_target(path: &Path) -> Result<Option<PathBuf>, Unavailable> {
             Err(_) => return Err(unresolvable(path)),
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 saw_link = true;
-                let target = follow_link(&next, path, &mut visited, &mut hops)?;
+                let target = follow_link(&next, path, &mut hops)?;
                 let mut target_components = path_components(&target);
                 target_components.append(&mut pending);
                 pending = target_components;
@@ -425,18 +424,9 @@ fn resolve_target(path: &Path) -> Result<Option<PathBuf>, Unavailable> {
     Ok(saw_link.then_some(current))
 }
 
-/// Follows one link, rejecting loops and paths beyond the shared hop budget.
+/// Follows one link, rejecting paths beyond the shared hop budget.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn follow_link(
-    link: &Path,
-    configured: &Path,
-    visited: &mut Vec<PathBuf>,
-    hops: &mut usize,
-) -> Result<PathBuf, Unavailable> {
-    if visited.iter().any(|seen| seen == link) {
-        return Err(unresolvable(configured));
-    }
-    visited.push(link.to_path_buf());
+fn follow_link(link: &Path, configured: &Path, hops: &mut usize) -> Result<PathBuf, Unavailable> {
     *hops = (*hops)
         .checked_add(1)
         .ok_or_else(|| unresolvable(configured))?;
