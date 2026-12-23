@@ -82,7 +82,7 @@ fn a_failing_session_end_watcher_writes_its_data_directory_and_prints_under_fibe
         ),
     );
     let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
-    assert_eq!(code, Some(0), "{stderr:?}");
+    assert_eq!(code, Some(0));
     // Under `fiber_exited` the failing watcher is named with its failure.
     assert!(
         stderr.contains("fiber.test/watched")
@@ -858,9 +858,10 @@ fn fiber_exited_log(sessions: &Path) -> Option<(std::path::PathBuf, String)> {
 }
 
 /// A finite Lua C matcher keeps a live watcher busy across `fiber_exited`.
-/// The marker proves the `turn_completed` delivery started first; the closed
-/// log and one stderr failure prove abandonment wakes the unbounded drain
-/// without appending after exit. A second extension still drains its watcher.
+/// The marker proves the `turn_completed` delivery started first. The durable
+/// `fiber_exited` line remains last and one failure is reported on stderr
+/// (`docs/extensions.md`, "When a session ends"; `docs/testing.md`, "Event
+/// streams"). A second extension still drains its watcher.
 #[test]
 fn a_c_stuck_session_end_watcher_does_not_strand_fiber_ask() {
     let setup = Setup::new_with_fm_root();

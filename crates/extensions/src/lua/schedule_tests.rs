@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::super::CredentialFor;
 use super::super::host_calls::{Pause, pause_settle, unpause_settle};
@@ -21,6 +21,64 @@ use contract::clock::Clock as _;
 use fakes::Deadline;
 
 const STATE_INIT: &str = "fiber.hook('before_message',{timeout=5000,on_failure='blocking',run=function() state.set('k',1) end})";
+
+/// A fake clock that signals when a named Lua thread reads its deadline.
+struct LuaSignalClock {
+    clock: Arc<fakes::clock::FakeClock>,
+    signal: std::sync::Mutex<Option<(String, usize, std::sync::mpsc::Sender<()>)>>,
+}
+
+impl LuaSignalClock {
+    fn signal_after_lua_reads(
+        &self,
+        thread: &str,
+        reads: usize,
+        signal: std::sync::mpsc::Sender<()>,
+    ) {
+        *support::lock(&self.signal) = Some((thread.to_owned(), reads, signal));
+    }
+}
+
+impl contract::clock::Clock for LuaSignalClock {
+    fn now(&self) -> Instant {
+        let thread = std::thread::current();
+        let signal = {
+            let mut slot = support::lock(&self.signal);
+            let reached = match slot.as_mut() {
+                Some((name, remaining, _)) if thread.name() == Some(name.as_str()) => {
+                    *remaining -= 1;
+                    *remaining == 0
+                }
+                _ => false,
+            };
+            if reached {
+                slot.take().map(|(_, _, signal)| signal)
+            } else {
+                None
+            }
+        };
+        if let Some(signal) = signal {
+            let _sent = signal.send(());
+        }
+        self.clock.now()
+    }
+
+    fn wall(&self) -> SystemTime {
+        self.clock.wall()
+    }
+
+    fn sleep(&self, duration: Duration) {
+        self.clock.sleep(duration);
+    }
+
+    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
+        self.clock.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
+        self.clock.subscribe(waker);
+    }
+}
 
 fn watcher_hub(
     clock: &Arc<fakes::clock::FakeClock>,
@@ -256,6 +314,171 @@ fn a_parked_watcher_times_out_without_abandoning_usable_vm() {
             if job.id == later
                 && matches!(&job.target, Target::Command(name) if name == "later")
     ));
+}
+
+/// Ordinary Lua work still stops at the callback's own deadline, reports the
+/// watcher failure once, and leaves the VM ready for later work
+/// (`docs/extensions.md`, "Watchers" and "When an extension misbehaves";
+/// `docs/testing.md`, "Event streams").
+#[test]
+fn a_lua_spinning_watcher_times_out_and_leaves_the_vm_usable() {
+    use super::super::hub::Progress;
+
+    let fake_clock = fakes::clock::FakeClock::new();
+    let asked = fake_clock.now();
+    let timeout = Duration::from_millis(25);
+    let deadline = asked.checked_add(timeout).unwrap();
+
+    // This waiter gives the test a named park from which to move the fake
+    // clock even if a failure prevents the abandonment worker from starting.
+    let (parked_tx, parked_rx) = std::sync::mpsc::channel();
+    let (advanced_tx, advanced_rx) = std::sync::mpsc::channel();
+    let clock_waiter = {
+        let fake_clock = Arc::clone(&fake_clock);
+        std::thread::spawn(move || {
+            let thread = std::thread::current().id();
+            let parker = Arc::new(support::clock::Parker::new());
+            let waker: Arc<dyn contract::clock::Wake> = parker.clone();
+            fake_clock.subscribe(Arc::downgrade(&waker));
+            let seen = parker.generation();
+            let _sent = parked_tx.send(thread);
+            parker.park(fake_clock.as_ref(), Some(deadline), seen);
+            let _sent = advanced_tx.send(());
+        })
+    };
+    let clock_waiter_id = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&parked_rx)
+        .expect("the test clock waiter started");
+    assert!(
+        fake_clock.await_thread_parked(
+            clock_waiter_id,
+            Some(deadline),
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ),
+        "the test clock waiter parks at the watcher deadline"
+    );
+
+    let dir = fakes::TempDir::new("fiber-schedule-lua-busy-watcher");
+    std::fs::write(
+        dir.path().join("init.lua"),
+        format!(
+            "fiber.watch({{\"notice\"}}, {{ timeout = {}, run = function() while true do end end }})\nfiber.command(\"later\", {{ timeout = 1000, run = function() return \"later\" end }})",
+            timeout.as_millis()
+        ),
+    )
+    .unwrap();
+    let clock = Arc::new(LuaSignalClock {
+        clock: Arc::clone(&fake_clock),
+        signal: std::sync::Mutex::new(None),
+    });
+    let hub = Hub::new(Arc::clone(&clock) as Arc<dyn contract::clock::Clock>);
+    hub.lock().phase = Phase::Registering { abandon_at: None };
+    let mut start = start_in(dir.path());
+    start.name = "fiber.test/busy-watcher".to_owned();
+    let (served_tx, served_rx) = std::sync::mpsc::channel();
+    let serve_hub = Arc::clone(&hub);
+    std::thread::spawn(move || {
+        serve(serve_hub, start);
+        let _sent = served_tx.send(());
+    });
+
+    let watcher = hub.lock().push(
+        Target::Watcher { index: 0 },
+        serde_json::json!({"kind": "notice"}),
+        asked,
+    );
+    hub.notify();
+    let started = hub.wait_for(hub.lock(), fakes::MUST_SUCCEED_WITHIN, |shared| {
+        matches!(
+            shared.calls.get(&watcher),
+            Some(Progress::Started {
+                run: Run::Running,
+                ..
+            })
+        )
+    });
+
+    let (lua_read_tx, lua_read_rx) = std::sync::mpsc::channel();
+    clock.signal_after_lua_reads("lua fiber.test/busy-watcher", 2, lua_read_tx);
+    let lua_read = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&lua_read_rx)
+        .is_ok();
+    fake_clock.advance_when_parked(
+        Some(deadline),
+        Some(clock_waiter_id),
+        deadline.duration_since(fake_clock.origin()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let clock_advanced = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&advanced_rx)
+        .is_ok();
+    clock_waiter.join().expect("the test clock waiter ended");
+
+    let watcher_finished = hub.wait_for(hub.lock(), fakes::MUST_SUCCEED_WITHIN, |shared| {
+        !shared.watcher_busy.contains(&0)
+    });
+    if !watcher_finished {
+        hub.lock().interrupt.store(true, Ordering::SeqCst);
+        hub.notify();
+        let _cleaned = hub.wait_for(hub.lock(), fakes::MUST_SUCCEED_WITHIN, |shared| {
+            !shared.watcher_busy.contains(&0)
+        });
+    }
+
+    let notices = hub
+        .lock()
+        .router
+        .emitted_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            contract::events::Event::Notice(notice)
+                if notice.code == contract::ErrorCode::ExtensionFailed =>
+            {
+                Some(notice.message.clone())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let phase_ready = matches!(hub.lock().phase, Phase::Ready(_));
+    let later = hub.lock().push(
+        Target::Command("later".to_owned()),
+        serde_json::Value::Null,
+        fake_clock.now(),
+    );
+    hub.notify();
+    let later_finished = hub.wait_for(hub.lock(), fakes::MUST_SUCCEED_WITHIN, |shared| {
+        matches!(shared.calls.get(&later), Some(Progress::Done(_)))
+    });
+    let later_ran = matches!(
+        hub.lock().calls.get(&later),
+        Some(Progress::Done(Ok(serde_json::Value::String(value)))) if value == "later"
+    );
+    hub.dispose("fiber.test/busy-watcher");
+    let served = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&served_rx)
+        .is_ok();
+
+    assert!(started, "the watcher delivery started");
+    assert!(
+        lua_read,
+        "ordinary Lua read the injected deadline while busy"
+    );
+    assert!(
+        clock_advanced,
+        "the fake clock reached the watcher deadline"
+    );
+    assert!(watcher_finished, "the timed-out watcher delivery ended");
+    assert!(phase_ready, "the VM stayed ready after the watcher timeout");
+    assert_eq!(notices.len(), 1, "one watcher timeout notice is emitted");
+    assert!(
+        notices[0].contains("watcher:0") && notices[0].contains("25 ms timeout"),
+        "the notice names the watcher timeout: {notices:?}"
+    );
+    assert!(
+        later_finished && later_ran,
+        "later work runs in the same VM"
+    );
+    assert!(served, "the extension thread stopped on disposal");
 }
 
 #[test]

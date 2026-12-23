@@ -13,6 +13,8 @@
 //! Dropping the extension stops it. Stopped is final.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use support::lock;
@@ -641,6 +643,10 @@ pub(crate) struct Shared {
     /// thread starts or resumes the delivery, cleared when it finishes.
     /// Durable offers always queue, whatever is here.
     pub(super) watcher_busy: HashSet<usize>,
+    /// Test-only count of workers successfully started for an abandon watch.
+    /// Lets tests detect duplicate arming without waiting on wall time.
+    #[cfg(test)]
+    pub(super) abandon_watch_spawns: AtomicUsize,
     /// The drain's call id while its finished watcher delivery is kept
     /// for the drain to collect instead of dropping it. Only the
     /// session-end drain sets it, when no mid-session delivery waits on
@@ -1035,12 +1041,7 @@ impl Shared {
             // armed when delivery started. The one-shot watch abandons the VM
             // if the delivery is still running after its grace.
             if !matches!(target, Target::Watcher { .. }) {
-                self.abandon = Some(AbandonWatch {
-                    id,
-                    target: target.clone(),
-                    deadline: *deadline,
-                });
-                drop(self.schedule_abandon_watch(name, id, target, *deadline));
+                self.arm_abandon_watch(name, id, target, *deadline);
             }
             self.forget(id);
             return (
@@ -1096,6 +1097,23 @@ impl Shared {
         )
     }
 
+    /// Arms the existing one-shot worker while the caller holds the hub lock.
+    /// The shared watch is visible before the worker can inspect it.
+    pub(super) fn arm_abandon_watch(
+        &mut self,
+        name: &str,
+        id: u64,
+        target: &Target,
+        deadline: Option<Instant>,
+    ) {
+        self.abandon = Some(AbandonWatch {
+            id,
+            target: target.clone(),
+            deadline,
+        });
+        drop(self.schedule_abandon_watch(name, id, target, deadline));
+    }
+
     /// Waits independently for a running call's abandon grace. The one-shot
     /// worker uses the hub's injected clock, and gives up if the callback
     /// finishes, parks, or the hub stops before the deadline.
@@ -1110,7 +1128,7 @@ impl Shared {
         let hub = self.owner.upgrade()?;
         let name = name.to_owned();
         let callback = target.to_string();
-        Some(std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             let mut shared = hub.lock();
             loop {
                 let same_watch = shared.abandon.as_ref().is_some_and(|watch| {
@@ -1135,7 +1153,10 @@ impl Shared {
                 }
                 shared = hub.wait(shared, Some(abandon_at));
             }
-        }))
+        });
+        #[cfg(test)]
+        self.abandon_watch_spawns.fetch_add(1, Ordering::Relaxed);
+        Some(worker)
     }
 
     /// Records `result` for the call `id`, if its caller still waits. A

@@ -26,8 +26,7 @@ use super::host_calls::{Admitted, Call, admit};
 #[cfg(test)]
 use super::host_calls::{Pause, settle_hook};
 use super::hub::{
-    AbandonWatch, Hub, Job, Phase, Progress, ProviderLoad, Run, Shared, StopReason, not_registered,
-    timed_out,
+    Hub, Job, Phase, Progress, ProviderLoad, Run, Shared, StopReason, not_registered, timed_out,
 };
 use super::{GRACE, LOAD_TIMEOUT, LuaExtension, Step, Target, Vm, expired};
 #[cfg(test)]
@@ -248,25 +247,6 @@ fn collect(hub: &Hub, vm: &Vm, target: &Target) {
     hub.lock().collecting = None;
 }
 
-/// Arms the existing abandonment watch for a watcher that is running on the
-/// Lua thread. Parking clears it because a suspended callback is not stuck in
-/// the VM; resuming the delivery arms it again against the same deadline.
-fn watch_running_watcher(
-    name: &str,
-    shared: &mut Shared,
-    id: u64,
-    index: usize,
-    deadline: Option<Instant>,
-) {
-    let target = Target::Watcher { index };
-    shared.abandon = Some(AbandonWatch {
-        id,
-        target: target.clone(),
-        deadline,
-    });
-    drop(shared.schedule_abandon_watch(name, id, &target, deadline));
-}
-
 /// Waits for the next thing to do: a parked callback past its deadline is
 /// failed here, a reply or a sleeper's wake resumes its callback, a queued
 /// call starts if it may, and a due timer fires in the gaps. None once the
@@ -379,8 +359,8 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
                     deadline: p.deadline,
                     run: Run::Running,
                 };
-                if let Target::Watcher { index } = &p.target {
-                    watch_running_watcher(name, &mut shared, p.id, *index, p.deadline);
+                if let Target::Watcher { .. } = &p.target {
+                    shared.arm_abandon_watch(name, p.id, &p.target, p.deadline);
                 }
                 return Some(Work::Resume(p, reply.unwrap_or(Reply::Slept)));
             }
@@ -441,7 +421,7 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
             // mark, and only the finish clears it.
             if let Target::Watcher { index } = &job.target {
                 shared.watcher_busy.insert(*index);
-                watch_running_watcher(name, &mut shared, job.id, *index, deadline);
+                shared.arm_abandon_watch(name, job.id, &job.target, deadline);
             }
             shared.calls.insert(
                 job.id,

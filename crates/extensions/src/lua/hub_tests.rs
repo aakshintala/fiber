@@ -492,8 +492,8 @@ fn wait_for_watch_thread(watch: std::thread::JoinHandle<()>) {
         .expect("the abandonment watch thread returned");
 }
 
-/// The drain waiter takes its timeout at the watcher deadline, but the
-/// watch armed by delivery start remains the only abandonment worker.
+/// A started watcher delivery owns one abandonment worker. The drain takes
+/// its timeout at the deadline without scheduling a duplicate.
 #[test]
 fn a_timed_out_watcher_drain_reuses_its_started_watch() {
     let clock = fakes::clock::FakeClock::new();
@@ -513,8 +513,11 @@ fn a_timed_out_watcher_drain_reuses_its_started_watch() {
         "the drain caller takes its timeout at the watcher deadline"
     );
     drop(unsent);
-    assert!(
-        !clock.await_parked_count(abandon_at, 2, Deadline::after(Duration::from_secs(1))),
+    assert_eq!(
+        hub.lock()
+            .abandon_watch_spawns
+            .load(std::sync::atomic::Ordering::Relaxed),
+        1,
         "the drain timeout does not start a duplicate abandonment worker"
     );
     hub.stop_for_shutdown();
@@ -523,7 +526,9 @@ fn a_timed_out_watcher_drain_reuses_its_started_watch() {
 
 /// The watch stops a running watcher at exactly its own timeout plus grace,
 /// wakes the drain's unbounded idle wait, and leaves later calls unavailable
-/// after emitting one abandonment notice.
+/// after emitting one abandonment notice. The single notice follows the
+/// callback-abandonment contract (`docs/extensions.md`, "When an extension
+/// misbehaves").
 #[test]
 fn a_watcher_abandon_watch_stops_at_deadline_plus_grace_and_wakes_the_drain() {
     let clock = fakes::clock::FakeClock::new();
