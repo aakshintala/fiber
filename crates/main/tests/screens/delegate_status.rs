@@ -596,9 +596,11 @@ fn close_delegate_view_with_probe(
         Some(&after_escape),
     );
     if delegate_view_open(&after_escape) {
-        let close = run.write(b"\x1b[27u");
+        let _ = run.write(b"\x1b[27u");
+        // The parent card may have been drawn after the first Escape while
+        // this wait still returned an older delegate-view frame.
         let parent = run.wait_screen_reporting(
-            close,
+            escape,
             "the parent Session card after closing the delegate view",
             |grid| grid.contents.contains("Session status"),
             || session_evidence(setup, parent_id, child_id),
