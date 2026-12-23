@@ -168,6 +168,37 @@ impl Temp {
         );
         (workspace, repository)
     }
+
+    /// Writes a session's missing worktree under the worktrees directory.
+    /// Creates that directory only when `create_worktrees_directory` is true.
+    fn missing_worktree_log(
+        &self,
+        create_worktrees_directory: bool,
+    ) -> (PathBuf, PathBuf, PathBuf) {
+        let worktrees = self.dir.join(format!("worktrees-{SECRET}"));
+        if create_worktrees_directory {
+            fs::create_dir(&worktrees).unwrap();
+        }
+        let workspace = worktrees.join("missing-worktree");
+        let repository = self.dir.join(format!("r-{SECRET}")).join(".git");
+        self.log(
+            &json!({
+                "kind": "session_started",
+                "seq": 0,
+                "session_id": SID,
+                "payload": {
+                    "workspace": workspace,
+                    "worktree": {
+                        "path": workspace,
+                        "branch": "fiber/s",
+                        "repository": repository,
+                    },
+                },
+            })
+            .to_string(),
+        );
+        (worktrees, workspace, repository)
+    }
 }
 
 /// Takes the relay thread's drain notice with the deadline, failing at
@@ -3526,6 +3557,29 @@ fn a_present_workspace_resumes_in_the_workspace_whatever_repository_is_recorded(
 }
 
 #[test]
+fn a_missing_worktree_with_unwritable_parent_is_refused_before_start() {
+    let temp = Temp::new();
+    let (worktrees, workspace, repository) = temp.missing_worktree_log(true);
+    fs::create_dir_all(&repository).unwrap();
+    let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&worktrees, permissions).unwrap();
+
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let refused = refused(resumed(&hub));
+    assert_eq!(refused.code, contract::ErrorCode::IoFailed);
+    assert_eq!(
+        refused.message,
+        format!(
+            "Session {SID} could not resume: {} no longer exists",
+            workspace.display()
+        )
+    );
+    assert!(starter.resumed().is_empty(), "no process starts");
+}
+
+#[test]
 fn a_removed_worktree_with_its_repository_resumes_through_serve_without_read_only_replay() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
@@ -3638,7 +3692,7 @@ impl Starter for MissingStarter {
 }
 
 #[test]
-fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_target() {
+fn a_removed_worktree_with_a_gone_repository_is_refused_before_any_start() {
     let temp = Temp::new();
     let workspace = temp.dir.join(format!("w-{SECRET}"));
     let repository = temp.dir.join(format!("r-{SECRET}")).join(".git");
@@ -3646,7 +3700,7 @@ fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_ta
         false,
         json!({"path": workspace, "branch": "fiber/s", "repository": repository}),
     );
-    // Both paths are gone, so the read-only view names the repository.
+    // Both paths are gone, so the guard names the repository before a process starts.
     let starter = Arc::new(MissingStarter::new());
     let hub = temp.hub_with(starter.clone());
     let refused = refused(resumed(&hub));
@@ -3658,7 +3712,7 @@ fn a_removed_worktree_with_a_gone_repository_is_refused_at_the_missing_launch_ta
             repository.display()
         )
     );
-    assert_eq!(starter.tried(), [(sid(), repository)]);
+    assert!(starter.tried().is_empty(), "no process starts");
     assert!(temp.hub_log().contains("cause=spawn."));
     assert!(!temp.hub_log().contains(SECRET), "no path in the log");
 }
@@ -4546,6 +4600,48 @@ fn a_worktree_whose_repository_exists_is_recoverable() {
     fs::create_dir_all(&repository).unwrap();
     temp.append("fiber_exited");
     assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
+}
+
+#[test]
+fn a_missing_worktree_with_unwritable_parent_is_readable_gone() {
+    let temp = Temp::new();
+    let (worktrees, workspace, repository) = temp.missing_worktree_log(true);
+    fs::create_dir_all(&repository).unwrap();
+    temp.append("fiber_exited");
+    let mut permissions = fs::metadata(&worktrees).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&worktrees, permissions).unwrap();
+
+    assert_eq!(
+        super::gone_readable(&temp.dir, &sid()),
+        Some((session_dir(&temp), workspace.clone()))
+    );
+    assert!(
+        worktrees.is_dir(),
+        "the access check leaves the parent in place"
+    );
+    assert!(
+        !workspace.exists(),
+        "the access check does not make the worktree"
+    );
+}
+
+#[test]
+fn a_missing_worktrees_directory_with_writable_ancestor_remains_recoverable() {
+    let temp = Temp::new();
+    let (worktrees, _workspace, repository) = temp.missing_worktree_log(false);
+    fs::create_dir_all(&repository).unwrap();
+    temp.append("fiber_exited");
+    assert_eq!(super::gone_readable(&temp.dir, &sid()), None);
+
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    assert!(resumed(&hub).is_ok());
+    assert_eq!(starter.resumed(), [(sid(), repository)]);
+    assert!(
+        !worktrees.exists(),
+        "the check does not create the directory"
+    );
 }
 
 #[test]
