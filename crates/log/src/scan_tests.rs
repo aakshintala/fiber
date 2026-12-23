@@ -490,6 +490,22 @@ fn try_hold_holds_then_refuses_while_held_and_frees_on_drop() {
 }
 
 #[test]
+fn session_lock_drop_releases_flock_with_a_cloned_handle_open() {
+    let home = fakes::TempDir::new("log-scan-drop-cloned-lock");
+    let dir = home.path().join("s");
+    fs::create_dir_all(&dir).unwrap();
+    let held = match try_hold(&dir).unwrap() {
+        Hold::Held(lock) => lock,
+        Hold::Busy => panic!("first hold is held"),
+    };
+    let copied_handle = held._file.try_clone().unwrap();
+
+    drop(held);
+    assert!(matches!(try_hold(&dir).unwrap(), Hold::Held(_)));
+    drop(copied_handle);
+}
+
+#[test]
 fn try_hold_holds_through_another_descriptor_and_creates_a_missing_lock() {
     let home = fakes::TempDir::new("log-scan-hold2");
     let dir = home.path().join("s");
