@@ -411,14 +411,13 @@ impl SessionExtensions {
         locks: Arc<dyn PathLock>,
         host: Option<Arc<crate::host::script::HostScript>>,
     ) -> Self {
-        Self::load_with_state(home, config, clock, locks, host, StateSeed::new())
+        Self::load_with_diagnostics(home, config, clock, locks, host, None)
     }
 
     /// Loads extensions with the session's diagnostic sink installed
     /// before any Lua runs, so an entry script's `host.http` still
     /// records: the sink flows to the VM starts below before the first
-    /// `hooks()` call runs entry. `None` on test-only loads, which record
-    /// nothing.
+    /// `hooks()` call runs entry. `None` records nothing.
     pub fn load_with_diagnostics(
         home: &Path,
         config: &Config,
@@ -438,29 +437,6 @@ impl SessionExtensions {
             BTreeSet::new(),
             None,
             debug,
-        )
-    }
-
-    /// Loads extensions with their folded state installed before any Lua runs.
-    pub fn load_with_state(
-        home: &Path,
-        config: &Config,
-        clock: Arc<dyn Clock>,
-        locks: Arc<dyn PathLock>,
-        host: Option<Arc<crate::host::script::HostScript>>,
-        seed: StateSeed,
-    ) -> Self {
-        Self::load_registry(
-            home,
-            config,
-            clock,
-            locks,
-            host,
-            crate::host::state::StateRegistry::new(seed),
-            crate::RepositorySet::default(),
-            BTreeSet::new(),
-            None,
-            None,
         )
     }
 
@@ -506,30 +482,9 @@ impl SessionExtensions {
     /// misses it is left out with a notice, and a required miss carries
     /// the required code the composition gate fails the session with.
     /// `restart` names the lazy extensions to start, as a reload passes.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one live session load carries its context and existing shared services"
-    )]
-    pub fn load_session(
-        home: &Path,
-        config: &Config,
-        clock: Arc<dyn Clock>,
-        locks: Arc<dyn PathLock>,
-        host: Option<Arc<crate::host::script::HostScript>>,
-        seed: StateSeed,
-        repository: crate::RepositorySet,
-        start: StartContext,
-        restart: BTreeSet<String>,
-    ) -> Self {
-        Self::load_session_with_diagnostics(
-            home, config, clock, locks, host, seed, repository, start, restart, None,
-        )
-    }
-
-    /// As [`SessionExtensions::load_session`], with the session's
-    /// diagnostic sink installed before any child starts, so a process
-    /// callback's own `host.http` still records; test-only session loads
-    /// pass `None` and stay silent.
+    /// The session's diagnostic sink, when debugging, installs before any
+    /// child starts, so a process callback's own `host.http` still
+    /// records; `None` stays silent.
     #[allow(
         clippy::too_many_arguments,
         reason = "one live session load carries its context and existing shared services"
@@ -591,28 +546,6 @@ impl SessionExtensions {
         for live in &self.processes {
             live.owner.update_reason(session);
         }
-    }
-
-    /// Reloads extensions over the session's live state without closing it.
-    pub fn reload(
-        &self,
-        home: &Path,
-        config: &Config,
-        clock: Arc<dyn Clock>,
-        locks: Arc<dyn PathLock>,
-    ) -> Self {
-        Self::load_registry(
-            home,
-            config,
-            clock,
-            locks,
-            self.host_script.clone(),
-            self.state.clone(),
-            crate::RepositorySet::default(),
-            self.started_lazy(),
-            None,
-            None,
-        )
     }
 
     /// Reloads extensions with the repository set over the session's live

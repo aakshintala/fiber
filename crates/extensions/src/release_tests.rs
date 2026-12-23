@@ -456,24 +456,6 @@ fn fetch_scratch_refused_in_home_fails_install_release() {
     assert!(!home.join("docs").exists());
 }
 
-#[test]
-fn fetch_scratch_refused_in_home_fails_install_docs_if_missing() {
-    let held = fakes::TempDir::new("fiber-docs-scratch-refused");
-    let home = home_refusing_a_fetch_scratch(&held);
-    let clock = fakes::clock::FakeClock::new();
-    let err = super::install_docs_if_missing_observed(
-        &home,
-        &release(&serve("one"), "aaa"),
-        &silent(clock.as_ref()),
-    )
-    .unwrap_err();
-    let Error::Io { path, .. } = &err else {
-        panic!("expected Error::Io, got {err:?}");
-    };
-    assert_eq!(path, &config::fetch_scratch_dir(&home));
-    assert!(!home.join("docs").exists());
-}
-
 /// A release `fiber-update-fixture` serving a binary archive holding
 /// `marker`, the docs and extensions archives, and a release list holding
 /// `nightlies`.
@@ -744,32 +726,11 @@ fn staged_docs_refuse_an_empty_archive_before_any_rename() {
 }
 
 #[test]
-fn install_docs_if_missing_leaves_present_docs_alone() {
-    let held = fakes::TempDir::new("fiber-docs-if-missing");
-    let home = held.path().join("home");
-    std::fs::create_dir_all(home.join("docs")).unwrap();
-    std::fs::write(home.join("docs/v"), "old").unwrap();
-    let server = update_fixture(b"marker", fixture_nightly_list());
-    super::install_docs_if_missing(&home, &fixture_release(&server, "abc1234")).unwrap();
-    assert_eq!(std::fs::read_to_string(home.join("docs/v")).unwrap(), "old");
-    assert!(server.requests().is_empty());
-}
-
-#[test]
-fn install_docs_if_missing_installs_absent_docs() {
-    let held = fakes::TempDir::new("fiber-docs-if-absent");
-    let home = held.path().join("home");
-    ::support::private_fs::create_private_dir(&home).unwrap();
-    let server = update_fixture(b"marker", fixture_nightly_list());
-    super::install_docs_if_missing(&home, &fixture_release(&server, "abc1234")).unwrap();
-    assert_eq!(std::fs::read_to_string(home.join("docs/v")).unwrap(), "new");
-}
-
-#[test]
 fn fetch_nightly_tag_picks_the_newest_base_then_date() {
     let server = update_fixture(b"marker", fixture_nightly_list());
     assert_eq!(
-        super::fetch_nightly_tag(&server.url()).unwrap(),
+        fetch_nightly_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+            .unwrap(),
         "v0.3.0-nightly.20240102"
     );
 }
@@ -788,7 +749,8 @@ fn fetch_nightly_tag_keeps_the_first_of_equal_base_and_date() {
         ]),
     );
     assert_eq!(
-        super::fetch_nightly_tag(&server.url()).unwrap(),
+        fetch_nightly_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+            .unwrap(),
         "v0.3.0-nightly.20240101"
     );
     let server = update_fixture(
@@ -799,7 +761,8 @@ fn fetch_nightly_tag_keeps_the_first_of_equal_base_and_date() {
         ]),
     );
     assert_eq!(
-        super::fetch_nightly_tag(&server.url()).unwrap(),
+        fetch_nightly_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+            .unwrap(),
         "0.3.0-nightly.20240101"
     );
 }
@@ -816,7 +779,8 @@ fn fetch_nightly_tag_skips_what_is_not_a_matching_release() {
         "v0.3.0-nightly.20240101",
     ]);
     let server = update_fixture(b"marker", list);
-    let err = super::fetch_nightly_tag(&server.url()).unwrap_err();
+    let err = fetch_nightly_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+        .unwrap_err();
     let Error::NoNightly { url, .. } = &err else {
         panic!("no matching nightly names the channel: {err}");
     };
@@ -834,7 +798,8 @@ fn fetch_nightly_tag_names_a_failed_list() {
         fakes::Response::status(404, "not found"),
     )
     .unwrap();
-    let err = super::fetch_nightly_tag(&server.url()).unwrap_err();
+    let err = fetch_nightly_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+        .unwrap_err();
     let Error::Download { name, why } = &err else {
         panic!("a failed list names its URL: {err}");
     };
@@ -860,7 +825,8 @@ fn latest_stable_tag_reads_the_redirect_tag() {
     )
     .unwrap();
     assert_eq!(
-        super::latest_stable_tag(&server.url()).unwrap(),
+        latest_stable_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+            .unwrap(),
         Some("v0.2.0".into())
     );
 }
@@ -868,7 +834,8 @@ fn latest_stable_tag_reads_the_redirect_tag() {
 #[test]
 fn latest_stable_tag_names_a_failed_redirect() {
     let server = fakes::ProviderServer::start([fakes::Response::status(500, "nope")]).unwrap();
-    let err = super::latest_stable_tag(&server.url()).unwrap_err();
+    let err = latest_stable_tag_observed(&server.url(), &silent(&fakes::clock::FakeClock::new()))
+        .unwrap_err();
     let Error::Download { name, why } = err else {
         panic!("a failed redirect fails as its download failed: {err}");
     };
