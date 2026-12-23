@@ -1359,10 +1359,25 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
     );
     let endpoint = looped.review_endpoint().expect("reviewer endpoint");
     let prompt = sections();
+    let under_call = call("shell");
+    let under_id = ActionId("a_stage2".into());
+    let turn = TurnId("t_stage2".into());
+    let prepared = prepared_for_arguments(
+        json!({"command": "echo safe"})
+            .as_object()
+            .expect("the command arguments are an object")
+            .clone(),
+    );
+    let under = super::UnderReview {
+        call: &under_call,
+        id: &under_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
 
     for note in [None, Some("The previous reply could not be read.")] {
         looped
-            .send_stage2(&endpoint, &prompt, &[], note)
+            .send_stage2(&endpoint, &prompt, &[], &under, note)
             .expect("the staged request sends");
     }
 
@@ -1814,6 +1829,20 @@ fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
     }
 }
 
+/// Builds a prepared shell call for a stage-two request test.
+fn prepared_for_arguments(arguments: Map<String, Value>) -> crate::before_tool::Prepared {
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let effects = tool
+        .effects(&arguments)
+        .expect("the shell effects are known");
+    crate::before_tool::Prepared {
+        tool,
+        arguments,
+        effects,
+        rewritten: None,
+    }
+}
+
 /// Builds reviewer requests for a rewritten shell call with `arguments` as
 /// the prepared arguments the tool will run.
 fn reviewer_requests_for_arguments(
@@ -2076,7 +2105,7 @@ fn second_stage_extends_its_own_first_stage_request() {
     };
     let prompt = sections();
     looped
-        .send_stage2(&endpoint, &prompt, &first_stage, None)
+        .send_stage2(&endpoint, &prompt, &first_stage, &under, None)
         .expect("the second-stage request sends");
     let second_stage = provider.requests().pop().expect("the second-stage request");
     assert!(
@@ -2148,7 +2177,7 @@ fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
         };
         let (first_stage, _) = looped.review_conversation(&under, "first-pass", None);
         looped
-            .send_stage2(&endpoint, &prompt, &first_stage, None)
+            .send_stage2(&endpoint, &prompt, &first_stage, &under, None)
             .expect("the second-stage request sends");
     }
 
@@ -2226,7 +2255,7 @@ fn compaction_restarts_the_reviewer_cache_chain() {
     };
     let prompt = sections();
     looped
-        .send_stage2(&endpoint, &prompt, &first_stage, None)
+        .send_stage2(&endpoint, &prompt, &first_stage, &under, None)
         .expect("the first second-stage request sends");
     let first_stage2 = provider
         .requests()
@@ -2270,7 +2299,7 @@ fn compaction_restarts_the_reviewer_cache_chain() {
         "the next stage-one request starts a fresh chain after compaction"
     );
     looped
-        .send_stage2(&endpoint, &prompt, &next_stage, None)
+        .send_stage2(&endpoint, &prompt, &next_stage, &next_under, None)
         .expect("the post-compaction second-stage request sends");
     let requests = provider.requests();
     let next_stage2 = &requests[1];
