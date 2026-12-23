@@ -74,6 +74,12 @@ impl Tool for Compact {
         }
     }
 
+    fn compaction_note(&self, arguments: &Map<String, Value>) -> Option<String> {
+        crate::tool_util::parsed::<Args>(arguments)
+            .ok()
+            .map(|Args { note }| note)
+    }
+
     fn guidelines(&self) -> Option<String> {
         crate::guidelines::of("compact")
     }

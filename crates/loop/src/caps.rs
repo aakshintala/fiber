@@ -100,6 +100,10 @@ impl Tool for Capped {
         self.inner.review_note(arguments)
     }
 
+    fn compaction_note(&self, arguments: &Map<String, Value>) -> Option<String> {
+        self.inner.compaction_note(arguments)
+    }
+
     fn requires_person_approval(&self, arguments: &Map<String, Value>) -> bool {
         self.inner.requires_person_approval(arguments)
     }
