@@ -915,6 +915,98 @@ fn a_symlink_loop_makes_the_sandbox_unavailable() {
     assert_eq!(unavailable.code(), contract::ErrorCode::ToolError);
 }
 
+/// Resolving a denied link through its parent alias twice reaches the true
+/// target, and the confined policy denies both spellings.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_repeated_parent_link_resolves_and_stays_unreadable() {
+    use super::super::command::MovePolicy;
+    use std::os::unix::fs::symlink;
+
+    let dir = fixture();
+    let parent = dir.path().join("parent");
+    let parent_link = dir.path().join("parent-link");
+    let workspace = dir.path().join("workspace");
+    let fiber_home = dir.path().join("fiber-home");
+    std::fs::create_dir_all(parent.join("a")).expect("create source directory");
+    std::fs::create_dir_all(parent.join("b")).expect("create target directory");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let target = parent.join("b/secret");
+    std::fs::write(&target, "secret").expect("write true target");
+    symlink(&parent, &parent_link).expect("create parent alias");
+    let denied = parent.join("a/secret");
+    symlink(parent_link.join("b/secret"), &denied).expect("link through parent alias");
+
+    assert_eq!(
+        super::resolve_target(&parent_link.join("a/secret")),
+        Ok(Some(target.clone())),
+        "the second parent-alias traversal reaches the true target"
+    );
+    let mut settings = workspace_settings(&fiber_home);
+    settings.deny_read.push(parent_link.join("a/secret"));
+    check_available(&settings, &workspace).expect("the deny resolves without a false loop");
+
+    let command = "if cat ../parent-link/a/secret >/dev/null 2>&1; then echo link-readable; else echo link-denied; fi; if cat b/secret >/dev/null 2>&1; then echo target-readable; else echo target-denied; fi";
+    let clock = fakes::clock::FakeClock::new();
+    let cancel = fakes::CancelToken::new();
+    let ran = {
+        #[cfg(target_os = "linux")]
+        {
+            execute_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &parent,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                &settings,
+                &workspace,
+                None,
+            )
+            .expect("confined command starts")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let prepared = super::prepare(&settings, &workspace, None).expect("profile builds");
+            execute_confined_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &parent,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                support::group::alive,
+                Path::new("ps"),
+                &prepared.profile,
+                &prepared.bindings,
+            )
+            .expect("confined command starts")
+        }
+    };
+    let super::super::command::Ran::Finished(finished, _) = ran else {
+        panic!("the foreground command finishes");
+    };
+    assert!(
+        finished.status.is_some_and(|status| status.success()),
+        "the readability probes complete: {:?}",
+        finished.status
+    );
+    assert!(
+        matches!(finished.output, super::super::command::Kept::Whole(ref bytes) if bytes == b"link-denied\ntarget-denied\n"),
+        "both the configured link and true target stay unreadable"
+    );
+}
+
 /// Git opens /dev/null read-write on the commit path, so the Linux profile
 /// grants exactly the device literal with read and write only: a confined
 /// commit succeeds, /dev/null stays usable both ways, and no sibling
