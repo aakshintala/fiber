@@ -186,9 +186,3 @@ scripts/test-release-publish-reachability	fiber-6400	plan	2026-12-23T22:04:28Z	r
 crates/main/tests/commands/release_pack.rs	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 docs/releasing.md	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 docs/ci.md	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-scripts/test-release-candidate-install	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-crates/extensions/src/resolve.rs	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-crates/cli/src/update.rs	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-docs/agents/release-qa.md	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-scripts/nightly-install-smoke	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
-scripts/test-nightly-install-smoke	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
