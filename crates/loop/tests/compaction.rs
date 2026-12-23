@@ -1647,6 +1647,25 @@ fn a_background_reply_with_two_compact_calls_uses_the_synchronous_fallback() {
     .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded"],
+            CALL_BODY,
+            STEP,
+            COMPACTED,
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let requests = session.requests();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(requests.len(), 5);
@@ -1740,6 +1759,25 @@ fn a_background_compact_call_cut_off_at_the_output_limit_falls_back_and_fails_ou
     .retry(no_wait());
 
     let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded"],
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(session.requests().len(), 5);
     let done = of_kind(&lines, "compaction_completed");
