@@ -2463,13 +2463,8 @@ fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
 /// box ticked when `summarise`. The model answers the turn and, with the box
 /// ticked, the summary. Returns the rewound session's id, the running terminal
 /// and the mark of the click that sent the rewind.
-fn rewound_session(
-    setup: &Setup,
-    env: &[(&str, &str)],
-    summarise: bool,
-    args: &[&str],
-) -> (String, Run, Mark) {
-    let mut run = Run::spawn(setup, 120, 32, args, env);
+fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (String, Run, Mark) {
+    let mut run = Run::spawn(setup, 120, 32, &[], env);
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
     run.ready();
     run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
@@ -2506,11 +2501,9 @@ fn rewound_session(
             shows(screen, "[x] Summarise the path after the point")
         });
     }
-    let sent = if summarise {
-        run.click_where("the Rewind button", |grid| last_row_cell(grid, "Rewind"))
-    } else {
-        run.write(b"\x1b[B\x1b[B\r")
-    };
+    let sent = run.click_where("the Rewind button", |grid| last_row_cell(grid, "Rewind"));
+    // The new session's first line is drawn once the terminal switches to
+    // it; the ⟲ line names it.
     run.wait_screen(sent, "the rewound session's ⟲ line", |screen| {
         shows(screen, "⟲") && shows(screen, "nothing restored")
     });
@@ -2547,7 +2540,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     let server = ProviderServer::start([reply("Hi there."), reply(REWIND_SUMMARY)]).unwrap();
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (new, mut run, sent) = rewound_session(&setup, &env, true, &[]);
+    let (new, mut run, sent) = rewound_session(&setup, &env, true);
     // The summary is part of the new session's one ⟲ line, so the frame that
     // draws the control holds its final row; the pointer goes out after it.
     // The needle is the control's last word: the redraw emits the line's
@@ -2632,7 +2625,7 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     let server = ProviderServer::start([reply("Hi there.")]).unwrap();
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (new, mut run, _) = rewound_session(&setup, &env, false, &[]);
+    let (new, mut run, _) = rewound_session(&setup, &env, false);
     // The rewound session stays on screen awaiting its prompt: a typed key
     // lands in its box after the session's first frames have settled, with
     // the ⟲ line still drawn, and Home has not taken over.
@@ -2750,17 +2743,6 @@ fn fork_child_id(setup: &Setup, parent: &str) -> String {
     ids.pop().unwrap()
 }
 
-fn parent_session_id(setup: &Setup, child: &str) -> String {
-    let path = support::session_dir(setup, child).join("events.jsonl");
-    let text = fs::read_to_string(path).unwrap();
-    support::complete_lines(&text)
-        .iter()
-        .find(|line| line["kind"] == "session_started")
-        .and_then(|line| line["payload"]["forked_from"]["session_id"].as_str())
-        .unwrap()
-        .to_owned()
-}
-
 #[test]
 fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     let setup = Setup::new();
@@ -2773,39 +2755,24 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     run.ready();
 
     let parent_prompt = run.write(b"parent prompt\r");
-    let parent_answer = run.wait_screen(parent_prompt, "the yolo parent answer", |screen| {
+    run.wait_screen(parent_prompt, "the yolo parent answer", |screen| {
         shows(screen, "Parent answer.") && permission_mode_drawn(screen, "yolo")
     });
-    assert!(
-        permission_mode_drawn(&parent_answer, "yolo"),
-        "{}",
-        parent_answer.contents
-    );
     run.turn_finished(parent_prompt);
     let parent = only_session(&setup);
 
     let fork = run.write(b"/fork\r");
     let child = fork_child_id(&setup, &parent);
     wait_for_real_yolo_child_start(&setup, &child, &parent);
-    let forked = run.wait_screen(fork, "the forked child's yolo mode", |screen| {
+    run.wait_screen(fork, "the forked child's yolo mode", |screen| {
         shows(screen, "⟲") && permission_mode_drawn(screen, "yolo")
     });
-    assert!(
-        permission_mode_drawn(&forked, "yolo"),
-        "{}",
-        forked.contents
-    );
 
     let child_prompt = run.write(b"child command\r");
-    let child_answer = run.wait_screen(
+    run.wait_screen(
         child_prompt,
         "the first child answer in yolo mode",
         |screen| shows(screen, "Child answer.") && permission_mode_drawn(screen, "yolo"),
-    );
-    assert!(
-        permission_mode_drawn(&child_answer, "yolo"),
-        "{}",
-        child_answer.contents
     );
     run.turn_finished(child_prompt);
 
@@ -2828,58 +2795,15 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
         shows(screen, "›")
     });
     let resumed_mark = resumed.ready();
-    let resumed_screen = resumed.wait_screen(
+    resumed.wait_screen(
         resumed_mark,
         "the resumed fork child's yolo mode",
         |screen| permission_mode_drawn(screen, "yolo") && shows(screen, "Child answer."),
-    );
-    assert!(
-        permission_mode_drawn(&resumed_screen, "yolo"),
-        "{}",
-        resumed_screen.contents
     );
     quit_terminal(resumed);
     assert_eq!(
         server.requests().len(),
         2,
         "the parent and child each ran one turn"
-    );
-}
-
-#[test]
-fn journey_yolo_rewind_child_keeps_mode_in_both_locations() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([reply("Hi there."), reply("After rewind.")]).unwrap();
-    provider_full(&setup, &json!({}), &server, &json!({}));
-    show_session_panel(&setup);
-    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (child, mut run, sent) = rewound_session(&setup, &env, false, &["--yolo"]);
-    let parent = parent_session_id(&setup, &child);
-    wait_for_real_yolo_child_start(&setup, &child, &parent);
-    let rewound = run.wait_screen(sent, "the yolo rewind child", |screen| {
-        shows(screen, "⟲") && permission_mode_drawn(screen, "yolo")
-    });
-    assert!(
-        permission_mode_drawn(&rewound, "yolo"),
-        "{}",
-        rewound.contents
-    );
-
-    let prompt = run.write(b"after rewind\r");
-    let answer = run.wait_screen(
-        prompt,
-        "the first rewind-child answer in yolo mode",
-        |screen| shows(screen, "After rewind.") && permission_mode_drawn(screen, "yolo"),
-    );
-    assert!(
-        permission_mode_drawn(&answer, "yolo"),
-        "{}",
-        answer.contents
-    );
-    quit_terminal(run);
-    assert_eq!(
-        server.requests().len(),
-        2,
-        "the parent and rewind child each ran one turn"
     );
 }

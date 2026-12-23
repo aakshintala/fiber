@@ -116,6 +116,21 @@ fn session_started(session: &str) -> Line {
     )
 }
 
+/// A rewound session's first event, continuing from `parent`.
+fn rewound_session_started(session: &str, parent: &str) -> Line {
+    session_line(
+        session,
+        "session_started",
+        serde_json::json!({
+            "workspace": "/w/tree",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": parent, "seq": 1},
+            "rewind": {"note": "rewound to this point"},
+        }),
+        None,
+    )
+}
+
 /// A session preamble event between reviewer mode and process start.
 fn preamble_built(session: &str) -> Line {
     session_line(
@@ -346,6 +361,23 @@ fn fork_order_delegate_child_draws_yolo_in_both_chips() {
 
     app.on_line(session_started(S_B));
     app.on_line(session_line(S_B, "reviewer_disabled", json!({}), None));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+
+    assert_permission_mode(&mut app, "yolo");
+}
+
+#[test]
+fn rewound_child_start_draws_yolo_in_both_chips() {
+    let mut app = permission_screen_app();
+    attach(&mut app, S_B);
+    app.on_line(rewound_session_started(S_B, S_A));
+    app.on_line(session_line(
+        S_B,
+        "reviewer_disabled",
+        serde_json::json!({}),
+        None,
+    ));
     app.on_line(preamble_built(S_B));
     app.on_line(process_started(S_B, false));
 
