@@ -209,6 +209,11 @@ fn assert_final_call_item(entry: &Entry, first: &ModelRequest, second: &ModelReq
             .is_some_and(|text| text.starts_with("The reviewer must judge this")),
         "current final call item immediately follows second-pass: {second_texts:?}"
     );
+    assert_eq!(
+        second_texts.len(),
+        second_pass + 2,
+        "the final call item is the request's last item: {second_texts:?}"
+    );
     // A sequence request can retain earlier calls' final items in its prefix;
     // the current call's final item follows the latest second-pass instruction.
     let current_items: Vec<_> = second_texts
