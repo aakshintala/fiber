@@ -180,7 +180,13 @@ impl Log {
             return Ok(None);
         };
         write_lock_label(&file, &dir.join(crate::LOCK), holder)?;
-        Self::open_locked(dir, id, clock, Lock(file)).map(Some)
+        Self::open_locked(
+            dir,
+            id,
+            clock,
+            Lock(crate::scan::SessionLock { _file: file }),
+        )
+        .map(Some)
     }
 
     fn open_locked(
@@ -1020,7 +1026,7 @@ fn fsyncs(event: &Event, in_action: bool) -> bool {
 
 /// The session's lock, held while the file is open. Letting go clears the
 /// holder's pid, so a later refusal never names a process that let go.
-struct Lock(File);
+struct Lock(crate::scan::SessionLock);
 
 // Pause point between publishing a line's offset and fsyncing it
 // (`docs/testing.md`, "Waits and timeouts"): the reader-during-fsync test
@@ -1110,8 +1116,8 @@ impl Log {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        // Best effort: the lock itself is released when the file closes.
-        self.0.set_len(0).unwrap_or(());
+        // Clear the label while the inner session lock is still held.
+        self.0._file.set_len(0).unwrap_or(());
     }
 }
 
@@ -1129,7 +1135,7 @@ fn lock(dir: &Path, id: &SessionId, clock: &dyn Clock, label: &str) -> Result<Lo
     match crate::scan::try_lock_file(dir)? {
         Some(file) => {
             write_lock_label(&file, &path, label)?;
-            Ok(Lock(file))
+            Ok(Lock(crate::scan::SessionLock { _file: file }))
         }
         None => Err(Error::Held {
             session: id.as_str().to_owned(),

@@ -30,7 +30,7 @@ fn lock_drop_releases_flock_with_a_cloned_handle_open() {
     let id = SessionId::parse("s_832fd96532db9734").expect("canonical session ID");
     let clock = fakes::clock::FakeClock::new();
     let held = lock(sessions.path(), &id, clock.as_ref(), "test holder").expect("lock acquired");
-    let copied_handle = held.0.try_clone().expect("clone lock file handle");
+    let copied_handle = held.0._file.try_clone().expect("clone lock file handle");
 
     drop(held);
     let reopened = lock(sessions.path(), &id, clock.as_ref(), "resumer")
