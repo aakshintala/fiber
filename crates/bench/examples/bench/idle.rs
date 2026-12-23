@@ -135,6 +135,19 @@ fn session_idle(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, Strin
     Ok(samples)
 }
 
+fn after_status_git_exit<T>(
+    clock: &dyn Clock,
+    mut read: impl FnMut() -> Result<BTreeMap<u32, Counts>, String>,
+    notes: &mut Vec<String>,
+    open_window: impl FnOnce(&mut Vec<String>) -> Result<T, String>,
+) -> Result<T, String> {
+    run::poll(clock, READY, "status-git thread to exit", || {
+        read().map(|threads| !linux::has_thread_named(&threads, "status-git"))
+    })
+    .inspect_err(|error| notes.push(error.clone()))?;
+    open_window(notes)
+}
+
 fn measure_session(
     ctx: &Ctx<'_>,
     session: &Session,
@@ -161,7 +174,12 @@ fn measure_session(
     .inspect_err(|error| {
         notes.push(error.clone());
     })?;
-    let (switches, rss, split, idle_threads) = idle_window(ctx, pid, notes)?;
+    let (switches, rss, split, idle_threads) = after_status_git_exit(
+        ctx.clock,
+        || linux::threads(pid),
+        notes,
+        |notes| idle_window(ctx, pid, notes),
+    )?;
     let mut client = Client::connect(&ctx.home.socket(id))?;
     client.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#)?;
     let until = ctx.clock.now() + READY;
