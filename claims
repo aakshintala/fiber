@@ -2,3 +2,7 @@ crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-13T00:23:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-narrow	
 crates/main/tests/tool_calls/watchers.rs	fiber-3508	grant	2026-12-23T03:50:49Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+providers/codex/providers/codex.lua	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+providers/codex/tests/	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+crates/extensions/tests/models.rs	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
+docs/model-routing.md	fiber-4638	grant	2026-12-23T04:24:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
