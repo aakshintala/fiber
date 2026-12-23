@@ -1141,6 +1141,7 @@ fn close_delegate_view_accepts_a_parent_card_drawn_after_the_first_escape() {
                     assert!(
                         delegate_view_open(stale),
                         "the first post-Escape frame is still the delegate view:\n{}",
+                        // settled: the first post-Escape wait returned this grid.
                         stale.contents
                     );
                     output
@@ -1157,6 +1158,7 @@ fn close_delegate_view_accepts_a_parent_card_drawn_after_the_first_escape() {
                                 .to_owned()
                         },
                     );
+                    // settled: the parent Session card wait returned this grid.
                     assert!(parent.contents.contains("Session status"));
                     parent_was_drawn_after_first_escape = true;
                 }
