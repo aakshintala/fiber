@@ -14,10 +14,18 @@
 use crate::support;
 
 use std::fs;
+use std::path::Path;
+use std::process::Output;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
-use fakes::{ProviderServer, RequestMark};
+#[cfg(target_os = "macos")]
+use std::os::unix::process::CommandExt as _;
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
+
+use fakes::{ProviderServer, RequestMark, Response};
 use serde_json::{Value, json};
 use support::{
     KillGroup, Setup, expired, function_call, hello, is_status, run_to_exit, spawn_watched, stream,
@@ -173,6 +181,166 @@ fn diagnose(
         marker_state(marker),
         events_tail(setup)
     )
+}
+
+fn ask_process_diagnostic(pid: u32) -> String {
+    format!(
+        "`fiber ask` process state: {};\n{}",
+        ask_process_state(pid),
+        ask_threads(pid)
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn linux_process_state(stat: &str) -> Option<String> {
+    stat.rsplit_once(')')
+        .and_then(|(_, fields)| fields.split_whitespace().next())
+        .map(str::to_owned)
+}
+
+#[cfg(target_os = "linux")]
+fn ask_process_state(pid: u32) -> String {
+    let path = format!("/proc/{pid}/stat");
+    format!(
+        "state from {path}: {:?}",
+        fs::read_to_string(&path).map(|stat| linux_process_state(&stat))
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn ask_process_state(pid: u32) -> String {
+    let mut command = Command::new("ps");
+    command.args(["-o", "stat=", "-p"]).arg(pid.to_string());
+    sample_ask_command(pid, "process state", "ps", command)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn ask_process_state(pid: u32) -> String {
+    format!("process state for pid {pid} unsupported on this platform")
+}
+
+#[cfg(target_os = "linux")]
+const THREAD_STATE_LIMIT: usize = 1500;
+
+#[cfg(target_os = "linux")]
+fn cap_thread_state(state: String) -> String {
+    let mut chars = state.chars();
+    let captured: String = chars.by_ref().take(THREAD_STATE_LIMIT).collect();
+    if chars.next().is_some() {
+        format!("{captured}...")
+    } else {
+        captured
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn ask_threads(pid: u32) -> String {
+    let tasks_path = format!("/proc/{pid}/task");
+    let tasks = fs::read_dir(&tasks_path).map(|entries| {
+        let mut tids: Vec<u32> = entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_string_lossy().parse().ok())
+            .collect();
+        tids.sort_unstable();
+        tids.into_iter()
+            .map(|tid| {
+                let task_path = format!("{tasks_path}/{tid}");
+                let wchan = fs::read_to_string(format!("{task_path}/wchan"))
+                    .map(|text| text.trim().to_owned());
+                let stack = fs::read_to_string(format!("{task_path}/stack"));
+                format!("task {tid} wchan {wchan:?}\nstack {stack:?}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    cap_thread_state(format!("Linux thread wait state for pid {pid}:\n{tasks:?}"))
+}
+
+#[cfg(target_os = "macos")]
+fn sample_ask_command(pid: u32, capture: &str, tool: &str, mut command: Command) -> String {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return format!("{tool} {capture} for pid {pid} not started: {error}"),
+    };
+    let wait_for = format!("capture `fiber ask` {capture} with {tool}");
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fakes::wait_output(child, &wait_for)
+    })) {
+        Ok(output) => format!(
+            "{tool} {capture} for pid {pid} (exit {}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(_) => format!(
+            "{tool} {capture} for pid {pid} failed or exceeded {:?}",
+            fakes::MUST_SUCCEED_WITHIN
+        ),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ask_threads(pid: u32) -> String {
+    let mut command = Command::new("/usr/bin/sample");
+    command.arg(pid.to_string()).arg("1");
+    sample_ask_command(pid, "thread state", "/usr/bin/sample", command)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn ask_threads(pid: u32) -> String {
+    format!("thread capture for pid {pid} unsupported on this platform")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn process_state_diagnostic_distinguishes_live_and_zombie_states() {
+    assert_eq!(
+        linux_process_state("123 (fiber ask) S 1 2 3").as_deref(),
+        Some("S")
+    );
+    assert_eq!(
+        linux_process_state("123 (fiber ask (helper)) Z 1 2 3").as_deref(),
+        Some("Z")
+    );
+    assert_eq!(linux_process_state("not a proc stat line"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_thread_diagnostic_reads_per_thread_wait_state() {
+    let pid = std::process::id();
+    let state = ask_process_state(pid);
+    assert!(state.contains("Ok(Some("), "{state}");
+    let threads = ask_threads(pid);
+    assert!(threads.contains(&format!("task {pid} wchan")), "{threads}");
+    assert!(threads.contains("stack"), "{threads}");
+    let missing = u32::MAX;
+    assert!(ask_process_state(missing).contains("Err("));
+    assert!(ask_threads(missing).contains("Err("));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_thread_state_diagnostic_is_capped_at_its_limit() {
+    let at_limit = "x".repeat(THREAD_STATE_LIMIT);
+    assert_eq!(cap_thread_state(at_limit.clone()), at_limit);
+    assert_eq!(
+        cap_thread_state("x".repeat(THREAD_STATE_LIMIT + 1)),
+        format!("{}...", "x".repeat(THREAD_STATE_LIMIT))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_process_state_diagnostic_uses_ps() {
+    let state = ask_process_state(std::process::id());
+    assert!(state.contains("ps process state"), "{state}");
+    assert!(state.contains("stdout:\n"), "{state}");
 }
 
 /// A parked mid-session offer prints nothing and drains nothing: the drain
@@ -339,21 +507,24 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     let output = match completion_wait.recv(&done_rx) {
         Ok(output) => output.unwrap(),
         // The state text is built before the kill, so it names what was found.
-        Err(mpsc::RecvTimeoutError::Timeout) => expired(
-            completion_wait,
-            group,
-            &done_rx,
-            &format!(
-                "`fiber ask` to exit; {}",
-                diagnose(
-                    &setup,
-                    &marker,
-                    held_requests_at_release,
-                    &model,
-                    &model_mark
-                )
-            ),
-        ),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let process = ask_process_diagnostic(group);
+            expired(
+                completion_wait,
+                group,
+                &done_rx,
+                &format!(
+                    "`fiber ask` to exit; {}; {process}",
+                    diagnose(
+                        &setup,
+                        &marker,
+                        held_requests_at_release,
+                        &model,
+                        &model_mark
+                    )
+                ),
+            )
+        }
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!(
             "the sender for `fiber ask` to exit hung up before sending; {}",
             diagnose(
@@ -430,4 +601,247 @@ fn an_unappended_ephemeral_kind_replays_nothing_post_exit() {
     let events = fs::read_to_string(events_file(&setup, &lines)).unwrap();
     let last: Value = serde_json::from_str(events.lines().last().unwrap()).unwrap();
     assert_eq!(last["kind"], "fiber_exited");
+}
+
+struct AskExit {
+    group: u32,
+    watchdog: fakes::Watchdog,
+    guard: KillGroup,
+    done: mpsc::Receiver<std::io::Result<Output>>,
+}
+
+fn start_ask(setup: &Setup) -> AskExit {
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(setup.workspace());
+    let (child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let (done_tx, done) = mpsc::channel();
+    thread::spawn(move || {
+        let _ignored = done_tx.send(child.wait_with_output());
+    });
+    AskExit {
+        group,
+        watchdog,
+        guard,
+        done,
+    }
+}
+
+fn finish_ask(setup: &Setup, running: AskExit) -> Output {
+    let AskExit {
+        group,
+        watchdog,
+        guard,
+        done,
+    } = running;
+    let wait = setup.deadline.start_wait();
+    let output = match wait.recv(&done) {
+        Ok(output) => output.unwrap(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let process = ask_process_diagnostic(group);
+            expired(
+                wait,
+                group,
+                &done,
+                &format!("`fiber ask` to exit; {process}"),
+            )
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the wait thread of `fiber ask` ended before it exited")
+        }
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber ask` left a process in its group behind"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(wait.cleanup_phase());
+    output
+}
+
+fn three_message_model() -> ProviderServer {
+    let model = ProviderServer::start([
+        stream(&[
+            json!({"type": "response.output_item.done", "item": {
+                "type": "message", "content": [{"type": "output_text", "text": "one"}]}}),
+            function_call("call_1", "shell", &json!({"command": "echo hi"})),
+            json!({"type": "response.completed", "response": {
+                "id": "resp_1", "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 3}}}),
+        ]),
+        stream(&[
+            json!({"type": "response.output_item.done", "item": {
+                "type": "message", "content": [{"type": "output_text", "text": "two"}]}}),
+            function_call("call_2", "shell", &json!({"command": "echo hi"})),
+            json!({"type": "response.completed", "response": {
+                "id": "resp_2", "status": "completed",
+                "usage": {"input_tokens": 10, "output_tokens": 3}}}),
+        ]),
+        text_reply("three"),
+    ])
+    .unwrap();
+    model.hold_from(3, fakes::deadline::BUDGET);
+    model
+}
+
+fn setup_three_message_ask(
+    setup: &Setup,
+    model: &ProviderServer,
+    watcher_url: &str,
+    marker: &Path,
+) -> AskExit {
+    setup.provider(model);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "echo hi"})
+        ),
+    )
+    .unwrap();
+    setup.lua(
+        "third-request",
+        &format!(
+            "fiber.watch({{\"text_completed\"}}, {{ timeout = 2000, run = function() local ok, old = pcall(host.fs.read, {marker:?}) if not ok then old = \"\" end host.fs.write({marker:?}, old .. \"run\\n\") host.http({{ url = \"{watcher_url}\" }}) end }})"
+        ),
+    );
+    start_ask(setup)
+}
+
+fn before_final_message(setup: &Setup, model: &ProviderServer, watcher: &ProviderServer) {
+    assert!(
+        model.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third model request while its response stays held"
+    );
+    assert!(
+        watcher.await_requests(2, setup.deadline.start_wait()),
+        "waited for the first two watcher HTTP requests"
+    );
+    assert!(
+        watcher.await_idle(setup.deadline.start_wait()),
+        "waited for the first two watcher HTTP responses"
+    );
+}
+
+fn release_final_message(setup: &Setup, model: &ProviderServer) {
+    model.release();
+    assert!(
+        model.await_idle(setup.deadline.start_wait()),
+        "waited for the final model response"
+    );
+}
+
+fn assert_three_watcher_runs(setup: &Setup, marker: &Path) {
+    // `docs/extensions.md`, "When a session ends": "Each watcher runs once per line
+    // within its declared timeout." The three `text_completed` lines therefore
+    // produce exactly three marker lines.
+    assert_eq!(
+        fs::read_to_string(marker).unwrap(),
+        "run\nrun\nrun\n",
+        "each of the three text completions reached its watcher; {}",
+        events_tail(setup)
+    );
+}
+
+fn third_request_to_an_unanswered_server_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+        Response::status(200, "held"),
+    ])
+    .unwrap();
+    watcher.hold_from(3, fakes::deadline::BUDGET);
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher.url(), &marker);
+    before_final_message(&setup, &model, &watcher);
+    release_final_message(&setup, &model);
+    assert!(
+        watcher.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request to be accepted"
+    );
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !watcher.await_idle(fakes::Deadline::after(Duration::ZERO)),
+        "the third HTTP response remained unanswered after `fiber ask` exited"
+    );
+    assert_three_watcher_runs(&setup, &marker);
+    watcher.release();
+    assert!(
+        watcher.await_idle(setup.deadline.start_wait()),
+        "waited for the held HTTP response to release during cleanup"
+    );
+}
+
+fn third_request_to_a_partial_close_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+        Response::stall(200, b"partial".to_vec(), 100),
+    ])
+    .unwrap();
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher.url(), &marker);
+    before_final_message(&setup, &model, &watcher);
+    release_final_message(&setup, &model);
+    assert!(
+        watcher.await_requests(3, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request to be accepted"
+    );
+    assert!(
+        watcher.await_partial(1, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP response's partial body"
+    );
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        watcher.await_closed(1, setup.deadline.start_wait()),
+        "waited for the third watcher HTTP request's partial response to close"
+    );
+    assert_three_watcher_runs(&setup, &marker);
+}
+
+fn third_request_to_a_refused_server_does_not_strand_exit() {
+    let setup = Setup::new_with_fm_root();
+    let watcher = ProviderServer::start([
+        Response::status(200, "first"),
+        Response::status(200, "second"),
+    ])
+    .unwrap();
+    let watcher_url = watcher.url();
+    let marker = setup.workspace().join("marker");
+    let model = three_message_model();
+    let running = setup_three_message_ask(&setup, &model, &watcher_url, &marker);
+    before_final_message(&setup, &model, &watcher);
+    drop(watcher);
+    release_final_message(&setup, &model);
+    let output = finish_ask(&setup, running);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_three_watcher_runs(&setup, &marker);
+}
+
+/// Checks the third watcher HTTP request at session exit against a server
+/// that leaves it unanswered, closes it part way, or has already stopped.
+#[test]
+fn the_third_watcher_http_shutdown_outcomes_do_not_strand_fiber_ask() {
+    third_request_to_an_unanswered_server_does_not_strand_exit();
+    third_request_to_a_partial_close_does_not_strand_exit();
+    third_request_to_a_refused_server_does_not_strand_exit();
 }

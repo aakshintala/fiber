@@ -1245,9 +1245,10 @@ hub.
 - **The keeper waits 2 hours.** If no session takes the log back within 2
   hours of the crash, the keeper stops every job and delegate still running,
   as a shutdown does, writes each one's `job_completed` as `failed` with code
-  `keeper_timeout`, and exits. It exits sooner once its last job ends, and
-  never holds a job past that bound. `fiber stop` and `/close all` stop
-  it sooner, the same way (`docs/invocation.md`; `docs/tui.md`).
+  `keeper_timeout`, and exits. It exits sooner once its last job ends, and a
+  keeper that holds the log never holds a job past that bound. The bound does
+  not cover a job left with no keeper (below). `fiber stop` and `/close all`
+  stop it sooner, the same way (`docs/invocation.md`; `docs/tui.md`).
 - **A resume takes the log back.** A resuming process finds the lock held
   and connects to `run/<session_id>`. The keeper answers with the session's
   id, which is the proof of identity: Fiber never signals a recorded process
@@ -1271,15 +1272,18 @@ hub.
 - **A keeper that dies leaves its jobs unaccounted for.** If the keeper itself dies before
   a job's `job_completed` is written, the resumed session writes that job
   `orphaned` and touches no process.
-- **Two keepers that lose their session together keep one.** When a session
-  that holds jobs on an old keeper and a fresh one crashes, both keepers
-  take the log back at once, and only one can hold the lock. Either may win.
-  The winner keeps its jobs and serves the next resume. The other finds the
-  lock held, stops only the commands that were running as tool calls, writes
-  nothing, leaves the socket alone and exits. Its jobs go on running with
-  no keeper, and the next resume writes each of them `orphaned` and touches
-  no process. This is a known limit: such a job is lost to accounting, not
-  to the log.
+- **A keeper that does not get the log leaves its jobs running.** A keeper
+  fails to take the log when another keeper holds the lock, when a resume
+  took it first, or when the session directory is gone. Two keepers meet the
+  first case when a session that holds jobs on an old keeper and a fresh one
+  crashes: both take the log back at once, either may win, and the winner
+  keeps its jobs and serves the next resume. In every case the keeper that
+  fails stops only the commands that were running as tool calls, writes
+  nothing, leaves the socket alone and exits. Its jobs go on running with no
+  keeper, so no 2-hour bound stops them. The next resume, or the one that
+  took the lock, writes each of them `orphaned` and touches no process. With
+  the session directory gone there is no log, and nothing is written. This is
+  a known limit: such a job is lost to accounting.
 
 ## Asking the person
 

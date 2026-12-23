@@ -102,6 +102,16 @@ fn live_exits_are_retained_until_confirmed_or_recovered() {
 }
 
 #[test]
+fn the_keeper_doc_covers_a_missing_session_directory() {
+    let tools = include_str!("../../../docs/tools.md");
+    let (_, rest) = tools
+        .split_once("\n### The keeper\n")
+        .expect("the keeper section");
+    let (keeper, _) = rest.split_once("\n## ").expect("the next section");
+    assert!(keeper.contains("session directory"));
+}
+
+#[test]
 fn losing_the_lock_writes_nothing_and_leaves_jobs_alone() {
     let mut sup = mixed();
     let _ = sup.lifeline_eof();

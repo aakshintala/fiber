@@ -1470,6 +1470,24 @@ fn assert_test_group_empty(pgid: u32, watchdog: fakes::Watchdog) {
     watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
 }
 
+/// Asserts the keeper asked no stop of the adopted `job` and left it alive.
+fn assert_left_running(runtime: &super::Runtime, job: &str, pgid: u32) {
+    let process = super::lock(&runtime.processes)
+        .get(job)
+        .cloned()
+        .expect("the job");
+    assert!(
+        super::lock(&process.state).stopping.is_none(),
+        "the adopted job gets no stop"
+    );
+    assert!(support::group::alive(pgid), "the adopted job runs on");
+}
+
+/// The session's whole log, byte for byte.
+fn log_bytes(keeper: &Keeper) -> Vec<u8> {
+    std::fs::read(session_dir(keeper).join("events.jsonl")).expect("the log")
+}
+
 fn job_completed_lines(keeper: &Keeper) -> Vec<contract::Envelope> {
     log::read(&session_dir(keeper))
         .expect("log lines")
@@ -1990,7 +2008,7 @@ fn keeper_lock_wait_deadline_exits_without_binding() {
         })),
         ..super::Hooks::default()
     };
-    let (mut keeper, _) = serve_keeper_with(
+    let (mut keeper, runtime) = serve_keeper_with(
         "keeper-takeover-lock-deadline",
         id.clone(),
         clock.clone(),
@@ -2000,8 +2018,12 @@ fn keeper_lock_wait_deadline_exits_without_binding() {
     let pgid = start_shell(&keeper, "job", "sleep 60");
     let _reaper = Reaper(pgid);
     adopt_call(&keeper, "job", "j_job");
+    let call = start_shell(&keeper, "call", "sleep 60");
+    let watchdog = fakes::Watchdog::group(call);
+    // The holder stands for a resume that took the lock first.
     let predecessor = log::Log::open_as(&keeper.sessions, id, clock.clone(), "predecessor")
         .expect("predecessor holds the session lock");
+    let before = log_bytes(&keeper);
     let start = clock.now();
     crash(&mut keeper);
     let waiter =
@@ -2032,7 +2054,42 @@ fn keeper_lock_wait_deadline_exits_without_binding() {
         "deadline lock loss does not bind the socket"
     );
     assert_eq!(lock_holder(&keeper).as_deref(), Some("predecessor"));
+    assert_test_group_empty(call, watchdog);
+    assert_left_running(&runtime, "job", pgid);
+    assert_eq!(log_bytes(&keeper), before, "nothing is written");
     drop(predecessor);
+}
+
+#[test]
+fn keeper_without_a_session_directory_leaves_adopted_jobs_running() {
+    let id = SessionId("s_6223456789abcdef".into());
+    let (mut keeper, runtime) = serve_keeper_with(
+        "keeper-no-session-directory",
+        id.clone(),
+        fakes::clock::FakeClock::new(),
+        super::Hooks::default(),
+        None,
+    );
+    let pgid = start_shell(&keeper, "job", "sleep 60");
+    let _reaper = Reaper(pgid);
+    adopt_call(&keeper, "job", "j_job");
+    let call = start_shell(&keeper, "call", "sleep 60");
+    let watchdog = fakes::Watchdog::group(call);
+    let dir = keeper.sessions.join(&id.0);
+    std::fs::remove_dir_all(&dir).expect("remove the session directory");
+
+    crash(&mut keeper);
+    Deadline::after(Duration::from_secs(10))
+        .recv_or_fail(&keeper.result, "keeper exit with no session directory")
+        .expect("keeper exits cleanly");
+
+    assert_test_group_empty(call, watchdog);
+    assert_left_running(&runtime, "job", pgid);
+    assert!(!dir.exists(), "nothing is written");
+    assert!(
+        !keeper.home.path().join("run").join(&id.0).exists(),
+        "no socket is bound"
+    );
 }
 
 #[test]
