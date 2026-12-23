@@ -25,6 +25,21 @@ fn check_holder(work: impl FnOnce() + Send + 'static) {
 }
 
 #[test]
+fn lock_drop_releases_flock_with_a_cloned_handle_open() {
+    let sessions = fakes::TempDir::new("log-drop-cloned-lock");
+    let id = SessionId::parse("s_832fd96532db9734").expect("canonical session ID");
+    let clock = fakes::clock::FakeClock::new();
+    let held = lock(sessions.path(), &id, clock.as_ref(), "test holder").expect("lock acquired");
+    let copied_handle = held.0.try_clone().expect("clone lock file handle");
+
+    drop(held);
+    let reopened = lock(sessions.path(), &id, clock.as_ref(), "resumer")
+        .expect("dropping Lock releases the lock despite a cloned handle");
+    drop(copied_handle);
+    drop(reopened);
+}
+
+#[test]
 fn takeover_open_waits_for_the_predecessor_and_sets_its_holder_label() {
     let sessions = fakes::TempDir::new("log-takeover-open-wait");
     let id = SessionId::parse("s_832fd96532db9734").expect("canonical session ID");
