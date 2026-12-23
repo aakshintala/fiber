@@ -88,3 +88,4 @@ crates/tui/src/turn/compaction_tests.rs	fiber-6423	plan	2026-12-23T10:04:10Z	rou
 docs/compaction.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/events.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/tools.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/main/tests/tool_calls/watchers.rs	fiber-6416	plan	2026-12-23T10:20:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
