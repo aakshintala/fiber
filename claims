@@ -5,3 +5,4 @@ crates/log/src/write.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/
 crates/log/src/scan.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
 crates/log/src/write_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
 crates/log/src/scan_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/tui/src/ext_tests.rs	fiber-5167	grant	2026-12-23T00:40:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/5167-ext-cache-key-table	
