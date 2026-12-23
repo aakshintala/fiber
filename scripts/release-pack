@@ -53,6 +53,7 @@
 #   draft-publish <version>
 #   draft-delete <version>
 #   rehearsal-cleanup <version> <commit>
+#   stable-preflight <tree> <before-sha> <merge-sha>
 #   parse-time-l <file>
 #   parse-footprint <file>
 set -euo pipefail
@@ -253,6 +254,278 @@ tree_version() {
     /^\[/{ package = 0 }
     package && /^version = "/{ gsub(/"/, ""); print $3; exit }
   ' "$1/crates/main/Cargo.toml" 2> /dev/null || true
+}
+
+# Prints the selected full commit id from `[package.metadata.release]`.
+release_commit() {
+  awk '
+    /^\[package\.metadata\.release\]$/{ release = 1; next }
+    /^\[/{ release = 0 }
+    release && /^commit[[:space:]]*=[[:space:]]*"/{ gsub(/"/, ""); print $3; exit }
+  ' "$1/crates/main/Cargo.toml" 2> /dev/null || true
+}
+
+# Prints the package version at $2 in the repository at $1.
+version_at() {
+  git -C "$1" show "$2:crates/main/Cargo.toml" 2> /dev/null | awk '
+    /^\[package\]/{ package = 1; next }
+    /^\[/{ package = 0 }
+    package && /^version = "/{ gsub(/"/, ""); print $3; exit }
+  ' || true
+}
+
+# Returns success when $1 is no newer than the stable package version $2.
+version_not_decreased() {
+  awk -v before="$1" -v current="$2" '
+    BEGIN {
+      split(before, previous, ".")
+      split(current, current_parts, ".")
+      for (part = 1; part <= 3; part++) {
+        if (previous[part] + 0 > current_parts[part] + 0) exit 1
+        if (previous[part] + 0 < current_parts[part] + 0) exit 0
+      }
+      exit 0
+    }
+  '
+}
+
+# Prints the line of the first changelog section for $2, or nothing.
+changelog_section() {
+  awk -v wanted="$2" '
+    /^##[[:space:]]/ {
+      header = substr($0, 4)
+      sub(/^[[:space:]]+/, "", header)
+      if (substr(header, 1, 1) == "[") {
+        sub(/^\[/, "", header)
+        sub(/\].*$/, "", header)
+      } else {
+        split(header, parts, /[[:space:]]/)
+        header = parts[1]
+      }
+      sub(/^v/, "", header)
+      if (header == wanted) { print NR; exit }
+    }
+  ' "$1/CHANGELOG.md" 2> /dev/null || true
+}
+
+# Requests one JSON response three times with one authentication mode. A
+# missing response returns 2; a transport, HTTP or JSON failure returns 1.
+api_request_mode() {
+  local api_url=$1 api_filter=$2 api_file=$3 api_mode=$4 attempt=1 response code body last_result=1
+  while [ "$attempt" -le 3 ]; do
+    if [ "$api_mode" = token ]; then
+      response=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" |
+        curl --silent --show-error --connect-timeout 5 --max-time 15 \
+          --header @- --write-out $'\n%{http_code}' "$api_url" 2> /dev/null) || response=
+    else
+      response=$(curl --silent --show-error --connect-timeout 5 --max-time 15 \
+        --write-out $'\n%{http_code}' "$api_url" 2> /dev/null) || response=
+    fi
+    if [ -n "$response" ]; then
+      code=${response##*$'\n'}
+      body=${response%$'\n'*}
+      case $code in
+        200)
+          if printf '%s\n' "$body" | jq -e "$api_filter" > /dev/null 2>&1; then
+            printf '%s\n' "$body" > "$api_file"
+            return 0
+          fi
+          last_result=1
+          ;;
+        404) last_result=2 ;;
+        *) last_result=1 ;;
+      esac
+    else
+      last_result=1
+    fi
+    attempt=$((attempt + 1))
+  done
+  return "$last_result"
+}
+
+# Tries the workflow token before the unauthenticated public API. The token
+# stays on curl's stdin, and only a valid JSON response ends the fallback.
+api_read_json() {
+  local api_url=$1 api_filter=$2 api_file=$3 token_result=1 public_result=1
+  if [ -n "${GH_TOKEN:-}" ]; then
+    if api_request_mode "$api_url" "$api_filter" "$api_file" token; then
+      return 0
+    else
+      token_result=$?
+    fi
+  fi
+  if api_request_mode "$api_url" "$api_filter" "$api_file" public; then
+    return 0
+  else
+    public_result=$?
+  fi
+  if [ "$public_result" -eq 2 ]; then
+    return 2
+  fi
+  if [ "$token_result" -eq 2 ] && [ "$public_result" -eq 2 ]; then
+    return 2
+  fi
+  return 1
+}
+
+# Refuses unless the selected commit has a published nightly whose latest
+# release-workflow attempt completed the install smoke successfully.
+nightly_smoke_ready() {
+  local selected=$1 tag=$2 api_root=$3 temp=$4 release_file runs_file jobs_file
+  local result release_tag draft prerelease target runs_url run_ids run_id jobs_url
+  local publisher_count smoke_count smoke_status smoke_conclusion published_run=0
+  release_file=$temp/release.json
+  result=0
+  if api_read_json "$api_root/releases/tags/$tag" \
+    'type == "object" and (.tag_name | type == "string") and (.draft | type == "boolean") and (.prerelease | type == "boolean") and (.target_commitish | type == "string")' \
+    "$release_file"; then
+    :
+  else
+    result=$?
+    case $result in
+      2) fail "nightly release is missing for $tag." ;;
+      *) fail "could not read nightly release evidence after retries for $selected." ;;
+    esac
+  fi
+  release_tag=$(jq -r '.tag_name' "$release_file")
+  draft=$(jq -r '.draft' "$release_file")
+  prerelease=$(jq -r '.prerelease' "$release_file")
+  target=$(jq -r '.target_commitish' "$release_file")
+  [ "$draft" = false ] || fail "nightly release is a draft for $selected."
+  if [ "$release_tag" != "$tag" ] || [ "$prerelease" != true ] || [ "$target" != "$selected" ]; then
+    fail "nightly release does not match the selected commit $selected."
+  fi
+
+  runs_file=$temp/runs.json
+  runs_url="$api_root/actions/workflows/release.yml/runs?head_sha=$selected&per_page=100"
+  if api_read_json "$runs_url" 'type == "object" and (.workflow_runs | type == "array")' "$runs_file"; then
+    :
+  else
+    result=$?
+    case $result in
+      2) fail "nightly publishing run is missing for $selected." ;;
+      *) fail "could not read nightly release evidence after retries for $selected." ;;
+    esac
+  fi
+  run_ids=$(jq -r --arg commit "$selected" '
+    .workflow_runs[]
+    | select(.head_sha == $commit and (.event == "schedule" or .event == "workflow_dispatch"))
+    | .id // empty
+  ' "$runs_file")
+  [ -n "$run_ids" ] || fail "nightly publishing run is missing for $selected."
+
+  while IFS= read -r run_id; do
+    [ -n "$run_id" ] || continue
+    case $run_id in *[!0-9]*) continue ;; esac
+    jobs_file=$temp/jobs-$run_id.json
+    jobs_url="$api_root/actions/runs/$run_id/jobs?filter=latest&per_page=100"
+    if api_read_json "$jobs_url" 'type == "object" and (.jobs | type == "array")' "$jobs_file"; then
+      :
+    else
+      result=$?
+      [ "$result" -eq 2 ] || published_run=2
+      continue
+    fi
+    publisher_count=$(jq '[.jobs[] | select(.name == "Nightly publish" and .status == "completed" and .conclusion == "success")] | length' "$jobs_file")
+    [ "$publisher_count" -gt 0 ] || continue
+    published_run=1
+    smoke_count=$(jq '[.jobs[] | select(.name == "Nightly install smoke")] | length' "$jobs_file")
+    if [ "$smoke_count" -eq 0 ]; then
+      # Jobs can become visible after publication; retry the latest-attempt
+      # listing before classifying the smoke as missing.
+      attempt=1
+      while [ "$attempt" -lt 3 ] && [ "$smoke_count" -eq 0 ]; do
+        if api_read_json "$jobs_url" 'type == "object" and (.jobs | type == "array")' "$jobs_file"; then
+          smoke_count=$(jq '[.jobs[] | select(.name == "Nightly install smoke")] | length' "$jobs_file")
+        fi
+        attempt=$((attempt + 1))
+      done
+    fi
+    [ "$smoke_count" -eq 1 ] || fail "nightly install smoke is missing for $selected."
+    smoke_status=$(jq -r '[.jobs[] | select(.name == "Nightly install smoke")][0].status // empty' "$jobs_file")
+    smoke_conclusion=$(jq -r '[.jobs[] | select(.name == "Nightly install smoke")][0].conclusion // empty' "$jobs_file")
+    if [ "$smoke_status" != completed ]; then
+      fail "nightly install smoke is still running for $selected (status ${smoke_status:-missing})."
+    fi
+    case $smoke_conclusion in
+      success) return 0 ;;
+      failure | timed_out | action_required | stale | neutral) fail "nightly install smoke failed for $selected ($smoke_conclusion)." ;;
+      cancelled) fail "nightly install smoke was cancelled for $selected." ;;
+      skipped) fail "nightly install smoke was skipped for $selected." ;;
+      *) fail "nightly install smoke is missing for $selected." ;;
+    esac
+  done <<EOF
+$run_ids
+EOF
+  if [ "$published_run" -eq 2 ]; then
+    fail "could not read nightly release evidence after retries for $selected."
+  fi
+  if [ "$published_run" -eq 1 ]; then
+    fail "nightly install smoke is missing for $selected."
+  fi
+  fail "nightly publishing run is missing for $selected."
+}
+
+# Validates the selected source and its published nightly before any stable
+# build can start. Version and changelog inputs come from the release merge.
+stable_preflight() {
+  [ "$#" -eq 3 ] || fail "usage: release-pack stable-preflight <tree> <before-sha> <merge-sha>." 2
+  local tree=$1 before=$2 merge=$3 head version selected base_version header tags nightly_tags tag_sha tag_ref nightly_tag
+  local matching_tag api_root api_temp repo
+  [ -d "$tree" ] || fail "$tree is not a release tree."
+  head=$(git -C "$tree" rev-parse --verify 'HEAD^{commit}' 2> /dev/null) || fail "could not read the release merge commit."
+  [ "$head" = "$merge" ] || fail "release tree HEAD does not match the release merge $merge."
+  version=$(tree_version "$tree")
+  [ -n "$version" ] || fail "$tree/crates/main/Cargo.toml names no version."
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $version."
+  case $before in
+    0000000000000000000000000000000000000000) base_version= ;;
+    *) base_version=$(version_at "$tree" "$before") ;;
+  esac
+  if [ -n "$base_version" ]; then
+    [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $base_version to $version."
+    version_not_decreased "$base_version" "$version" || fail "release version decreased from $base_version to $version."
+  fi
+  header=$(changelog_section "$tree" "$version")
+  [ -n "$header" ] || fail "$tree/CHANGELOG.md has no section for $version."
+
+  selected=$(release_commit "$tree")
+  [ -n "$selected" ] || fail "release commit is missing from [package.metadata.release]."
+  case $selected in
+    *[!0-9a-fA-F]* | '') fail "release commit is not a full 40-character commit id." ;;
+  esac
+  [ "${#selected}" -eq 40 ] || fail "release commit is not a full 40-character commit id."
+  git -C "$tree" cat-file -e "$selected^{commit}" 2> /dev/null || fail "release commit does not exist: $selected."
+  git -C "$tree" merge-base --is-ancestor "$selected" "$merge" 2> /dev/null || fail "release commit is not an ancestor of the release merge."
+
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
+  if [ -n "$tags" ]; then
+    printf 'version-changed=false\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
+    return 0
+  fi
+  nightly_tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*-nightly.*') || fail "could not list nightly tags at origin."
+  matching_tag=
+  while read -r tag_sha tag_ref; do
+    [ -n "${tag_sha:-}" ] || continue
+    nightly_tag=${tag_ref#refs/tags/}
+    case $nightly_tag in *'^{}') nightly_tag=${nightly_tag%???} ;; esac
+    if [[ "$nightly_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$ ]] && [ "$tag_sha" = "$selected" ]; then
+      matching_tag=$nightly_tag
+      break
+    fi
+  done <<EOF
+$nightly_tags
+EOF
+  [ -n "$matching_tag" ] || fail "no published nightly was built from $selected."
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
+  api_root="https://api.github.com/repos/$repo"
+  api_temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-release-preflight.XXXXXX") || fail "could not create release preflight scratch."
+  # The preflight is one process; its response files are private to this run.
+  # shellcheck disable=SC2064 # the scratch path is fixed when the trap is set
+  trap "rm -rf '$api_temp'" EXIT
+  nightly_smoke_ready "$selected" "$matching_tag" "$api_root" "$api_temp"
+  printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
 # Prints the nightly pre-release version for the fiber crate in the tree at
@@ -479,6 +752,7 @@ case $command in
   draft-publish) draft_publish "$@" ;;
   draft-delete) draft_delete "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
+  stable-preflight) stable_preflight "$@" ;;
   parse-time-l) parse_time_l "$@" ;;
   parse-footprint) parse_footprint "$@" ;;
   *) fail "unknown command $command." 2 ;;

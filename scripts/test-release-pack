@@ -1,0 +1,378 @@
+#!/usr/bin/env bash
+# Offline preflight tests for `scripts/release-pack stable-preflight`. The test
+# creates an isolated local Git remote and saved GitHub API responses. It
+# symlinks this checked-in script as `curl`; that entry point reads the saved
+# response files and never contacts the public API.
+set -euo pipefail
+
+fake_curl() {
+  mode=public
+  url=
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -H | --header)
+        shift
+        if [ "${1:-}" = @- ]; then
+          header=
+          IFS= read -r header || true
+          case $header in
+            'Authorization: Bearer '*) mode=token ;;
+          esac
+        fi
+        ;;
+      https://api.github.com/*) url=$1 ;;
+    esac
+    shift
+  done
+  case $url in
+    */releases/tags/*) route='release' ;;
+    */actions/workflows/release.yml/runs\?*) route='runs' ;;
+    */actions/runs/*/jobs\?*) route='jobs' ;;
+    *)
+      printf 'test-release-pack: fake curl received an unexpected URL: %s\n' "$url" >&2
+      exit 2
+      ;;
+  esac
+  printf '%s %s %s\n' "$mode" "$route" "$url" >> "$RELEASE_PACK_TEST_CALLS"
+  response="$RELEASE_PACK_TEST_FIXTURES/$mode/$route.json"
+  code_file="$RELEASE_PACK_TEST_FIXTURES/$mode/$route.code"
+  code=200
+  if [ -f "$code_file" ]; then
+    code=$(cat "$code_file")
+  fi
+  if [ "$code" = transport-error ]; then
+    exit 28
+  fi
+  if [ -f "$response" ]; then
+    cat "$response"
+  fi
+  printf '\n%s\n' "$code"
+  exit 0
+}
+
+if [ "${0##*/}" = curl ]; then
+  fake_curl "$@"
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+tmp_root=${TMPDIR:-/tmp}
+tmp=$(mktemp -d "$tmp_root/fiber-release-pack.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  printf 'test-release-pack: %s\n' "$1" >&2
+  exit 1
+}
+
+repo=$tmp/repo
+origin=$tmp/origin.git
+fixtures=$tmp/fixtures
+calls=$tmp/api-calls
+stdout=$tmp/preflight.out
+stderr=$tmp/preflight.err
+before=
+selected=
+unrelated=
+valid_merge=
+absent_merge=
+malformed_merge=
+short_sha_merge=
+long_sha_merge=
+missing_object_merge=
+non_ancestor_merge=
+equal_merge=
+decrease_merge=
+nightly_tag=v1.3.0-nightly.20261223
+
+write_manifest() {
+  manifest_version=$1
+  manifest_commit=$2
+  {
+    printf '[package]\nname = "fiber"\nversion = "%s"\n' "$manifest_version"
+    printf '\n[package.metadata.release]\n'
+    if [ "$manifest_commit" != missing ]; then
+      printf 'commit = "%s"\n' "$manifest_commit"
+    fi
+  } > "$repo/crates/main/Cargo.toml"
+}
+
+commit_release_tree() {
+  release_version=$1
+  manifest_commit=$2
+  message=$3
+  write_manifest "$release_version" "$manifest_commit"
+  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md
+  git -C "$repo" commit -q -m "$message"
+  git -C "$repo" rev-parse HEAD
+}
+
+setup_repository() {
+  mkdir -p "$repo/crates/main"
+  git -C "$repo" init -q
+  git -C "$repo" config user.name 'Release Pack Test'
+  git -C "$repo" config user.email 'release-pack-test@example.invalid'
+  cat > "$repo/crates/main/Cargo.toml" <<'TOML'
+[package]
+name = "fiber"
+version = "1.2.2"
+TOML
+  cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md
+  git -C "$repo" commit -q -m 'nightly source fixture'
+  git -C "$repo" branch -M main
+  before=$(git -C "$repo" rev-parse HEAD)
+  selected=$before
+
+  git -C "$repo" checkout -q --orphan unrelated
+  git -C "$repo" rm -rf . >/dev/null 2>&1 || true
+  printf 'unrelated history\n' > "$repo/unrelated.txt"
+  git -C "$repo" add unrelated.txt
+  git -C "$repo" commit -q -m 'unrelated history fixture'
+  unrelated=$(git -C "$repo" rev-parse HEAD)
+  git -C "$repo" checkout -q main
+
+  cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Equal-version release fixture.
+CHANGELOG
+  equal_merge=$(commit_release_tree 1.2.2 "$selected" 'equal-version release merge')
+
+  cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+  valid_merge=$(commit_release_tree 1.2.3 "$selected" 'valid release merge')
+  absent_merge=$(commit_release_tree 1.2.3 missing 'release without a commit')
+  malformed_merge=$(commit_release_tree 1.2.3 gggggggggggggggggggggggggggggggggggggggg 'release with non-hex commit id')
+  short_sha_merge=$(commit_release_tree 1.2.3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 'release with a 39-character id')
+  long_sha_merge=$(commit_release_tree 1.2.3 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 'release with a 41-character id')
+  missing_object_merge=$(commit_release_tree 1.2.3 0000000000000000000000000000000000000000 'release with a missing object')
+  non_ancestor_merge=$(commit_release_tree 1.2.3 "$unrelated" 'release naming a non-ancestor')
+  decrease_merge=$(commit_release_tree 1.2.1 "$selected" 'release version decrease')
+
+  git init -q --bare "$origin"
+  git -C "$repo" remote add origin "$origin"
+  git -C "$repo" push -q origin main
+}
+
+write_release_response() {
+  response_mode=$1
+  response_draft=$2
+  response_prerelease=$3
+  response_target=$4
+  mkdir -p "$fixtures/$response_mode"
+  cat > "$fixtures/$response_mode/release.json" <<JSON
+{"tag_name":"$nightly_tag","draft":$response_draft,"prerelease":$response_prerelease,"target_commitish":"$response_target"}
+JSON
+}
+
+write_run_and_jobs_responses() {
+  response_mode=$1
+  smoke_status=$2
+  smoke_conclusion=$3
+  mkdir -p "$fixtures/$response_mode"
+  cat > "$fixtures/$response_mode/runs.json" <<JSON
+{"workflow_runs":[{"id":6201,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"schedule","run_attempt":4},{"id":6202,"head_sha":"$selected","event":"schedule","run_attempt":2}]}
+JSON
+  if [ "$smoke_status" = missing ]; then
+    cat > "$fixtures/$response_mode/jobs.json" <<'JSON'
+{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"}]}
+JSON
+  else
+    cat > "$fixtures/$response_mode/jobs.json" <<JSON
+{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion"}]}
+JSON
+  fi
+}
+
+prepare_api() {
+  smoke_status=$1
+  smoke_conclusion=$2
+  rm -rf "$fixtures"
+  mkdir -p "$fixtures/token" "$fixtures/public"
+  write_release_response token false true "$selected"
+  write_release_response public false true "$selected"
+  write_run_and_jobs_responses token "$smoke_status" "$smoke_conclusion"
+  write_run_and_jobs_responses public "$smoke_status" "$smoke_conclusion"
+  : > "$calls"
+}
+
+run_preflight() {
+  merge_sha=$1
+  git -C "$repo" checkout -q --detach "$merge_sha"
+  env \
+    PATH="$tmp/bin:$PATH" \
+    GH_TOKEN=fixture-token-do-not-print \
+    GITHUB_REPOSITORY=aakshintala/fiber \
+    RELEASE_PACK_TEST_FIXTURES="$fixtures" \
+    RELEASE_PACK_TEST_CALLS="$calls" \
+    bash "$top/scripts/release-pack" stable-preflight "$repo" "$before" "$merge_sha" \
+    > "$stdout" 2> "$stderr"
+}
+
+expect_rejection() {
+  reject_merge=$1
+  reject_reason=$2
+  if run_preflight "$reject_merge"; then
+    fail "preflight accepted $reject_reason"
+  fi
+  grep -Fq "$reject_reason" "$stderr" ||
+    fail "$reject_reason was not reported: $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "$reject_reason wrote output that could enable a build: $(cat "$stdout")"
+}
+
+expect_smoke_rejection() {
+  smoke_status=$1
+  smoke_conclusion=$2
+  reason=$3
+  prepare_api "$smoke_status" "$smoke_conclusion"
+  if run_preflight "$valid_merge"; then
+    fail "preflight accepted smoke status $smoke_status/$smoke_conclusion"
+  fi
+  grep -Fq "$reason" "$stderr" ||
+    fail "smoke status $smoke_status/$smoke_conclusion was not reported: $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "smoke refusal wrote output that could enable a build: $(cat "$stdout")"
+}
+
+mkdir -p "$tmp/bin"
+ln -s "$top/scripts/test-release-pack" "$tmp/bin/curl"
+setup_repository
+
+# The release version comes from the merge tree (1.2.3), while the source
+# commit is the distinct 1.2.2 tree that its nightly built.
+expect_rejection "$absent_merge" 'release commit is missing'
+expect_rejection "$malformed_merge" 'not a full 40-character commit id'
+expect_rejection "$short_sha_merge" 'not a full 40-character commit id'
+expect_rejection "$long_sha_merge" 'not a full 40-character commit id'
+expect_rejection "$missing_object_merge" 'release commit does not exist'
+expect_rejection "$non_ancestor_merge" 'release commit is not an ancestor of the release merge'
+expect_rejection "$decrease_merge" 'release version decreased from 1.2.2 to 1.2.1'
+
+# No matching tag means there is no published nightly; this refusal makes no
+# API request and writes no output that downstream build jobs can consume.
+expect_rejection "$valid_merge" 'no published nightly'
+[ ! -s "$calls" ] || fail 'an absent nightly made an API request'
+
+git -C "$repo" tag "$nightly_tag" "$selected"
+git -C "$repo" push -q origin "refs/tags/$nightly_tag"
+
+# A draft release and a release that names another tree are not published
+# nightlies built from the selected commit.
+prepare_api completed success
+write_release_response token true true "$selected"
+write_release_response public true true "$selected"
+expect_rejection "$valid_merge" 'nightly release is a draft'
+
+prepare_api completed success
+write_release_response token false true "$unrelated"
+write_release_response public false true "$unrelated"
+expect_rejection "$valid_merge" 'nightly release does not match the selected commit'
+
+# An equal release version and one above the base both pass; the named
+# source tree remains distinct from the release merge tree.
+prepare_api completed success
+if ! run_preflight "$equal_merge"; then
+  fail "equal release version was refused: $(cat "$stderr")"
+fi
+grep -Fqx 'version=1.2.2' "$stdout" || fail "equal preflight did not use the merge version: $(cat "$stdout")"
+grep -Fqx "release-commit=$selected" "$stdout" || fail "equal preflight lost the selected commit: $(cat "$stdout")"
+
+# The workflow token is tried first, and the saved latest-attempt jobs reply
+# accepts only the completed-success smoke. The unrelated run in the saved
+# list must not be used, and the jobs request must ask for the latest attempt.
+prepare_api completed success
+if ! run_preflight "$valid_merge"; then
+  fail "successful latest-attempt smoke was refused: $(cat "$stderr")"
+fi
+grep -Fqx 'version-changed=true' "$stdout" || fail "accepted preflight did not enable the release: $(cat "$stdout")"
+grep -Fqx 'version=1.2.3' "$stdout" || fail "preflight did not use the merge version: $(cat "$stdout")"
+grep -Fqx "release-commit=$selected" "$stdout" || fail "preflight did not return the selected commit: $(cat "$stdout")"
+grep -Fq 'token release ' "$calls" || fail 'preflight did not try the workflow token first'
+grep -Fq 'token runs ' "$calls" || fail 'preflight did not find the matching publishing run'
+if grep -Fq 'public release ' "$calls"; then
+  fail 'preflight fell back despite a valid authenticated response'
+fi
+grep -Fq '/actions/runs/6202/jobs?filter=latest' "$calls" || fail "preflight did not inspect the latest run attempt: $(cat "$calls")"
+if grep -Fq 'fixture-token-do-not-print' "$stdout" "$stderr" "$calls"; then
+  fail 'the workflow token reached output or logs'
+fi
+
+expect_smoke_rejection completed failure 'nightly install smoke failed'
+expect_smoke_rejection completed cancelled 'nightly install smoke was cancelled'
+expect_smoke_rejection completed skipped 'nightly install smoke was skipped'
+expect_smoke_rejection in_progress null 'nightly install smoke is still running'
+expect_smoke_rejection missing null 'nightly install smoke is missing'
+missing_smoke_reads=$(grep -c '^token jobs ' "$calls" || true)
+[ "$missing_smoke_reads" = 3 ] || fail "missing smoke response was read $missing_smoke_reads times, wanted 3"
+
+# A missing release and a missing publishing run stay distinct from an
+# unreadable API response and from an absent tag.
+prepare_api completed success
+printf '404\n' > "$fixtures/token/release.code"
+printf '404\n' > "$fixtures/public/release.code"
+expect_rejection "$valid_merge" 'nightly release is missing'
+token_missing_release_reads=$(grep -c '^token release ' "$calls" || true)
+public_missing_release_reads=$(grep -c '^public release ' "$calls" || true)
+[ "$token_missing_release_reads" = 3 ] || fail "workflow-token missing release lookup ran $token_missing_release_reads times, wanted 3"
+[ "$public_missing_release_reads" = 3 ] || fail "public missing release lookup ran $public_missing_release_reads times, wanted 3"
+
+prepare_api completed success
+cat > "$fixtures/token/runs.json" <<'JSON'
+{"workflow_runs":[]}
+JSON
+expect_rejection "$valid_merge" 'nightly publishing run is missing'
+
+# A failed authenticated read falls back to the unauthenticated public API.
+prepare_api completed success
+printf '403\n' > "$fixtures/token/release.code"
+if ! run_preflight "$valid_merge"; then
+  fail "public fallback was refused: $(cat "$stderr")"
+fi
+grep -Fq 'token release ' "$calls" || fail 'fallback did not try the workflow token first'
+grep -Fq 'public release ' "$calls" || fail 'fallback did not retry without authentication'
+first_public=$(grep -n -m 1 -F 'public release ' "$calls" | cut -d: -f1)
+last_token=$(grep -n -F 'token release ' "$calls" | tail -n 1 | cut -d: -f1)
+[ "$last_token" -lt "$first_public" ] || fail 'the public API was tried before the token retries ended'
+
+# Both authenticated and public API reads fail after three attempts; the
+# status is unreadable, not a false missing-nightly result.
+prepare_api completed success
+printf 'transport-error\n' > "$fixtures/token/release.code"
+printf 'transport-error\n' > "$fixtures/public/release.code"
+expect_rejection "$valid_merge" 'could not read nightly release evidence after retries'
+token_releases=$(grep -c '^token release ' "$calls" || true)
+public_releases=$(grep -c '^public release ' "$calls" || true)
+[ "$token_releases" = 3 ] || fail "workflow-token release lookup ran $token_releases times, wanted 3"
+[ "$public_releases" = 3 ] || fail "public release lookup ran $public_releases times, wanted 3"
+
+# A stable tag is an already-published release and skips the build without
+# asking for nightly evidence.
+git -C "$repo" tag v1.2.3 "$valid_merge"
+git -C "$repo" push -q origin refs/tags/v1.2.3
+prepare_api completed success
+if ! run_preflight "$valid_merge"; then
+  fail "already-published stable tag failed preflight: $(cat "$stderr")"
+fi
+grep -Fqx 'version-changed=false' "$stdout" || fail "stable tag did not skip release jobs: $(cat "$stdout")"
+[ ! -s "$calls" ] || fail 'already-published stable tag queried nightly evidence'
+
+printf 'test-release-pack: PASS\n'
