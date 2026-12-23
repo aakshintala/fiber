@@ -12,9 +12,9 @@ crates/extensions/src/case/call.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhou
 crates/extensions/src/case/call_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 crates/extensions/src/providers/models_arg_tests.rs	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 docs/extensions.md	fiber-4638	plan	2026-12-23T04:43:08Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
-crates/main/tests/tool_calls/watchers.rs:16-17	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
-crates/main/tests/tool_calls/watchers.rs:18-19	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
-crates/main/tests/tool_calls/watchers.rs:20-20	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
-crates/main/tests/tool_calls/watchers.rs:177-178	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
-crates/main/tests/tool_calls/watchers.rs:342-356	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
-crates/main/tests/tool_calls/watchers.rs:433-434	fiber-3508	plan	2026-12-23T04:50:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:16-17	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:18-19	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:20-20	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:177-178	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:342-356	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/tool_calls/watchers.rs:433-434	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
