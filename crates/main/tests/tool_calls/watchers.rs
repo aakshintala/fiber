@@ -857,7 +857,7 @@ fn fiber_exited_log(sessions: &Path) -> Option<(std::path::PathBuf, String)> {
     (last["kind"] == "fiber_exited").then_some((path, text))
 }
 
-/// A finite Lua C matcher keeps a live watcher busy across `fiber_exited`.
+/// A stuck Lua C matcher keeps a live watcher busy across `fiber_exited`.
 /// The marker proves the `turn_completed` delivery started first. The durable
 /// `fiber_exited` line remains last and one failure is reported on stderr
 /// (`docs/extensions.md`, "When a session ends"; `docs/testing.md`, "Event
@@ -872,7 +872,7 @@ fn a_c_stuck_session_end_watcher_does_not_strand_fiber_ask() {
     setup.lua(
         "a-stuck",
         &format!(
-            "fiber.watch({{\"turn_completed\", \"fiber_exited\"}}, {{ timeout = 1000, run = function(ev) if ev.kind == \"turn_completed\" then host.fs.write({stuck_started:?}, \"started\") string.find(string.rep(\"a\", 26), \"^a*a*a*a*a*a*a*a*a*a*b\") end end }})"
+            "fiber.watch({{\"turn_completed\", \"fiber_exited\"}}, {{ timeout = 1000, run = function(ev) if ev.kind == \"turn_completed\" then host.fs.write({stuck_started:?}, \"started\") string.find(string.rep(\"a\", 100000), \"a*a*a*a*b\") end end }})"
         ),
     );
     setup.lua(
@@ -906,24 +906,10 @@ fn a_c_stuck_session_end_watcher_does_not_strand_fiber_ask() {
         let last: Value = serde_json::from_str(closed_log.lines().last().unwrap()).unwrap();
         assert_eq!(last["kind"], "fiber_exited");
 
-        let result = match fakes::Deadline::after(Duration::from_millis(2500)).recv(&done_rx) {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                // Let the finite C call return before failing, so the red
-                // test leaves no live `fiber ask` process behind.
-                let (code, lines, stderr) = fakes::Deadline::after(Duration::from_secs(2))
-                    .recv(&done_rx)
-                    .expect("the finite C matcher lets the pre-fix drain finish");
-                let final_log = fs::read_to_string(events_file(&setup, &lines)).unwrap();
-                assert_eq!(final_log, closed_log, "the log stayed closed at exit");
-                panic!(
-                    "`fiber ask` stayed alive after `fiber_exited` past the failure bound; it exited later with {code:?} and stderr {stderr:?}"
-                );
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                panic!("the `fiber ask` waiter ended without its result")
-            }
-        };
+        let result = setup
+            .deadline
+            .start_wait()
+            .recv_or_fail(&done_rx, "the bounded `fiber ask` result from `run_ask`");
         let (code, lines, stderr) = result;
         assert_eq!(code, Some(0), "{stderr:?}");
         let failures: Vec<&str> = stderr
