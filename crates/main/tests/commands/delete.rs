@@ -1330,12 +1330,11 @@ fn fork_session(
                 assert_eq!(line["kind"], "command_accepted", "{line}");
                 accepted = true;
             }
-            if line["kind"] == "session_status" {
-                if let Some(id) = line["session_id"].as_str() {
-                    if !known_sessions.contains(&id) {
-                        child = Some(id.to_owned());
-                    }
-                }
+            if line["kind"] == "session_status"
+                && let Some(id) = line["session_id"].as_str()
+                && !known_sessions.contains(&id)
+            {
+                child = Some(id.to_owned());
             }
             accepted && child.is_some()
         },
@@ -1477,10 +1476,10 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
         &feed_watch,
         "the exact confirmed session deletion events",
         |line| {
-            if line["kind"] == "session_deleted" {
-                if let Some(id) = line["payload"]["session_id"].as_str() {
-                    deleted.push(id.to_owned());
-                }
+            if line["kind"] == "session_deleted"
+                && let Some(id) = line["payload"]["session_id"].as_str()
+            {
+                deleted.push(id.to_owned());
             }
             deleted.len() >= expected_events.len()
         },
