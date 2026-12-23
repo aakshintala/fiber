@@ -2665,6 +2665,7 @@ const REAL_YOLO_CHILD_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled
 
 fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
     shows(screen, "Session status")
+        // settled: every caller is a wait_screen predicate
         && screen.rows.iter().filter(|row| row.contains(mode)).count() == 2
 }
 
