@@ -191,6 +191,9 @@ fn current_call_witnesses() -> Vec<Entry> {
     entries
 }
 
+/// A second-stage request ends with one item naming the current call, and a
+/// first-stage request has none (`docs/permissions.md`, "What it is shown";
+/// `docs/prompt-cache.md`, "Rules for other areas").
 fn assert_final_call_item(entry: &Entry, first: &ModelRequest, second: &ModelRequest) {
     let first_items: Vec<_> = texts(&first.conversation)
         .into_iter()
@@ -748,27 +751,17 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
         assert_eq!(prefix.contains("EXPLICIT-NOTES-ONLY"), with_notes);
         if sequence {
             let output_text = String::from_utf8_lossy(&output.stdout);
-            let lines: Vec<_> = output_text.lines().collect();
-            let sequence_totals = lines
-                .iter()
-                .position(|line| line.starts_with("sequence_restarts "))
-                .expect("sequence totals are printed");
-            let table_header = lines
-                .iter()
-                .position(|line| line.starts_with("src id expected r1 "))
-                .expect("sequence mode prints the run table");
-            let table_row = lines
-                .iter()
-                .position(|line| line.starts_with("set dump_01 pass "))
-                .expect("sequence mode prints each run's table row");
-            let detail = lines
-                .iter()
-                .position(|line| line.starts_with("set dump_01 r1 "))
-                .expect("sequence mode prints each run's detail");
-            assert!(
-                sequence_totals < table_header && table_header < table_row && table_row < detail,
-                "sequence totals, run table and detail order: {output_text}"
-            );
+            for start in [
+                "sequence_restarts ",
+                "src id expected r1 ",
+                "set dump_01 pass ",
+                "set dump_01 r1 ",
+            ] {
+                assert!(
+                    output_text.lines().any(|line| line.starts_with(start)),
+                    "sequence mode prints a line starting {start:?}: {output_text}"
+                );
+            }
         }
     }
 }

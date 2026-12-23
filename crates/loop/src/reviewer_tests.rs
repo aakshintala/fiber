@@ -1367,6 +1367,7 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
             .as_object()
             .expect("the command arguments are an object")
             .clone(),
+        None,
     );
     let under = super::UnderReview {
         call: &under_call,
@@ -1829,8 +1830,12 @@ fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
     }
 }
 
-/// Builds a prepared shell call for a stage-two request test.
-fn prepared_for_arguments(arguments: Map<String, Value>) -> crate::before_tool::Prepared {
+/// Builds a prepared shell call for a stage-two request test. `rewritten`
+/// names the hooks that rewrote it.
+fn prepared_for_arguments(
+    arguments: Map<String, Value>,
+    rewritten: Option<Vec<String>>,
+) -> crate::before_tool::Prepared {
     let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
     let effects = tool
         .effects(&arguments)
@@ -1839,7 +1844,7 @@ fn prepared_for_arguments(arguments: Map<String, Value>) -> crate::before_tool::
         tool,
         arguments,
         effects,
-        rewritten: None,
+        rewritten,
     }
 }
 
@@ -1870,16 +1875,7 @@ fn reviewer_requests_for_arguments(
         }),
         crate::BlockLimits::default(),
     );
-    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
-    let effects = tool
-        .effects(&arguments)
-        .expect("the shell effects are known");
-    let prepared = crate::before_tool::Prepared {
-        tool,
-        arguments,
-        effects,
-        rewritten: Some(vec!["fixture/rewrite".into()]),
-    };
+    let prepared = prepared_for_arguments(arguments, Some(vec!["fixture/rewrite".into()]));
     let under_call = call("shell");
     looped
         .review(
@@ -1934,6 +1930,8 @@ fn second_stage_names_the_rewritten_call_and_places_reask_after_it() {
         arguments,
         &["check", "not a verdict", "the named call is safe\nallow"],
     );
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(requests.len(), 3);
     let first_stage = &requests[0].conversation;
     let second_stage = &requests[1].conversation;
@@ -1977,7 +1975,11 @@ fn second_stage_shows_all_arguments_through_6000_characters() {
             item.contains(&compact),
             "the {characters}-character call is complete"
         );
-        assert!(!item.contains("characters omitted"), "{item:?}");
+        assert!(
+            !item.contains("characters omitted"),
+            "the item is {} characters",
+            item.chars().count()
+        );
     }
 }
 
@@ -1995,14 +1997,31 @@ fn second_stage_truncates_6001_characters_to_the_outer_6000() {
             .last()
             .expect("the second-stage item"),
     );
-    assert!(item.contains(&prefix), "{item:?}");
-    assert!(item.contains(&suffix), "{item:?}");
+    assert!(
+        item.contains(&prefix),
+        "the item is {} characters",
+        item.chars().count()
+    );
+    assert!(
+        item.contains(&suffix),
+        "the item is {} characters",
+        item.chars().count()
+    );
     assert!(
         item.contains("1 character omitted"),
-        "the omitted count is in the item: {item:?}"
+        "the omitted count is in the item of {} characters",
+        item.chars().count()
     );
-    assert!(item.contains("complete call is above"), "{item:?}");
-    assert!(item.contains("judge the omitted part too"), "{item:?}");
+    assert!(
+        item.contains("complete call is above"),
+        "the item is {} characters",
+        item.chars().count()
+    );
+    assert!(
+        item.contains("judge the omitted part too"),
+        "the item is {} characters",
+        item.chars().count()
+    );
 }
 
 #[test]
@@ -2043,10 +2062,19 @@ fn second_stage_counts_multibyte_cuts_and_marks_dangerous_omitted_text() {
     assert!(!item.contains(dangerous), "the dangerous text is omitted");
     assert!(
         item.contains("100 characters omitted"),
-        "the item states how much is omitted: {item:?}"
+        "the item of {} characters states how much is omitted",
+        item.chars().count()
     );
-    assert!(item.contains("complete call is above"), "{item:?}");
-    assert!(item.contains("judge the omitted part too"), "{item:?}");
+    assert!(
+        item.contains("complete call is above"),
+        "the item is {} characters",
+        item.chars().count()
+    );
+    assert!(
+        item.contains("judge the omitted part too"),
+        "the item is {} characters",
+        item.chars().count()
+    );
 }
 
 /// The second stage starts with this call's complete first-stage request

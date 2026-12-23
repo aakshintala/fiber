@@ -187,6 +187,8 @@ fn replay_matches_the_native_reviewer_on_a_call_and_a_compaction() {
     );
     let second = replayed_request(&outcome.requests, 1);
     let second_texts = texts(&second);
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(second_texts.len(), first_texts.len() + 2);
     assert_eq!(
         &second_texts[..first_texts.len()],

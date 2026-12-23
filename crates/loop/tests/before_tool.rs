@@ -337,7 +337,8 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
     assert_eq!(requests.len(), 2);
     let first = &requests[0].conversation;
     let second = &requests[1].conversation;
-    // Stage two extends the complete first-stage request with its own instruction and call item.
+    // Stage two extends the complete first-stage request with its own instruction and call item
+    // (`docs/permissions.md`, "What it is shown"; `docs/prompt-cache.md`, "Rules for other areas").
     assert_eq!(first.len(), 4);
     assert_eq!(second.len(), 6);
     assert_eq!(&second[..first.len()], &first[..]);
