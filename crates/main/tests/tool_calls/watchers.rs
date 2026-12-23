@@ -20,9 +20,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use std::os::unix::process::CommandExt as _;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 
 use fakes::{ProviderServer, RequestMark, Response};
@@ -185,14 +185,79 @@ fn diagnose(
 
 fn ask_process_diagnostic(pid: u32) -> String {
     format!(
-        "`fiber ask` process {pid} alive: {};\n{}",
-        fakes::pid_alive(pid),
+        "`fiber ask` process state: {};\n{}",
+        ask_process_state(pid),
         ask_threads(pid)
     )
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn sample_ask_threads(pid: u32, tool: &str, mut command: Command) -> String {
+#[cfg(target_os = "linux")]
+fn linux_process_state(stat: &str) -> Option<String> {
+    stat.rsplit_once(')')
+        .and_then(|(_, fields)| fields.split_whitespace().next())
+        .map(str::to_owned)
+}
+
+#[cfg(target_os = "linux")]
+fn ask_process_state(pid: u32) -> String {
+    let path = format!("/proc/{pid}/stat");
+    format!(
+        "state from {path}: {:?}",
+        fs::read_to_string(&path).map(|stat| linux_process_state(&stat))
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn ask_process_state(pid: u32) -> String {
+    let mut command = Command::new("ps");
+    command.args(["-o", "stat=", "-p"]).arg(pid.to_string());
+    sample_ask_command(pid, "process state", "ps", command)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn ask_process_state(pid: u32) -> String {
+    format!("process state for pid {pid} unsupported on this platform")
+}
+
+#[cfg(target_os = "linux")]
+const THREAD_STATE_LIMIT: usize = 1500;
+
+#[cfg(target_os = "linux")]
+fn cap_thread_state(state: String) -> String {
+    let mut chars = state.chars();
+    let captured: String = chars.by_ref().take(THREAD_STATE_LIMIT).collect();
+    if chars.next().is_some() {
+        format!("{captured}...")
+    } else {
+        captured
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn ask_threads(pid: u32) -> String {
+    let tasks_path = format!("/proc/{pid}/task");
+    let tasks = fs::read_dir(&tasks_path).map(|entries| {
+        let mut tids: Vec<u32> = entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_string_lossy().parse().ok())
+            .collect();
+        tids.sort_unstable();
+        tids.into_iter()
+            .map(|tid| {
+                let task_path = format!("{tasks_path}/{tid}");
+                let wchan = fs::read_to_string(format!("{task_path}/wchan"))
+                    .map(|text| text.trim().to_owned());
+                let stack = fs::read_to_string(format!("{task_path}/stack"));
+                format!("task {tid} wchan {wchan:?}\nstack {stack:?}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    cap_thread_state(format!("Linux thread wait state for pid {pid}:\n{tasks:?}"))
+}
+
+#[cfg(target_os = "macos")]
+fn sample_ask_command(pid: u32, capture: &str, tool: &str, mut command: Command) -> String {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -200,45 +265,82 @@ fn sample_ask_threads(pid: u32, tool: &str, mut command: Command) -> String {
         .process_group(0);
     let child = match command.spawn() {
         Ok(child) => child,
-        Err(error) => return format!("{tool} thread capture for pid {pid} not started: {error}"),
+        Err(error) => return format!("{tool} {capture} for pid {pid} not started: {error}"),
     };
-    let wait_for = format!("sample `fiber ask` threads with {tool}");
+    let wait_for = format!("capture `fiber ask` {capture} with {tool}");
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         fakes::wait_output(child, &wait_for)
     })) {
         Ok(output) => format!(
-            "{tool} thread capture for pid {pid} (exit {}):\nstdout:\n{}\nstderr:\n{}",
+            "{tool} {capture} for pid {pid} (exit {}):\nstdout:\n{}\nstderr:\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         ),
         Err(_) => format!(
-            "{tool} thread capture for pid {pid} failed or exceeded {:?}",
+            "{tool} {capture} for pid {pid} failed or exceeded {:?}",
             fakes::MUST_SUCCEED_WITHIN
         ),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn ask_threads(pid: u32) -> String {
-    let mut command = Command::new("gdb");
-    command
-        .args(["--batch", "--quiet", "--nx", "-p"])
-        .arg(pid.to_string())
-        .args(["-ex", "thread apply all bt"]);
-    sample_ask_threads(pid, "gdb", command)
 }
 
 #[cfg(target_os = "macos")]
 fn ask_threads(pid: u32) -> String {
     let mut command = Command::new("/usr/bin/sample");
     command.arg(pid.to_string()).arg("1");
-    sample_ask_threads(pid, "/usr/bin/sample", command)
+    sample_ask_command(pid, "thread state", "/usr/bin/sample", command)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn ask_threads(pid: u32) -> String {
     format!("thread capture for pid {pid} unsupported on this platform")
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn process_state_diagnostic_distinguishes_live_and_zombie_states() {
+    assert_eq!(
+        linux_process_state("123 (fiber ask) S 1 2 3").as_deref(),
+        Some("S")
+    );
+    assert_eq!(
+        linux_process_state("123 (fiber ask (helper)) Z 1 2 3").as_deref(),
+        Some("Z")
+    );
+    assert_eq!(linux_process_state("not a proc stat line"), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_thread_diagnostic_reads_per_thread_wait_state() {
+    let pid = std::process::id();
+    let state = ask_process_state(pid);
+    assert!(state.contains("Ok(Some("), "{state}");
+    let threads = ask_threads(pid);
+    assert!(threads.contains(&format!("task {pid} wchan")), "{threads}");
+    assert!(threads.contains("stack"), "{threads}");
+    let missing = u32::MAX;
+    assert!(ask_process_state(missing).contains("Err("));
+    assert!(ask_threads(missing).contains("Err("));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_thread_state_diagnostic_is_capped_at_its_limit() {
+    let at_limit = "x".repeat(THREAD_STATE_LIMIT);
+    assert_eq!(cap_thread_state(at_limit.clone()), at_limit);
+    assert_eq!(
+        cap_thread_state("x".repeat(THREAD_STATE_LIMIT + 1)),
+        format!("{}...", "x".repeat(THREAD_STATE_LIMIT))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_process_state_diagnostic_uses_ps() {
+    let state = ask_process_state(std::process::id());
+    assert!(state.contains("ps process state"), "{state}");
+    assert!(state.contains("stdout:\n"), "{state}");
 }
 
 /// A parked mid-session offer prints nothing and drains nothing: the drain
@@ -631,6 +733,9 @@ fn release_final_message(setup: &Setup, model: &ProviderServer) {
 }
 
 fn assert_three_watcher_runs(setup: &Setup, marker: &Path) {
+    // `docs/extensions.md`, "When a session ends": "Each watcher runs once per line
+    // within its declared timeout." The three `text_completed` lines therefore
+    // produce exactly three marker lines.
     assert_eq!(
         fs::read_to_string(marker).unwrap(),
         "run\nrun\nrun\n",
