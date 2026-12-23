@@ -28,19 +28,20 @@ use crate::run::{Proc, System};
 /// debt: keep this benchmark-local test driver below 100 lines; upgrade when
 /// keeper test helpers move into shared test support without crossing the
 /// ruling's fence.
-enum RefreshEvent {
+/// Events from either scripted thread wait: reads, clock parks and completion.
+enum WaitEvent {
     Read,
     Slept,
+    WindowOpened,
     Done(Result<(), String>),
 }
 
-fn refresh_wait(
-    within: Duration,
-    mut reader: impl FnMut() -> Result<bool, String> + Send + 'static,
+fn scripted_wait(
+    wait: impl FnOnce(fakes::Overridden, mpsc::Sender<WaitEvent>) -> Result<(), String> + Send + 'static,
 ) -> (
     Arc<FakeClock>,
     thread::JoinHandle<()>,
-    mpsc::Receiver<RefreshEvent>,
+    mpsc::Receiver<WaitEvent>,
 ) {
     let clock = FakeClock::with_sleep(Sleep::Waits);
     let (tx, rx) = mpsc::channel();
@@ -51,25 +52,39 @@ fn refresh_wait(
     *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
         // This signal proves the worker passed its expiry check and is
         // waiting on this clock before the test advances fake time.
-        slept.send(RefreshEvent::Slept).unwrap_or(());
+        slept.send(WaitEvent::Slept).unwrap_or(());
         sleep(duration);
     }));
+    let done = tx.clone();
     let worker = thread::spawn(move || {
-        let result = crate::run::poll(
-            &worker_clock,
-            within,
-            "models.dev refresh thread to exit",
-            || {
-                tx.send(RefreshEvent::Read).unwrap_or(());
-                reader()
-            },
-        );
-        tx.send(RefreshEvent::Done(result)).unwrap_or(());
+        let result = wait(worker_clock, tx);
+        done.send(WaitEvent::Done(result)).unwrap_or(());
     });
     (clock, worker, rx)
 }
 
-fn event(rx: &mpsc::Receiver<RefreshEvent>, expected: &'static str) -> RefreshEvent {
+fn refresh_wait(
+    within: Duration,
+    mut reader: impl FnMut() -> Result<bool, String> + Send + 'static,
+) -> (
+    Arc<FakeClock>,
+    thread::JoinHandle<()>,
+    mpsc::Receiver<WaitEvent>,
+) {
+    scripted_wait(move |worker_clock, tx| {
+        crate::run::poll(
+            &worker_clock,
+            within,
+            "models.dev refresh thread to exit",
+            || {
+                tx.send(WaitEvent::Read).unwrap_or(());
+                reader()
+            },
+        )
+    })
+}
+
+fn event(rx: &mpsc::Receiver<WaitEvent>, expected: &'static str) -> WaitEvent {
     Deadline::after(Duration::from_secs(30)).recv_or_fail(rx, expected)
 }
 
@@ -88,11 +103,11 @@ fn an_absent_models_dev_thread_skips_the_clock_wait() {
     let (clock, worker, rx) = refresh_wait(Duration::from_secs(30), || Ok(true));
     assert!(matches!(
         event(&rx, "the initial thread snapshot"),
-        RefreshEvent::Read
+        WaitEvent::Read
     ));
     assert!(matches!(
         event(&rx, "the completed refresh wait"),
-        RefreshEvent::Done(Ok(()))
+        WaitEvent::Done(Ok(()))
     ));
     worker.join().unwrap();
     assert!(clock.parked().is_empty());
@@ -108,17 +123,17 @@ fn a_present_models_dev_thread_waits_until_the_snapshot_is_absent() {
     });
     assert!(matches!(
         event(&rx, "the initial thread snapshot"),
-        RefreshEvent::Read
+        WaitEvent::Read
     ));
-    assert!(matches!(event(&rx, "the poll sleep"), RefreshEvent::Slept));
+    assert!(matches!(event(&rx, "the poll sleep"), WaitEvent::Slept));
     step(&clock, &worker, PROBE);
     assert!(matches!(
         event(&rx, "the absent thread snapshot"),
-        RefreshEvent::Read
+        WaitEvent::Read
     ));
     assert!(matches!(
         event(&rx, "the completed refresh wait"),
-        RefreshEvent::Done(Ok(()))
+        WaitEvent::Done(Ok(()))
     ));
     worker.join().unwrap();
 }
@@ -128,23 +143,20 @@ fn a_refresh_still_present_at_the_deadline_fails_the_wait() {
     // Snapshot/wait order is controlled by the injected clock.
     let (clock, worker, rx) = refresh_wait(2 * PROBE, || Ok(false));
     for offset in [Duration::ZERO, PROBE] {
-        assert!(matches!(
-            event(&rx, "the thread snapshot"),
-            RefreshEvent::Read
-        ));
-        assert!(matches!(event(&rx, "the poll sleep"), RefreshEvent::Slept));
+        assert!(matches!(event(&rx, "the thread snapshot"), WaitEvent::Read));
+        assert!(matches!(event(&rx, "the poll sleep"), WaitEvent::Slept));
         step(&clock, &worker, offset + PROBE);
     }
     assert!(matches!(
         event(&rx, "the deadline thread snapshot"),
-        RefreshEvent::Read
+        WaitEvent::Read
     ));
     match event(&rx, "refresh wait deadline") {
-        RefreshEvent::Done(Err(error)) => assert!(
+        WaitEvent::Done(Err(error)) => assert!(
             error.contains("timed out waiting for models.dev refresh thread to exit"),
             "{error}"
         ),
-        RefreshEvent::Read | RefreshEvent::Slept | RefreshEvent::Done(Ok(())) => {
+        WaitEvent::Read | WaitEvent::Slept | WaitEvent::WindowOpened | WaitEvent::Done(Ok(())) => {
             panic!("the refresh did not fail at its deadline")
         }
     }
@@ -158,64 +170,16 @@ fn a_thread_snapshot_read_error_fails_without_retry() {
     });
     assert!(matches!(
         event(&rx, "the initial thread snapshot"),
-        RefreshEvent::Read
+        WaitEvent::Read
     ));
     match event(&rx, "refresh thread snapshot error") {
-        RefreshEvent::Done(Err(error)) => assert_eq!(error, "procfs read failed"),
-        RefreshEvent::Read | RefreshEvent::Slept | RefreshEvent::Done(Ok(())) => {
+        WaitEvent::Done(Err(error)) => assert_eq!(error, "procfs read failed"),
+        WaitEvent::Read | WaitEvent::Slept | WaitEvent::WindowOpened | WaitEvent::Done(Ok(())) => {
             panic!("the refresh read error was not returned")
         }
     }
     worker.join().unwrap();
     assert!(clock.parked().is_empty());
-}
-
-enum StatusGitEvent {
-    Snapshot,
-    Slept,
-    WindowOpened,
-    Done(Result<(), String>),
-}
-
-fn status_git_event(rx: &mpsc::Receiver<StatusGitEvent>, expected: &'static str) -> StatusGitEvent {
-    Deadline::after(Duration::from_secs(30)).recv_or_fail(rx, expected)
-}
-
-fn scripted_status_git_window(
-    snapshots: Vec<BTreeMap<u32, Counts>>,
-) -> (
-    Arc<FakeClock>,
-    thread::JoinHandle<()>,
-    mpsc::Receiver<StatusGitEvent>,
-) {
-    let clock = FakeClock::with_sleep(Sleep::Waits);
-    let (tx, rx) = mpsc::channel();
-    let worker_clock = fakes::Overridden::wrap(&clock);
-    let parked = tx.clone();
-    *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
-        parked.send(StatusGitEvent::Slept).unwrap_or(());
-        sleep(duration);
-    }));
-    let worker = thread::spawn(move || {
-        let mut snapshots = snapshots.into_iter();
-        let mut notes = Vec::new();
-        let result = super::after_status_git_exit(
-            &worker_clock,
-            || {
-                tx.send(StatusGitEvent::Snapshot).unwrap_or(());
-                snapshots
-                    .next()
-                    .ok_or_else(|| "past the scripted status-git snapshots".to_owned())
-            },
-            &mut notes,
-            |_| {
-                tx.send(StatusGitEvent::WindowOpened).unwrap_or(());
-                Ok(())
-            },
-        );
-        tx.send(StatusGitEvent::Done(result)).unwrap_or(());
-    });
-    (clock, worker, rx)
 }
 
 #[test]
@@ -229,40 +193,56 @@ fn the_idle_window_opens_only_after_status_git_is_absent() {
             state: 'S',
         },
     )]);
-    let (clock, worker, rx) =
-        scripted_status_git_window(vec![sleeping.clone(), sleeping, BTreeMap::new()]);
+    let (clock, worker, rx) = scripted_wait(move |worker_clock, tx| {
+        let mut snapshots = [sleeping.clone(), sleeping, BTreeMap::new()].into_iter();
+        let mut notes = Vec::new();
+        super::after_status_git_exit(
+            &worker_clock,
+            || {
+                tx.send(WaitEvent::Read).unwrap_or(());
+                snapshots
+                    .next()
+                    .ok_or_else(|| "past the scripted status-git snapshots".to_owned())
+            },
+            &mut notes,
+            |_| {
+                tx.send(WaitEvent::WindowOpened).unwrap_or(());
+                Ok(())
+            },
+        )
+    });
 
     assert!(matches!(
-        status_git_event(&rx, "the first status-git snapshot"),
-        StatusGitEvent::Snapshot
+        event(&rx, "the first status-git snapshot"),
+        WaitEvent::Read
     ));
     assert!(matches!(
-        status_git_event(&rx, "the status-git poll park"),
-        StatusGitEvent::Slept
+        event(&rx, "the status-git poll park"),
+        WaitEvent::Slept
     ));
     // The status-git wait thread signals this park only after reading the
     // still-sleeping snapshot; the event proves it is waiting on fake time.
     step(&clock, &worker, PROBE);
     assert!(matches!(
-        status_git_event(&rx, "the second status-git snapshot"),
-        StatusGitEvent::Snapshot
+        event(&rx, "the second status-git snapshot"),
+        WaitEvent::Read
     ));
     assert!(matches!(
-        status_git_event(&rx, "the next status-git poll park"),
-        StatusGitEvent::Slept
+        event(&rx, "the next status-git poll park"),
+        WaitEvent::Slept
     ));
     step(&clock, &worker, 2 * PROBE);
     assert!(matches!(
-        status_git_event(&rx, "the absent status-git snapshot"),
-        StatusGitEvent::Snapshot
+        event(&rx, "the absent status-git snapshot"),
+        WaitEvent::Read
     ));
     assert!(matches!(
-        status_git_event(&rx, "the idle-window marker"),
-        StatusGitEvent::WindowOpened
+        event(&rx, "the idle-window marker"),
+        WaitEvent::WindowOpened
     ));
     assert!(matches!(
-        status_git_event(&rx, "the completed status-git wait"),
-        StatusGitEvent::Done(Ok(()))
+        event(&rx, "the completed status-git wait"),
+        WaitEvent::Done(Ok(()))
     ));
     worker.join().unwrap();
 }
