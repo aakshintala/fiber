@@ -104,11 +104,9 @@ fn execute_confined_for_test(
 /// drop.
 fn fixture() -> fakes::TempDir {
     let home = std::env::var_os("HOME").expect("HOME names the owner's home");
-    sandbox_home::SandboxHome::new(
-        std::path::Path::new(&home),
-        "fiber-tools-shell-sandbox-protected",
-    )
-    .into_root()
+    // The profile binds resolved paths, so a link on the way to HOME is resolved here too.
+    let home = std::fs::canonicalize(&home).expect("HOME resolves to a directory");
+    sandbox_home::SandboxHome::new(&home, "fiber-tools-shell-sandbox-protected").into_root()
 }
 
 fn disabled() -> Settings {

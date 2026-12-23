@@ -771,6 +771,11 @@ after its one retry ("Its verdict"), a timeout, a verdict still unreadable on th
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
+A call denied that way has no verdict, and the model is not told the reviewer
+blocked it. Its result says that the review failed, with the reason, that
+nobody judged the call and it did not run, not to work around it, and to report
+the failure if the task needs the call.
+
 ## Remembering a decision
 
 Two layers, and they are different kinds of thing.
