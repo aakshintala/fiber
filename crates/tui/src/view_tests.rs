@@ -6653,7 +6653,7 @@ fn read_only_bar() {
     insta::assert_snapshot!("read_only_bar", shown);
 }
 
-/// A read-only attach keeps its explanation when a long path is left-cut.
+/// A read-only attach keeps its sentence, path's last component and fork action.
 #[test]
 fn read_only_bar_long_path() {
     let mut app = empty();
@@ -6661,21 +6661,21 @@ fn read_only_bar_long_path() {
     app.on_line(turn_started(S_A, "run it"));
     app.set_unwritable(
         contract::SessionId(S_A.to_owned()),
-        "/workspace/with/a/long/directory/structure/file.rs".to_owned(),
+        "/workspace/one/two/file.rs".to_owned(),
     );
-    let shown = sized(&mut app, WIDTH, HEIGHT);
+    let shown = sized(&mut app, 65, HEIGHT);
     assert!(
-        shown.contains("no longer exists. Read only."),
-        "the complete read-only explanation stays visible: {shown}"
+        shown.contains("`…/file.rs` no longer exists. Read only."),
+        "the left-cut path keeps its last component and the full sentence: {shown}"
     );
     assert!(
-        shown.contains("`…/"),
-        "the long path is cut from the left: {shown}"
+        shown.contains(super::READ_ONLY_FORK_ACTION_LABEL),
+        "the full fork action stays visible: {shown}"
     );
 }
 
-/// A read-only attach at a narrow width draws the path-truncated branch:
-/// the head cut to the row, without the note.
+/// A read-only attach at a narrow width keeps the clipped sentence and action,
+/// with no path because the sentence takes the available room.
 #[test]
 fn read_only_bar_narrow() {
     let mut app = empty();
@@ -6685,12 +6685,92 @@ fn read_only_bar_narrow() {
     app.set_unwritable(contract::SessionId(S_A.to_owned()), path.to_owned());
     let shown = sized(&mut app, 40, HEIGHT);
     assert!(
-        !shown.contains("Read only."),
-        "the truncated branch drops the note: {shown}"
+        shown.contains("no longer exists."),
+        "the sentence is cut at its end: {shown}"
     );
     assert!(
-        shown.contains("`/w/a/very/long"),
-        "the cut head keeps its start: {shown}"
+        !shown.contains("Read only."),
+        "the too-narrow row does not show a partial sentence as whole: {shown}"
+    );
+    assert!(!shown.contains("/w/a"), "the path has no room: {shown}");
+    assert!(
+        shown.contains(super::READ_ONLY_FORK_ACTION_LABEL),
+        "the full action stays visible: {shown}"
     );
     insta::assert_snapshot!("read_only_bar_narrow", shown);
+}
+
+#[test]
+fn read_only_bar_path_width_boundaries() {
+    let path = "/workspace/file.rs";
+    let sentence = "no longer exists. Read only.";
+    let exact_room = sentence.len() + 3 + path.len();
+    let exact = read_only_bar_at_room(path, exact_room);
+    assert!(
+        exact.contains("`/workspace/file.rs` no longer exists. Read only."),
+        "the path fits exactly beside the full sentence: {exact}"
+    );
+
+    let one_less = read_only_bar_at_room(path, exact_room - 1);
+    assert!(
+        one_less.contains("`…/file.rs` no longer exists. Read only."),
+        "one fewer path column cuts from the left and keeps the basename: {one_less}"
+    );
+}
+
+#[test]
+fn read_only_bar_sentence_width_boundaries_and_no_path_room() {
+    let path = "/w";
+    let sentence = "no longer exists. Read only.";
+    let exact = read_only_bar_at_room(path, sentence.len());
+    assert!(
+        exact.contains(sentence),
+        "the exact-fit sentence is whole: {exact}"
+    );
+    assert!(
+        !exact.contains('`'),
+        "an exact-fit sentence has no empty path: {exact}"
+    );
+
+    let one_less = read_only_bar_at_room(path, sentence.len() - 1);
+    assert!(
+        one_less.contains("no longer exists. Read only"),
+        "one fewer sentence column cuts its end: {one_less}"
+    );
+    assert!(
+        !one_less.contains("Read only."),
+        "the last dot is cut: {one_less}"
+    );
+    assert!(
+        !one_less.contains('`'),
+        "a short sentence has no path markers: {one_less}"
+    );
+
+    let no_path_room = read_only_bar_at_room(path, sentence.len() + 3);
+    assert!(
+        no_path_room.contains(sentence),
+        "with no path column, the sentence stays whole: {no_path_room}"
+    );
+    assert!(
+        !no_path_room.contains('`'),
+        "zero path columns do not draw empty backticks: {no_path_room}"
+    );
+}
+
+fn read_only_bar_at_room(path: &str, room: usize) -> String {
+    let text_indent = if crate::surface::boxed() { 1 } else { 2 };
+    let width = u16::try_from(
+        room + crate::text::width(super::READ_ONLY_FORK_ACTION_LABEL) + text_indent + 1,
+    )
+    .expect("the narrow test row fits in u16");
+    let mut app = empty();
+    app.set_size(width, 1);
+    app.set_unwritable(contract::SessionId(S_A.to_owned()), path.to_owned());
+    let area = Rect::new(0, 0, width, 1);
+    let mut buf = Buffer::empty(area);
+    let mut bottom = area.bottom();
+    let mut targets = Vec::new();
+    let row = super::input_box::draw(&app, area, &mut bottom, &mut buf, &mut targets);
+    super::draw_read_only_fork_action(area, row, &mut buf, &mut targets);
+    text(&buf)
 }

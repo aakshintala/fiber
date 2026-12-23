@@ -103,35 +103,30 @@ fn draw_read_only(area: Rect, bottom: &mut u16, buf: &mut Buffer, path: &str) ->
     };
     *bottom = y;
     let text = text_area(area);
-    let room = usize::from(text.width);
-    let head = format!("`{path}` ");
-    let head_width = format::width(&head);
-    if head_width >= room {
-        buf.set_stringn(
-            text.x,
-            y,
-            crate::text::cut(&head, room, ""),
-            room,
-            style(Role::Attention).add_modifier(Modifier::DIM),
-        );
+    let action_width =
+        crate::text::width(super::READ_ONLY_FORK_ACTION_LABEL).min(usize::from(area.width));
+    let action_left = area
+        .right()
+        .saturating_sub(crate::text::to_u16(action_width));
+    let room = usize::from(action_left.saturating_sub(text.x)).saturating_sub(1);
+    let rest = "no longer exists. Read only.";
+    let rest_width = format::width(rest);
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    if room <= rest_width.saturating_add(3) {
+        buf.set_stringn(text.x, y, crate::text::cut(rest, room, ""), room, dim);
         return y;
     }
+    let path_width = room - rest_width - 3;
+    let shown_path = crate::text::cut_path(path, path_width);
+    let head = format!("`{shown_path}` ");
     let (end, _) = buf.set_stringn(
         text.x,
         y,
         &head,
-        room,
+        format::width(&head),
         style(Role::Attention).add_modifier(Modifier::DIM),
     );
-    let rest = "no longer exists. Read only.";
-    let rest_room = room.saturating_sub(usize::from(end.saturating_sub(text.x)));
-    buf.set_stringn(
-        end,
-        y,
-        crate::text::cut(rest, rest_room, ""),
-        rest_room,
-        Style::new().add_modifier(Modifier::DIM),
-    );
+    buf.set_stringn(end, y, rest, rest_width, dim);
     y
 }
 
