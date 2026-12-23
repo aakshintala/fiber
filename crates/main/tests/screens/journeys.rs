@@ -2660,3 +2660,146 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     );
     quit_terminal(run);
 }
+
+const REAL_YOLO_CHILD_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
+
+fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
+    shows(screen, "Session status")
+        // settled: every caller is a wait_screen predicate
+        && screen.rows.iter().filter(|row| row.contains(mode)).count() == 2
+}
+
+fn show_session_panel(setup: &Setup) {
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["tui"] = json!({"rail": {"shown": false}, "panel": {"cards": ["session"]}});
+    write_json(&path, &config);
+}
+
+fn has_real_yolo_child_start(lines: &[Value], parent: &str) -> bool {
+    lines.iter().any(|line| {
+        line["kind"] == "session_started" && line["payload"]["forked_from"]["session_id"] == parent
+    }) && lines.iter().any(|line| line["kind"] == "reviewer_disabled")
+        && lines.iter().any(|line| line["kind"] == "preamble_built")
+        && lines
+            .iter()
+            .any(|line| line["kind"] == "fiber_started" && line["payload"]["resumed"] == false)
+}
+
+fn wait_for_real_yolo_child_start(setup: &Setup, id: &str, parent: &str) -> Vec<Value> {
+    let path = support::session_dir(setup, id).join("events.jsonl");
+    let parent = parent.to_owned();
+    let what = format!("{id}'s forked-child startup events");
+    fakes::wait_until(&what, setup.deadline.start_wait(), {
+        let path = path.clone();
+        let parent = parent.clone();
+        move || {
+            fs::read_to_string(&path).ok().is_some_and(|text| {
+                has_real_yolo_child_start(&support::complete_lines(&text), &parent)
+            })
+        }
+    });
+    let lines = support::complete_lines(&fs::read_to_string(path).unwrap());
+    assert!(has_real_yolo_child_start(&lines, &parent), "{lines:#?}");
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("session_started", "reviewer_disabled"),
+        fakes::event_kinds::Relation::After,
+        REAL_YOLO_CHILD_ORDER_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &lines,
+        ("reviewer_disabled", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        REAL_YOLO_CHILD_ORDER_DOC,
+    );
+    lines
+}
+
+fn fork_child_id(setup: &Setup, parent: &str) -> String {
+    let path = support::session_dir(setup, parent).join("events.jsonl");
+    let what = format!("{parent}'s rewound line");
+    fakes::wait_until(&what, setup.deadline.start_wait(), {
+        let path = path.clone();
+        move || {
+            fs::read_to_string(&path).ok().is_some_and(|text| {
+                support::complete_lines(&text).iter().any(|line| {
+                    line["kind"] == "rewound"
+                        && line["payload"]["new_session_id"].as_str().is_some()
+                })
+            })
+        }
+    });
+    let lines = support::complete_lines(&fs::read_to_string(path).unwrap());
+    lines
+        .iter()
+        .find(|line| line["kind"] == "rewound")
+        .and_then(|line| line["payload"]["new_session_id"].as_str())
+        .expect("the parent's rewound line names the forked child")
+        .to_owned()
+}
+
+#[test]
+fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Parent answer."), reply("Child answer.")]).unwrap();
+    provider_full(&setup, &json!({}), &server, &json!({}));
+    show_session_panel(&setup);
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let mut run = Run::spawn(&setup, 120, 32, &["--yolo"], &env);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+
+    let parent_prompt = run.write(b"parent prompt\r");
+    run.wait_screen(parent_prompt, "the yolo parent answer", |screen| {
+        shows(screen, "Parent answer.") && permission_mode_drawn(screen, "yolo")
+    });
+    run.turn_finished(parent_prompt);
+    let parent = only_session(&setup);
+
+    let fork = run.write(b"/fork\r");
+    let child = fork_child_id(&setup, &parent);
+    wait_for_real_yolo_child_start(&setup, &child, &parent);
+    run.wait_screen(fork, "the forked child's yolo mode", |screen| {
+        shows(screen, "⟲") && permission_mode_drawn(screen, "yolo")
+    });
+
+    let child_prompt = run.write(b"child command\r");
+    run.wait_screen(
+        child_prompt,
+        "the first child answer in yolo mode",
+        |screen| shows(screen, "Child answer.") && permission_mode_drawn(screen, "yolo"),
+    );
+    run.turn_finished(child_prompt);
+
+    run.write(b"/close\r");
+    until_hub_exits(
+        setup.deadline,
+        &setup.session_socket(&child),
+        Path::new(""),
+        "the forked child to end",
+    );
+    let ended = run.write(b"\x03\x03\r");
+    run.wait_screen(ended, "the restored primary screen", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    let finished = run.wait();
+    assert_eq!(finished.status.code(), Some(0));
+
+    let mut resumed = Run::spawn(&setup, 120, 32, &["resume", &child], &env);
+    resumed.wait_screen_any("the resumed session's first frame", |screen| {
+        shows(screen, "›")
+    });
+    let resumed_mark = resumed.ready();
+    resumed.wait_screen(
+        resumed_mark,
+        "the resumed fork child's yolo mode",
+        |screen| permission_mode_drawn(screen, "yolo") && shows(screen, "Child answer."),
+    );
+    quit_terminal(resumed);
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the parent and child each ran one turn"
+    );
+}
