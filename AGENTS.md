@@ -18,6 +18,7 @@ matches the work before starting it.
   suite or work a flake, `docs/testing/mutants.md` to prove a test bites.
 - Code rules: `docs/code-quality.md`, plus `docs/code-quality/lints.md` for
   lints and allowances.
+- Testing a build by hand before a release: `docs/agents/release-qa.md`.
 - Crates and toolchain: `docs/dependencies.md`. CI: `docs/ci.md`. Budgets:
   `docs/performance.md`.
 
