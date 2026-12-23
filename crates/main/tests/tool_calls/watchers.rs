@@ -20,6 +20,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::os::unix::process::CommandExt as _;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::process::{Command, Stdio};
+
 use fakes::{ProviderServer, RequestMark, Response};
 use serde_json::{Value, json};
 use support::{
@@ -176,6 +181,64 @@ fn diagnose(
         marker_state(marker),
         events_tail(setup)
     )
+}
+
+fn ask_process_diagnostic(pid: u32) -> String {
+    format!(
+        "`fiber ask` process {pid} alive: {};\n{}",
+        fakes::pid_alive(pid),
+        ask_threads(pid)
+    )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn sample_ask_threads(pid: u32, tool: &str, mut command: Command) -> String {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return format!("{tool} thread capture for pid {pid} not started: {error}"),
+    };
+    let wait_for = format!("sample `fiber ask` threads with {tool}");
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fakes::wait_output(child, &wait_for)
+    })) {
+        Ok(output) => format!(
+            "{tool} thread capture for pid {pid} (exit {}):\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(_) => format!(
+            "{tool} thread capture for pid {pid} failed or exceeded {:?}",
+            fakes::MUST_SUCCEED_WITHIN
+        ),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn ask_threads(pid: u32) -> String {
+    let mut command = Command::new("gdb");
+    command
+        .args(["--batch", "--quiet", "--nx", "-p"])
+        .arg(pid.to_string())
+        .args(["-ex", "thread apply all bt"]);
+    sample_ask_threads(pid, "gdb", command)
+}
+
+#[cfg(target_os = "macos")]
+fn ask_threads(pid: u32) -> String {
+    let mut command = Command::new("/usr/bin/sample");
+    command.arg(pid.to_string()).arg("1");
+    sample_ask_threads(pid, "/usr/bin/sample", command)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn ask_threads(pid: u32) -> String {
+    format!("thread capture for pid {pid} unsupported on this platform")
 }
 
 /// A parked mid-session offer prints nothing and drains nothing: the drain
@@ -342,21 +405,24 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     let output = match completion_wait.recv(&done_rx) {
         Ok(output) => output.unwrap(),
         // The state text is built before the kill, so it names what was found.
-        Err(mpsc::RecvTimeoutError::Timeout) => expired(
-            completion_wait,
-            group,
-            &done_rx,
-            &format!(
-                "`fiber ask` to exit; {}",
-                diagnose(
-                    &setup,
-                    &marker,
-                    held_requests_at_release,
-                    &model,
-                    &model_mark
-                )
-            ),
-        ),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let process = ask_process_diagnostic(group);
+            expired(
+                completion_wait,
+                group,
+                &done_rx,
+                &format!(
+                    "`fiber ask` to exit; {}; {process}",
+                    diagnose(
+                        &setup,
+                        &marker,
+                        held_requests_at_release,
+                        &model,
+                        &model_mark
+                    )
+                ),
+            )
+        }
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!(
             "the sender for `fiber ask` to exit hung up before sending; {}",
             diagnose(
@@ -470,7 +536,15 @@ fn finish_ask(setup: &Setup, running: AskExit) -> Output {
     let wait = setup.deadline.start_wait();
     let output = match wait.recv(&done) {
         Ok(output) => output.unwrap(),
-        Err(mpsc::RecvTimeoutError::Timeout) => expired(wait, group, &done, "`fiber ask` to exit"),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let process = ask_process_diagnostic(group);
+            expired(
+                wait,
+                group,
+                &done,
+                &format!("`fiber ask` to exit; {process}"),
+            )
+        }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             panic!("the wait thread of `fiber ask` ended before it exited")
         }
