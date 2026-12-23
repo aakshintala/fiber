@@ -808,7 +808,17 @@ pub(crate) fn lock_no_login(
                     format!("host.oauth.refresh: {error}"),
                 )))),
             },
-            reply => reply,
+            Reply::Http(_) => reply,
+            Reply::Ask(_) => reply,
+            Reply::Drive(_) => reply,
+            Reply::Exec(_) => reply,
+            Reply::Tool(_) => reply,
+            Reply::Model(_) => reply,
+            Reply::Delegate(_) => reply,
+            Reply::Query(_) => reply,
+            Reply::Lock(Err(_)) => reply,
+            Reply::Lock(Ok(Holder::Login(_))) => reply,
+            Reply::Slept => reply,
         };
         deliver(reply);
     });

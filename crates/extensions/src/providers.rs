@@ -68,6 +68,11 @@ struct LuaAdmission<'a> {
     http_status: Option<&'a mut Option<u16>>,
 }
 
+struct PreparedModelsArg {
+    arg: ModelsArg,
+    credential_pair: Option<CredentialPair>,
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -1303,16 +1308,6 @@ impl Providers {
                 Err(error) => {
                     let code = error.code();
                     let message = error.to_string();
-                    self.discovery_failures.push(ExtensionFailure {
-                        provider: name.clone(),
-                        extension: Some(extension.to_owned()),
-                        error: Failure {
-                            code: code.clone(),
-                            message: message.clone(),
-                            retry_after_ms: None,
-                            provider: None,
-                        },
-                    });
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
                         code,
                         message,
@@ -1445,14 +1440,13 @@ impl Providers {
         self.code_candidates.remove(name);
     }
 
-    /// The argument `provider`'s `models()` receives: the session's key,
-    /// absent when the provider registers `credential()`, beside the host
-    /// each declared placeholder holds (`docs/model-routing.md`, "Model
-    /// discovery"). `None` when a declared placeholder has no host:
-    /// `models()` is not called, and with no cached copy the data file's
-    /// models serve until `fill_placeholders` leaves them out with
-    /// `model_unconfigured`. A credential source or settings file that
-    /// cannot be read is `Error::Config`, never an absent key.
+    /// The argument `provider`'s no-cache `models()` receives: the session's
+    /// key and token/header credentials, beside the host each declared
+    /// placeholder holds (`docs/model-routing.md`, "Model discovery").
+    /// Credential acquisition stays synchronous because this path runs only
+    /// when the list is first needed. A declared placeholder with no host
+    /// returns `None`, so `models()` is not called; a credential or settings
+    /// file that cannot be read returns `Error::Config`, never an absent key.
     fn models_arg(
         &self,
         extension: &str,
@@ -1461,31 +1455,66 @@ impl Providers {
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Option<ModelsArg>, Error> {
+        let Some(mut prepared) = self.prepare_models_arg(extension, provider, config, run, env)?
+        else {
+            return Ok(None);
+        };
+        if let Some(pair) = &prepared.credential_pair {
+            let (token, headers) = provider.model_credentials(pair)?;
+            prepared.arg.token = Some(token);
+            prepared.arg.headers = Some(headers);
+        }
+        Ok(Some(prepared.arg))
+    }
+
+    /// Prepares a refresh argument without fetching the token or headers.
+    /// The worker obtains both after it owns the cache lock and rechecks
+    /// freshness, so a slow credential refresh never holds up the caller.
+    fn models_arg_for_refresh(
+        &self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Option<PreparedModelsArg>, Error> {
+        self.prepare_models_arg(extension, provider, config, run, env)
+    }
+
+    fn prepare_models_arg(
+        &self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Option<PreparedModelsArg>, Error> {
         let data = self.data(provider.name());
         let credential = provider.registers("credential").unwrap_or(false);
-        let (key, token, headers) = if credential {
+        let (key, credential_pair) = if credential {
             let label = config.credentials().credential_label(&data);
-            let pair = CredentialPair::for_provider(&data, label);
-            let (token, headers) = provider.model_credentials(&pair)?;
-            (None, Some(token), Some(headers))
+            (None, Some(CredentialPair::for_provider(&data, label)))
         } else {
             let read = config.credentials().credential_with(
                 &data,
                 &config.credentials().credential_label(&data),
                 run,
             )?;
-            (Some(read.secret), None, None)
+            (Some(read.secret), None)
         };
         let declared = data.placeholders;
         let lookup = |name: &str| placeholders::value(config, extension, &declared, name, env);
         let Some(hosts) = placeholders::hosts(&declared, &lookup)? else {
             return Ok(None);
         };
-        Ok(Some(ModelsArg {
-            key,
-            placeholders: hosts,
-            token,
-            headers,
+        Ok(Some(PreparedModelsArg {
+            arg: ModelsArg {
+                key,
+                placeholders: hosts,
+                token: None,
+                headers: None,
+            },
+            credential_pair,
         }))
     }
 
@@ -2085,25 +2114,14 @@ pub fn refresh_lists(
         let extension = providers
             .extension_of(provider.name())
             .unwrap_or(provider.name());
-        let arg = match providers.models_arg(extension, provider, config, run, env) {
-            Ok(Some(arg)) => arg,
-            Ok(None) => continue,
-            Err(error @ Error::Lua { .. }) => {
-                let name = provider.name().to_owned();
-                #[allow(
-                    clippy::expect_used,
-                    reason = "return an immediate discovery failure through the refresh handle"
-                )]
-                let worker = std::thread::Builder::new()
-                    .name("lua-discovery-failed".to_owned())
-                    .spawn(move || Err(error))
-                    .expect("starting lua-discovery failure worker");
-                started.push((name, worker));
-                continue;
-            }
-            Err(_) => continue,
+        let prepared = match providers.models_arg_for_refresh(extension, provider, config, run, env)
+        {
+            Ok(Some(prepared)) => prepared,
+            Ok(None) | Err(_) => continue,
         };
-        if let Some(handle) = provider.refresh(max_age, arg) {
+        if let Some(handle) =
+            provider.refresh_with_model_credentials(max_age, prepared.arg, prepared.credential_pair)
+        {
             started.push((provider.name().to_owned(), handle));
         }
     }

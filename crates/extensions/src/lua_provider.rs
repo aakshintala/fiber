@@ -385,6 +385,17 @@ impl LuaProvider {
         max_age: Option<Duration>,
         arg: ModelsArg,
     ) -> Option<JoinHandle<Result<Vec<ModelData>, Error>>> {
+        self.refresh_with_model_credentials(max_age, arg, None)
+    }
+
+    /// As [`LuaProvider::refresh`], reading model credentials only after the
+    /// worker holds the cache lock and rechecks freshness.
+    pub(crate) fn refresh_with_model_credentials(
+        self: &Arc<Self>,
+        max_age: Option<Duration>,
+        arg: ModelsArg,
+        credential_pair: Option<CredentialPair>,
+    ) -> Option<JoinHandle<Result<Vec<ModelData>, Error>>> {
         if self.fresh(max_age) {
             return None;
         }
@@ -422,6 +433,12 @@ impl LuaProvider {
                 // Held until the cache is written: dropping the file
                 // releases the lock.
                 let _held = lock;
+                let mut arg = arg;
+                if let Some(pair) = credential_pair {
+                    let (token, headers) = this.model_credentials(&pair)?;
+                    arg.token = Some(token);
+                    arg.headers = Some(headers);
+                }
                 this.discover(&arg)
             })
             .expect("starting lua-discovery worker");

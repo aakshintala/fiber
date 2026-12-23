@@ -5158,6 +5158,99 @@ fn models_receives_token_and_headers_at_the_fake_vendor() {
 }
 
 #[test]
+fn models_refresh_lists_returns_before_expired_credential_refresh_completes() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    stale(&setup.home(), "acme", &["cached-model"]);
+    let file = config::CredentialFile::new(&setup.home(), "acme", "default").unwrap();
+    file.try_lock()
+        .unwrap()
+        .unwrap()
+        .write(&json!({"token":"expired-token","expires_at":1,"refresh_token":"fake-refresh"}))
+        .unwrap();
+    let endpoint =
+        fakes::ProviderServer::start([fakes::Response::status(200, "refreshed")]).unwrap();
+    endpoint.hold();
+    let refresh_url = format!("{}/refresh", endpoint.url());
+    let extension_dir = setup.home().join("ext");
+    write(
+        &extension_dir.join("providers/acme.lua"),
+        &format!(
+            "fiber.provider(\"acme\", {{\n\
+             credential = {{ timeout = 30000, run = function()\n\
+             local fresh = host.oauth.refresh(function(stored)\n\
+             assert(stored.token == \"expired-token\")\n\
+             host.http({{ url = \"{refresh_url}\", method = \"POST\" }})\n\
+             return {{ token = \"fresh-token\", expires_at = 4102444800 }}\n\
+             end)\n\
+             return fresh\n\
+             end }},\n\
+             models = {{ timeout = 5000, run = function() return {{{{ id = \"fresh-model\",\n\
+             protocol = \"openai-responses\", base_url = \"http://127.0.0.1:1/v1\",\n\
+             context_window = 1000 }}}} end }},\n\
+             }})"
+        ),
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        extension_dir,
+        setup.home(),
+        fakes::clock::FakeClock::new(),
+    ));
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let (returned_tx, returned_rx) = std::sync::mpsc::channel();
+    let refresh = std::thread::spawn(move || {
+        let started = extensions::refresh_lists(
+            &[lua],
+            &providers,
+            &config,
+            None,
+            &fakes::children::grouped_output,
+            &env_empty,
+        );
+        returned_tx.send(started).unwrap();
+    });
+
+    assert!(endpoint.await_requests(1, Deadline::after(MUST_SUCCEED_WITHIN)));
+    let returned_while_blocked = Deadline::after(MUST_SUCCEED_WITHIN).recv(&returned_rx).ok();
+    let completed_while_blocked = returned_while_blocked.is_some();
+    endpoint.release();
+    let returned = returned_while_blocked
+        .or_else(|| Deadline::after(MUST_SUCCEED_WITHIN).recv(&returned_rx).ok());
+    fakes::within(
+        "refresh_lists caller join",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || refresh.join().unwrap(),
+    );
+
+    assert!(
+        completed_while_blocked,
+        "refresh_lists returns while the expired-token refresh endpoint is blocked"
+    );
+    let started = returned.expect("refresh_lists eventually returns after endpoint release");
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].0, "acme");
+    for (_, handle) in started {
+        fakes::within(
+            "expired credential model refresh join",
+            Deadline::after(MUST_SUCCEED_WITHIN),
+            move || handle.join().unwrap(),
+        )
+        .unwrap();
+    }
+    assert_eq!(endpoint.requests()[0].path, "/refresh");
+    assert_eq!(cached_ids(&setup.home(), "acme"), ["fresh-model"]);
+}
+
+#[test]
 fn models_refreshes_expired_credential_once_and_sends_new_token() {
     let setup = Setup::new();
     let providers = installed_placeholders(
