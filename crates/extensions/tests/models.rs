@@ -640,7 +640,7 @@ fn codex_recorded_list_filters_non_chat_models() {
             .iter()
             .map(|model| model.id.as_str())
             .collect::<Vec<_>>(),
-        ["gpt-6-luna", "gpt-vendor-only"]
+        ["gpt-6-luna", "gpt-vendor-only", "codex-functionless"]
     );
     assert_eq!(models[0].name.as_deref(), Some("GPT-6 Luna from vendor"));
     assert_eq!(models[1].name.as_deref(), Some("GPT Vendor Only"));
@@ -651,19 +651,31 @@ fn codex_recorded_list_filters_non_chat_models() {
 
     let package_dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/codex");
-    let admitted = extensions::models_dev::merge_admission(
+    fakes::write_models_dev(
         &setup.home(),
-        &package_dir,
-        "codex",
-        models,
-        false,
-    );
+        &fakes::models_dev_catalog::nested(
+            "openai",
+            json!({
+                "codex-functionless": {
+                    "modalities": {"output": ["text"]},
+                    "tool_call": false
+                }
+            }),
+        ),
+    )
+    .unwrap();
+    let admitted =
+        extensions::models_dev::merge_admission(&setup.home(), &package_dir, "codex", models, true);
     let by_id: std::collections::BTreeMap<_, _> = admitted
         .iter()
         .map(|model| (model.id.as_str(), model))
         .collect();
     assert!(!by_id["gpt-6-luna"].is_new);
     assert!(by_id["gpt-vendor-only"].is_new);
+    assert!(
+        !by_id.contains_key("codex-functionless"),
+        "vendor-visible model disabled for tool calls remains in the admitted list"
+    );
     assert!(host.unmet().is_empty(), "{:?}", host.unmet());
 }
 

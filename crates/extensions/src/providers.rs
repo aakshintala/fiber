@@ -1467,20 +1467,6 @@ impl Providers {
         Ok(Some(prepared.arg))
     }
 
-    /// Prepares a refresh argument without fetching the token or headers.
-    /// The worker obtains both after it owns the cache lock and rechecks
-    /// freshness, so a slow credential refresh never holds up the caller.
-    fn models_arg_for_refresh(
-        &self,
-        extension: &str,
-        provider: &Arc<LuaProvider>,
-        config: &Config,
-        run: config::Runner<'_>,
-        env: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<Option<PreparedModelsArg>, Error> {
-        self.prepare_models_arg(extension, provider, config, run, env)
-    }
-
     fn prepare_models_arg(
         &self,
         extension: &str,
@@ -2114,8 +2100,7 @@ pub fn refresh_lists(
         let extension = providers
             .extension_of(provider.name())
             .unwrap_or(provider.name());
-        let prepared = match providers.models_arg_for_refresh(extension, provider, config, run, env)
-        {
+        let prepared = match providers.prepare_models_arg(extension, provider, config, run, env) {
             Ok(Some(prepared)) => prepared,
             Ok(None) | Err(_) => continue,
         };

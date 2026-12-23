@@ -20,7 +20,7 @@
         },
         "reply": {
           "status": 200,
-          "body": "{\"models\":[{\"slug\":\"gpt-6-luna\",\"display_name\":\"GPT-6 Luna from vendor\",\"visibility\":\"list\"},{\"slug\":\"gpt-vendor-only\",\"display_name\":\"GPT Vendor Only\",\"visibility\":\"list\"},{\"slug\":\"gpt-hidden\",\"display_name\":\"Hidden model\",\"visibility\":\"hide\"},{\"slug\":\"gpt-private\",\"display_name\":\"Private model\",\"visibility\":\"none\"}]}"
+          "body": "{\"models\":[{\"slug\":\"gpt-6-luna\",\"display_name\":\"GPT-6 Luna from vendor\",\"visibility\":\"list\"},{\"slug\":\"gpt-vendor-only\",\"display_name\":\"GPT Vendor Only\",\"visibility\":\"list\"},{\"slug\":\"codex-functionless\",\"display_name\":\"Codex Functionless\",\"visibility\":\"list\"},{\"slug\":\"gpt-hidden\",\"display_name\":\"Hidden model\",\"visibility\":\"hide\"},{\"slug\":\"gpt-private\",\"display_name\":\"Private model\",\"visibility\":\"none\"}]}"
         }
       }
     ]
@@ -35,6 +35,12 @@
     {
       "id": "gpt-vendor-only",
       "name": "GPT Vendor Only",
+      "protocol": "openai-responses",
+      "base_url": "https://chatgpt.com/backend-api/codex"
+    },
+    {
+      "id": "codex-functionless",
+      "name": "Codex Functionless",
       "protocol": "openai-responses",
       "base_url": "https://chatgpt.com/backend-api/codex"
     }
