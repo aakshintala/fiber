@@ -21,3 +21,7 @@ crates/main/tests/screens/resume_missing_worktree.rs:145-150	fiber-6364	plan	202
 crates/main/tests/screens/resume_missing_worktree.rs:152-152	fiber-6364	plan	2026-12-22T23:27:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
 crates/main/tests/screens/resume_missing_worktree.rs:238-238	fiber-6364	plan	2026-12-22T23:27:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
 docs/invocation.md:834-835	fiber-6364	plan	2026-12-22T23:27:40Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6364-unwritable-worktrees-dir	
+crates/log/src/write.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/scan.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/write_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/log/src/scan_tests.rs	fiber-4711	grant	2026-12-23T00:04:54Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
