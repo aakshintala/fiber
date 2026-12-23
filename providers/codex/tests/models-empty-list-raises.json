@@ -1,0 +1,29 @@
+{
+  "call": {
+    "provider": "codex",
+    "function": "models",
+    "arg": {
+      "token": "eyJhbGciOiJub25lIn0.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn0sImV4cCI6NDEwMjQ0NDgwMH0.",
+      "headers": {"chatgpt-account-id": "acct_1"}
+    }
+  },
+  "host": {
+    "http": [
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.99.0",
+          "headers": {
+            "authorization": "Bearer eyJhbGciOiJub25lIn0.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn0sImV4cCI6NDEwMjQ0NDgwMH0.",
+            "chatgpt-account-id": "acct_1"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"models\":[]}"
+        }
+      }
+    ]
+  },
+  "error": {"code": "extension_failed"}
+}

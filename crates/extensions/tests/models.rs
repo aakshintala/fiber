@@ -581,6 +581,205 @@ fn unknown_non_chat_models_are_filtered_by_shared_admission() {
 }
 
 #[test]
+fn codex_recorded_list_filters_non_chat_models() {
+    let setup = Setup::new();
+    let package = setup.root().join("codex-listing");
+    write(
+        &package.join("providers/codex.lua"),
+        include_str!("../../../providers/codex/providers/codex.lua"),
+    );
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/tests/models-listed.json"
+    ))
+    .unwrap();
+    let http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: http["request"].clone(),
+            reply: Ok((
+                u16::try_from(http["reply"]["status"].as_u64().unwrap())
+                    .expect("fixture HTTP status fits in u16"),
+                http["reply"]["body"].as_str().unwrap().as_bytes().to_vec(),
+            )),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "codex-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "codex");
+    let (models, _) = fakes::within(
+        "codex.list_models",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: None,
+                placeholders: Default::default(),
+                token: Some(Secret::new("codex-fake-token".to_owned())),
+                headers: Some(
+                    [(
+                        "chatgpt-account-id".to_owned(),
+                        Secret::new("codex-fake-account".to_owned()),
+                    )]
+                    .into_iter()
+                    .collect(),
+                ),
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        models
+            .iter()
+            .map(|model| model.id.as_str())
+            .collect::<Vec<_>>(),
+        ["gpt-6-luna", "gpt-vendor-only"]
+    );
+    assert_eq!(models[0].name.as_deref(), Some("GPT-6 Luna from vendor"));
+    assert_eq!(models[1].name.as_deref(), Some("GPT Vendor Only"));
+    assert!(models.iter().all(|model| {
+        model.protocol == config::Protocol::OpenaiResponses
+            && model.base_url == "https://chatgpt.com/backend-api/codex"
+    }));
+
+    let package_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/codex");
+    let admitted = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &package_dir,
+        "codex",
+        models,
+        false,
+    );
+    let by_id: std::collections::BTreeMap<_, _> = admitted
+        .iter()
+        .map(|model| (model.id.as_str(), model))
+        .collect();
+    assert!(!by_id["gpt-6-luna"].is_new);
+    assert!(by_id["gpt-vendor-only"].is_new);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn codex_empty_list_raises_and_keeps_generated_models() {
+    const FAKE_ACCESS_TOKEN: &str = "eyJhbGciOiJub25lIn0.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn0sImV4cCI6NDEwMjQ0NDgwMH0.";
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "codex-ext",
+        "codex",
+        &["https://chatgpt.com/backend-api/codex"],
+        &json!({}),
+        &json!([{
+            "id": "generated-fallback",
+            "name": "Generated fallback",
+            "protocol": "openai-responses",
+            "base_url": "https://chatgpt.com/backend-api/codex",
+            "context_window": 272000
+        }]),
+    );
+    let file = config::CredentialFile::new(&setup.home(), "codex", "default").unwrap();
+    file.try_lock()
+        .unwrap()
+        .unwrap()
+        .write(&json!({
+            "token": "expired-fake-token",
+            "expires_at": 1,
+            "refresh_token": "fake-refresh"
+        }))
+        .unwrap();
+
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/tests/models-empty-list-raises.json"
+    ))
+    .unwrap();
+    let empty_http = &fixture["host"]["http"][0];
+    let host = extensions::HostScript::new(
+        vec![
+            extensions::HttpEntry {
+                request: json!({
+                    "method": "POST",
+                    "url": "https://auth.openai.com/oauth/token"
+                }),
+                reply: Ok((
+                    200,
+                    json!({
+                        "access_token": FAKE_ACCESS_TOKEN,
+                        "refresh_token": "fake-refreshed-token"
+                    })
+                    .to_string()
+                    .into_bytes(),
+                )),
+            },
+            extensions::HttpEntry {
+                request: empty_http["request"].clone(),
+                reply: Ok((
+                    u16::try_from(empty_http["reply"]["status"].as_u64().unwrap())
+                        .expect("fixture HTTP status fits in u16"),
+                    empty_http["reply"]["body"]
+                        .as_str()
+                        .unwrap()
+                        .as_bytes()
+                        .to_vec(),
+                )),
+            },
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension_dir = setup.home().join("ext");
+    write(
+        &extension_dir.join("providers/codex.lua"),
+        include_str!("../../../providers/codex/providers/codex.lua"),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "codex-ext",
+            extension_dir,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let lua = extensions::LuaProvider::new(extension, "codex");
+    let config = config(&setup, &[]);
+    let (notices, fallback_ids) = fakes::within(
+        "codex empty model list",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            let notices = providers.add_lua(
+                "codex-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            let fallback_ids = providers
+                .get("codex")
+                .unwrap()
+                .models
+                .iter()
+                .map(|model| model.id.clone())
+                .collect::<Vec<_>>();
+            (notices, fallback_ids)
+        },
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert_eq!(notices[0].extension.as_deref(), Some("codex-ext"));
+    assert_eq!(fallback_ids, ["generated-fallback"]);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn openai_recorded_list_filters_non_chat_models() {
     let setup = Setup::new();
     let package = setup.root().join("openai-listing");

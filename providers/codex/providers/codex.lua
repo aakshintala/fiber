@@ -22,6 +22,9 @@ local PORT = 1455
 local CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 local SCOPE = "openid profile email offline_access"
 
+-- The Codex model endpoint needs its client version, separate from Fiber's.
+local CLIENT_VERSION = "0.99.0"
+
 -- Every byte outside A-Z, a-z, 0-9 and -_.~ becomes %XX.
 local function encode(text)
   return (text:gsub("[^A-Za-z0-9%-_%.~]", function(c)
@@ -334,6 +337,57 @@ fiber.provider("codex", {
       returned.email = email.address
     end
     return returned
+  end },
+  models = { timeout = 8000, run = function(arg)
+    local token = arg.token
+    if type(token) ~= "string" or token == "" then
+      error("codex models: no token; run `fiber login codex` again", 0)
+    end
+    local headers = arg.headers
+    local account_id = type(headers) == "table" and headers["chatgpt-account-id"] or nil
+    if type(account_id) ~= "string" or account_id == "" then
+      error("codex models: the stored credential holds no account id;"
+        .. " run `fiber login codex` again", 0)
+    end
+    local reply = host.http({
+      url = "https://chatgpt.com/backend-api/codex/models?client_version=" .. CLIENT_VERSION,
+      method = "GET",
+      headers = {
+        authorization = "Bearer " .. token,
+        ["chatgpt-account-id"] = account_id,
+      },
+    })
+    if reply.status ~= 200 then
+      error("codex models: unexpected status " .. tostring(reply.status), 0)
+    end
+    local ok, body = pcall(json.decode, reply.body)
+    if not ok or type(body) ~= "table" or reply.body:match("^%s*(.)") ~= "{" then
+      error("codex models: the reply is not a JSON object", 0)
+    end
+    if type(body.models) ~= "table" then
+      error("codex models: the reply holds no model list", 0)
+    end
+    local models = {}
+    for _, item in ipairs(body.models) do
+      if type(item) == "table" and item.visibility == "list" then
+        if type(item.slug) ~= "string" or item.slug == "" then
+          error("codex models: a listed model has no slug", 0)
+        end
+        if type(item.display_name) ~= "string" or item.display_name == "" then
+          error("codex models: a listed model has no display name", 0)
+        end
+        models[#models + 1] = {
+          id = item.slug,
+          name = item.display_name,
+          protocol = "openai-responses",
+          base_url = "https://chatgpt.com/backend-api/codex",
+        }
+      end
+    end
+    if #models == 0 then
+      error("codex models: the endpoint returned no list-visible models", 0)
+    end
+    return models
   end },
   quota = { timeout = 8000, run = function(arg)
     -- The label's current token and headers arrive in the argument,
