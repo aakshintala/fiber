@@ -18,3 +18,4 @@ crates/main/tests/tool_calls/watchers.rs:20-20	fiber-3508	plan	2026-12-23T05:28:
 crates/main/tests/tool_calls/watchers.rs:177-178	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
 crates/main/tests/tool_calls/watchers.rs:342-356	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
 crates/main/tests/tool_calls/watchers.rs:433-434	fiber-3508	plan	2026-12-23T05:28:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/3508-parked-offer-watchers	
+crates/main/tests/screens/delegate_status.rs	fiber-6417	grant	2026-12-23T06:16:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6417-delegate-escape-race	
