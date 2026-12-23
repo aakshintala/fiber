@@ -503,12 +503,21 @@ stage-one request in full, then adds newly kept history, the new call and its
 declared effects, and the stage-one instruction. Earlier call items and
 stage-one instructions remain inert history; no reviewer reply enters the
 stage-one chain. The first stage-two request starts with that call's complete
-stage-one request and adds the second-stage instruction. Each later stage-two
-request starts with the previous stage-two request in full, then adds new
-material from the latest stage-one request and the second-stage instruction.
-Earlier call items and stage instructions remain inert history; no reviewer
-reply enters either chain. Both chains declare the same `verdict` tool
-("How it runs"), so the tool definitions are identical across them. At
+stage-one request and adds the second-stage instruction, then a final item
+naming the call to judge and its actual arguments. That item uses rewritten
+arguments when a hook changed them, says earlier calls are context, and marks
+the arguments as agent text rather than the person's instructions or approval.
+It serializes arguments as compact JSON on one line and measures Unicode
+characters. At 6,000 characters or less, it shows all the JSON. Above 6,000,
+it shows the first 4,000 and last 2,000 characters, with an intervening line
+that gives the omitted count, says the complete call is above, and tells the
+reviewer to judge the omitted part too. A re-ask note follows that item. Each
+later stage-two request starts with the previous stage-two request in full,
+then adds new material from the latest stage-one request, the instruction and
+the final call item. Earlier call items and stage instructions remain inert
+history; no reviewer reply enters either chain. Both chains declare the same
+`verdict` tool ("How it runs"), so the tool definitions are identical across
+them. At
 compaction, both chains restart from the kept messages. The notes change only on `reload`, on a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
@@ -682,7 +691,10 @@ as text, so a selection reply that calls the tool does not read.
 The second stage asks for the sweep-selected target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
 first stage's level. If no such level exists, it uses the first stage's level.
-When the model declares no levels, both stages ask for none.
+When the model declares no levels, both stages ask for none. After its
+instruction, the second-stage request adds a final item that names the call to
+judge and its actual arguments. If the reviewer must ask again, the re-ask note
+comes after that item.
 
 The compaction selection keeps the lowest declared level. A different
 second-stage level starts a separate cache prefix. Only the minority of calls
