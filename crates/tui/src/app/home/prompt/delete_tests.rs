@@ -1362,13 +1362,19 @@ fn discovery_does_not_replace_another_sessions_screen_or_question() {
 fn command_question_draws_only_over_its_attached_session() {
     let mut app = attached();
     let command = discovery(&mut app);
-    answer_discovery(&mut app, &command, &[A], &[]);
-    assert!(frame(&app).contains("Delete session"));
+    answer_discovery(&mut app, &command, &[A, B, C], &[]);
+    let attached = frame(&app);
+    for id in [A, B, C] {
+        assert!(attached.contains(id), "attached question names {id}");
+    }
     app.on_line(live(B, "other work"));
     app.attach(SessionId(B.to_owned()));
     assert!(!frame(&app).contains("Delete session"));
     app.go_home();
-    assert!(frame(&app).contains("Delete session"));
+    let home = frame(&app);
+    for id in [A, B, C] {
+        assert!(home.contains(id), "Home question names {id}: {home}");
+    }
     assert!(app.home_question_open());
     let sent = sent(app.on_key(Key::Enter, fakes::clock::FakeClock::new().now()));
     assert!(
@@ -2201,7 +2207,7 @@ fn a_refused_discovery_settles_its_tag() {
 }
 
 #[test]
-fn a_delete_discovery_answer_after_the_target_left_finishes_without_a_question() {
+fn discovery_answer_cannot_open_question_reports_nothing_deleted() {
     use crate::app::Waiting;
     let mut app = attached();
     let command = discovery(&mut app);
@@ -2211,14 +2217,23 @@ fn a_delete_discovery_answer_after_the_target_left_finishes_without_a_question()
     );
     app.on_line(left(A, "exited"));
     app.go_home();
-    answer_discovery(&mut app, &command, &[A], &[]);
+    let outgoing = answer_discovery(&mut app, &command, &[A], &[]);
+    assert!(
+        outgoing.is_empty(),
+        "a late preview sends no delete command"
+    );
     assert_eq!(app.outbox.waiting(&command), None);
     assert!(!open(&app));
     assert!(matches!(
         app.home.questions.delete_command.state,
         State::Idle
     ));
-    assert!(app.notice().is_none());
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("session on screen changed"), "{notice}");
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
+    let shown = frame(&app);
+    assert!(shown.contains("Not deleted:"), "{shown}");
+    assert!(shown.contains("Nothing was deleted"), "{shown}");
 }
 
 #[test]
