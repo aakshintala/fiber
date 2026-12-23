@@ -6,8 +6,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use contract::events::{
-    BackgroundTail, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event,
-    Note, Notice, Outcome, TurnCompleted, TurnOutcome,
+    BackgroundTail, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded,
+    Control, Event, Note, Notice, Outcome, TurnCompleted, TurnOutcome,
 };
 use contract::provider::{
     CallError, Cost, CostLookup, Finish, Input, ModelCall, ModelRequest, Provider, Reply,
@@ -491,9 +491,8 @@ impl Loop {
                         drop(request_timer);
                         if use_background {
                             match self.take_background_note()? {
-                                Some((reply, tail, action)) => {
-                                    self.record_background_note(reply, tail, action, turn)?
-                                }
+                                Some((reply, tail, action, call_note)) => self
+                                    .record_background_note(reply, tail, action, turn, call_note)?,
                                 None => {
                                     self.invalidate_background_note();
                                     self.request_note(turn, request)?
@@ -631,7 +630,10 @@ impl Loop {
                 reply,
                 reasoning,
                 message,
-            } => self.record_note(reply, reasoning, turn, message, false, None),
+            } => {
+                let call_note = self.compaction_call_note(&reply);
+                self.record_note(reply, reasoning, turn, message, false, None, call_note)
+            }
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
             Attempted::Interrupted => Ok(Noted::Cancelled),
         }
@@ -643,17 +645,48 @@ impl Loop {
         tail: BackgroundTail,
         message: ActionId,
         turn: &TurnId,
+        call_note: Option<String>,
     ) -> Result<Noted, Error> {
         self.append(
             &Event::AssistantMessageStarted(contract::events::Empty {}),
             turn,
             Some(&message),
         )?;
-        self.record_note(reply, VecDeque::new(), turn, message, true, Some(tail))
+        self.record_note(
+            reply,
+            VecDeque::new(),
+            turn,
+            message,
+            true,
+            Some(tail),
+            call_note,
+        )
+    }
+
+    /// Finds the one checked tool call that can carry a note without running.
+    /// Text, output limits and hosted calls disqualify it.
+    pub(super) fn compaction_call_note(&self, reply: &Reply) -> Option<String> {
+        if reply.finish == Finish::OutputLimit || !reply_note(reply).trim().is_empty() {
+            return None;
+        }
+        let mut call = None;
+        for action in &reply.actions {
+            match action {
+                ReplyAction::ToolCall(candidate) if call.is_none() => call = Some(candidate),
+                ReplyAction::ToolCall(_)
+                | ReplyAction::Hosted(_)
+                | ReplyAction::HostedResult { .. } => return None,
+                ReplyAction::Text(_) | ReplyAction::Reasoning(_) => {}
+            }
+        }
+        let call = self.repaired(call?.clone());
+        let (tool, arguments, _) = self.checked(&call).ok()?;
+        let note = tool.compaction_note(&arguments)?;
+        (!note.trim().is_empty()).then_some(note)
     }
 
     /// Writes the note reply as any reply is written. A tool call in it
-    /// never runs.
+    /// never runs. A qualifying checked call's result is recorded synthetically.
     fn record_note(
         &mut self,
         reply: Reply,
@@ -662,6 +695,7 @@ impl Loop {
         message: ActionId,
         usage_already_recorded: bool,
         tail: Option<BackgroundTail>,
+        call_note: Option<String>,
     ) -> Result<Noted, Error> {
         let note = reply_note(&reply);
         let (calls, finish) = if usage_already_recorded {
@@ -669,6 +703,22 @@ impl Loop {
         } else {
             self.write_reply(reply, reasoning, turn, &message)?
         };
+        let noted_action = match (call_note, calls.as_slice()) {
+            (Some(note_text), [(action, _)]) if finish != Finish::OutputLimit => {
+                let action = action.clone();
+                let mut completed = crate::completion::completed(String::new(), None);
+                completed.control = Some(Control {
+                    compact: Some(note_text),
+                    ..Control::default()
+                });
+                self.append(&Event::ToolCallCompleted(completed), turn, Some(&action))?;
+                Some(action)
+            }
+            _ => None,
+        };
+        if let Some(action) = noted_action {
+            return Ok(Noted::Note { action, tail });
+        }
         for (id, _) in calls {
             let completed = self.cancelled_before_ran();
             self.append(&Event::ToolCallCompleted(*completed), turn, Some(&id))?;

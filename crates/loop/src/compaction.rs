@@ -508,7 +508,15 @@ impl Loop {
     /// already carried before it are marked so the restart does not repeat them.
     fn take_background_note(
         &mut self,
-    ) -> Result<Option<(contract::provider::Reply, BackgroundTail, ActionId)>, Error> {
+    ) -> Result<
+        Option<(
+            contract::provider::Reply,
+            BackgroundTail,
+            ActionId,
+            Option<String>,
+        )>,
+        Error,
+    > {
         let Some(mut pending) = self.compaction.background.take() else {
             return Ok(None);
         };
@@ -544,12 +552,13 @@ impl Loop {
         let Ok(reply) = output.reply else {
             return Ok(None);
         };
+        let call_note = self.compaction_call_note(&reply);
         if reply.finish == contract::provider::Finish::OutputLimit
-            || note::reply_note(&reply).trim().is_empty()
+            || (note::reply_note(&reply).trim().is_empty() && call_note.is_none())
         {
             return Ok(None);
         }
-        Ok(Some((reply, tail, pending.action().clone())))
+        Ok(Some((reply, tail, pending.action().clone(), call_note)))
     }
 
     /// The check before each request (`docs/loop.md`, "One step"): compacts
