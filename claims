@@ -12,3 +12,6 @@ crates/log/src/write_tests.rs:26-27	fiber-4711	plan	2026-12-23T00:51:59Z	roundho
 crates/tui/src/view/input_box.rs	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
 crates/tui/src/view_tests.rs	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
 docs/tui.md	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
+crates/tui/src/view.rs	fiber-6408	plan	2026-12-23T01:45:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
+crates/tui/src/view/read_only_fork_action_tests.rs	fiber-6408	plan	2026-12-23T01:45:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
+crates/tui/src/snapshots/tui__view__tests__read_only_bar_narrow.snap	fiber-6408	plan	2026-12-23T01:45:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
