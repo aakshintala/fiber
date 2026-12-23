@@ -64,8 +64,8 @@ docs/model-routing.md:695-695	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:
 docs/model-routing.md:980-984	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:24-25	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:337-338	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
-crates/tools/src/shell/sandbox/mod.rs:395-395	fiber-6418	plan	2026-12-23T09:21:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
-crates/tools/src/shell/sandbox/mod.rs:416-416	fiber-6418	plan	2026-12-23T09:21:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
-crates/tools/src/shell/sandbox/mod.rs:428-428	fiber-6418	plan	2026-12-23T09:21:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
-crates/tools/src/shell/sandbox/mod.rs:430-439	fiber-6418	plan	2026-12-23T09:21:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
-crates/tools/src/shell/sandbox/sandbox_tests.rs:917-918	fiber-6418	plan	2026-12-23T09:21:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/mod.rs:395-395	fiber-6418	plan	2026-12-23T09:40:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/mod.rs:416-416	fiber-6418	plan	2026-12-23T09:40:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/mod.rs:428-428	fiber-6418	plan	2026-12-23T09:40:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/mod.rs:430-439	fiber-6418	plan	2026-12-23T09:40:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
+crates/tools/src/shell/sandbox/sandbox_tests.rs:917-918	fiber-6418	plan	2026-12-23T09:40:02Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6418-repeated-parent-link	
