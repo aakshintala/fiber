@@ -1288,6 +1288,7 @@ fn launch_ready_parent(setup: &Setup) -> (support::DetachedTerminal, SessionGuar
     let reply = run.wait_screen(prompt, "the parent reply", |grid| {
         grid.contents.contains("parent ready")
     });
+    // settled: the parent-reply wait just above matched this screen.
     assert!(reply.contents.contains("parent ready"));
     let parent = wait_stored(setup, 1)
         .into_iter()
@@ -1432,8 +1433,10 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
             && expected.iter().all(|id| grid.contents.contains(id))
     });
     for id in &expected {
+        // settled: the question wait just above checked this cascade set.
         assert!(question.contents.contains(id), "the question names {id}");
     }
+    // settled: the question wait just above checked this cascade set.
     assert!(
         !question.contents.contains(unrelated),
         "the question excludes the unrelated session"
@@ -1442,6 +1445,7 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
     let back = run.wait_screen(cancel, "the canceled cascade question", |grid| {
         grid.contents.contains("parent ready") && !grid.contents.contains("It cannot be undone")
     });
+    // settled: the cancellation wait just above matched this screen.
     assert!(back.contents.contains("parent ready"));
     assert!(
         session_dir(&setup, &parent).exists(),
@@ -1467,6 +1471,7 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
             && expected.iter().all(|id| grid.contents.contains(id))
     });
     for id in &expected {
+        // settled: the question wait just above checked this cascade set.
         assert!(question.contents.contains(id), "Enter question names {id}");
     }
     let _confirm = run.write(b"\r");
