@@ -130,3 +130,7 @@ docs/compaction.md:268-268	fiber-6423	plan	2026-12-23T12:48:37Z	roundhouse-1:/sr
 docs/events.md:1256-1257	fiber-6423	plan	2026-12-23T12:48:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/events.md:1702-1702	fiber-6423	plan	2026-12-23T12:48:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
 docs/tools.md:177-180	fiber-6423	plan	2026-12-23T12:48:37Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+.github/workflows/ci.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
+.github/workflows/mutants-scheduled.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
+.github/workflows/release.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
+docs/testing/running.md	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
