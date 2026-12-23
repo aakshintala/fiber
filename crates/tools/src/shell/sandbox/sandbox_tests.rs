@@ -933,13 +933,14 @@ fn a_repeated_parent_link_resolves_and_stays_unreadable() {
     std::fs::create_dir_all(&workspace).expect("create workspace");
     let target = parent.join("b/secret");
     std::fs::write(&target, "secret").expect("write true target");
+    let canonical_target = std::fs::canonicalize(&target).expect("canonicalize true target");
     symlink(&parent, &parent_link).expect("create parent alias");
     let denied = parent.join("a/secret");
     symlink(parent_link.join("b/secret"), &denied).expect("link through parent alias");
 
     assert_eq!(
         super::resolve_target(&parent_link.join("a/secret")),
-        Ok(Some(target.clone())),
+        Ok(Some(canonical_target)),
         "the second parent-alias traversal reaches the true target"
     );
     let mut settings = workspace_settings(&fiber_home);
