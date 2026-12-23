@@ -74,3 +74,17 @@ crates/extensions/src/lua/schedule.rs	fiber-6416	grant	2026-12-23T09:53:14Z	roun
 crates/extensions/src/lua/schedule_tests.rs	fiber-6416	grant	2026-12-23T09:53:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/extensions/src/lua/hub_tests.rs	fiber-6416	grant	2026-12-23T09:53:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/main/src/scripted_session_tests.rs	fiber-6416	grant	2026-12-23T09:53:14Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
+crates/contract/src/tool.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/contract/src/tool_tests.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/tools/src/compact.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/tools/src/compact_tests.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/loop/src/caps.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/loop/src/caps_tests.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/loop/src/compaction/note.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/loop/src/compaction.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/loop/tests/compaction.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/tui/src/turn/compaction.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+crates/tui/src/turn/compaction_tests.rs	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+docs/compaction.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+docs/events.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
+docs/tools.md	fiber-6423	plan	2026-12-23T10:04:10Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6423-compact-call-note	
