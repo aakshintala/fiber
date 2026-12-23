@@ -871,7 +871,7 @@ fn a_c_stuck_session_end_watcher_does_not_strand_fiber_ask() {
     setup.lua(
         "a-stuck",
         &format!(
-            "fiber.watch({{\"turn_completed\", \"fiber_exited\"}}, {{ timeout = 1000, run = function(ev) if ev.kind == \"turn_completed\" then host.fs.write({stuck_started:?}, \"started\") string.find(string.rep(\"a\", 24), \"^a*a*a*a*a*a*a*a*a*a*b\") end end }})"
+            "fiber.watch({{\"turn_completed\", \"fiber_exited\"}}, {{ timeout = 1000, run = function(ev) if ev.kind == \"turn_completed\" then host.fs.write({stuck_started:?}, \"started\") string.find(string.rep(\"a\", 26), \"^a*a*a*a*a*a*a*a*a*a*b\") end end }})"
         ),
     );
     setup.lua(
