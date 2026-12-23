@@ -2393,9 +2393,19 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
     );
     assert_eq!(resolved[1].payload["reason"], "second reason");
     assert_eq!(resolved[1].payload.get("request_id"), None);
-    for done in completed(&lines) {
+    for (done, reason) in completed(&lines)
+        .into_iter()
+        .zip(["first reason", "second reason"])
+    {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            format!(
+                "The reviewer blocked this call: {reason} Respect this boundary and find \
+                 another way to do the task. It did not run."
+            )
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
@@ -2506,9 +2516,16 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         resolved[1].payload["reviewer"],
         json!({"model": REVIEWER_MODEL, "stage": 1})
     );
+    // The closed call and the later one both say the review failed.
     for done in completed(&lines) {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            "The review of this call failed: the reviewer timed out Nobody judged the call, \
+             and it did not run. Do not work around it. Report the failure if the task needs \
+             this call."
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());

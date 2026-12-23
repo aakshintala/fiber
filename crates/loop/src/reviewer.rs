@@ -619,7 +619,7 @@ impl Loop {
                 reason: reason.clone(),
             }
         } else {
-            let completed = self.reviewer_deny(under, reason, reviewer)?;
+            let completed = self.reviewer_deny(under, Refusal::Block, reason, reviewer)?;
             return Ok(Err(completed));
         };
         self.escalate(under, cause, reason, reviewer)
@@ -665,8 +665,14 @@ impl Loop {
         reason: String,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Decided, Error> {
+        let refusal = match &escalation {
+            Escalation::ConsecutiveBlocks { .. } | Escalation::SessionBlocks { .. } => {
+                Refusal::Block
+            }
+            Escalation::ReviewerFailed { .. } => Refusal::FailedReview,
+        };
         if self.no_answer_possible() {
-            let completed = self.reviewer_deny(under, reason, reviewer)?;
+            let completed = self.reviewer_deny(under, refusal, reason, reviewer)?;
             return Ok(Err(completed));
         }
         match self.ask(
@@ -701,11 +707,12 @@ impl Loop {
             // nothing for this call.
             Asked::Idle => Ok(Err(self.cancelled_before_ran())),
             // The close already denied the request by `cancel`: the block
-            // budget still applies, and the call completes as the reviewer's
-            // block (`docs/events.md`, `permission_resolved`).
+            // budget still applies, and the call completes as the reviewer
+            // left it, blocked or failed (`docs/events.md`,
+            // `permission_resolved`).
             Asked::Closed => {
                 self.check_block_end();
-                Ok(Err(blocked(&reason)))
+                Ok(Err(refused(refusal, &reason)))
             }
         }
     }
@@ -1230,13 +1237,14 @@ impl Loop {
     }
 
     /// Denies the call with no `permission_requested`: no answer is
-    /// possible. With a reviewer it is the reviewer's block; with none, none
+    /// possible. With a reviewer it is the reviewer's denial; with none, none
     /// could be set up, and the denial is `no_reviewer`. Past the block
     /// limit, the turn ends `failed` with code `blocked` once the step's
     /// calls complete.
     fn reviewer_deny(
         &mut self,
         under: &UnderReview<'_>,
+        refusal: Refusal,
         reason: String,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Box<ToolCallCompleted>, Error> {
@@ -1261,7 +1269,7 @@ impl Loop {
         line.call = Some(reviewed_call(under));
         self.append(&Event::PermissionResolved(line), under.turn, Some(under.id))?;
         self.check_block_end();
-        Ok(blocked(&reason))
+        Ok(refused(refusal, &reason))
     }
 
     /// When either the session limit is reached, or the consecutive limit is
@@ -1566,18 +1574,31 @@ fn start_review_call(
     }
 }
 
-/// The completion of a call the reviewer blocked: the reviewer's verdict on
-/// `reason`, which never ran. What [`Loop::reviewer_deny`] completes a
-/// denied call with, and what a `close` taken while an escalation waits
-/// completes it with, the decision line already written.
-fn blocked(reason: &str) -> Box<ToolCallCompleted> {
-    crate::completion::denied(
-        "reviewer",
-        format!(
+/// Why the reviewer did not allow a call, which words what the model is told.
+#[derive(Clone, Copy)]
+enum Refusal {
+    /// The reviewer gave a `block` verdict.
+    Block,
+    /// The review failed, so no verdict was given.
+    FailedReview,
+}
+
+/// The completion of a call the reviewer did not allow, for `reason`, which
+/// never ran. What [`Loop::reviewer_deny`] completes a denied call with, and
+/// what a `close` taken while an escalation waits completes it with, the
+/// decision line already written.
+fn refused(refusal: Refusal, reason: &str) -> Box<ToolCallCompleted> {
+    let text = match refusal {
+        Refusal::Block => format!(
             "The reviewer blocked this call: {reason} Respect this boundary and find \
              another way to do the task. It did not run."
         ),
-    )
+        Refusal::FailedReview => format!(
+            "The review of this call failed: {reason} Nobody judged the call, and it did \
+             not run. Do not work around it. Report the failure if the task needs this call."
+        ),
+    };
+    crate::completion::denied("reviewer", text)
 }
 
 /// The reviewed call's declared effects and rewrite, for a decision that
