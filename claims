@@ -176,3 +176,6 @@ crates/tui/src/view_tests.rs:147-148	fiber-6431	plan	2026-12-23T19:32:38Z	roundh
 crates/tui/src/view_tests.rs:286-287	fiber-6431	plan	2026-12-23T19:32:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
 docs/tui.md:564-567	fiber-6431	plan	2026-12-23T19:32:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
 docs/tui.md:2647-2650	fiber-6431	plan	2026-12-23T19:32:38Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
+crates/tui/src/app/home/prompt/delete.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/main/tests/commands/delete.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
