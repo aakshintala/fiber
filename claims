@@ -9,3 +9,6 @@ crates/log/src/write.rs:1023-1023	fiber-4711	plan	2026-12-23T00:51:59Z	roundhous
 crates/log/src/write.rs:1113-1114	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
 crates/log/src/write.rs:1132-1132	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
 crates/log/src/write_tests.rs:26-27	fiber-4711	plan	2026-12-23T00:51:59Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/4711-stopped-session-lock	
+crates/tui/src/view/input_box.rs	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
+crates/tui/src/view_tests.rs	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
+docs/tui.md	fiber-6408	grant	2026-12-23T01:22:25Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6408-read-only-bar-sentence	
