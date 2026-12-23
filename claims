@@ -143,3 +143,7 @@ crates/extensions/src/lua/schedule.rs:420-421	fiber-6416	plan	2026-12-23T15:21:5
 crates/extensions/src/lua/schedule_tests.rs:19-20	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/extensions/src/lua/schedule_tests.rs:23-24	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/main/tests/tool_calls/watchers.rs:847-848	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
+crates/loop/src/reviewer.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/tests/fixtures/reviewer_eval/	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+docs/permissions.md	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
