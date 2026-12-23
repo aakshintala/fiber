@@ -1483,6 +1483,11 @@ fn assert_left_running(runtime: &super::Runtime, job: &str, pgid: u32) {
     assert!(support::group::alive(pgid), "the adopted job runs on");
 }
 
+/// The session's whole log, byte for byte.
+fn log_bytes(keeper: &Keeper) -> Vec<u8> {
+    std::fs::read(session_dir(keeper).join("events.jsonl")).expect("the log")
+}
+
 fn job_completed_lines(keeper: &Keeper) -> Vec<contract::Envelope> {
     log::read(&session_dir(keeper))
         .expect("log lines")
@@ -2018,6 +2023,7 @@ fn keeper_lock_wait_deadline_exits_without_binding() {
     // The holder stands for a resume that took the lock first.
     let predecessor = log::Log::open_as(&keeper.sessions, id, clock.clone(), "predecessor")
         .expect("predecessor holds the session lock");
+    let before = log_bytes(&keeper);
     let start = clock.now();
     crash(&mut keeper);
     let waiter =
@@ -2050,10 +2056,7 @@ fn keeper_lock_wait_deadline_exits_without_binding() {
     assert_eq!(lock_holder(&keeper).as_deref(), Some("predecessor"));
     assert_test_group_empty(call, watchdog);
     assert_left_running(&runtime, "job", pgid);
-    assert!(
-        job_completed_lines(&keeper).is_empty(),
-        "nothing is written"
-    );
+    assert_eq!(log_bytes(&keeper), before, "nothing is written");
     drop(predecessor);
 }
 
