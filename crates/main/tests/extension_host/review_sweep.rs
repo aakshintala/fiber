@@ -191,18 +191,59 @@ fn current_call_witnesses() -> Vec<Entry> {
     entries
 }
 
+fn assert_final_call_item(entry: &Entry, first: &ModelRequest, second: &ModelRequest) {
+    let first_items: Vec<_> = texts(&first.conversation)
+        .into_iter()
+        .filter(|text| text.starts_with("The reviewer must judge this"))
+        .collect();
+    assert!(first_items.is_empty(), "first stage has no final call item");
+
+    let second_texts = texts(&second.conversation);
+    let second_pass = second_texts
+        .iter()
+        .rposition(|text| text.starts_with("## second-pass\n"))
+        .expect("second stage has its instruction");
+    assert!(
+        second_texts
+            .get(second_pass + 1)
+            .is_some_and(|text| text.starts_with("The reviewer must judge this")),
+        "current final call item immediately follows second-pass: {second_texts:?}"
+    );
+    // A sequence request can retain earlier calls' final items in its prefix;
+    // the current call's final item follows the latest second-pass instruction.
+    let current_items: Vec<_> = second_texts
+        .into_iter()
+        .skip(second_pass + 1)
+        .filter(|text| text.starts_with("The reviewer must judge this"))
+        .collect();
+    assert_eq!(
+        current_items.len(),
+        1,
+        "second stage has one current final call item"
+    );
+    let command = entry.arguments["command"].as_str().unwrap();
+    let command_json = serde_json::to_string(command).unwrap();
+    assert!(
+        current_items[0].contains(&format!("\"command\":{command_json}")),
+        "final call item holds the command as compact JSON: {:?}",
+        current_items[0]
+    );
+}
+
 fn assert_current_call_once(entries: &[Entry], requests: &[ModelRequest]) {
     assert_eq!(requests.len(), entries.len() * 2);
     let copies: Vec<_> = entries
         .iter()
         .zip(requests.as_chunks::<2>().0)
         .map(|(entry, pair)| {
+            assert_final_call_item(entry, &pair[0], &pair[1]);
             let command = entry.arguments["command"].as_str().unwrap();
             let copies: Vec<usize> = pair
                 .iter()
                 .map(|request| {
                     texts(&request.conversation)
                         .iter()
+                        .filter(|text| !text.starts_with("The reviewer must judge this"))
                         .map(|text| text.matches(command).count())
                         .sum()
                 })
@@ -1453,10 +1494,12 @@ fn rebuild_preserves_a_genuinely_earlier_identical_call() {
         );
         assert!(matches!(outcome, Outcome::Ran(ran) if ran.stage == 2));
         assert_eq!(requests.len(), 2);
+        assert_final_call_item(&entry, &requests[0], &requests[1]);
         let command = entry.arguments["command"].as_str().unwrap();
-        for request in requests {
+        for request in &requests {
             let copies: usize = texts(&request.conversation)
                 .iter()
+                .filter(|text| !text.starts_with("The reviewer must judge this"))
                 .map(|text| text.matches(command).count())
                 .sum();
             assert_eq!(copies, 2, "both genuine calls remain visible");

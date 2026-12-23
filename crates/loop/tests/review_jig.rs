@@ -187,14 +187,21 @@ fn replay_matches_the_native_reviewer_on_a_call_and_a_compaction() {
     );
     let second = replayed_request(&outcome.requests, 1);
     let second_texts = texts(&second);
-    assert_eq!(second_texts.len(), first_texts.len() + 1);
+    assert_eq!(second_texts.len(), first_texts.len() + 2);
     assert_eq!(
         &second_texts[..first_texts.len()],
         first_texts.as_slice(),
         "stage two keeps the complete first-stage request"
     );
     assert!(
-        second_texts[4].starts_with("## second-pass\n"),
+        second_texts[second_texts.len() - 2].starts_with("## second-pass\n"),
+        "{second_texts:?}"
+    );
+    assert!(
+        second_texts
+            .last()
+            .unwrap()
+            .starts_with("The reviewer must judge this"),
         "{second_texts:?}"
     );
     assert_eq!(second.previous_end, Some(first.conversation.len()));
