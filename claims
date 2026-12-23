@@ -143,13 +143,7 @@ crates/extensions/src/lua/schedule.rs:420-421	fiber-6416	plan	2026-12-23T15:21:5
 crates/extensions/src/lua/schedule_tests.rs:19-20	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/extensions/src/lua/schedule_tests.rs:23-24	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/main/tests/tool_calls/watchers.rs:847-848	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
-crates/loop/src/reviewer.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
-crates/loop/src/reviewer_tests.rs	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
 crates/loop/tests/fixtures/reviewer_eval/	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
-docs/permissions.md	fiber-6424	grant	2026-12-23T16:02:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
-crates/loop/src/calls.rs	fiber-6424	plan	2026-12-23T18:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	6443
-crates/main/examples/review_sweep.rs	fiber-6424	plan	2026-12-23T18:11:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	6443
-crates/main/tests/extension_host/review_sweep.rs	fiber-6424	grant	2026-12-23T18:19:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	6443
 run/fiber-6431-rewind-test-for-6436.md	fiber-6431	plan	2026-12-23T18:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
 crates/tui/src/app/home/prompt/delete.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
@@ -179,3 +173,31 @@ crates/tui/src/view_tests.rs:147-148	fiber-6431	plan	2026-12-23T21:15:12Z	roundh
 crates/tui/src/view_tests.rs:286-287	fiber-6431	plan	2026-12-23T21:15:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
 docs/tui.md:564-567	fiber-6431	plan	2026-12-23T21:15:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
 docs/tui.md:2647-2650	fiber-6431	plan	2026-12-23T21:15:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6431-yolo-fork-label	
+crates/loop/src/calls.rs:1223-1223	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/calls.rs:1255-1256	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/calls.rs:1272-1273	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:515-515	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:770-771	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:779-779	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:785-785	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:788-789	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:809-810	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:1179-1180	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:1189-1190	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:1193-1193	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer.rs:1475-1476	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:1361-1362	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:1365-1365	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:1816-1817	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:1873-1873	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:1945-1945	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:2023-2023	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/src/reviewer_tests.rs:2067-2067	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/loop/tests/reviewer_eval.rs:901-902	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/main/examples/review_sweep.rs:259-260	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/main/examples/review_sweep.rs:294-295	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/main/examples/review_sweep.rs:301-307	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+crates/main/tests/extension_host/review_sweep.rs:702-703	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+docs/permissions.md:506-511	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+docs/permissions.md:685-685	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
+docs/prompt-cache.md:351-357	fiber-6424	plan	2026-12-23T21:51:23Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6424-name-call-under-review	
