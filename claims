@@ -53,3 +53,4 @@ crates/bench/examples/bench/idle_tests.rs:147-147	fiber-6410	plan	2026-12-23T03:
 crates/bench/examples/bench/idle_tests.rs:161-161	fiber-6410	plan	2026-12-23T03:21:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6410-idle-bench-status-git	
 crates/bench/examples/bench/idle_tests.rs:164-165	fiber-6410	plan	2026-12-23T03:21:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6410-idle-bench-status-git	
 crates/bench/examples/bench/idle_tests.rs:172-173	fiber-6410	plan	2026-12-23T03:21:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6410-idle-bench-status-git	
+crates/hub/src/device_login_tests.rs	fiber-6404	plan	2026-12-23T03:23:11Z	roundhouse-1:/srv/lanes/fiber-worktrees/test/6404-hub-test-client-shutdown	
