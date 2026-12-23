@@ -45,7 +45,7 @@ use std::sync::{
 
 use fakes::{ProviderServer, Request};
 use serde_json::{Value, json};
-use support::pty::{Grid, Run};
+use support::pty::{Grid, Mark, Run};
 use support::{Setup, function_call, stream, text_reply, write_json};
 
 const DESCRIPTION: &str = "delegate-status-6270-marker";
@@ -555,6 +555,12 @@ fn record_screen(evidence: &mut JourneyEvidence, label: &str, grid: &Grid) {
         .push_str(&format!("\n--- {label} ---\n{contents}\n"));
 }
 
+#[derive(Clone, Copy)]
+enum CloseViewProbe {
+    AfterEscape,
+    AfterFirstWait,
+}
+
 fn close_delegate_view(
     run: &mut Run,
     setup: &Setup,
@@ -562,14 +568,32 @@ fn close_delegate_view(
     child_id: &str,
     evidence: &mut JourneyEvidence,
 ) {
+    close_delegate_view_with_probe(run, setup, parent_id, child_id, evidence, |_, _, _, _| {});
+}
+
+fn close_delegate_view_with_probe(
+    run: &mut Run,
+    setup: &Setup,
+    parent_id: &str,
+    child_id: &str,
+    evidence: &mut JourneyEvidence,
+    mut probe: impl FnMut(CloseViewProbe, &mut Run, Mark, Option<&Grid>),
+) {
     // A visible tool-definition notice can consume the first Escape; wait for
     // a whole frame, then close the delegate view only if it is still open.
     let escape = run.write(b"\x1b[27u");
+    probe(CloseViewProbe::AfterEscape, run, escape, None);
     let after_escape = run.wait_screen_reporting(
         escape,
         "the delegate view or parent card after Escape",
         |grid| grid.contents.contains("Session status") || delegate_view_open(grid),
         || session_evidence(setup, parent_id, child_id),
+    );
+    probe(
+        CloseViewProbe::AfterFirstWait,
+        run,
+        escape,
+        Some(&after_escape),
     );
     if delegate_view_open(&after_escape) {
         let close = run.write(b"\x1b[27u");
@@ -1073,6 +1097,82 @@ fn run_card_case(
         evidence.text
     );
     let _ = prompt;
+}
+
+#[test]
+fn close_delegate_view_accepts_a_parent_card_drawn_after_the_first_escape() {
+    use std::io::Write as _;
+
+    let setup = Setup::without_provider();
+    let terminal = support::pty::open(160, 48);
+    let mut attributes = rustix::termios::tcgetattr(&terminal.terminal).unwrap();
+    attributes.make_raw();
+    rustix::termios::tcsetattr(
+        &terminal.terminal,
+        rustix::termios::OptionalActions::Now,
+        &attributes,
+    )
+    .unwrap();
+    let mut run = Run::attach(terminal.main.into(), 160, 48, setup.deadline);
+    let output = Arc::new(Mutex::new(terminal.terminal));
+    let mut evidence = JourneyEvidence::new();
+    let mut parent_was_drawn_after_first_escape = false;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        close_delegate_view_with_probe(
+            &mut run,
+            &setup,
+            "parent",
+            "child",
+            &mut evidence,
+            |point, run, escape, grid| match point {
+                CloseViewProbe::AfterEscape => {
+                    output
+                        .lock()
+                        .unwrap()
+                        .write_all(
+                            b"\x1b[2J\x1b[HDelegate\nmodel fiber:child/m\ndelegate-status-6270-marker",
+                        )
+                        .unwrap();
+                }
+                CloseViewProbe::AfterFirstWait => {
+                    let stale = grid.expect("the first wait returned a screen");
+                    assert!(
+                        delegate_view_open(stale),
+                        "the first post-Escape frame is still the delegate view:\n{}",
+                        stale.contents
+                    );
+                    output
+                        .lock()
+                        .unwrap()
+                        .write_all(b"\x1b[2J\x1b[HSession status")
+                        .unwrap();
+                    let parent = run.wait_screen_reporting(
+                        escape,
+                        "the parent Session card drawn after the first Escape",
+                        |grid| grid.contents.contains("Session status"),
+                        || {
+                            "the fake terminal draws the parent card after the first Escape"
+                                .to_owned()
+                        },
+                    );
+                    assert!(parent.contents.contains("Session status"));
+                    parent_was_drawn_after_first_escape = true;
+                }
+            },
+        );
+    }));
+    assert!(
+        parent_was_drawn_after_first_escape,
+        "the forced ordering draws the parent card after the first Escape"
+    );
+    assert!(
+        result.is_ok(),
+        "closing failed even though the parent card was drawn after the first Escape and before the second: {}",
+        result
+            .err()
+            .map(|payload| panic_text(payload.as_ref()))
+            .unwrap_or_default()
+    );
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
