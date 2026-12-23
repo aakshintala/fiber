@@ -1623,6 +1623,147 @@ fn a_note_cut_off_by_the_output_limit_fails_output_truncated() {
 }
 
 #[test]
+fn a_background_reply_with_two_compact_calls_uses_the_synchronous_fallback() {
+    let note = "Keep the synchronous fallback note.";
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            calls_reply(
+                "",
+                &[
+                    ("compact", json!({"note": "first background note"})),
+                    ("compact", json!({"note": "second background note"})),
+                ],
+            ),
+            called(TRIGGER),
+            said(note, 50),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    let requests = session.requests();
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(requests.len(), 5);
+    assert!(note_request(&requests[1]).ends_with(NOTE_REQUEST_END));
+    assert!(note_request(&requests[3]).ends_with(NOTE_REQUEST_END));
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    assert!(
+        of_kind(&lines, "text_completed")
+            .iter()
+            .any(|line| line.payload["text"] == note),
+        "the synchronous fallback returned the ordinary text note"
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+    assert!(
+        of_kind(&lines, "tool_call_requested")
+            .iter()
+            .all(|line| line.payload["name"] != "compact"),
+        "the rejected background calls were not recorded"
+    );
+}
+
+#[test]
+fn a_compact_call_cut_off_by_the_output_limit_fails_output_truncated() {
+    let mut cut = compact_note("Half a compact note");
+    cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut session = Session::with_tools(
+        vec![called(TRIGGER - 1), cut, said("Done.", 50)],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "output_truncated");
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["name"] == "compact")
+        .unwrap();
+    let action = call.action_id.as_ref().unwrap();
+    let completed = of_kind(&lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref() == Some(action))
+        .unwrap();
+    assert_eq!(completed.payload["status"], "cancelled");
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
+}
+
+#[test]
+fn a_background_compact_call_cut_off_at_the_output_limit_falls_back_and_fails_output_truncated() {
+    let mut background_cut = compact_note("Incomplete background compact note");
+    background_cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut fallback_cut = compact_note("Incomplete fallback compact note");
+    fallback_cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            background_cut,
+            called(TRIGGER),
+            fallback_cut,
+            said("Done.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 5);
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "output_truncated");
+    let calls: Vec<_> = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .filter(|line| line.payload["name"] == "compact")
+        .collect();
+    assert_eq!(calls.len(), 1, "the background reply was not recorded");
+    let action = calls[0].action_id.as_ref().unwrap();
+    let completed = of_kind(&lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref() == Some(action))
+        .unwrap();
+    assert_eq!(completed.payload["status"], "cancelled");
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
+}
+
+#[test]
 fn a_tool_call_in_the_note_reply_never_runs_and_does_not_stop_the_note() {
     let tool = weather();
     let mut session = Session::with_tools(

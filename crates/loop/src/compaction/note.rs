@@ -728,7 +728,7 @@ impl Loop {
             }
         };
         let noted_action = match (call_note, calls.as_slice()) {
-            (Some(note_text), [(action, _)]) if finish != Finish::OutputLimit => {
+            (Some(note_text), [(action, _)]) => {
                 let action = action.clone();
                 let mut completed = crate::completion::completed(String::new(), None);
                 completed.control = Some(Control {
