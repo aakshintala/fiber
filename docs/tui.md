@@ -2228,14 +2228,18 @@ count. The terminal holds one and sends it as the new session's first `prompt`.
   switches the terminal. While the connection is down and the fork is pending,
   Enter holds nothing and leaves the text in the box.
 
-`/clear` ("Clearing") and `/cd` ("Moving workspace") hold a message by the same
-rules while they wait for their answer. The notice then says the new session is
-still opening, or the session is still moving. A repeated `/clear` or `/cd` is
-handled as it always is. `/clear`'s `start` is a hub command, which is not
-resent, so a dropped connection ends that wait. When a session the person has
-since left answers `/fork` or `/cd`, the terminal does not switch, and the held
-message goes back in the box with a notice. `/rewind` needs no such rule: its
-view takes every Enter until the answer.
+`/clear` ("Clearing") and `/cd` ("Moving workspace") hold a message by the
+same rules while they wait for their answer. The notice then says the new
+session is still opening, or the session is still moving. A repeated `/clear`
+or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
+which is not resent, so a dropped connection ends that wait. A resent `/cd`
+refused `duplicate_command` stays pending, since its first answer may have
+gone with the lost connection: a held message goes back in the box with a
+notice, and Enter holds and sends nothing until the move answers or the
+session leaves. When a session the person has since left answers `/fork` or
+`/cd`, the terminal does not switch, and the held message goes back in the box
+with a notice. `/rewind` needs no such rule: its view takes every Enter until
+the answer.
 
 ### Moving workspace
 

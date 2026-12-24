@@ -81,8 +81,10 @@ pub(crate) fn aliases_of(name: &str) -> &'static [&'static str] {
 /// "Rewind").
 fn sends_to_session(name: &str, rest: &str) -> bool {
     match name {
-        "archive" | "clear" | "close" | "compact" | "credential" | "delete" | "diff" | "fork"
-        | "hooks" | "mcp" | "name" | "quota" | "reload" | "rewind" | "skills" | "tools" => true,
+        "archive" | "clear" | "compact" | "credential" | "delete" | "diff" | "fork" | "hooks"
+        | "mcp" | "name" | "quota" | "reload" | "rewind" | "skills" | "tools" => true,
+        // `all` only opens the close-all question.
+        "close" => rest.trim() != "all",
         // With no argument these open a view or show their usage.
         "add-dir" | "cd" | "thinking" => !rest.is_empty(),
         "import" => parse_import(rest).is_some(),

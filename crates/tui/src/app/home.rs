@@ -828,6 +828,7 @@ impl App {
                         .row(&exited)
                         .map(|row| row.project.clone());
                     self.home.sessions.left(&exited, how);
+                    self.switch_source_left(&exited);
                     if after_attach {
                         self.home.left_after_attach = Some(exited.clone());
                     }

@@ -35,12 +35,14 @@ impl App {
         Some(lines)
     }
 
-    /// A duplicate resend keeps the first command's claim until it answers.
-    /// Its held message does not wait with it: that answer may have gone
-    /// with a lost connection.
+    /// A duplicate resend keeps the first command's claim, and Enter's wait
+    /// with it, until it answers. Its held message does not wait: that answer
+    /// may have gone with a lost connection.
     pub(in crate::app) fn change_workspace_refused(&mut self, id: &str, code: &ErrorCode) {
-        self.switch_failed(id);
-        if *code != ErrorCode::DuplicateCommand {
+        if *code == ErrorCode::DuplicateCommand {
+            self.switch_unanswered(id);
+        } else {
+            self.switch_failed(id);
             self.outbox.settled(id);
         }
     }
@@ -50,8 +52,10 @@ impl App {
     /// settles the wait. Generic settlement and its notice run on the
     /// caller side.
     pub(in crate::app) fn change_workspace_hub_refused(&mut self, id: &str, code: &str) {
-        self.switch_failed(id);
-        if code != "duplicate_command" {
+        if code == "duplicate_command" {
+            self.switch_unanswered(id);
+        } else {
+            self.switch_failed(id);
             self.outbox.settled(id);
         }
     }

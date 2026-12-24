@@ -36,6 +36,10 @@ struct Pending {
     switch: Switch,
     /// The message entered for the new session, if any.
     held: Option<Draft>,
+    /// The resent command was refused `duplicate_command`: the first copy's
+    /// answer may never come, so nothing more is held, and the wait ends
+    /// when `source` leaves.
+    unanswered: bool,
 }
 
 /// The switches waiting for their answers, oldest first.
@@ -59,6 +63,7 @@ impl App {
             source,
             switch,
             held: None,
+            unanswered: false,
         });
     }
 
@@ -117,7 +122,7 @@ impl App {
             .iter_mut()
             .find(|pending| pending.source == session);
         match oldest {
-            Some(pending) if pending.held.is_none() => {
+            Some(pending) if pending.held.is_none() && !pending.unanswered => {
                 pending.held = Some(std::mem::take(&mut self.draft));
             }
             Some(_) | None => {
@@ -139,6 +144,34 @@ impl App {
         if let Some(held) = self.switching.take(id).and_then(|pending| pending.held) {
             self.give_back(held);
         }
+    }
+
+    /// The resent command `id` was refused `duplicate_command`. The terminal
+    /// may still switch, so the wait stays; a held message goes back in the
+    /// box, as the answer that would send it may never come.
+    pub(super) fn switch_unanswered(&mut self, id: &str) {
+        let Some(pending) = self
+            .switching
+            .pending
+            .iter_mut()
+            .find(|pending| pending.id == id)
+        else {
+            return;
+        };
+        pending.unanswered = true;
+        if let Some(held) = pending.held.take() {
+            self.return_unsent(
+                held,
+                "The move may not answer, so your message was not sent.",
+            );
+        }
+    }
+
+    /// `session` left: a wait whose answer may never come ends.
+    pub(super) fn switch_source_left(&mut self, session: &SessionId) {
+        self.switching
+            .pending
+            .retain(|pending| !(pending.unanswered && pending.source == *session));
     }
 
     /// The command `id` answered after the person left its session, so the

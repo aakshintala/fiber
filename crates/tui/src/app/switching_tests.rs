@@ -115,6 +115,29 @@ fn a_skill_is_a_message_and_is_held() {
 }
 
 #[test]
+fn a_prompt_template_and_an_mcp_prompt_are_held_for_the_fork() {
+    for (row, typed) in [
+        (
+            json!({"name": "fix", "description": "Fixes.", "tag": "template"}),
+            "/fix the docs",
+        ),
+        (
+            json!({"name": "summarize", "description": "Summarizes.",
+                "argument_hint": "<topic>", "tag": "acme"}),
+            "/summarize the docs",
+        ),
+    ] {
+        let mut app = attached();
+        answer_rows(&mut app, json!([row]));
+        let rewind = fork(&mut app);
+        assert_eq!(enter(&mut app, typed), Effect::None, "{typed}");
+        assert_eq!(app.draft(), "", "{typed}");
+        assert_sent_to_new(&accept(&mut app, &rewind), typed);
+        assert!(messages(&accept(&mut app, &rewind)).is_empty(), "{typed}");
+    }
+}
+
+#[test]
 fn a_refused_fork_puts_the_held_message_back_and_sends_nothing() {
     for hub in [false, true] {
         let mut app = attached();
@@ -242,6 +265,18 @@ fn a_command_that_sends_the_session_nothing_works_while_a_fork_is_pending() {
     assert_eq!(app.draft(), "");
     assert!(app.keymap().is_some());
     assert!(!has_notice(&app, STILL_FORKING));
+}
+
+#[test]
+fn close_all_asks_while_a_fork_is_pending() {
+    for typed in ["/close all", "/stop all"] {
+        let mut app = attached();
+        app.on_line(crate::app::testkit::status(SESSION));
+        fork(&mut app);
+        assert_eq!(enter(&mut app, typed), Effect::None, "{typed}");
+        assert!(app.close_all_question().is_some(), "{typed}");
+        assert!(!has_notice(&app, STILL_FORKING), "{typed}");
+    }
 }
 
 #[test]
@@ -410,6 +445,77 @@ fn a_refused_move_returns_the_held_message_not_the_command() {
         app.on_line(line);
         assert_eq!(app.draft(), "moved");
     }
+}
+
+/// Drops the connection and opens a new one, which resends `command`.
+fn reconnect(app: &mut App, command: &Value) {
+    app.outbox.wrote(&command.to_string());
+    app.disconnected();
+    app.next_retry();
+    let lines = parsed(&app.on_line(hub_line("hub_hello", json!({}))));
+    assert!(lines.iter().any(|line| line["id"] == command["id"]));
+}
+
+/// The session's, or the hub's, refusal of `command` as a resent copy.
+fn duplicate(command: &Value, hub: bool) -> Line {
+    let payload = json!({"command_id": command["id"], "code": "duplicate_command",
+        "message": "Already accepted."});
+    if hub {
+        hub_line("command_rejected", payload)
+    } else {
+        session_line("command_rejected", payload)
+    }
+}
+
+#[test]
+fn a_resent_move_refused_as_a_duplicate_still_keeps_messages_from_the_old_session() {
+    for hub in [false, true] {
+        let mut app = attached();
+        let change = cd(&mut app);
+        reconnect(&mut app, &change);
+        assert_eq!(enter(&mut app, "early"), Effect::None);
+        assert_eq!(app.draft(), "");
+        // The first answer may have gone with the old connection, so the
+        // held message does not wait for it.
+        assert!(app.on_line(duplicate(&change, hub)).is_empty());
+        assert_eq!(app.draft(), "early");
+        assert!(has_notice(
+            &app,
+            "The move may not answer, so your message was not sent. It is back in the input box."
+        ));
+        assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+        assert_eq!(app.draft(), "early");
+        assert!(has_notice(&app, "Not sent: the session is still moving."));
+        assert!(messages(&accept(&mut app, &change)).is_empty());
+        assert!(!on_original(&app));
+        let lines = sent(app.on_key(Key::Enter, now()));
+        assert_eq!(lines[0]["session_id"], NEW);
+    }
+}
+
+#[test]
+fn a_move_that_may_not_answer_ends_when_its_session_leaves() {
+    let left = || {
+        hub_line(
+            "session_left",
+            json!({"session_id": SESSION, "how": "exited"}),
+        )
+    };
+    let mut app = attached();
+    let change = cd(&mut app);
+    reconnect(&mut app, &change);
+    app.on_line(duplicate(&change, false));
+    app.on_line(left());
+    let lines = sent(enter(&mut app, "after the move"));
+    assert_eq!(messages(&lines).len(), 1, "{lines:?}");
+    assert_eq!(messages(&lines)[0]["session_id"], SESSION);
+
+    // A move still to answer keeps its message past the session leaving.
+    let mut app = attached();
+    let change = cd(&mut app);
+    assert_eq!(enter(&mut app, "moved"), Effect::None);
+    app.on_line(left());
+    assert_sent_to_new(&accept(&mut app, &change), "moved");
 }
 
 #[test]
