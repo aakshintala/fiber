@@ -43,7 +43,8 @@ a break or budget breach may exempt its bug-red legs only with an unfenced
 `## Budget breach` section; see "The merge gate" for the required measurements
 and effect. CI checks only that the section and both lines are present;
 reviewers judge the measurements. Draft and ready pull requests select
-the same jobs. The Linux arm64 test leg, `stress` and `release` run only
+the same jobs, except that a draft runs mutation testing only under the rule in
+"The merge gate". The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
 runs there and runs on a pull request when changed-file head contents contain
 `target_os`. The selection then gives `test` a macOS-only runner list. A bug
@@ -71,9 +72,11 @@ selection chose succeeded and every job it did not choose was skipped. A
 selected job that skips fails `CI`. If the selection itself fails, `CI`
 fails. On a draft pull request the verdict
 job reports as `CI (draft)`, so the required `CI` check stays pending. A
-draft selects the same jobs as a ready pull request, and the `bug_red` legs
-run on drafts too. Marking it ready runs the whole selection again at the
-same head, reusing a same-head mutants pass.
+draft selects the same jobs as a ready pull request except mutation testing:
+a draft runs it only when its head branch starts with `yard/` or it carries
+the label `mutants` (see "On every pull request that changes code"). The
+`bug_red` legs run on drafts too. Marking it ready runs the whole selection
+again at the same head, reusing a same-head mutants pass.
 The owner can merge without a green `CI` only by a break-glass merge
 (`docs/workflow.md`, "Break-glass merge").
 
