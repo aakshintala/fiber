@@ -1662,6 +1662,28 @@ impl Session {
         self.reviewer_tool_choice_thinking(script, by, Vec::new())
     }
 
+    /// As [`Session::reviewer_tool_choice`], with a provider that calls the
+    /// first offered tool or answers with `text` when no tool is offered.
+    pub(crate) fn reviewer_calling_offered_tool(
+        &mut self,
+        arguments: serde_json::Value,
+        text: &str,
+        by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
+    ) -> Arc<ScriptedProvider> {
+        let provider = Arc::new(
+            ScriptedProvider::calling_offered_tool(arguments, text).with_tool_choice_support(by),
+        );
+        self.install_reviewer(
+            provider.clone(),
+            BlockLimits::default(),
+            None,
+            CacheLifetime::OneHour,
+            fakes::CONTEXT_WINDOW,
+            Vec::new(),
+        );
+        provider
+    }
+
     /// As [`Session::reviewer_tool_choice`], with the reviewer's model
     /// declaring `thinking_levels`, so the two stages ask at different levels.
     pub(crate) fn reviewer_tool_choice_thinking(

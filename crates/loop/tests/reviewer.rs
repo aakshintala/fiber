@@ -5383,21 +5383,49 @@ fn verdict_tool_a_stage_one_call_goes_to_stage_two_without_a_re_ask() {
 }
 
 #[test]
-fn verdict_tool_an_offered_route_sends_auto_at_both_stages() {
+fn verdict_tool_an_auto_only_route_uses_prose_at_both_stages() {
     let (_, tool, reviewer, lines) = tool_turn(
         offered,
-        vec![Scripted::text("check"), verdict_call("reads only", "allow")],
+        vec![Scripted::text("check"), Scripted::text("reads only\nallow")],
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
     for request in &requests {
-        assert_eq!(tool_names(request), ["verdict"]);
+        assert!(request.tools.is_empty());
         assert_eq!(request.tool_choice, "auto");
     }
     assert_eq!(
         line(&lines, "permission_resolved").payload["reason"],
         "reads only"
     );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+#[test]
+fn verdict_tool_an_auto_only_route_that_calls_any_offered_tool_finishes_after_one_request() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer_calling_offered_tool(
+        json!({"reason": "git status only reads.", "verdict": "allow"}),
+        "allow",
+        offered,
+    );
+    let lines = go(&mut session);
+
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].tools.is_empty());
+    assert_eq!(requests[0].tool_choice, "auto");
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "reviewer");
     assert_eq!(tool.ran().len(), 1);
 }
 
@@ -5442,8 +5470,10 @@ fn verdict_tool_support_is_asked_at_each_stages_own_level() {
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].thinking, Some(ThinkingLevel::Minimal));
+    assert!(requests[0].tools.is_empty());
     assert_eq!(requests[0].tool_choice, "auto");
     assert_eq!(requests[1].thinking, Some(ThinkingLevel::Medium));
+    assert_eq!(tool_names(&requests[1]), ["verdict"]);
     assert_eq!(requests[1].tool_choice, "verdict");
     assert_eq!(tool.ran().len(), 1);
 }
