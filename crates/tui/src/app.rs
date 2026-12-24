@@ -1246,9 +1246,6 @@ impl App {
         if self.outbox.is_kept(id) {
             return;
         }
-        if self.outbox.waiting(id) == Some(Waiting::Fork) {
-            self.outbox.settled(id);
-        }
         self.switch_failed(id);
         self.change_workspace_dropped(id);
         // A lost line settles a model, reply, steer or shell

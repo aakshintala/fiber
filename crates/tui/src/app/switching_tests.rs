@@ -335,6 +335,8 @@ fn a_fork_never_written_is_no_longer_pending() {
     let lines = sent(app.on_key(Key::Enter, now()));
     assert_eq!(messages(&lines).len(), 1);
     assert_eq!(lines[0]["session_id"], SESSION);
+    // The fork's wait ended too, so `/fork` sends again.
+    fork(&mut app);
 }
 
 /// An attached app whose status has folded, so `/clear` can start.
