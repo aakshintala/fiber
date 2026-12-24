@@ -341,7 +341,16 @@ fn delete_with_the_link_down_shows_nothing_deleted_and_keeps_the_draft() {
         app.notice(),
         Some("Not deleted: the hub link is down. Nothing was deleted.")
     );
-    assert!(frame(&app).contains("Nothing was deleted"));
+    let shown = frame(&app);
+    let notice_rows = shown
+        .lines()
+        .filter(|line| line.contains("connection_failed") || line.contains("Not deleted"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        shown.contains("Not deleted: the hub link is down"),
+        "notice rows:\n{notice_rows}"
+    );
 }
 
 #[test]
@@ -412,6 +421,81 @@ fn home_row_delete_previews_and_names_every_validated_id() {
 }
 
 #[test]
+fn home_row_confirmation_deletes_exact_preview_set() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    recent_only(&mut app, C, "exited child");
+    app.on_line(live(D, "live grandchild"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A, B, C, D], &[B, D]).is_empty());
+    assert!(open(&app));
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(deletes(&lines).is_empty(), "stops precede the exact delete");
+    let stopped: Vec<String> = closes(&lines)
+        .iter()
+        .filter_map(|line| line["session_id"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(stopped, [B, D]);
+
+    assert!(deletes(&fold_lines(&mut app, left(B, "exited"))).is_empty());
+    let deletion = deletes(&fold_lines(&mut app, left(D, "exited")));
+    assert_eq!(deletion.len(), 1);
+    assert_eq!(
+        deletion[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A, B, C, D]})
+    );
+}
+
+#[test]
+fn childless_home_row_delete_asks_once() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        question(&app),
+        format!(
+            "Delete old work ({A})? It will be stopped and permanently deleted. \
+             It cannot be undone · Enter delete · Esc keep"
+        )
+    );
+}
+
+#[test]
+fn esc_cancels_home_row_delete_without_deleting() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(!open(&app));
+    assert!(matches!(
+        app.home.questions.delete_command.state,
+        State::Idle
+    ));
+    assert!(
+        app.home.sessions.row(&SessionId(A.to_owned())).is_some(),
+        "Esc keeps the exited Home row"
+    );
+}
+
+#[test]
 fn home_row_delete_refusal_says_nothing_was_deleted() {
     let mut app = attached();
     app.on_line(left(A, "exited"));
@@ -426,7 +510,8 @@ fn home_row_delete_refusal_says_nothing_was_deleted() {
     assert!(!open(&app));
     let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
     assert!(notice.contains("Nothing was deleted"), "{notice}");
-    assert!(frame(&app).contains("Nothing was deleted"));
+    let shown = frame(&app);
+    assert!(shown.contains("Nothing was deleted"), "{shown}");
 }
 
 #[test]
@@ -558,9 +643,7 @@ fn rejected_discovery_shows_the_refusal_not_a_question() {
     );
     assert_eq!(
         app.notice(),
-        Some(
-            "Not deleted: Delete failed: Session `s_aaaaaaaaaaaaaaaa` is held by another process. Nothing was deleted."
-        )
+        Some("Nothing was deleted: Session `s_aaaaaaaaaaaaaaaa` is held by another process.")
     );
     assert!(!open(&app));
     assert!(matches!(
@@ -1490,21 +1573,18 @@ fn cancelling_does_not_turn_a_later_row_delete_into_a_stop() {
     app.on_key(Key::Esc, fakes::clock::FakeClock::new().now());
     app.on_line(left(A, "exited"));
     app.go_home();
-    let key = app.home.sessions.row(&SessionId(A.to_owned())).unwrap().key;
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
-    app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
-    // The Stop click set no focus: clear it so the rest of the flow
-    // matches, since a stale home focus would steer later keys.
-    app.focus = None;
-    assert!(frame(&app).contains("Delete session"));
-    let lines = sent(app.on_key(Key::Enter, fakes::clock::FakeClock::new().now()));
-    // The session-list delete sends one delete and no stops
-    // (`docs/tui.md`, "The session list").
-    assert!(closes(&lines).is_empty(), "{lines:?}");
-    assert_eq!(deletes(&lines).len(), 1);
-    assert_eq!(deletes(&lines)[0]["args"], json!({"session": A}));
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app), "the row has its own validated delete question");
+    let lines: Vec<Value> = confirm(&mut app)
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(closes(&lines).is_empty(), "an exited row is not stopped");
+    assert_eq!(
+        deletes(&lines)[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A]})
+    );
 }
 
 #[test]
@@ -1616,33 +1696,22 @@ fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
 #[test]
 fn another_rows_delete_answer_does_not_finish_the_command() {
     let mut app = attached();
-    app.on_line(live(B, "other work"));
-    app.on_line(left(B, "exited"));
-    app.go_home();
-    let key = app.home.sessions.row(&SessionId(B.to_owned())).unwrap().key;
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
-    app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
-    // The Stop click set no focus: clear it so the rest of the flow
-    // matches, since a stale home focus would steer later keys.
-    app.focus = None;
-    let old = confirm(&mut app);
-    let old: Value = serde_json::from_str(&old[0]).unwrap();
-    app.on_key(Key::Esc, fakes::clock::FakeClock::new().now());
-    app.attach(SessionId(A.to_owned()));
     let raw = asked(&mut app, &[A], &[]);
     let deletion: Value = serde_json::from_str(&raw[0]).unwrap();
-    app.on_line(accepted(old["id"].as_str().unwrap(), json!({})));
+    let slash_id = deletion["id"].as_str().unwrap();
+    app.home.questions.asks.insert(
+        "other-row-delete".to_owned(),
+        super::super::Ask::Delete(SessionId(B.to_owned())),
+    );
+    app.outbox
+        .wait("other-row-delete", crate::app::Waiting::Delete);
+    app.on_line(accepted("other-row-delete", json!({})));
     assert!(app.on_home());
     assert!(matches!(
         app.home.questions.delete_command.state,
         State::Deleting { .. }
     ));
-    let refresh = fold_lines(
-        &mut app,
-        accepted(deletion["id"].as_str().unwrap(), json!({})),
-    );
+    let refresh = fold_lines(&mut app, accepted(slash_id, json!({})));
     assert!(app.on_home());
     assert!(refresh.iter().any(|line| line["command"] == "recent"));
 }
@@ -1683,6 +1752,7 @@ fn same_target_row_delete_answer_does_not_settle_slash_delete() {
 #[test]
 fn quit_replacing_the_unconfirmed_question_cancels_the_delete() {
     let mut app = attached();
+    app.set_import_offer(true);
     app.on_line(working(A, "old work"));
     let command = discovery(&mut app);
     answer_discovery(&mut app, &command, &[A], &[A]);
@@ -1699,12 +1769,20 @@ fn quit_replacing_the_unconfirmed_question_cancels_the_delete() {
         Effect::None
     );
     assert!(!app.quit_open());
+    app.go_home();
+    assert!(app.import_offer_open());
+    let shown = frame(&app);
+    assert!(
+        shown.contains("Claude Code") && shown.contains("Codex"),
+        "{shown}"
+    );
 }
 
 #[test]
 fn replacing_the_slash_question_with_close_all_stop_or_clear_cancels_it() {
     for replacement in ["close all", "stop", "clear"] {
         let mut app = attached();
+        app.set_import_offer(true);
         let command = discovery(&mut app);
         answer_discovery(&mut app, &command, &[A], &[A]);
         app.go_home();
@@ -1739,6 +1817,17 @@ fn replacing_the_slash_question_with_close_all_stop_or_clear_cancels_it() {
             _ => unreachable!(),
         };
         assert!(replaced_with_expected_prompt);
+        assert_eq!(
+            app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+            Effect::None,
+            "Esc dismisses the {replacement} prompt"
+        );
+        assert!(app.import_offer_open(), "the offer survives {replacement}");
+        let shown = frame(&app);
+        assert!(
+            shown.contains("Claude Code") && shown.contains("Codex"),
+            "{shown}"
+        );
     }
 }
 
@@ -2305,6 +2394,51 @@ fn discovery_answer_cannot_open_question_reports_nothing_deleted() {
     let shown = frame(&app);
     assert!(shown.contains("Not deleted:"), "{shown}");
     assert!(shown.contains("Nothing was deleted"), "{shown}");
+}
+
+#[test]
+fn resumed_delete_answer_keeps_the_import_offer_for_home_and_esc_dismisses_it() {
+    let mut app = attached();
+    app.set_import_offer(true);
+    let command = discovery(&mut app);
+    assert!(answer_discovery(&mut app, &command, &[A], &[A]).is_empty());
+    assert!(open(&app));
+
+    let stops = confirm(&mut app);
+    let stopped: Vec<Value> = stops
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(closes(&stopped).len(), 1);
+    let deletion = deletes(&fold_lines(&mut app, left(A, "exited")));
+    assert_eq!(deletion.len(), 1);
+    let delete_id = deletion[0]["id"].as_str().unwrap_or_default();
+    let refresh = fold_lines(&mut app, accepted(delete_id, json!({})));
+    assert!(
+        refresh.iter().any(|line| line["command"] == "recent"),
+        "the accepted delete refreshes the Home list"
+    );
+    assert!(app.on_home());
+    assert!(
+        app.import_offer_open(),
+        "the unseen offer returns after delete"
+    );
+    let shown = frame(&app);
+    assert!(
+        shown.contains("Claude Code") && shown.contains("Codex"),
+        "{shown}"
+    );
+
+    assert_eq!(
+        app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(!app.import_offer_open(), "Esc dismisses it for this run");
+    let dismissed = frame(&app);
+    assert!(
+        !dismissed.contains("Claude Code") && !dismissed.contains("Codex"),
+        "{dismissed}"
+    );
 }
 
 /// Opens a session through the launch path used by `fiber resume`, then

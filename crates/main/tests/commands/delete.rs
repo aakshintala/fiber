@@ -1501,3 +1501,78 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
     drop(feed_watch);
     quit_pty(run, guard);
 }
+
+/// `fiber resume` starts with a fresh import-offer home, but `/delete`
+/// still opens its question; Esc cancels it before the live session closes.
+#[test]
+fn resumed_delete_question_appears_with_pending_import_offer() {
+    let setup = Setup::new();
+    scripted(&setup, json!([{"text": ["parent ready"]}]));
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let hub = Arc::new(Mutex::new(None));
+    let (hub_client, hello) = support::connect_detached_hub(&setup, &hub);
+    assert_eq!(hello["kind"], "hub_hello", "the real Hub started");
+    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
+    feed(&feed_watch);
+
+    let parent = support::start_session(&hub_client, &workspace, "run it");
+    assert_eq!(wait_stored(&setup, 1), vec![parent.clone()]);
+    let parent_id = parent.clone();
+    until(&feed_watch, "the parent's live session_status", |line| {
+        line["kind"] == "session_status" && line["session_id"] == parent_id.as_str()
+    });
+    let parent_log = session_dir(&setup, &parent).join("events.jsonl");
+    fakes::wait_until(
+        "the parent's first turn to complete",
+        setup.deadline,
+        move || {
+            fs::read_to_string(&parent_log).is_ok_and(|events| events.contains("turn_completed"))
+        },
+    );
+    assert!(lock_held(&setup, &parent), "the parent remains live");
+
+    let receipts =
+        ["import-claude-code.json", "import-codex.json"].map(|name| setup.home().join(name));
+    assert!(
+        receipts.iter().all(|path| !path.exists()),
+        "the unseeded home has no import receipt: {receipts:?}"
+    );
+    let resume_args = ["resume", parent.as_str()];
+    let mut resumed = support::pty::Run::spawn_unseeded(&setup, COLS, ROWS, &resume_args, &[]);
+    let ready = resumed.ready();
+    resumed.wait_screen(ready, "the resumed parent", |grid| {
+        grid.contents.contains("parent ready")
+    });
+
+    let draft = resumed.write(b"/delete");
+    resumed.wait_screen(draft, "the /delete draft", |grid| {
+        grid.contents.contains("/delete")
+    });
+    let submit = resumed.write(b"\r");
+    let question = resumed.wait_screen(submit, "the resumed /delete question", |grid| {
+        grid.contents.contains("It cannot be undone")
+    });
+    assert!(question.contents.contains("It cannot be undone"));
+
+    let cancel = resumed.write(b"\x1b[27u");
+    resumed.wait_screen(cancel, "the canceled resumed delete question", |grid| {
+        grid.contents.contains("parent ready") && !grid.contents.contains("It cannot be undone")
+    });
+    let parent_socket = Socket::connect(setup.deadline, &setup.session_socket(&parent));
+    support::close_session(&parent_socket);
+    drop(parent_socket);
+    let leaving = parent.clone();
+    until(&feed_watch, "the resumed parent to leave", |line| {
+        line["kind"] == "session_left"
+            && line["payload"]["session_id"] == leaving.as_str()
+            && line["payload"]["how"] == "exited"
+    });
+    drop(feed_watch);
+
+    resumed.write(b"\x03\x03\r");
+    stop_hub(&setup);
+    let output = resumed.wait();
+    assert_eq!(output.status.code(), Some(0));
+    guard.wait_gone();
+}

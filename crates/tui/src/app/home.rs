@@ -407,9 +407,10 @@ impl App {
                 }),
                 *scroll,
             ),
-            // The first-run import offer draws its own frame below;
-            // the question carries its head.
-            Some(Prompt::Import) => (Some(import_head()), 0),
+            // The first-run import offer draws its own frame when Home
+            // has no other prompt; it stays out of the question slot
+            // while another view owns the question.
+
             // The quit question draws through the hint below, recomputed
             // every frame; the close-all, stop and clear questions draw
             // as overlays from what was fixed when they opened.
@@ -417,8 +418,9 @@ impl App {
             | Some(Prompt::CloseAll { .. })
             | Some(Prompt::Stop { .. })
             | Some(Prompt::Clear { .. })
-            | Some(Prompt::HooksOffer(_))
-            | None => (None, 0),
+            | Some(Prompt::HooksOffer(_)) => (None, 0),
+            None if self.import_offer_open() => (Some(import_head()), 0),
+            None => (None, 0),
         };
         // The foot names each action by its first bound key, leaving
         // an unbound action's part out with its joiner; Ctrl+C cannot
@@ -720,7 +722,7 @@ impl App {
             blocker_keys: home.blocker_keys.clone(),
             foot,
             question,
-            question_import: matches!(home.questions.prompt(), Some(Prompt::Import)),
+            question_import: self.import_offer_open(),
             question_scroll,
             // Until the first prompt, the placeholder says "/? for
             // shortcuts"; no session exists before Enter, so opening the
@@ -1427,17 +1429,18 @@ impl App {
         if self.delete_command_frame().is_some() {
             return true;
         }
-        self.on_home()
-            && self.home.questions.prompt().is_some_and(|prompt| {
-                !matches!(
-                    prompt,
-                    Prompt::Quit
-                        | Prompt::CloseAll { .. }
-                        | Prompt::Stop { .. }
-                        | Prompt::Clear { .. }
-                        | Prompt::HooksOffer(_)
-                )
-            })
+        self.import_offer_open()
+            || self.on_home()
+                && self.home.questions.prompt().is_some_and(|prompt| {
+                    !matches!(
+                        prompt,
+                        Prompt::Quit
+                            | Prompt::CloseAll { .. }
+                            | Prompt::Stop { .. }
+                            | Prompt::Clear { .. }
+                            | Prompt::HooksOffer(_)
+                    )
+                })
     }
 
     /// Whether home's workspace picker is open.
@@ -1721,8 +1724,11 @@ impl App {
                 Effect::None
             }
             Spot::Keep => {
+                let import_was_visible = self.import_offer_open();
                 self.close_delete_prompt();
-                self.close_import_prompt();
+                if import_was_visible {
+                    self.close_import_prompt();
+                }
                 Effect::None
             }
             Spot::HooksOffer(_) => Effect::None,
@@ -1757,6 +1763,9 @@ impl App {
         // home or over the attached old session: a paste over a
         // clear-staged offer must not reach the draft behind it.
         if self.hooks_offer_open() {
+            return Some(Effect::None);
+        }
+        if self.import_offer_open() {
             return Some(Effect::None);
         }
         if !self.on_home() {

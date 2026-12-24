@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::super::reconnect::UNANSWERED;
 use super::super::{App, Effect, Kind, Sent, hub_line, session_line};
 use super::{refusal, refusal_code};
-use crate::home::{Spot, State, dependents};
+use crate::home::{Spot, State, dependents, title};
 use crate::import_report::parse_import;
 use crate::input::Draft;
 use crate::keys::Key;
@@ -68,11 +68,6 @@ pub(super) enum Prompt {
         expect: Option<Vec<SessionId>>,
         scroll: usize,
     },
-    /// Offering the first-run import while no receipt exists: `1`
-    /// imports from Claude Code, `2` from Codex, Esc dismisses for the
-    /// run. It stores nothing: the head, the per-source legend and the
-    /// footer draw from the offer itself.
-    Import,
     /// Asking to quit while sessions work: Enter leaves them running,
     /// `c` closes them all now, Esc stays. It stores nothing: the
     /// question recomputes from the current rows on every frame.
@@ -126,13 +121,12 @@ pub(super) enum Prompt {
 }
 
 impl Prompt {
-    /// The session the delete question asks about; none for the import
-    /// offer, quitting, stopping, or clearing, whose answers never
-    /// clear a delete.
+    /// The session the delete question asks about; none for quitting,
+    /// stopping, or clearing, whose answers never clear a delete.
     fn id(&self) -> Option<&SessionId> {
         match self {
             Prompt::Delete { id, .. } => Some(id),
-            Prompt::Import | Prompt::Quit | Prompt::CloseAll { .. } | Prompt::Stop { .. } => None,
+            Prompt::Quit | Prompt::CloseAll { .. } | Prompt::Stop { .. } => None,
             Prompt::Clear { .. } => None,
             Prompt::HooksOffer { .. } => None,
         }
@@ -215,7 +209,7 @@ impl App {
     /// session, Up and Down scroll its wrapped rows past the screen,
     /// Ctrl+C passes through to quit, and anything else is swallowed.
     pub(in crate::app) fn question_key(&mut self, key: &Key) -> Option<Effect> {
-        if matches!(self.home.questions.prompt(), Some(Prompt::Import)) {
+        if self.import_offer_open() {
             return self.import_key(key);
         }
         match key {
@@ -328,21 +322,16 @@ impl App {
         Effect::Send(lines)
     }
 
-    /// Opens the delete question for the row with `key`. Delete through
-    /// the hub is permanent, so the terminal asks first, naming the
-    /// session.
-    fn ask_delete(&mut self, key: u64) {
-        let id = self.home.sessions.by_key(key).map(|row| row.id.clone());
-        if id.is_some() {
-            self.close_delete_prompt();
+    /// Starts the Hub-validated cascade preview for the exited row with
+    /// `key`. Its first question opens only after the exact answer arrives.
+    fn ask_delete(&mut self, key: u64) -> Effect {
+        let Some(row) = self.home.sessions.by_key(key).cloned() else {
+            return Effect::None;
+        };
+        if row.left.is_none() || row.state == State::Unreadable {
+            return Effect::None;
         }
-        if let Some(id) = id {
-            self.home.questions.prompt = Some(Prompt::Delete {
-                id,
-                expect: None,
-                scroll: 0,
-            });
-        }
+        self.delete_home_row(row.id.clone(), title(&row))
     }
 
     /// Closes the foot's question, keeping the session. Esc on the
@@ -367,15 +356,17 @@ impl App {
         }
     }
 
-    /// Closes the import offer for the run, by Esc or by its accepted
-    /// answer: a `Prompt::Import` only, and the offer never re-fires
-    /// without a new run. The quit question and no prompt stay as
-    /// they are.
+    /// Whether the unseen import offer owns Home: it stays out of the
+    /// question slot until the terminal is on Home with no other prompt.
+    pub(crate) fn import_offer_open(&self) -> bool {
+        self.on_home() && self.home.import_offer && self.home.questions.prompt.is_none()
+    }
+
+    /// Closes the import offer for this run, by Esc or by its accepted
+    /// answer. The offer is not stored in the question slot, so closing
+    /// another prompt cannot dismiss it.
     pub(super) fn close_import_prompt(&mut self) {
         self.home.import_offer = false;
-        if matches!(self.home.questions.prompt, Some(Prompt::Import)) {
-            self.home.questions.prompt = None;
-        }
     }
 
     /// Scrolls the delete question one row: Up toward its first rows,
@@ -429,7 +420,7 @@ impl App {
             .by_key(key)
             .is_some_and(|row| row.left.is_some())
         {
-            self.ask_delete(key);
+            return Some(self.ask_delete(key));
         }
         Some(Effect::None)
     }
@@ -483,8 +474,7 @@ impl App {
         let ask = match &self.home.questions.prompt {
             Some(Prompt::Delete { id, expect, .. }) => Some((id.clone(), expect.clone())),
             Some(
-                Prompt::Import
-                | Prompt::Quit
+                Prompt::Quit
                 | Prompt::CloseAll { .. }
                 | Prompt::Stop { .. }
                 | Prompt::Clear { .. }
@@ -546,15 +536,11 @@ impl App {
         }
     }
 
-    /// Resolves the first-run import offer once, from the seam, at
-    /// startup: pending opens the offer while no other question holds
-    /// the foot, and the flag never re-resolves after.
+    /// Resolves the first-run import offer once from startup: pending
+    /// marks it available, but another view or prompt may own the
+    /// question slot until Home can show it.
     pub(crate) fn set_import_offer(&mut self, pending: bool) {
-        let home = &mut self.home;
-        home.import_offer = pending;
-        if pending && home.questions.prompt.is_none() {
-            home.questions.prompt = Some(Prompt::Import);
-        }
+        self.home.import_offer = pending;
     }
 
     /// Resolves a remote home's offer from the hub machine's home, on

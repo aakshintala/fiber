@@ -27,6 +27,14 @@ pub(super) struct DeleteCommand {
     state: State,
 }
 
+/// Where the delete was requested: the attached session's slash command
+/// or an exited Home row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    AttachedSession,
+    HomeRow,
+}
+
 /// The command's mutually exclusive phases: discovering the set,
 /// asking with it, stopping what it holds, then deleting exactly it.
 #[derive(Debug, Default)]
@@ -35,7 +43,11 @@ enum State {
     #[default]
     Idle,
     /// The cascading dry run is out; its answer opens the question.
-    Discovering { target: SessionId, name: String },
+    Discovering {
+        target: SessionId,
+        name: String,
+        origin: Origin,
+    },
     /// The hub named the confirmed set; Enter stops the held ones.
     Asked {
         target: SessionId,
@@ -70,25 +82,16 @@ struct AskedSets {
 }
 
 impl App {
-    /// `/delete` for the session on screen: sends the cascading dry run
-    /// for the attached session and asks once its answer names the
-    /// confirmed set. With no session on screen, the shared notice and a
-    /// cleared draft; with the link down, nothing goes out and the draft
-    /// stays.
+    /// `/delete` for the session on screen, or Delete on an exited Home
+    /// row: each starts with the hub's exact cascading dry run.
     pub(in crate::app) fn delete_on_screen(&mut self) -> Effect {
-        // Offline invocation is a no-op, even when a lost sequence still
-        // awaits reconnect settlement. Never replace that sequence.
-        if !self.outbox.is_up() {
-            return Effect::None;
-        }
-        if self.delete_command_active() {
-            self.notices.push(
-                ErrorCode::StaleRequest,
-                "`/delete` is already in progress.".to_owned(),
-            );
+        if self.delete_active_notice() {
             return Effect::None;
         }
         let Some((session, _)) = self.command_session() else {
+            if self.session().is_some() {
+                self.delete_link_down_notice();
+            }
             return Effect::None;
         };
         let name = self
@@ -102,13 +105,53 @@ impl App {
                     .map(crate::text::controls_to_space)
             })
             .unwrap_or_else(|| session.0.clone());
-        let home = &mut self.home;
+        self.delete_begin(session, name, Origin::AttachedSession)
+    }
+
+    /// Delete on an exited Home row, using the same validated cascade,
+    /// confirmation and exact-set stop/delete sequence as `/delete`.
+    pub(in crate::app) fn delete_home_row(&mut self, target: SessionId, name: String) -> Effect {
+        self.delete_begin(target, name, Origin::HomeRow)
+    }
+
+    /// Shows why the delete could not start while the hub link is down.
+    fn delete_link_down_notice(&mut self) {
+        self.notices.push(
+            ErrorCode::ConnectionFailed,
+            "Not deleted: the hub link is down. Nothing was deleted.".to_owned(),
+        );
+    }
+
+    /// Reports a repeated command without reaching `command_session`,
+    /// which clears the draft when the command is no longer attached.
+    fn delete_active_notice(&mut self) -> bool {
+        if !self.delete_command_active() {
+            return false;
+        }
+        if self.outbox.is_up() {
+            self.notices.push(
+                ErrorCode::StaleRequest,
+                "`/delete` is already in progress.".to_owned(),
+            );
+        }
+        true
+    }
+
+    /// Starts the one delete command for its target and origin.
+    fn delete_begin(&mut self, target: SessionId, name: String, origin: Origin) -> Effect {
+        if self.delete_active_notice() {
+            return Effect::None;
+        }
+        if !self.outbox.is_up() {
+            self.delete_link_down_notice();
+            return Effect::None;
+        }
         let command = CommandId(support::mint("c_"));
         let sent = Sent {
             line: hub_line(
                 &command,
                 HubCommand::Delete(Delete {
-                    session: session.clone(),
+                    session: target.clone(),
                     cascade: Some(true),
                     expect: None,
                     dry_run: Some(true),
@@ -116,12 +159,18 @@ impl App {
             ),
             id: command.clone(),
         };
-        let generation = home.questions.delete_command.generation.wrapping_add(1);
-        home.questions.delete_command = DeleteCommand {
+        let generation = self
+            .home
+            .questions
+            .delete_command
+            .generation
+            .wrapping_add(1);
+        self.home.questions.delete_command = DeleteCommand {
             generation,
             state: State::Discovering {
-                target: session,
+                target,
                 name,
+                origin,
             },
         };
         self.outbox
@@ -245,13 +294,13 @@ impl App {
         let Waiting::DeleteDiscovery(generation) = tag else {
             return None;
         };
-        let (target, name) = self.delete_discovery_parts(generation)?;
+        let (target, name, origin) = self.delete_discovery_parts(generation)?;
         self.outbox.settled(id);
         if !accepted {
             self.delete_command_finish(false);
             self.notices.push(
                 refusal_code(payload),
-                format!("Delete failed: {}", refusal(payload)),
+                format!("Nothing was deleted: {}", refusal(payload)),
             );
             return Some(Vec::new());
         }
@@ -265,9 +314,12 @@ impl App {
         };
         // The answer opens the question only while its session is still
         // the attached one and no other question took the foot.
-        let attached = self.session() == Some(&target);
+        let target_open = match origin {
+            Origin::AttachedSession => self.session() == Some(&target),
+            Origin::HomeRow => self.on_home() && self.home.sessions.row(&target).is_some(),
+        };
         let free = self.home.questions.prompt.is_none();
-        if !attached || !free {
+        if !target_open || !free {
             self.delete_command_finish(false);
             self.notices.push(
                 ErrorCode::StaleRequest,
@@ -295,13 +347,17 @@ impl App {
     /// The discovery's target and captured name, while its answer is
     /// still the one the command waits on: the running command's, in the
     /// discovery phase.
-    fn delete_discovery_parts(&self, generation: u64) -> Option<(SessionId, String)> {
+    fn delete_discovery_parts(&self, generation: u64) -> Option<(SessionId, String, Origin)> {
         let home = &self.home;
         if home.questions.delete_command.generation != generation {
             return None;
         }
         match &home.questions.delete_command.state {
-            State::Discovering { target, name } => Some((target.clone(), name.clone())),
+            State::Discovering {
+                target,
+                name,
+                origin,
+            } => Some((target.clone(), name.clone(), *origin)),
             State::Idle | State::Asked { .. } | State::Stopping { .. } | State::Deleting { .. } => {
                 None
             }
