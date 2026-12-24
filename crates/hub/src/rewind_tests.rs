@@ -999,7 +999,10 @@ fn serve_rewind_child(
         .spawn(move || {
             let (mut write, mut read, summary) = loop {
                 let (stream, _) = listener.accept().unwrap();
-                stream.set_read_timeout(Some(DEADLINE)).unwrap();
+                // macOS refuses a timeout on a socket whose peer has closed, as a finished probe's has.
+                if stream.set_read_timeout(Some(DEADLINE)).is_err() {
+                    continue;
+                }
                 let mut read = BufReader::new(stream.try_clone().unwrap());
                 let mut text = String::new();
                 let got = read.read_line(&mut text).unwrap_or(0);
