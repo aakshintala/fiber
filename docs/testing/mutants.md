@@ -18,10 +18,9 @@ Before it pushes, a lane names the test that catches each function and
 comparison its diff changes, and writes the missing ones. For each function the
 diff adds or changes, there is a test in that same crate that fails if the
 function returned a default value or did nothing. For each comparison it
-changes, there is one that fails if the comparison were flipped. A function
-exempted from mutants, as below, needs neither. The lane checks this by reading
-its own diff: mutation testing runs in CI only (`docs/workflow.md`, "The
-gate").
+changes, there is one that fails if the comparison were flipped. The lane checks
+this by reading its own diff: mutation testing runs in CI only
+(`docs/workflow.md`, "The gate").
 
 After the push, the lane confirms this against CI's list. Selection writes the
 diff's full mutant list to its job summary on every pull request event, drafts
