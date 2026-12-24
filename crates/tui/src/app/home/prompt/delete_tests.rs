@@ -412,6 +412,24 @@ fn home_row_delete_previews_and_names_every_validated_id() {
 }
 
 #[test]
+fn home_row_delete_refusal_says_nothing_was_deleted() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+    let outgoing = app.on_line(rejected(
+        &command,
+        "session_held",
+        "Session `s_aaaaaaaaaaaaaaaa` is held by another process.",
+    ));
+    assert!(outgoing.is_empty(), "a refusal sends no delete");
+    assert!(!open(&app));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
+    assert!(frame(&app).contains("Nothing was deleted"));
+}
+
+#[test]
 fn target_only_set_asks_the_single_form() {
     let mut app = attached();
     let command = discovery(&mut app);
@@ -540,7 +558,9 @@ fn rejected_discovery_shows_the_refusal_not_a_question() {
     );
     assert_eq!(
         app.notice(),
-        Some("Delete failed: Session `s_aaaaaaaaaaaaaaaa` is held by another process.")
+        Some(
+            "Not deleted: Delete failed: Session `s_aaaaaaaaaaaaaaaa` is held by another process. Nothing was deleted."
+        )
     );
     assert!(!open(&app));
     assert!(matches!(
