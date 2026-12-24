@@ -174,10 +174,12 @@ judged is `docs/permissions.md`; the events themselves are `docs/events.md`.
   not index that artifact.
 - `control`: instructions to the loop, absent on most results. Four fields
   are defined. `compact`, a compaction note: the loop restarts the model's
-  context from it at the step boundary (`docs/compaction.md`). `questions`, a
-  `questions` array: once every call in the step has completed, the turn ends
-  `completed` with the questions of every call that set it, in call order, on
-  `turn_completed`, after any compaction in the step. `name`, a session name: the
+  context from it at the step boundary (`docs/compaction.md`). A note reply
+  may carry this field on its one checked tool call; Fiber records that call's
+  completed result but does not run it. `questions`, a `questions` array: once
+  every call in the step has completed, the turn ends `completed` with the
+  questions of every call that set it, in call order, on `turn_completed`, after
+  any compaction in the step. `name`, a session name: the
   loop writes `session_named` just before the call's `tool_call_completed`, or
   fails the call `name_pinned` while the person's name pins it. `skill`, a
   skill the call loaded: the loop folds every completed call's into the

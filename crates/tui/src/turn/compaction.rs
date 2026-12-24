@@ -2,14 +2,14 @@
 //!
 //! A compaction breaks the turn's card: the band stands where it ran, and the
 //! rows after it are the second card. While the note is being written, the
-//! assistant's text is the note and goes into the band. A child of `turn`,
-//! so it places the band in a card.
+//! assistant's text or one checked tool call supplies the note. A child of
+//! `turn`, so it places the band in a card.
 
 use contract::Envelope;
 use contract::events::EventKind;
 use contract::events::{
-    CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged, Note, Outcome,
-    PreambleBuilt, UsageRecorded,
+    CallStatus, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged, Note,
+    Outcome, PreambleBuilt, ToolCallCompleted, UsageRecorded,
 };
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -59,6 +59,8 @@ pub(crate) struct Band {
     state: State,
     /// The note the model wrote, as it streamed.
     parts: Vec<Part>,
+    /// Compact results held until `compaction_completed` names their calls.
+    call_notes: Vec<Part>,
     /// A hook's note, in place of the model's.
     hook: Option<String>,
     open: bool,
@@ -72,6 +74,7 @@ impl Band {
             ts,
             state: State::Writing,
             parts: Vec::new(),
+            call_notes: Vec::new(),
             hook: None,
             open: false,
         }
@@ -123,6 +126,29 @@ impl Band {
                 text,
                 done: true,
             }),
+        }
+    }
+
+    /// A checked call result that may become a named note at completion.
+    fn call_note(&mut self, action: &str, text: String) {
+        self.call_notes.push(Part {
+            action: action.to_owned(),
+            text,
+            done: true,
+        });
+    }
+
+    /// Adds only call notes whose action IDs the completion names.
+    fn named_call_notes(&mut self, actions: &[contract::ActionId]) {
+        for action in actions {
+            if let Some(part) = self
+                .call_notes
+                .iter()
+                .find(|part| part.action == action.0)
+                .cloned()
+            {
+                self.completed(&part.action, part.text);
+            }
         }
     }
 
@@ -422,8 +448,8 @@ impl Turn {
     }
 }
 
-/// Folds `preamble_built`, `compaction_started`, `compaction_completed` and
-/// `context_nudged`; false when no card changed.
+/// Folds `preamble_built`, `compaction_started`, `compaction_completed`,
+/// `tool_call_completed` and `context_nudged`; false when no card changed.
 pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> bool {
     match envelope.kind() {
         EventKind::PreambleBuilt => {
@@ -450,8 +476,12 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                         turn.band(Band::new(id, BY_MODEL.to_owned(), ts));
                     }
                     if let Some(band) = turn.writing() {
-                        if let Some(Note::Hook { note_text, .. }) = done.note {
-                            band.hook = Some(note_text);
+                        match done.note {
+                            Some(Note::Actions { note }) | Some(Note::Background { note, .. }) => {
+                                band.named_call_notes(&note);
+                            }
+                            Some(Note::Hook { note_text, .. }) => band.hook = Some(note_text),
+                            None => {}
                         }
                         band.state = match done.outcome {
                             Outcome::Completed => State::Done {
@@ -466,6 +496,23 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                 })
             })
         }
+        EventKind::ToolCallCompleted => read!(envelope, ToolCallCompleted).is_some_and(|done| {
+            if done.status != CallStatus::Completed {
+                return false;
+            }
+            let Some(text) = done.control.and_then(|control| control.compact) else {
+                return false;
+            };
+            let Some(action) = envelope.action_id.as_ref() else {
+                return false;
+            };
+            open(turns).is_some_and(|turn| {
+                turn.writing().is_some_and(|band| {
+                    band.call_note(&action.0, text);
+                    true
+                })
+            })
+        }),
         EventKind::ContextNudged => read!(envelope, ContextNudged).is_some_and(|nudged| {
             let line = format::dim(format!(
                 "◔ Context at {}, two thirds of the way to the {} compaction. The model was told \
@@ -507,7 +554,6 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         | EventKind::ToolCallRequested
         | EventKind::ToolCallStarted
         | EventKind::ToolCallDelta
-        | EventKind::ToolCallCompleted
         | EventKind::PermissionRequested
         | EventKind::PermissionResolved
         | EventKind::InteractionRequested

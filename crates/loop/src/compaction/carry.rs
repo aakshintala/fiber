@@ -512,9 +512,25 @@ impl Carry {
     }
 
     /// Closes a window left open: truncates `conversation` back to where
-    /// the compaction began, so the note request's lines never stay.
+    /// the compaction began, and removes only step calls made in that
+    /// window. A call that predates the window remains available to the
+    /// next fold, including for its `control.questions` and
+    /// `control.compact` (`docs/compaction.md`, "Recording").
     pub(crate) fn close_window(&mut self, conversation: &mut Vec<Input>) {
         if let Some(length) = self.window.take() {
+            let before: HashSet<ActionId> = conversation
+                .iter()
+                .take(length)
+                .filter_map(|input| match input {
+                    Input::ToolCall { action_id, .. } => Some(action_id.clone()),
+                    Input::User { .. }
+                    | Input::Assistant { .. }
+                    | Input::Reasoning { .. }
+                    | Input::ToolResult { .. }
+                    | Input::ToolSearchResult { .. } => None,
+                })
+                .collect();
+            self.step.retain(|call| before.contains(&call.action));
             conversation.truncate(length);
             self.truncate_inputs(length);
         }

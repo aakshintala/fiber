@@ -40,6 +40,18 @@ fn feed(app: &mut App, kind: &str, action: Option<&str>, payload: Value) {
     feed_ts(app, kind, action, 0, payload);
 }
 
+fn feed_replayed(app: &mut App, kind: &str, action: Option<&str>, seq: u64, payload: Value) {
+    app.on_line(Line::Session(crate::app::testkit::envelope_with_metadata(
+        EventKind::from_name(kind),
+        contract::SessionId(SESSION.to_owned()),
+        0,
+        None,
+        action.map(|id| contract::ActionId(id.to_owned())),
+        Some(contract::Seq(seq)),
+        payload.as_object().cloned().unwrap_or_default(),
+    )));
+}
+
 fn texts(app: &App) -> Vec<String> {
     app.lines().iter().map(ToString::to_string).collect()
 }
@@ -262,6 +274,83 @@ fn the_band_reads_the_cards_zone() {
         "{}",
         band(&app)
     );
+}
+
+#[test]
+fn a_call_note_opens_under_the_divider_only_when_named_live_and_replayed() {
+    let unlisted = call_note_app("a_call", "a_different_call", false);
+    assert!(
+        unlisted
+            .targets()
+            .iter()
+            .all(|(_, target)| !matches!(target, Target::Note(_))),
+        "the note list must not claim a different call"
+    );
+
+    for (source, replayed) in [("live", false), ("replayed", true)] {
+        let mut app = call_note_app("a_call", "a_call", replayed);
+        let before = texts(&app);
+        let at = band_at(&app);
+        assert_eq!(
+            before[at],
+            full_row(
+                &app,
+                " ⇄ compaction · you asked with /compact",
+                "1k → … · 00:00 ",
+            ),
+            "{source} keeps the existing divider"
+        );
+        let target = app
+            .targets()
+            .into_iter()
+            .find_map(|(_, target)| matches!(target, Target::Note(_)).then_some(target))
+            .expect("the named call supplies an expandable note");
+        app.open(target);
+        let opened = texts(&app);
+        let at = band_at(&app);
+        assert_eq!(opened[at + 2], "  ▸ note", "{source}");
+        assert_eq!(opened[at + 3], "    Keep this call note.", "{source}");
+    }
+}
+
+fn call_note_app(completed_action: &str, named_action: &str, replayed: bool) -> App {
+    let mut app = app();
+    let events = [
+        (
+            "turn_started",
+            None,
+            json!({"input": [{"type": "message", "source": "driver",
+                "content": [{"type": "text", "text": "go"}]}]}),
+        ),
+        ("compaction_started", None, json!({"trigger": "person"})),
+        (
+            "tool_call_requested",
+            Some(completed_action),
+            json!({"name": "compact", "arguments": {"note": "Keep this call note."}}),
+        ),
+        (
+            "tool_call_completed",
+            Some(completed_action),
+            json!({
+                "status": "completed",
+                "content": [],
+                "control": {"compact": "Keep this call note."}
+            }),
+        ),
+        (
+            "compaction_completed",
+            None,
+            json!({"outcome": "completed", "note": [named_action], "tokens_before": 1_000}),
+        ),
+    ];
+    for (seq, (kind, action, payload)) in [1, 2, 3, 4, 5].into_iter().zip(events) {
+        if replayed {
+            feed_replayed(&mut app, kind, action, seq, payload);
+        } else {
+            feed(&mut app, kind, action, payload);
+        }
+    }
+    app
 }
 
 #[test]
