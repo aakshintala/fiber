@@ -34,8 +34,9 @@ list in a browser).
 A function is extracted and tested alone only where a surviving mutant would
 signal the wrong process or lose data, such as the `kill(-1)` refusal
 (`docs/testing/running.md`, "Running tests"). Elsewhere a mutant that changes no behaviour a consumer
-sees takes an exemption in the code, with a written reason, instead of a test
-that pins it. The exemption goes on a function, since an exemption on a
+sees takes an exemption in the code, with a written reason, not a test that pins
+it. An exemption takes mutants out of CI's run only: the function still has the
+tests the rule above names. The exemption goes on a function, since an exemption on a
 statement or block is not reliably honoured. It is written
 `#[cfg_attr(false, mutants::skip)]`, with the reason in a comment above it:
 cargo-mutants silently ignores the attribute when it carries a `reason`
