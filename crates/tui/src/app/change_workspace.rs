@@ -22,19 +22,24 @@ impl App {
             return None;
         };
         if session != old || self.session() != Some(old) {
+            self.switch_abandoned(&accepted.command_id.0);
             return None;
         }
         let new = new_session_id.clone();
-        let lines = vec![
+        let mut lines = vec![
             self.subscribe(&new, SubscribeLevel::Full),
             self.ask_commands(&new),
         ];
-        self.attach(new);
+        self.attach(new.clone());
+        lines.extend(self.switch_done(&accepted.command_id.0, &new));
         Some(lines)
     }
 
     /// A duplicate resend keeps the first command's claim until it answers.
+    /// Its held message does not wait with it: that answer may have gone
+    /// with a lost connection.
     pub(in crate::app) fn change_workspace_refused(&mut self, id: &str, code: &ErrorCode) {
+        self.switch_failed(id);
         if *code != ErrorCode::DuplicateCommand {
             self.outbox.settled(id);
         }
@@ -45,6 +50,7 @@ impl App {
     /// settles the wait. Generic settlement and its notice run on the
     /// caller side.
     pub(in crate::app) fn change_workspace_hub_refused(&mut self, id: &str, code: &str) {
+        self.switch_failed(id);
         if code != "duplicate_command" {
             self.outbox.settled(id);
         }

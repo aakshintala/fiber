@@ -6,7 +6,7 @@ use super::commands_testkit::{
     paste_image, sent, session_line, shown, start_accepted, turn_starts, turn_starts_with,
     type_text,
 };
-use crate::app::{App, Effect};
+use crate::app::{App, Effect, SessionView};
 use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
     TuiCommand,
@@ -1782,7 +1782,7 @@ fn fork_accept_and_refusal_survive_opening_another_view() {
     // rewind view.
     let mut app = attached();
     let lines = sent(enter(&mut app, "/fork"));
-    let history = sent(enter(&mut app, "/rewind"));
+    let history = sent(app.open_session_view(SessionView::Rewind));
     assert_eq!(history.len(), 1);
     assert_eq!(history[0]["command"], "history");
     let answered = app.on_line(session_line(
@@ -1813,7 +1813,7 @@ fn fork_accept_and_refusal_survive_opening_another_view() {
     // view's button never stands in for the fork.
     let mut app = attached();
     let lines = sent(enter(&mut app, "/fork"));
-    let history = sent(enter(&mut app, "/rewind"));
+    let history = sent(app.open_session_view(SessionView::Rewind));
     assert_eq!(history.len(), 1);
     let answered = app.on_line(session_line(
         "command_rejected",

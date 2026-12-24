@@ -1201,6 +1201,16 @@ impl App {
                     let answer = answer?;
                     let accepted = answer.accepted;
                     let id = answer.id;
+                    // A `/fork` or `/cd` resent on reconnect is answered
+                    // while its session may still be reopening: the
+                    // answer moves the terminal all the same, so it
+                    // passes the gate below.
+                    if matches!(
+                        answer.waiting,
+                        Some(super::Waiting::Fork | super::Waiting::ChangeWorkspace(_))
+                    ) {
+                        return None;
+                    }
                     match &answer.waiting {
                         Some(super::Waiting::Subscribe { .. }) => {
                             // A session answer names its source session:

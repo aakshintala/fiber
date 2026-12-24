@@ -2206,6 +2206,37 @@ shown by session views.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.
 
+A message sent between `/fork` and the switch goes to the new session, never to
+the one being left. A message is anything Enter would send to the session on
+screen as `prompt` or `steer`, so a skill, a prompt template and an MCP prompt
+count. The terminal holds one and sends it as the new session's first `prompt`.
+
+- While the fork is pending, a second message, a `!` or `!!` command, an
+  amended queued message and a slash command that sends a command to the
+  session on screen (such as `/compact`, `/name`, `/tools`, `/fork` or an
+  extension's command) are not sent. The text stays in the input box, and a
+  notice says the fork is still opening. It is still there after the switch,
+  and Enter then sends it to the new session. A command that sends that
+  session nothing, such as `/help`, works as usual.
+- If the fork is refused, the held message is sent nowhere: it goes back in
+  the input box with the refusal shown. Text typed since is kept too: the held
+  message first, a line break, then the newer text, with pasted text and images
+  intact.
+- If the connection drops while a message is held, it goes back in the box by
+  the same rule, with a notice, and is sent only when the person presses Enter
+  again. The `rewind` is still resent on reconnect, and its answer still
+  switches the terminal. While the connection is down and the fork is pending,
+  Enter holds nothing and leaves the text in the box.
+
+`/clear` ("Clearing") and `/cd` ("Moving workspace") hold a message by the same
+rules while they wait for their answer. The notice then says the new session is
+still opening, or the session is still moving. A repeated `/clear` or `/cd` is
+handled as it always is. `/clear`'s `start` is a hub command, which is not
+resent, so a dropped connection ends that wait. When a session the person has
+since left answers `/fork` or `/cd`, the terminal does not switch, and the held
+message goes back in the box with a notice. `/rewind` needs no such rule: its
+view takes every Enter until the answer.
+
 ### Moving workspace
 
 `/cd <path>` sends `change_workspace` (`docs/invocation.md`, "Driver
@@ -2214,7 +2245,7 @@ The old session leaves as it does after a rewind: `session_left` has
 `how: exited`. No move-specific text appears. With no path, the command notes
 `/cd needs a path.` and sends nothing. When the session refuses the command, a notice
 gives the refusal's code and message, and the screen stays on the session it
-shows.
+shows. A message sent before the switch is held for the new session ("Rewind").
 
 ## Approvals and questions
 
@@ -2997,8 +3028,9 @@ and credential label, and switches the screen to it with an empty
 conversation. The new session builds its own prompt cache; nothing in the old
 session's prefix changes. The new session takes the old one's card on the
 rail, keeping its number. The terminal keeps the old session on screen until
-the hub answers with the new session's id. It sends the old session's workspace
-path unchanged.
+the hub answers with the new session's id, and holds a message sent meanwhile
+for the new session ("Rewind"). It sends the old session's workspace path
+unchanged.
 
 Before the session has built its first prompt, its credential label is the one
 its `start` named; with none named, the new session picks its credential as any
