@@ -9233,6 +9233,22 @@ fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
         serde_json::from_str(&app.take_raise().expect("the tail installs before raise"))
             .unwrap_or_default();
     assert_eq!(raise["args"]["level"], "full");
+    let changed_during_raise = line(
+        REWOUND,
+        3,
+        "model_changed",
+        json!({
+            "before": {"model": "fake/m", "thinking": "high", "cache_lifetime": "5m"},
+            "after": {"model": "fake/raised", "thinking": "medium", "cache_lifetime": "5m"},
+            "source": "driver"
+        }),
+    );
+    assert!(app.on_line(Line::Session(changed_during_raise)).is_empty());
+    assert_eq!(
+        app.panel_state().session_model(),
+        Some("fake/raised"),
+        "the child still folds opening lines while the raise is in flight"
+    );
     assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
     assert!(
         app.opening_session().is_none(),
@@ -9243,15 +9259,15 @@ fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
         app.panel_state().reviewer_disabled(),
         "the yolo opening line survives the staged open"
     );
-    assert_eq!(app.panel_state().session_model(), Some("fake/m"));
-    assert_eq!(app.panel_state().thinking(), Some("high"));
+    assert_eq!(app.panel_state().session_model(), Some("fake/raised"));
+    assert_eq!(app.panel_state().thinking(), Some("medium"));
 
     let changed = line(
         REWOUND,
-        3,
+        4,
         "model_changed",
         json!({
-            "before": {"model": "fake/m", "thinking": "high", "cache_lifetime": "5m"},
+            "before": {"model": "fake/raised", "thinking": "medium", "cache_lifetime": "5m"},
             "after": {"model": "fake/next", "thinking": "low", "cache_lifetime": "5m"},
             "source": "driver"
         }),

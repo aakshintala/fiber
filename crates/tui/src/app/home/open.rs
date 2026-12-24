@@ -36,8 +36,6 @@ pub(super) struct Subscriptions {
     /// (`docs/invocation.md`, "What each command does").
     /// Replaced by the next open, cleared by reset.
     rewound_full: Option<SessionId>,
-    /// The rewind whose opening lines still fold into the attached panel.
-    rewound_opening: Option<SessionId>,
     /// Lowering lines reconciliation queued, sent from `on_line`'s tail.
     outbox: Vec<String>,
 }
@@ -111,25 +109,40 @@ impl Subscriptions {
     /// preview is up. Until the raise's acknowledgement the gate holds.
     pub(super) fn gate(&mut self, session: SessionId, ack: Option<String>, held: bool) {
         self.rewound_full = None;
-        self.rewound_opening = None;
         self.opening = Some(match ack {
-            Some(ack) => Opening::Summary { session, ack, held },
-            None => Opening::Due { session, held },
+            Some(ack) => Opening::Summary {
+                session,
+                ack,
+                held,
+                rewound: false,
+            },
+            None => Opening::Due {
+                session,
+                held,
+                rewound: false,
+            },
         });
     }
 
     /// Records the raise sent with `id`: the first stage is answered,
     /// so the open moves from due to raised; a read preview moves from
-    /// reading to raised.
+    /// reading to raised, carrying the opening's rewind mark.
     pub(super) fn raise(&mut self, id: String) {
-        let session = match self.opening.take() {
-            Some(Opening::Due { session, .. }) | Some(Opening::Reading { session }) => session,
+        let (session, rewound) = match self.opening.take() {
+            Some(Opening::Due {
+                session, rewound, ..
+            })
+            | Some(Opening::Reading { session, rewound }) => (session, rewound),
             opening => {
                 self.opening = opening;
                 return;
             }
         };
-        self.opening = Some(Opening::Raised { session, ack: id });
+        self.opening = Some(Opening::Raised {
+            session,
+            ack: id,
+            rewound,
+        });
     }
 
     /// Marks the open just gated for `session` as a rewind from an
@@ -139,16 +152,16 @@ impl Subscriptions {
     }
 
     pub(super) fn note_rewound_opening(&mut self, session: SessionId) {
-        self.rewound_opening = Some(session);
+        if let Some(opening) = self.opening.as_mut() {
+            opening.mark_rewound(&session);
+        }
     }
 
     /// Whether this rewind's opening is still gated for `session`.
     pub(super) fn rewound_opening(&self, session: &SessionId) -> bool {
-        self.rewound_opening.as_ref() == Some(session)
-            && self
-                .opening
-                .as_ref()
-                .is_some_and(|opening| opening.session() == session)
+        self.opening
+            .as_ref()
+            .is_some_and(|opening| opening.rewound() && opening.session() == session)
     }
 
     /// Whether the refusal answering `id`, sent for `session`, is the
@@ -159,7 +172,11 @@ impl Subscriptions {
         self.rewound_full.as_ref() == Some(session)
             && matches!(
                 &self.opening,
-                Some(Opening::Raised { session: opening, ack }) if opening == session && ack == id
+                Some(Opening::Raised {
+                    session: opening,
+                    ack,
+                    ..
+                }) if opening == session && ack == id
             )
     }
 
@@ -175,8 +192,12 @@ impl Subscriptions {
     /// an open whose session is no longer attached drops. Some with the
     /// session to read when the move happened.
     pub(super) fn tail_due(&mut self, attached: Option<&SessionId>) -> Option<SessionId> {
-        let (session, held) = match self.opening.as_ref() {
-            Some(Opening::Due { session, held }) => (session.clone(), *held),
+        let (session, held, rewound) = match self.opening.as_ref() {
+            Some(Opening::Due {
+                session,
+                held,
+                rewound,
+            }) => (session.clone(), *held, *rewound),
             _ => return None,
         };
         if Some(&session) != attached {
@@ -188,6 +209,7 @@ impl Subscriptions {
         }
         self.opening = Some(Opening::Reading {
             session: session.clone(),
+            rewound,
         });
         Some(session)
     }
@@ -199,7 +221,6 @@ impl Subscriptions {
         self.opening = None;
         self.unwritable = None;
         self.rewound_full = None;
-        self.rewound_opening = None;
     }
 
     /// Records `session` as read only with the hub's missing workspace
@@ -236,23 +257,32 @@ impl Subscriptions {
 
 /// A session opening from home: the first stage in flight, the raise
 /// due after the first frame, the tail reading before the raise, the
-/// raise in flight, or the read-only retry in flight. Either
-/// acknowledgement's rejection fails the open; the raise's acceptance
-/// ends the gate.
+/// raise in flight, or the read-only retry in flight. Each stage keeps
+/// the rewind mark until the gate ends. Either acknowledgement's
+/// rejection fails the open; the raise's acceptance ends the gate.
 enum Opening {
     /// The first-stage `summary` subscribe in flight.
     Summary {
         session: SessionId,
         ack: String,
         held: bool,
+        rewound: bool,
     },
     /// The first stage answered: the `full` raise goes out after the
     /// first frame draws, once the tail read installs the preview.
-    Due { session: SessionId, held: bool },
+    Due {
+        session: SessionId,
+        held: bool,
+        rewound: bool,
+    },
     /// The tail read in flight: the raise goes once it installs.
-    Reading { session: SessionId },
+    Reading { session: SessionId, rewound: bool },
     /// The `full` raise in flight.
-    Raised { session: SessionId, ack: String },
+    Raised {
+        session: SessionId,
+        ack: String,
+        rewound: bool,
+    },
     /// The `full` retry in flight after the first stage was refused
     /// with the exact missing-workspace shape: its accept must carry
     /// the missing path, or the stored refusal fails the open verbatim.
@@ -261,16 +291,59 @@ enum Opening {
         ack: String,
         code: ErrorCode,
         message: String,
+        rewound: bool,
     },
 }
 
 impl Opening {
+    /// Whether this opening carries the rewind mark.
+    fn rewound(&self) -> bool {
+        match self {
+            Self::Summary { rewound, .. }
+            | Self::Due { rewound, .. }
+            | Self::Reading { rewound, .. }
+            | Self::Raised { rewound, .. }
+            | Self::Retry { rewound, .. } => *rewound,
+        }
+    }
+
+    /// Marks this opening as a rewind when it belongs to `session`.
+    fn mark_rewound(&mut self, session: &SessionId) {
+        match self {
+            Self::Summary {
+                session: opening,
+                rewound,
+                ..
+            }
+            | Self::Due {
+                session: opening,
+                rewound,
+                ..
+            }
+            | Self::Reading {
+                session: opening,
+                rewound,
+            }
+            | Self::Raised {
+                session: opening,
+                rewound,
+                ..
+            }
+            | Self::Retry {
+                session: opening,
+                rewound,
+                ..
+            } if opening == session => *rewound = true,
+            _ => {}
+        }
+    }
+
     /// The session opening.
     fn session(&self) -> &SessionId {
         match self {
             Self::Summary { session, .. }
             | Self::Due { session, .. }
-            | Self::Reading { session }
+            | Self::Reading { session, .. }
             | Self::Raised { session, .. }
             | Self::Retry { session, .. } => session,
         }
@@ -616,12 +689,19 @@ impl App {
         if !first_stage || Self::missing_workspace(code.name(), message).is_none() {
             return None;
         }
+        let rewound = self
+            .home
+            .subs
+            .opening
+            .as_ref()
+            .is_some_and(|opening| opening.rewound());
         let sent = self.subscribe_sent(session, SubscribeLevel::Full);
         self.home.subs.opening = Some(Opening::Retry {
             session: session.clone(),
             ack: sent.id.0.clone(),
             code,
             message: message.to_owned(),
+            rewound,
         });
         Some(vec![sent.line])
     }
@@ -730,10 +810,19 @@ impl App {
                 .as_ref()
                 .is_some_and(|opening| matches!(opening, Opening::Summary { .. }));
             if due {
-                if let Some(Opening::Summary { session, held, .. }) = self.home.subs.opening.take()
+                if let Some(Opening::Summary {
+                    session,
+                    held,
+                    rewound,
+                    ..
+                }) = self.home.subs.opening.take()
                 {
                     let line = self.ask_commands(&session);
-                    self.home.subs.opening = Some(Opening::Due { session, held });
+                    self.home.subs.opening = Some(Opening::Due {
+                        session,
+                        held,
+                        rewound,
+                    });
                     return Some(vec![line]);
                 }
                 return Some(Vec::new());

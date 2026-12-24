@@ -2687,10 +2687,9 @@ fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
 
 /// Whether the status bar and Session card show the same model and thinking.
 fn model_thinking_drawn(screen: &Grid, model: &str, thinking: &str) -> bool {
-    // settled: every caller is a wait_screen predicate
-    screen
-        .rows
-        .iter()
+    // settled: callers pass a frame returned by or matched in wait_screen.
+    let rows = &screen.rows;
+    rows.iter()
         .filter(|row| row.contains(model) && row.contains(thinking))
         .count()
         == 2
@@ -2801,11 +2800,13 @@ fn journey_yolo_rewind_child_keeps_mode_model_and_thinking_in_both_locations() {
     assert!(
         permission_mode_drawn(&opened, "yolo"),
         "status bar and Session card must show yolo:\n{}",
+        // settled: wait_screen returned the frame it matched.
         opened.contents
     );
     assert!(
         model_thinking_drawn(&opened, "fake/m", "high"),
         "status bar and Session card must show fake/m with high thinking:\n{}",
+        // settled: wait_screen returned the frame it matched.
         opened.contents
     );
 
@@ -2822,6 +2823,7 @@ fn journey_yolo_rewind_child_keeps_mode_model_and_thinking_in_both_locations() {
     assert!(
         model_thinking_drawn(&answer, "fake/m", "high"),
         "the answered child still shows fake/m with high thinking:\n{}",
+        // settled: wait_screen returned the frame it matched.
         answer.contents
     );
     run.turn_finished(prompt);
