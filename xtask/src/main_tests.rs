@@ -218,3 +218,83 @@ fn mutants_input_rejects_touched_retry_failures() {
         "ineligible input must not write a filter"
     );
 }
+
+const PLAN_PROBE: &str = "XTASK_PLAN_PROBE";
+
+#[test]
+fn plan_probe() {
+    let Ok(args) = std::env::var(PLAN_PROBE) else {
+        return;
+    };
+    let args: Vec<String> = args.split_terminator('\n').map(str::to_owned).collect();
+    assert_eq!(run(&args), Ok(true));
+}
+
+/// The arguments the Plan step of `ci.yml` builds for an unlabelled draft
+/// on `head_ref` with 40 mutants, one per line.
+fn workflow_plan_args(head_ref: &str) -> String {
+    let workflow = include_str!("../../.github/workflows/ci.yml");
+    assert!(
+        workflow.contains("HEAD_REF: ${{ github.event.pull_request.head.ref }}\n"),
+        "the Plan step must set HEAD_REF to the head branch"
+    );
+    let (_, rest) = workflow
+        .split_once("args=(--base")
+        .expect("the Plan step builds its arguments");
+    let (assignment, _) = rest.split_once(")\n").expect("the arguments close");
+    let script = format!("args=(--base{assignment})\nprintf '%s\\n' plan \"${{args[@]}}\"");
+    let child = Command::new("bash")
+        .args(["-euc", &script])
+        .env("BASE", "HEAD")
+        .env("MODE", "crates")
+        .env("PACKAGES", "log")
+        .env("GITHUB_EVENT_NAME", "pull_request")
+        .env("DRAFT", "true")
+        .env("BUG", "false")
+        .env("LABELS", "")
+        .env("HEAD_REF", head_ref)
+        .env("count", "40")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .expect("bash starts");
+    let output = fakes::wait_output(child, "Plan step arguments");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("arguments are UTF-8")
+}
+
+#[test]
+fn the_workflows_plan_step_runs_mutants_on_an_unlabelled_yard_draft() {
+    for (head_ref, expected) in [
+        ("yard/t-1", "mutants=true"),
+        ("feature/t-1", "mutants=false"),
+    ] {
+        let child = Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--exact", "tests::plan_probe", "--nocapture"])
+            .env(PLAN_PROBE, workflow_plan_args(head_ref))
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .expect("plan probe starts");
+        let output = fakes::wait_output(child, "plan probe");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{head_ref}: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout.lines().any(|line| line == expected),
+            "{head_ref}: expected {expected}: {stdout}"
+        );
+    }
+}
