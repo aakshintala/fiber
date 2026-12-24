@@ -398,6 +398,25 @@ fn a_refused_or_lost_clear_returns_the_held_message() {
     }
 }
 
+#[test]
+fn a_held_message_follows_a_clear_start_resent_after_the_hooks_question() {
+    let mut app = clearable();
+    let start = clear(&mut app);
+    assert_eq!(enter(&mut app, "fresh"), Effect::None);
+    let refused = start["id"].as_str().unwrap_or_default();
+    assert!(app.retry_clear_start(refused, "c_retry".to_owned()));
+    app.outbox.insert(
+        "c_retry".to_owned(),
+        crate::app::Kind::Start,
+        crate::input::Draft::default(),
+    );
+    let lines = parsed(&app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": "c_retry", "result": {"session_id": NEW}}),
+    )));
+    assert_sent_to_new(&lines, "fresh");
+}
+
 /// Sends `/cd ../x`: its `change_workspace` line.
 fn cd(app: &mut App) -> Value {
     let lines = sent(enter(app, "/cd ../x"));
