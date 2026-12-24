@@ -624,6 +624,24 @@ fn home_row_preview_refusal_puts_the_hub_message_on_the_row() {
 }
 
 #[test]
+fn home_row_preview_answered_after_leaving_home_asks_nothing() {
+    let mut app = attached();
+    app.on_line(live(B, "other work"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+
+    app.attach(SessionId(B.to_owned()));
+    let outgoing = answer_discovery(&mut app, &command, &[A], &[]);
+
+    assert!(outgoing.is_empty(), "no delete without a question");
+    assert!(!open(&app));
+    assert_eq!(app.session(), Some(&SessionId(B.to_owned())));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
+}
+
+#[test]
 fn target_only_set_asks_the_single_form() {
     let mut app = attached();
     let command = discovery(&mut app);
