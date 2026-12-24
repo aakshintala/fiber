@@ -213,8 +213,8 @@ impl crate::Browser for AttendedBrowser {
         self.record(format!("open {url}"));
     }
 
-    fn show(&self, url: &str, code: &str) {
-        self.record(format!("show {url} {code}"));
+    fn show(&self, url: &str, device: &str) {
+        self.record(format!("show {url} {device}"));
     }
 
     fn attended(&self) -> bool {

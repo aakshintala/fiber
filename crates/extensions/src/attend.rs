@@ -57,8 +57,8 @@ impl Browser for Gated {
     fn open(&self, url: &str) {
         self.browser.open(url);
     }
-    fn show(&self, url: &str, code: &str) {
-        self.browser.show(url, code);
+    fn show(&self, url: &str, device: &str) {
+        self.browser.show(url, device);
     }
     fn attended(&self) -> bool {
         !self.no_login.load(Ordering::Relaxed) && self.browser.attended()
