@@ -725,20 +725,22 @@ impl LuaExtension {
         // id with no waiter to collect it, losing its notice.
         let pushed = {
             let mut shared = self.hub.lock();
-            if !matches!(shared.phase, Phase::Ready(_)) {
-                None
+            if let Phase::Stopped(reason @ StopReason::Abandoned { .. }) = &shared.phase {
+                Err(reason.error(&self.name))
+            } else if !matches!(shared.phase, Phase::Ready(_)) {
+                Err(errors::stopped(&self.name))
             } else {
                 let asked = self.hub.clock().now();
                 let id = shared.push(Target::Watcher { index }, arg, asked);
                 shared.keep_watcher_done = Some(id);
                 drop(shared);
                 self.hub.notify();
-                Some((id, asked))
+                Ok((id, asked))
             }
         };
         let result = match pushed {
-            None => Err(errors::stopped(&self.name)),
-            Some((id, asked)) => {
+            Err(error) => Err(error),
+            Ok((id, asked)) => {
                 let target = Target::Watcher { index };
                 let mut shared = self.hub.lock();
                 loop {
@@ -1278,7 +1280,7 @@ pub(crate) use host_calls::{
     Pause, pause_observed_execution, pause_settle, unpause_observed_execution, unpause_settle,
 };
 pub(crate) use hub::Hub;
-use hub::{CallbackTimeouts, Gate, Next, Phase, Shared};
+use hub::{CallbackTimeouts, Gate, Next, Phase, Shared, StopReason};
 pub(crate) use hub::{DeclaredHooks, DeclaredWatchers, HookPhase};
 #[cfg(test)]
 pub(crate) use schedule::fail_next_spawn_for;

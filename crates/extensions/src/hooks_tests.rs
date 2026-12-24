@@ -4401,7 +4401,7 @@ fn session_process_context_package_is_canonical_for_symlinked_directory() {
     std::os::unix::fs::symlink(&real, &dir).unwrap();
 
     let config = home.config(&[]);
-    let session = super::SessionExtensions::load_session(
+    let session = super::SessionExtensions::load_session_with_diagnostics(
         &home.home(),
         &config,
         FakeClock::new(),
@@ -4421,6 +4421,7 @@ fn session_process_context_package_is_canonical_for_symlinked_directory() {
             event_cursor: 0,
         },
         Default::default(),
+        None,
     );
     let live = session
         .processes

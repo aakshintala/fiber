@@ -419,6 +419,13 @@ impl Tool for TestTool {
     fn bound(&self) -> Bound {
         self.bound
     }
+
+    fn compaction_note(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("note")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
 }
 
 /// A provider that defers, delegating every call to the scripted provider
@@ -1650,16 +1657,39 @@ impl Session {
     }
 
     /// As [`Session::reviewer`], on a route that reports `by(thinking)` as
-    /// the `tool_choice` it takes at the level a stage asks at, so the
-    /// reviewer declares the `verdict` tool and reads its replies as calls
-    /// (`docs/permissions.md`, "How it runs"). The reviewer's model declares
-    /// no thinking levels, so both stages ask at `None`.
+    /// the `tool_choice` it takes at the level a stage asks at. Routes that
+    /// declare a tool use calls; `AutoOnly` and `Ignored` routes send no tool
+    /// and read replies as prose (`docs/permissions.md`, "How it runs"). The
+    /// reviewer's model declares no thinking levels, so both stages ask at
+    /// `None`.
     pub(crate) fn reviewer_tool_choice(
         &mut self,
         script: Vec<Scripted>,
         by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
     ) -> Arc<ScriptedProvider> {
         self.reviewer_tool_choice_thinking(script, by, Vec::new())
+    }
+
+    /// As [`Session::reviewer_tool_choice`], with a provider that calls the
+    /// first offered tool or answers with `text` when no tool is offered.
+    pub(crate) fn reviewer_calling_offered_tool(
+        &mut self,
+        arguments: serde_json::Value,
+        text: &str,
+        by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
+    ) -> Arc<ScriptedProvider> {
+        let provider = Arc::new(
+            ScriptedProvider::calling_offered_tool(arguments, text).with_tool_choice_support(by),
+        );
+        self.install_reviewer(
+            provider.clone(),
+            BlockLimits::default(),
+            None,
+            CacheLifetime::OneHour,
+            fakes::CONTEXT_WINDOW,
+            Vec::new(),
+        );
+        provider
     }
 
     /// As [`Session::reviewer_tool_choice`], with the reviewer's model

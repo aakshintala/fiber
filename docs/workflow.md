@@ -13,8 +13,9 @@ into tickets is not part of it. What must pass to merge is set in `docs/ci.md`,
 
 A ticket that leaves design choices open swaps out of `ready-for-agent`
 for `needs-plan` first; see `docs/agents/triage-labels.md`. Only needs-plan
-tickets get a Verifier-checked plan (aakshintala/switchyard#1262): that rule
-is decided harness-side, so fiber documents it here and builds no enforcement
+tickets get a plan before the build, checked by one advisory Verifier round.
+[Yard](https://github.com/aakshintala/yard) runs that step from Fiber's
+repository settings, so fiber documents it here and builds no enforcement
 for it.
 
 No harness is assumed. Any agent harness can fill any role below.
@@ -416,8 +417,8 @@ Before asking the owner, the orchestrator confirms on the exact head:
 
 - `scripts/check` passes locally;
 - the review loop is done, with every finding resolved;
-- when the diff changes what a required check does, a surveyor approval
-  comment is on the pull request;
+- when the diff changes what a required check does, an approval comment
+  from Fiber's role is on the pull request;
 - the pull request body starts with `Break-glass:`, then names its ticket,
   the blocked pull requests and the defect that stops its own `CI`.
 

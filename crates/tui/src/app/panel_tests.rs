@@ -47,28 +47,29 @@ fn session_title(app: &App) -> String {
 }
 
 #[test]
-fn fresh_starts_reset_reviewer_state_and_resumed_starts_preserve_it() {
+fn session_events_set_reviewer_mode_across_process_boundaries() {
     let mut app = home();
     app.attach(contract::SessionId(SESSION.to_owned()));
     assert!(session_title(&app).ends_with("auto"));
 
-    app.on_line(session_line(SESSION, "reviewer_disabled", json!({})));
+    app.on_line(session_started(SESSION, None));
     assert!(session_title(&app).ends_with("auto"));
-
-    app.on_line(process_started(SESSION, false));
     app.on_line(session_line(SESSION, "reviewer_disabled", json!({})));
     assert!(session_title(&app).ends_with("yolo"));
 
+    app.on_line(process_started(SESSION, false));
+    assert!(session_title(&app).ends_with("yolo"));
     app.on_line(process_exited(SESSION));
     app.on_line(process_started(SESSION, true));
     assert!(session_title(&app).ends_with("yolo"));
 
-    app.on_line(process_exited(SESSION));
-    app.on_line(process_started(SESSION, false));
+    app.attach(contract::SessionId(OTHER.to_owned()));
+    app.on_line(session_started(OTHER, None));
     assert!(session_title(&app).ends_with("auto"));
-
-    app.on_line(process_exited(SESSION));
-    app.on_line(process_started(SESSION, true));
+    app.on_line(process_started(OTHER, false));
+    assert!(session_title(&app).ends_with("auto"));
+    app.on_line(process_exited(OTHER));
+    app.on_line(process_started(OTHER, true));
     assert!(session_title(&app).ends_with("auto"));
 }
 

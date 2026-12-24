@@ -1022,6 +1022,12 @@ pub(crate) fn fold_line(
             action.is_some_and(|action| fold_action(turns, fold, envelope, action, recipients))
         }
     };
+    let compact_note_changed = if kind == EventKind::ToolCallCompleted {
+        compaction::fold(turns, fold, envelope)
+    } else {
+        false
+    };
+    let changed = changed || compact_note_changed;
     if let Some(turn) = open(turns) {
         turn.last = turn.last.max(ts);
     }

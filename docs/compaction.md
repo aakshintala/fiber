@@ -39,6 +39,13 @@ goes to the session's own model with the same system prompt and tools, so it
 reads the cached prefix. It is never a separate request to another model. The
 request after the compaction misses the prompt cache.
 
+A note reply can instead provide its note in one checked tool call. The reply
+must contain no non-whitespace text, exactly one tool call and no hosted action.
+Fiber checks the repaired arguments and asks that tool for a nonblank
+`compaction_note`. It records the call as requested and completed, with
+`control.compact`, but never starts or runs it. Other replies keep their current
+text and failure behavior.
+
 At most one compaction runs per step. If the context is still over the trigger
 after a compaction, Fiber does not compact again in that step.
 
@@ -222,8 +229,11 @@ lines and never rewrites earlier ones. The kinds are `docs/events.md`
   lists the `action_id`s of the actions that carry the note: the model's reply,
   or the tool call or calls whose result set `control.compact`, in call order.
   The model's note text is never copied into this line, because no line
-  restates the content of an earlier line in the same turn. A
-  `before_compaction` hook's note is the exception: no earlier line holds it, so
+  restates the content of an earlier line in the same turn. A call that supplies
+  the note is named by its own `action_id`; Fiber records its `tool_call_requested`
+  and a `tool_call_completed` with `status: completed`, empty `content` and
+  `control.compact`, but no `tool_call_started`. It does not run the call or ask
+  permission or tool hooks. A `before_compaction` hook's note is the exception: no earlier line holds it, so
   `note_text` carries it.
 - `context_nudged { tokens, trigger_at }`. It is durable because the model saw
   it. The nudge's text is generated from this payload.
@@ -265,7 +275,8 @@ Scrollback keeps everything. A compaction shortens what the model sees, never
 what a person can scroll back to.
 
 The terminal draws a divider at each compaction, showing the trigger and the
-context size before and after. The note can be expanded under the divider.
+context size before and after. The note can be expanded under the divider. This
+includes a note supplied by a checked call that Fiber records but does not run.
 
 A driver sees the same thing as events: `compaction_started`, the note request's
 actions, and `compaction_completed`.

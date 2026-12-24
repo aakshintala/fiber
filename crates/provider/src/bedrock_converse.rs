@@ -96,8 +96,9 @@ impl Provider for Converse {
     }
 
     /// Converse has no `none` (`docs/model-routing.md`, "Bedrock Converse
-    /// wire facts"): `toolChoice` is left out for it, so a model declared
-    /// `none` is offered the tool with `auto`.
+    /// wire facts"): `toolChoice` is left out for it, so a model configured
+    /// with `none` is offered the tool with `auto`. This is provider
+    /// capability; the reviewer declares no tool on an `AutoOnly` route.
     fn tool_choice_support(&self, _thinking: Option<ThinkingLevel>) -> ToolChoiceSupport {
         let declared = self.endpoint.compat.tool_choice_support();
         if declared == ToolChoiceSupport::AutoOrNone {

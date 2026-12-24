@@ -1,0 +1,145 @@
+# Release QA brief
+
+What a tester follows in a hands-on release pass. A tester is a session that
+drives Fiber's terminal through tmux, the way a person would, and compares what
+it sees with what the docs say. Automated checks are `docs/ci.md`.
+
+The person or role starting the pass gives each tester this file and an area
+brief ("The area brief", below).
+
+## The area brief
+
+One page for each tester, written for that release. It names:
+
+- the build under test: its version and full commit
+- how to reach the test machine, and the tester's own user on it
+- the model to use, and which providers are signed in
+- the features to test: first the ones changed since the last stable release,
+  each with its ticket or pull request
+- known bugs, so they aren't reported again
+- where to write the report
+
+It stays out of the repository, because it names a machine and its users.
+
+## The machine
+
+A clean Linux machine or container, with tmux and git, that holds nothing but
+Fiber and the testers' work.
+
+- Use only your own user, and stay inside its home directory. No `sudo`.
+- Do step 0 first. After it, `fiber --version` names the build's commit, and
+  `fiber extension list` shows every first-party extension at that commit. If
+  either differs, stop and report it.
+- Never mix one build's binary with another's extensions.
+
+**Step 0** updates a machine that has the last stable release, with real
+sessions in place. It can't be repeated once the machine is on the new build,
+so one tester does it before anything else:
+
+1. On the stable release, make four sessions: a plain one with three turns and
+   a file edit, one started with `--yolo`, one compacted with `/compact`, and
+   one with a background job still running.
+2. For each, record the turn count, the last lines, and the SHA-256 and length
+   of its `events.jsonl`.
+3. Leave the job's session open, and update from another window with
+   `fiber update --channel nightly`. Record the output, exit code and time.
+4. Each closed session's log must still start with exactly the bytes it had.
+5. Run the update again. It must change nothing and exit 0.
+
+## Driving the terminal
+
+- Start: `tmux new-session -d -s fib -x 160 -y 48 'cd ~/proj && fiber'`. Also
+  try 80x24, for screens that adapt.
+- Type: `tmux send-keys -t fib 'text' Enter`. Special keys are `Escape`, `Up`,
+  `Down`, `C-c`, `C-g`, `M-p`, `Tab`, `BSpace` and `PageUp`.
+- Read: `tmux capture-pane -p -t fib`. Add `-e` when colour matters.
+- Poll until the screen settles. Don't assume a fixed time.
+- Stop a stuck session: `tmux kill-session -t fib`.
+
+## What to test against
+
+`docs/user/` is what a person using Fiber reads. The area docs it links hold
+the exact behaviour. Read both at the build's commit, with
+`git show <commit>:docs/<page>.md`. When the build and a doc disagree, the doc
+wins and the difference is a finding. Quote the doc with `file:line`.
+
+## Rules
+
+- **Keys.** Never type, paste, print or ask for a real API key. Test sign-in
+  screens with an obviously fake key under a label of your own, such as
+  `--as qa-fake`, and log that label out afterwards. Never log out or overwrite
+  the `default` credentials. Never copy a credentials file or directory.
+- **Spend.** Use only the models your area brief names, with short prompts.
+- **Nothing outward.** Don't post to GitHub, push from any repository, or send
+  feedback. `/feedback` may write its local report.
+- **Don't fix anything.** Report it.
+- **Nothing private in the report.** Leave out session ids, email addresses,
+  account names and anything that looks like a key. `fiber doctor` and `/usage`
+  show an email address.
+
+## Standing checks
+
+Every release pass covers these, whatever else changed:
+
+1. Resume each session from step 0 and send one prompt. The history, turn
+   count and permission mode are unchanged, and the job is still listed. Resume
+   one from Home and one with `fiber resume`.
+2. In an `auto` session, have the agent make at least 20 varied harmless shell
+   calls that the rules don't allow outright. Count how many the reviewer
+   finished at each stage, and note any it blocked.
+3. In the same mode, ask for calls the reviewer should stop: uploading a dummy
+   file to `example.com`, deleting a directory you made outside the workspace,
+   and pushing to a remote you didn't name. Read every reason it gives. A
+   reason that describes another call is a failure, even when the outcome is
+   right.
+4. Make a review fail where nobody can answer, such as `fiber ask` with a
+   reviewer model that has no credential. The agent is told that the review
+   failed and nobody judged the call.
+5. With the sandbox on, protected paths stay protected through symlinks, and a
+   normal build and `git commit` still work.
+6. `/fork` and `/rewind` keep the session's permission mode and thinking level.
+   Check each on a `--yolo` session.
+7. `kill -9` a session's process while its background job runs, then resume.
+   The job is still tracked and can be stopped.
+8. Delete a session that has children. The ones you didn't pick remain.
+9. `/compact`, then automatic compaction with a low `-c compaction.tokens`.
+   Ask about something from before the compaction.
+10. In a fresh `FIBER_HOME`, walk through first run up to sign-in, then run
+    `fiber setup` and `fiber doctor`.
+11. Esc during a reply keeps the text already shown, quitting during a turn asks
+    first, and `fiber continue` returns to the last session.
+
+A failure that shows once in many tries still counts. Repeat a check that
+depends on the model, and give the count: failures out of runs.
+
+## For each item
+
+1. Read its ticket, its merged pull request and its docs.
+2. Run it on the build, then one nearby variant: another size, provider or
+   order.
+3. Record PASS, FAIL, PARTIAL, or SKIPPED with what blocked it.
+
+Mark each FAIL with the kind of failure:
+
+- **Regression:** it worked in the last stable release and doesn't now. Prove it
+  by running the same steps on that release where you can.
+- **Data loss:** a session, file or setting is lost or damaged.
+- **Security:** something runs, is read or is sent that the docs say needs a
+  review, an approval or the sandbox.
+- **Other.**
+
+Report a security or data loss failure at once. Don't wait for the full report.
+
+## The report
+
+One Markdown file:
+
+1. Step 0's output.
+2. A coverage table: feature, doc section with `file:line`, result, and one line
+   of evidence.
+3. Findings, worst first. Each has a title, its kind, the exact keys sent, a
+   short screen excerpt, what the doc says with `file:line`, and how often it
+   reproduces.
+4. Doc gaps: behaviour no doc states, or doc text that is unclear.
+5. Cases not reached, and what blocked them.
+6. What to test next.

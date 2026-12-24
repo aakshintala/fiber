@@ -126,6 +126,11 @@ fn default_review_note_is_none() {
     assert_eq!(EchoTool.review_note(&Map::new()), None);
 }
 
+#[test]
+fn default_compaction_note_is_none() {
+    assert_eq!(EchoTool.compaction_note(&Map::new()), None);
+}
+
 /// `Display` writes the held message for both variants.
 #[test]
 fn effects_error_display_writes_the_held_message() {

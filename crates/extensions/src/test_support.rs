@@ -108,13 +108,15 @@ impl Home {
         let locks: std::sync::Arc<dyn contract::files::PathLock> =
             std::sync::Arc::new(fakes::FakeLock::new());
         std::sync::Arc::new(bounded(move || {
-            crate::SessionExtensions::load_with_state(
+            crate::SessionExtensions::load_repository(
                 &home,
                 &config,
                 fakes::clock::FakeClock::new(),
                 locks,
                 None,
                 seed,
+                crate::RepositorySet::default(),
+                None,
             )
         }))
     }

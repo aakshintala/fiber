@@ -1067,8 +1067,7 @@ last passing `main` commit and the release job's stored-results lookup (one
 artifact listing per commit, at most 10, and one download) are the Actions
 API calls a workflow makes to find a run; the backstop's cache pruning also
 lists and deletes cache entries.
-Agents wait on the `CI` check with `gh-ci`, never with a `gh run watch`
-loop, because such loops have tripped GitHub's Actions rate limit. `gh-ci` is
-a small `gh` wrapper that waits with few API calls; it lives in the owner's
-agent tooling ([switchyard](https://github.com/aakshintala/switchyard)), not
-in this repository.
+Agents never wait on the `CI` check with a `gh run watch` loop, because such
+loops have tripped GitHub's Actions rate limit.
+[Yard](https://github.com/aakshintala/yard) waits on `CI` for its tickets with
+few API calls; that wait lives in yard, not in this repository.
