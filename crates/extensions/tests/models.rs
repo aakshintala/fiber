@@ -5611,6 +5611,60 @@ fn a_failed_credential_keeps_the_cached_list_with_one_extension_failed() {
 }
 
 #[test]
+fn a_failed_credential_with_no_list_is_named_as_why_the_model_is_missing() {
+    let setup = Setup::new();
+    let mut providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    config::store_credential(&setup.home(), "acme", "default", &Secret::new("k1".into())).unwrap();
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"fiber.provider("acme", {
+  credential = { timeout = 1000, run = function() error("login required") end },
+  models = { timeout = 1000, run = function() error("models ran") end },
+})"#,
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        ext,
+        setup.home(),
+        fakes::clock::FakeClock::new(),
+    ));
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let (notices, asked, other) = fakes::within(
+        "add_lua with a failing credential",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let notices = providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            let asked = providers.unlisted_for_credential(Some("acme/m"), &config);
+            let other = providers.unlisted_for_credential(Some("other/m"), &config);
+            (
+                notices,
+                asked.map(|(data, _)| data.name),
+                other.map(|(data, _)| data.name),
+            )
+        },
+    );
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert_eq!(asked.as_deref(), Some("acme"));
+    assert_eq!(other, None);
+}
+
+#[test]
 fn a_token_discovery_fetched_starts_no_refresh_on_its_first_request_read() {
     let setup = Setup::new();
     let providers = installed_placeholders(
