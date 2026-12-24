@@ -21,6 +21,7 @@
 
 - Reviewer judging the wrong call: the reviewer could judge a call by the details of an earlier one, and so allow a call it should have blocked. Its request now ends by naming the call to judge.
 - Yolo forks: after you fork a yolo session, the panel shows `yolo`, not `auto`.
+- Rewind display: `/rewind` no longer sometimes misses the start of the new session, which could show `auto` in a yolo session.
 - Login checks the key you entered: `fiber login` and `/login` test the new key, not another one already stored for that provider.
 - Broken structured replies: when Anthropic or Bedrock reports that a reply couldn't match its schema, Fiber retries instead of using the partial reply.
 - Oversized requests: Fiber no longer underestimates long base64 text, so it catches a request that is too big before sending it.
