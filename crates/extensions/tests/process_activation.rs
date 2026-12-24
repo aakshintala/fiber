@@ -323,7 +323,7 @@ impl Env {
             event_cursor: cursor,
         };
         let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        Arc::new(SessionExtensions::load_session(
+        Arc::new(SessionExtensions::load_session_with_diagnostics(
             &home,
             config,
             clock,
@@ -333,6 +333,7 @@ impl Env {
             RepositorySet::default(),
             start,
             std::collections::BTreeSet::new(),
+            None,
         ))
     }
 }
@@ -1037,6 +1038,7 @@ fn process_host_tool_model_delegate_live_and_sealed() {
             questions: None,
             usage: contract::shapes::Usage::default(),
             changed_by: None,
+            branches: None,
             worktree: None,
         })
     };

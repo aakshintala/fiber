@@ -419,6 +419,13 @@ impl Tool for TestTool {
     fn bound(&self) -> Bound {
         self.bound
     }
+
+    fn compaction_note(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("note")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
 }
 
 /// A provider that defers, delegating every call to the scripted provider

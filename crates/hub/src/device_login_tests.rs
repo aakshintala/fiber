@@ -200,7 +200,7 @@ fn a_disconnect_cancels_the_connections_login() {
     let mut client = Client::new(machine, false);
     url(&mut client, "start");
     Deadline::after(DEADLINE).recv_or_fail(&waiting, "provider waiting");
-    client.socket.shutdown(std::net::Shutdown::Both).unwrap();
+    client.hang_up();
     Deadline::after(DEADLINE).recv_or_fail(&cancelled, "disconnect cancelled login");
 }
 #[test]

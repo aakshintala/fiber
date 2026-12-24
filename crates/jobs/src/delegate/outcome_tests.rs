@@ -8,11 +8,24 @@ use contract::events::{FiberExited, FinalMessage, Outcome};
 use contract::shapes::{Failure, Question};
 use contract::{ActionId, ErrorCode, JobId};
 
-use super::{Termination, outcome};
+use super::Termination;
 use crate::support::{exited, usage};
 
 fn job_id() -> JobId {
     JobId("j_0123456789abcdef".into())
+}
+
+fn outcome(
+    termination: Option<Termination>,
+    socket: Option<&FiberExited>,
+    stdout: Option<&FiberExited>,
+    status: ExitStatus,
+    job_id: &JobId,
+) -> (
+    contract::events::JobCompleted,
+    contract::events::DelegateFinished,
+) {
+    super::outcome(termination, socket, stdout, status, job_id, Vec::new())
 }
 
 fn errored() -> FiberExited {
@@ -241,6 +254,20 @@ fn the_finish_carries_questions_and_usage() {
 }
 
 #[test]
+fn branch_evidence_is_attached_to_the_delegate_finish() {
+    let clean = exited("Done.");
+    let (_, finished) = super::outcome(
+        None,
+        Some(&clean),
+        None,
+        exit(0),
+        &job_id(),
+        vec!["feat".into(), "topic".into()],
+    );
+    assert_eq!(finished.branches, Some(vec!["feat".into(), "topic".into()]));
+}
+
+#[test]
 fn no_line_means_empty_text_and_default_usage() {
     let (_, finished) = outcome(None, None, None, exit(0), &job_id());
     assert_eq!(finished.text, "");
@@ -249,6 +276,37 @@ fn no_line_means_empty_text_and_default_usage() {
     assert_eq!(finished.usage.tokens.output, 0);
     assert_eq!(finished.usage.cost, Some(0.0));
     assert_eq!(finished.questions, None);
+}
+
+#[test]
+fn session_ended_causes_cancellation_but_an_unrelated_129_stays_failed() {
+    let mut lifeline_closed = exited("Done.");
+    lifeline_closed.exit_code = 129;
+    let cause = Failure {
+        code: ErrorCode::SessionEnded,
+        message: "The session that started this delegate ended.".into(),
+        retry_after_ms: None,
+        provider: None,
+    };
+    lifeline_closed.error = Some(cause.clone());
+    let (completed, _) = outcome(None, Some(&lifeline_closed), None, exit(129), &job_id());
+    assert_eq!(completed.status, Outcome::Cancelled);
+    assert_eq!(completed.error, Some(cause));
+    assert_eq!(
+        completed
+            .process
+            .as_ref()
+            .and_then(|process| process.exit_code),
+        Some(129)
+    );
+
+    let ordinary = exited("Done.");
+    let (completed, _) = outcome(None, Some(&ordinary), None, exit(129), &job_id());
+    assert_eq!(completed.status, Outcome::Failed);
+    assert_eq!(
+        completed.error.as_ref().map(|error| error.code.name()),
+        Some("nonzero_exit")
+    );
 }
 
 #[test]

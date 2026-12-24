@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::Error;
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
 /// `0.3.0` or `v0.3.0` as three numbers compared in order
 /// (`docs/dependencies.md`, "Written ourselves").
@@ -113,6 +113,19 @@ fn candidates<'t>(
     found
 }
 
+fn conflict_side(requirer: &str, minimum: &str) -> ConflictSide {
+    let requirer = match requirer {
+        "this request" => ConflictRequirer::ThisRequest,
+        "your install" => ConflictRequirer::YourInstall,
+        "your update" => ConflictRequirer::YourUpdate,
+        name => ConflictRequirer::Extension(name.to_owned()),
+    };
+    ConflictSide {
+        requirer,
+        minimum: minimum.to_owned(),
+    }
+}
+
 /// The highest minimum in `wants` (requirer to minimum), as the same
 /// orderable key [`minimum`] returns. Minimums of two major versions
 /// stop with both named.
@@ -129,8 +142,9 @@ fn floor(name: &str, wants: &BTreeMap<String, String>) -> Result<VersionKey, Err
             Some((a, a_min, major)) if major != v.0[0] => {
                 return Err(Error::MajorConflict {
                     name: name.into(),
-                    a: format!("`{a}` needs {a_min}"),
-                    b: format!("`{requirer}` needs {min}"),
+                    a: Box::new(conflict_side(a, a_min)),
+                    b: Box::new(conflict_side(requirer, min)),
+                    context: ConflictContext::Resolution,
                 });
             }
             Some(_) => {}

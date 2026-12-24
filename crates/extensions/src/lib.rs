@@ -127,13 +127,10 @@ pub use providers::{
     UnconfiguredModel, leave_out_invalid, leave_out_omitted, refresh_lists,
 };
 pub use providers::{closest_refs, distance, roles_line};
-pub use release::fetch_nightly_tag;
+pub use release::Release;
 pub use release::fetch_tag_commit_observed;
-pub use release::install_docs_if_missing;
-pub use release::latest_stable_tag;
-pub use release::{Release, install_release};
+pub use release::install_release_observed;
 pub use release::{fetch_nightly_tag_observed, latest_stable_tag_observed};
-pub use release::{install_docs_if_missing_observed, install_release_observed};
 pub use repository::{
     ApprovedExtension, ApprovedServer, CopyHold, CopyRemoval, Decision, Fetch, Index, KeptCopy,
     Pending, RepoItem, RepositorySet, ServerApproval, SessionOffer, SpawnGuard, Store,
@@ -158,6 +155,54 @@ pub use update::{
 /// The extension API's major version this Fiber speaks
 /// (`docs/extensions.md`, "The extension API version").
 pub const API: u64 = 1;
+
+/// Who required one side of a dependency's major-version conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConflictRequirer {
+    /// The version named directly by the current request.
+    ThisRequest,
+    /// The version already requested by the person's install.
+    YourInstall,
+    /// A minimum preserved by a previous update.
+    YourUpdate,
+    /// An extension that declares the minimum.
+    Extension(String),
+}
+
+impl std::fmt::Display for ConflictRequirer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ThisRequest => formatter.write_str("this request"),
+            Self::YourInstall => formatter.write_str("your install"),
+            Self::YourUpdate => formatter.write_str("your update"),
+            Self::Extension(name) => formatter.write_str(name),
+        }
+    }
+}
+
+/// One typed side of a major-version conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictSide {
+    /// The request or extension that set this minimum.
+    pub requirer: ConflictRequirer,
+    /// The minimum version it requires.
+    pub minimum: String,
+}
+
+impl std::fmt::Display for ConflictSide {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "`{}` needs {}", self.requirer, self.minimum)
+    }
+}
+
+/// Where a major-version conflict was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictContext {
+    /// An ordinary extension install or dependency resolution.
+    Resolution,
+    /// A conflict limited to the Fiber update request and its bundled extensions.
+    BundledUpdate,
+}
 
 /// A failure of the `extensions` crate.
 #[derive(Debug, thiserror::Error)]
@@ -247,10 +292,12 @@ pub enum Error {
     MajorConflict {
         /// The dependency.
         name: String,
-        /// A dependent and the minimum it states, as "`x` needs 1.2".
-        a: String,
-        /// A dependent of another major version, likewise.
-        b: String,
+        /// One dependent and the minimum it states.
+        a: Box<ConflictSide>,
+        /// A dependent of another major version and the minimum it states.
+        b: Box<ConflictSide>,
+        /// Whether this is an ordinary conflict or a bundled update conflict.
+        context: ConflictContext,
     },
     /// No tag meets the minimums.
     #[error("No version of `{name}` is {needs} or later.")]

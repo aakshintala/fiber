@@ -115,12 +115,12 @@ enum ThinkingState {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum ReviewerState {
-    /// No process start has established this session's reviewer setting.
+    /// No session event has established this session's reviewer setting.
     #[default]
     BeforeStart,
-    /// The current process uses the reviewer.
+    /// The reviewer is enabled for this session.
     Enabled,
-    /// The current process has disabled the reviewer.
+    /// The reviewer is disabled for this session.
     Disabled,
 }
 
@@ -134,7 +134,7 @@ struct SessionFigures {
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
-    /// The reviewer state: fresh starts reset it, resumed starts preserve it.
+    /// The reviewer state: session events set it, not process starts.
     reviewer: ReviewerState,
     /// The credential label the latest `preamble_built` or
     /// `model_changed` names: `None` before either, `Some(None)` when
@@ -159,7 +159,7 @@ struct SessionFigures {
     down: BTreeSet<String>,
 }
 
-/// Folds one session-figure envelope into `figures`: `fiber_started`,
+/// Folds one session-figure envelope into `figures`: `session_started`,
 /// `reviewer_disabled`, `session_status`, `preamble_built`,
 /// `model_changed`, `turn_started`, `turn_completed`,
 /// `assistant_message_started`, the thinking latches, `usage_recorded`,
@@ -169,16 +169,13 @@ struct SessionFigures {
 fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
     match envelope.kind().section() {
         contract::events::Section::ProcessBoundary(kind) => match kind {
-            contract::events::ProcessBoundaryKind::FiberStarted => {
-                if !super::read!(envelope, contract::events::FiberStarted)
-                    .is_some_and(|started| started.resumed)
-                {
-                    figures.reviewer = ReviewerState::Enabled;
-                }
-            }
-            contract::events::ProcessBoundaryKind::FiberExited => {}
+            contract::events::ProcessBoundaryKind::FiberStarted
+            | contract::events::ProcessBoundaryKind::FiberExited => {}
         },
         contract::events::Section::SessionAndTurn(kind) => match kind {
+            contract::events::SessionAndTurnKind::SessionStarted => {
+                figures.reviewer = ReviewerState::Enabled;
+            }
             contract::events::SessionAndTurnKind::SessionStatus => {
                 if let Some(status) = super::read!(envelope, SessionStatus) {
                     figures.status = Some(status);
@@ -201,14 +198,10 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
                 // thinking-only turn never draws a stale `∴`.
                 figures.thinking_state = ThinkingState::Closed;
             }
-            contract::events::SessionAndTurnKind::ReviewerDisabled => match figures.reviewer {
-                ReviewerState::BeforeStart => {}
-                ReviewerState::Enabled | ReviewerState::Disabled => {
-                    figures.reviewer = ReviewerState::Disabled;
-                }
-            },
-            contract::events::SessionAndTurnKind::SessionStarted
-            | contract::events::SessionAndTurnKind::WorkspaceIdentified
+            contract::events::SessionAndTurnKind::ReviewerDisabled => {
+                figures.reviewer = ReviewerState::Disabled;
+            }
+            contract::events::SessionAndTurnKind::WorkspaceIdentified
             | contract::events::SessionAndTurnKind::Rewound
             | contract::events::SessionAndTurnKind::Moved
             | contract::events::SessionAndTurnKind::StepStarted
@@ -453,6 +446,7 @@ impl PanelState {
                     fold_session_figures(&mut self.figures, envelope);
                 }
                 contract::events::SessionAndTurnKind::SessionStarted => {
+                    fold_session_figures(&mut self.figures, envelope);
                     if let Some(started) = super::read!(envelope, SessionStarted) {
                         self.worktree = started.worktree.is_some();
                         self.workspace = Some(started.workspace.clone());
@@ -641,14 +635,14 @@ impl PanelState {
                 fold_session_figures(&mut self.delegate.figures, envelope);
             }
             contract::events::Section::SessionAndTurn(kind) => match kind {
-                contract::events::SessionAndTurnKind::SessionStatus
+                contract::events::SessionAndTurnKind::SessionStarted
+                | contract::events::SessionAndTurnKind::SessionStatus
                 | contract::events::SessionAndTurnKind::TurnStarted
                 | contract::events::SessionAndTurnKind::TurnCompleted
                 | contract::events::SessionAndTurnKind::ReviewerDisabled => {
                     fold_session_figures(&mut self.delegate.figures, envelope);
                 }
-                contract::events::SessionAndTurnKind::SessionStarted
-                | contract::events::SessionAndTurnKind::WorkspaceIdentified
+                contract::events::SessionAndTurnKind::WorkspaceIdentified
                 | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
                 | contract::events::SessionAndTurnKind::StepStarted
@@ -853,8 +847,8 @@ impl PanelState {
         &self.widgets
     }
 
-    /// Whether the attached session's current reviewer state is disabled.
-    /// Fresh starts reset it to enabled; resumed starts preserve it.
+    /// Whether the attached session's folded events disable the reviewer.
+    /// `session_started` enables it; `reviewer_disabled` disables it.
     pub(crate) fn reviewer_disabled(&self) -> bool {
         self.figures.reviewer == ReviewerState::Disabled
     }

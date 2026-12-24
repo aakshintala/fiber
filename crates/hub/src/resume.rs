@@ -29,6 +29,7 @@ use std::time::Duration;
 use contract::diag::Op;
 use contract::{ErrorCode, JobId, SessionId};
 use log::diag::Severity;
+use rustix::fs::{Access, access};
 use serde_json::Value;
 
 use crate::connection::{Hub, Refused};
@@ -133,9 +134,9 @@ fn is_delegate_in(dir: &Path) -> bool {
 /// refusing it. The missing path is the workspace for a plain folder,
 /// and the recorded repository when a recorded Fiber worktree's
 /// repository is gone too, exactly as the resume guard refuses them.
-/// A worktree whose repository still exists is made again, so `None`,
-/// as for a live log, a missing or unreadable one, a delegate's, and a
-/// log ending in anything but the exit or archived marks. Replaying an
+/// A worktree whose repository still exists is made again when its
+/// worktrees directory or nearest existing ancestor can be written and
+/// searched. Otherwise its workspace is unrecoverable. Replaying an
 /// archived log emits no status, so nothing unarchives it — and the
 /// guard still refuses to resume it. The delegate branch owns
 /// delegates, and the guard owns every other command.
@@ -148,11 +149,8 @@ pub(crate) fn gone_readable(home: &Path, session: &SessionId) -> Option<(PathBuf
     if found.delegate {
         return None;
     }
-    match (found.repository, missing(&found.workspace)) {
-        (None, true) => Some((dir, found.workspace)),
-        (Some(repository), true) if missing(&repository) => Some((dir, repository)),
-        (Some(_) | None, _) => None,
-    }
+    let missing = unrecoverable_workspace(&found)?;
+    Some((dir, missing.to_path_buf()))
 }
 
 /// Whether `session` is a finished delegate whose parent holds no open run
@@ -385,14 +383,12 @@ fn attempt(
     if recorded.delegate {
         return Step::Done(Err(delegate_refused()));
     }
-    // A workspace that is missing with no recorded repository to make it
-    // from cannot be recovered: refuse before starting a process.
-    if recorded.repository.is_none() && missing(&recorded.workspace) {
+    if let Some(workspace) = unrecoverable_workspace(&recorded) {
         return Step::Done(Err(io_failed(
             hub,
             session,
             Cause::Spawn,
-            &format!("{} no longer exists", recorded.workspace.display()),
+            &format!("{} no longer exists", workspace.display()),
             None,
         )));
     }
@@ -554,6 +550,33 @@ impl Recorded {
 pub(crate) fn missing(path: &Path) -> bool {
     std::fs::symlink_metadata(path)
         .is_err_and(|source| source.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The path that makes a missing recorded workspace unrecoverable: a
+/// plain missing workspace, a missing repository, or a missing worktree
+/// whose worktrees directory and nearest existing ancestor cannot be
+/// written and searched. A missing worktrees directory under a writable
+/// ancestor can be recreated; the check never changes the filesystem.
+fn unrecoverable_workspace(recorded: &Recorded) -> Option<&Path> {
+    if !missing(&recorded.workspace) {
+        return None;
+    }
+    let Some(repository) = recorded.repository.as_deref() else {
+        return Some(&recorded.workspace);
+    };
+    if missing(repository) {
+        return Some(repository);
+    }
+    let mut ancestor = recorded.workspace.parent();
+    while let Some(path) = ancestor {
+        if !missing(path) {
+            return access(path, Access::WRITE_OK.union(Access::EXEC_OK))
+                .is_err()
+                .then_some(recorded.workspace.as_path());
+        }
+        ancestor = path.parent();
+    }
+    Some(&recorded.workspace)
 }
 
 /// What the log in `dir` recorded: its workspace, repository and

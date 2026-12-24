@@ -19,10 +19,15 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use contract::ThinkingLevel;
-use contract::events::{CacheLifetime, Control, EventKind, TextCompleted, TurnOutcome};
+use contract::emit::Emit;
+use contract::events::{
+    CacheLifetime, CallStatus, Control, EventKind, TextCompleted, ToolCallCompleted,
+    ToolCallRequested, TurnOutcome,
+};
 use contract::inbox::{Ack, Answer, Delivery, Rejection};
-use contract::provider::{Finish, Input, Provider, ReplyAction};
+use contract::provider::{Finish, HostedCall, Input, Provider, ReplyAction};
 use contract::shapes::Failure;
+use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
 use contract::{Envelope, ErrorCode, Seq};
 use fakes::Deadline;
 use fakes::{Scripted, ScriptedProvider};
@@ -89,6 +94,110 @@ fn nudging() -> CompactionSettings {
 fn weather() -> Arc<TestTool> {
     // Its result is four bytes: one token.
     Arc::new(TestTool::reads("get_weather", "abcd"))
+}
+
+fn compact_note_tool() -> Arc<TestTool> {
+    let mut tool = TestTool::reads("compact", "unused result");
+    tool.schema = Some(json!({
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "required": ["note"],
+        "additionalProperties": false
+    }));
+    Arc::new(tool)
+}
+
+fn compact_note(note: &str) -> Scripted {
+    compact_note_with(json!({"note": note}))
+}
+
+fn compact_note_with(arguments: serde_json::Value) -> Scripted {
+    calls_reply("", &[("compact", arguments)])
+}
+
+fn assert_note_call_events(lines: &[Envelope], note: &str) -> String {
+    let call = of_kind(lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["arguments"]["note"] == note)
+        .expect("the note call is recorded");
+    let action = call.action_id.as_ref().unwrap().0.clone();
+    let completed = of_kind(lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref().is_some_and(|id| id.0 == action))
+        .expect("the note call is completed");
+    assert_eq!(completed.payload["status"], "completed");
+    assert_eq!(completed.payload["content"], json!([]));
+    assert_eq!(completed.payload["control"]["compact"], note);
+    assert!(
+        !of_kind(lines, "tool_call_started")
+            .iter()
+            .any(|line| line.action_id.as_ref().is_some_and(|id| id.0 == action)),
+        "the note call never starts"
+    );
+    let call_events: Vec<EventKind> = lines
+        .iter()
+        .filter(|line| {
+            line.action_id.as_ref().is_some_and(|id| id.0 == action)
+                && matches!(
+                    line.kind(),
+                    EventKind::ToolCallRequested | EventKind::ToolCallCompleted
+                )
+        })
+        .map(|line| line.kind())
+        .collect();
+    fakes::event_kinds::assert_order(
+        &call_events,
+        ("tool_call_requested", "tool_call_completed"),
+        fakes::event_kinds::Relation::After,
+        "`tool_call_requested` is followed by `tool_call_completed` with `status: completed`, empty `content` and `control.compact`. (`docs/events.md`, \"Compaction\")",
+    );
+    action
+}
+
+fn assert_note_is_live_and_rebuilt(session: &mut Session, note: &str) {
+    let requests = session.requests();
+    assert!(
+        requests
+            .last()
+            .unwrap()
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::User { text, .. } if text == note))
+    );
+    let rebuilt = session.rebuilt();
+    assert!(
+        rebuilt
+            .iter()
+            .any(|input| matches!(input, Input::User { text, .. } if text == note))
+    );
+}
+
+struct NoCompactionNote(Arc<TestTool>);
+
+impl Tool for NoCompactionNote {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        self.0.definition()
+    }
+
+    fn effects(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Effects, EffectsError> {
+        self.0.effects(arguments)
+    }
+
+    fn run(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+    ) -> Output {
+        self.0.run(arguments, cancel, emit)
+    }
+
+    fn bound(&self) -> Bound {
+        self.0.bound()
+    }
 }
 
 /// A reply calling the weather tool, with `tokens` in its prompt. With the
@@ -168,6 +277,41 @@ const FAILED_AFTER_TEXT: &[&str] = &[
     "compaction_completed",
 ];
 
+/// The synthetic completion of one foreground compact-note call.
+const NOTE_CALL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "assistant_message_delta",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+
+/// The synthetic completion of one background compact-note call; its usage
+/// was already recorded before the compaction opened.
+const BACKGROUND_NOTE_CALL_REPLY: &[&str] = &[
+    "assistant_message_started",
+    "tool_call_requested",
+    "assistant_message_completed",
+    "tool_call_completed",
+];
+
+fn failed_note_call_kinds(calls: usize) -> Vec<&'static str> {
+    let mut kinds = vec![
+        "compaction_started",
+        "assistant_message_started",
+        "assistant_message_delta",
+    ];
+    kinds.extend(std::iter::repeat_n("tool_call_arguments_delta", calls));
+    kinds.extend(std::iter::repeat_n("tool_call_requested", calls));
+    kinds.push("usage_recorded");
+    kinds.push("assistant_message_completed");
+    kinds.extend(std::iter::repeat_n("tool_call_completed", calls));
+    kinds.push("compaction_completed");
+    kinds
+}
+
 fn user(text: &str) -> Input {
     Input::User {
         text: text.into(),
@@ -213,6 +357,552 @@ fn a_context_below_the_trigger_does_not_compact() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert!(of_kind(&lines, "compaction_started").is_empty());
     assert_eq!(session.requests().len(), 2);
+}
+
+#[test]
+fn a_note_reply_with_one_compact_call_keeps_the_call_note_live_and_after_resume() {
+    let note = "Continue with the checked change and its tests.";
+    let mut session = Session::with_tools(
+        vec![
+            called(TRIGGER - 1),
+            compact_note(note),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    assert_eq!(
+        completed[0].payload["note"],
+        json!([assert_note_call_events(&lines, note)])
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+}
+
+#[test]
+fn a_background_note_reply_with_one_compact_call_keeps_the_call_note() {
+    let note = "Keep the background note from the compact call.";
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            compact_note(note),
+            called(TRIGGER),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+    let (started_tx, started_rx) = mpsc::channel();
+    session.provider.on_before_call_at(2, move |_| {
+        started_tx.send(()).unwrap();
+    });
+
+    let (outcome, lines) = run(&mut session, "hi");
+    Deadline::after(DEADLINE)
+        .recv(&started_rx)
+        .expect("the provider signaled the background note request");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded", "compaction_started"],
+            BACKGROUND_NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 4);
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    assert_eq!(
+        completed[0].payload["note"],
+        json!([assert_note_call_events(&lines, note)])
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+}
+
+#[test]
+fn a_manual_compaction_uses_a_compact_call_note_live_and_after_resume() {
+    let note = "Carry this manual compaction note.";
+    let mut session = Session::with_tools_injecting(
+        vec![
+            called(100),
+            compact_note(note),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        vec![compaction("c_manual", None)],
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(
+        of_kind(&lines, "compaction_completed")[0].payload["outcome"],
+        "completed"
+    );
+    assert_eq!(
+        of_kind(&lines, "compaction_started")[0].payload["trigger"],
+        "person"
+    );
+    let action = assert_note_call_events(&lines, note);
+    assert_eq!(
+        of_kind(&lines, "compaction_completed")[0].payload["note"],
+        json!([action])
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+}
+
+#[test]
+fn an_overflow_compaction_uses_a_compact_call_note_live_and_after_resume() {
+    let note = "Carry this overflow compaction note.";
+    let mut session = Session::with_tools(
+        vec![
+            called_both(100),
+            overflowing(),
+            compact_note(note),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), long(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_started",
+                "tool_call_completed",
+                "tool_call_completed",
+            ],
+            STEP,
+            &[
+                "assistant_message_started",
+                "usage_recorded",
+                "assistant_message_completed",
+            ],
+            &["compaction_started"],
+            NOTE_CALL_REPLY,
+            &["compaction_completed", "opening_message"],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(
+        of_kind(&lines, "compaction_completed")[0].payload["outcome"],
+        "completed"
+    );
+    assert_eq!(
+        of_kind(&lines, "compaction_started")[0].payload["trigger"],
+        "overflow"
+    );
+    let action = assert_note_call_events(&lines, note);
+    assert_eq!(
+        of_kind(&lines, "compaction_completed")[0].payload["note"],
+        json!([action])
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+}
+
+#[test]
+fn a_compact_call_with_a_blank_note_still_fails_without_running() {
+    let tool = compact_note_tool();
+    let mut session = Session::with_tools(
+        vec![
+            called(TRIGGER - 1),
+            compact_note(" \n\t "),
+            said("Done.", 50),
+        ],
+        None,
+        vec![weather() as Arc<dyn Tool>, tool.clone()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (_, lines) = run(&mut session, "hi");
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "unreadable_reply");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["name"] == "compact")
+        .unwrap();
+    let action = call.action_id.as_ref().unwrap();
+    let completed = of_kind(&lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref() == Some(action))
+        .unwrap();
+    assert_eq!(completed.payload["status"], "cancelled");
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
+    assert!(tool.ran().is_empty());
+}
+
+type NoteCallCase = (Scripted, Vec<Arc<dyn Tool>>, usize);
+
+#[test]
+fn other_multiple_malformed_and_replaced_note_calls_still_fail_without_running() {
+    let mut replacement = TestTool::reads("compact", "unused result");
+    replacement.schema = Some(json!({
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "required": ["note"],
+        "additionalProperties": false
+    }));
+    let replacement = Arc::new(replacement);
+    let cases: Vec<NoteCallCase> = vec![
+        (
+            calls_reply("", &[("other", json!({"city": "Rome"}))]),
+            vec![Arc::new(TestTool::reads("other", "unused")) as Arc<dyn Tool>],
+            1,
+        ),
+        (
+            calls_reply(
+                "",
+                &[
+                    ("compact", json!({"note": "first"})),
+                    ("compact", json!({"note": "second"})),
+                ],
+            ),
+            vec![compact_note_tool() as Arc<dyn Tool>],
+            2,
+        ),
+        (
+            compact_note_with(json!({"note": 42})),
+            vec![compact_note_tool() as Arc<dyn Tool>],
+            1,
+        ),
+        (
+            compact_note("replacement note"),
+            vec![Arc::new(NoCompactionNote(replacement)) as Arc<dyn Tool>],
+            1,
+        ),
+    ];
+    for (note_reply, note_tools, expected_calls) in cases {
+        let mut tools: Vec<Arc<dyn Tool>> = vec![weather() as Arc<dyn Tool>];
+        tools.extend(note_tools);
+        let mut session = Session::with_tools(
+            vec![called(TRIGGER - 1), note_reply, said("Done.", 50)],
+            None,
+            tools,
+        )
+        .compaction(settings())
+        .retry(no_wait());
+        let (_, lines) = run(&mut session, "hi");
+        let done = of_kind(&lines, "compaction_completed");
+        assert_eq!(done[0].payload["outcome"], "failed");
+        assert_eq!(done[0].payload["error"]["code"], "unreadable_reply");
+        let note_calls: Vec<_> = of_kind(&lines, "tool_call_requested")
+            .into_iter()
+            .filter(|line| line.payload["name"] != "get_weather")
+            .collect();
+        assert_eq!(note_calls.len(), expected_calls);
+        fakes::event_kinds::assert_kinds_multiset(
+            &support::kinds(&lines),
+            &[
+                OPENING,
+                STEP,
+                CALL_BODY,
+                STEP,
+                failed_note_call_kinds(expected_calls).as_slice(),
+                REPLY,
+                ENDED,
+            ]
+            .concat(),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
+        for call in note_calls {
+            let action = call.action_id.as_ref().unwrap();
+            assert_eq!(
+                of_kind(&lines, "tool_call_completed")
+                    .into_iter()
+                    .find(
+                        |line| line.kind() == EventKind::from_name("tool_call_completed")
+                            && line.action_id.as_ref() == Some(action)
+                    )
+                    .unwrap()
+                    .payload["status"],
+                "cancelled"
+            );
+            assert!(
+                of_kind(&lines, "tool_call_started")
+                    .iter()
+                    .all(|line| line.action_id.as_ref() != Some(action))
+            );
+        }
+    }
+}
+
+#[test]
+fn a_compact_call_with_text_keeps_the_text_and_cancels_the_call() {
+    let note = "The text is the note.";
+    let tool = compact_note_tool();
+    let mut session = Session::with_tools(
+        vec![
+            called(TRIGGER - 1),
+            calls_reply(note, &[("compact", json!({"note": "not the note"}))]),
+            said("Done.", 50),
+        ],
+        None,
+        vec![weather() as Arc<dyn Tool>, tool.clone()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (_, lines) = run(&mut session, "hi");
+    let done = of_kind(&lines, "compaction_completed");
+    let message = of_kind(&lines, "assistant_message_started")[1];
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &[
+                "compaction_started",
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "text_completed",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "compaction_completed",
+                "opening_message",
+            ],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(done[0].payload["outcome"], "completed");
+    assert_eq!(
+        done[0].payload["note"],
+        json!([message.action_id.as_ref().unwrap().0])
+    );
+    assert_eq!(session.requests()[2].conversation[2], user(note));
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["name"] == "compact")
+        .unwrap();
+    let action = call.action_id.as_ref().unwrap();
+    assert_eq!(
+        of_kind(&lines, "tool_call_completed")
+            .into_iter()
+            .find(|line| line.action_id.as_ref() == Some(action))
+            .unwrap()
+            .payload["status"],
+        "cancelled"
+    );
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
+fn a_hosted_companion_makes_a_compact_note_call_ineligible() {
+    let mut call_reply = compact_note("hosted companion");
+    let end = call_reply.end.as_mut().unwrap();
+    end.actions.push(ReplyAction::Hosted(HostedCall {
+        call: ToolCallRequested {
+            name: "web_search".into(),
+            arguments: json!({"query": "rust"}),
+            provider_id: Some(contract::ProviderCallId("hosted-1".into())),
+            repair: None,
+            ran_by: None,
+            provider_item: Some(json!({"type": "server_tool_use", "id": "hosted-1", "name": "web_search", "input": {"query": "rust"}})),
+        },
+        completed: ToolCallCompleted {
+            status: CallStatus::Completed,
+            reason: None,
+            error: None,
+            process: None,
+            content: Vec::new(),
+            details: None,
+            artifact: None,
+            kept: None,
+            changes: None,
+            control: None,
+            changed_by: None,
+            provider_item: Some(json!({"type": "web_search_tool_result", "tool_use_id": "hosted-1", "content": []})),
+            hosts_surfaced: Vec::new(),
+            loaded: None,
+            protected_paths: None,
+        },
+    }));
+    let tool = compact_note_tool();
+    let mut session = Session::with_tools(
+        vec![called(TRIGGER - 1), call_reply, said("Done.", 50)],
+        None,
+        vec![weather() as Arc<dyn Tool>, tool.clone()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (_, lines) = run(&mut session, "hi");
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "unreadable_reply");
+    assert_eq!(
+        of_kind(&lines, "tool_call_requested")
+            .iter()
+            .filter(|line| line.payload["name"] == "web_search")
+            .count(),
+        1
+    );
+    let compact = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["name"] == "compact")
+        .unwrap();
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &[
+                "compaction_started",
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "tool_call_requested",
+                "tool_call_started",
+                "tool_call_completed",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_completed",
+                "compaction_completed",
+            ],
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    let action = compact.action_id.as_ref().unwrap();
+    assert_eq!(
+        of_kind(&lines, "tool_call_completed")
+            .into_iter()
+            .find(|line| line.action_id.as_ref() == Some(action))
+            .unwrap()
+            .payload["status"],
+        "cancelled"
+    );
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
+    assert!(tool.ran().is_empty());
 }
 
 #[test]
@@ -930,6 +1620,185 @@ fn a_note_cut_off_by_the_output_limit_fails_output_truncated() {
     let requests = session.requests();
     let asked = &requests[1].conversation;
     assert_eq!(requests[2].conversation[..], asked[..asked.len() - 1]);
+}
+
+#[test]
+fn a_background_reply_with_two_compact_calls_uses_the_synchronous_fallback() {
+    let note = "Keep the synchronous fallback note.";
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            calls_reply(
+                "",
+                &[
+                    ("compact", json!({"note": "first background note"})),
+                    ("compact", json!({"note": "second background note"})),
+                ],
+            ),
+            called(TRIGGER),
+            said(note, 50),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded"],
+            CALL_BODY,
+            STEP,
+            COMPACTED,
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    let requests = session.requests();
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(requests.len(), 5);
+    assert!(note_request(&requests[1]).ends_with(NOTE_REQUEST_END));
+    assert!(note_request(&requests[3]).ends_with(NOTE_REQUEST_END));
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed[0].payload["outcome"], "completed");
+    assert!(
+        of_kind(&lines, "text_completed")
+            .iter()
+            .any(|line| line.payload["text"] == note),
+        "the synchronous fallback returned the ordinary text note"
+    );
+    assert_note_is_live_and_rebuilt(&mut session, note);
+    assert!(
+        of_kind(&lines, "tool_call_requested")
+            .iter()
+            .all(|line| line.payload["name"] != "compact"),
+        "the rejected background calls were not recorded"
+    );
+}
+
+#[test]
+fn a_compact_call_cut_off_by_the_output_limit_fails_output_truncated() {
+    let mut cut = compact_note("Half a compact note");
+    cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut session = Session::with_tools(
+        vec![called(TRIGGER - 1), cut, said("Done.", 50)],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "output_truncated");
+    let call = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .find(|line| line.payload["name"] == "compact")
+        .unwrap();
+    let action = call.action_id.as_ref().unwrap();
+    let completed = of_kind(&lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref() == Some(action))
+        .unwrap();
+    assert_eq!(completed.payload["status"], "cancelled");
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
+}
+
+#[test]
+fn a_background_compact_call_cut_off_at_the_output_limit_falls_back_and_fails_output_truncated() {
+    let mut background_cut = compact_note("Incomplete background compact note");
+    background_cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut fallback_cut = compact_note("Incomplete fallback compact note");
+    fallback_cut.end.as_mut().unwrap().finish = Finish::OutputLimit;
+    let mut session = Session::with_tools(
+        vec![
+            called(799),
+            background_cut,
+            called(TRIGGER),
+            fallback_cut,
+            said("Done.", 50),
+        ],
+        None,
+        vec![weather(), compact_note_tool()],
+    )
+    .compaction(settings())
+    .retry(no_wait());
+
+    let (outcome, lines) = run(&mut session, "hi");
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[
+            OPENING,
+            STEP,
+            CALL_BODY,
+            STEP,
+            &["usage_recorded"],
+            CALL_BODY,
+            STEP,
+            failed_note_call_kinds(1).as_slice(),
+            REPLY,
+            ENDED,
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(session.requests().len(), 5);
+    let done = of_kind(&lines, "compaction_completed");
+    assert_eq!(done[0].payload["outcome"], "failed");
+    assert_eq!(done[0].payload["error"]["code"], "output_truncated");
+    let calls: Vec<_> = of_kind(&lines, "tool_call_requested")
+        .into_iter()
+        .filter(|line| line.payload["name"] == "compact")
+        .collect();
+    assert_eq!(calls.len(), 1, "the background reply was not recorded");
+    let action = calls[0].action_id.as_ref().unwrap();
+    let completed = of_kind(&lines, "tool_call_completed")
+        .into_iter()
+        .find(|line| line.action_id.as_ref() == Some(action))
+        .unwrap();
+    assert_eq!(completed.payload["status"], "cancelled");
+    assert!(
+        of_kind(&lines, "tool_call_started")
+            .iter()
+            .all(|line| line.action_id.as_ref() != Some(action))
+    );
 }
 
 #[test]
@@ -2828,6 +3697,50 @@ fn a_context_at_window_minus_one_sends_with_automatic_compaction_off() {
 }
 
 #[test]
+fn a_dense_base64_request_over_window_fails_before_a_model_call_with_automatic_compaction_off() {
+    const WINDOW: u64 = 128_000;
+    let payload = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(2_048);
+    assert!((payload.len().div_ceil(4) as u64) < WINDOW);
+    assert!((payload.len() as u64) > WINDOW);
+
+    let disabled = CompactionSettings {
+        enabled: false,
+        ..settings()
+    };
+    let provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("Done.")]));
+    let mut session = Session::windowed(Vec::new(), Vec::new(), WINDOW)
+        .compaction(disabled.clone())
+        .retry(no_wait());
+    let looped = session
+        .looped
+        .take()
+        .unwrap()
+        .switcher(
+            prepare_with_window(
+                Arc::clone(&provider),
+                "openai/chat-latest",
+                WINDOW,
+                disabled.clone(),
+            ),
+            Switchable { chosen: None },
+        )
+        .compaction(disabled);
+    session.looped = Some(looped);
+    session
+        .inbox
+        .send(model("openai/chat-latest", None))
+        .unwrap();
+
+    let (outcome, lines) = run(&mut session, &payload);
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+    let completed = of_kind(&lines, "turn_completed");
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0].payload["error"]["code"], "context_overflow");
+    assert_eq!(provider.requests().len(), 0, "the provider was called");
+    assert!(of_kind(&lines, "retry_scheduled").is_empty());
+}
+
+#[test]
 fn a_context_at_the_window_sends_with_automatic_compaction_off() {
     let prompt = "x";
     let window = first_request_estimate(prompt);
@@ -3887,7 +4800,12 @@ const SWITCHED_WINDOW: u64 = 100;
 
 /// A `Prepare` switching to `reference` with `window` as its context
 /// window, keeping the session's other choices.
-fn prepare_with_window(provider: Arc<ScriptedProvider>, reference: &str, window: u64) -> Prepare {
+fn prepare_with_window(
+    provider: Arc<ScriptedProvider>,
+    reference: &str,
+    window: u64,
+    compaction: CompactionSettings,
+) -> Prepare {
     let reference = reference.to_owned();
     Arc::new(
         move |args: &contract::commands::ModelArgs,
@@ -3914,7 +4832,7 @@ fn prepare_with_window(provider: Arc<ScriptedProvider>, reference: &str, window:
                 cache_lifetime: CacheLifetime::OneHour,
                 context_window: window,
                 addendum: None,
-                compaction: CompactionSettings::default(),
+                compaction: compaction.clone(),
                 reviewer: Err(contract::shapes::Failure {
                     code: ErrorCode::NoModel,
                     message: r#loop::NO_MODEL_MESSAGE.into(),
@@ -3981,7 +4899,12 @@ fn a_compaction_after_a_model_switch_sizes_notices_by_the_new_window() {
         Scripted::text("The note."),
     ]));
     let looped = session.looped.take().unwrap().switcher(
-        prepare_with_window(Arc::clone(&next), SWITCHED_MODEL, SWITCHED_WINDOW),
+        prepare_with_window(
+            Arc::clone(&next),
+            SWITCHED_MODEL,
+            SWITCHED_WINDOW,
+            CompactionSettings::default(),
+        ),
         Switchable { chosen: None },
     );
     session.looped = Some(looped);

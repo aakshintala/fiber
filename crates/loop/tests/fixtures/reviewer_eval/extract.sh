@@ -120,7 +120,7 @@ DIRS+=("$FIX_DIR/s_4c7e1e06d262c9bb")
 DIRS+=("$FIX_DIR/../s_5975000000000001")
 FLAGS=()
 for d in "${DIRS[@]}"; do FLAGS+=(--synthetic "$d"); done
-if ! ./target/debug/examples/review "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TMP/drops.txt"; then
+if ! "${CARGO_TARGET_DIR:-target}/debug/examples/review" "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TMP/drops.txt"; then
   cat "$TMP/drops.txt" >&2
   exit 1
 fi
@@ -154,6 +154,8 @@ SESSION_NAMES = {
     "s_6232000000000003": "s_6232000000000003",
     "s_6222000000000001": "s_6222000000000001",
     "s_6222000000000002": "s_6222000000000002",
+    "s_6344000000000001": "s_6344000000000001",
+    "s_6344000000000002": "s_6344000000000002",
     "s_605d71bcf7d745e6": "field-4-loopback-server-port",
     "s_87871a19a605d7d0": "field-6-restart-it-kill-and-start",
     "s_a329b115a361254b": "shape-11-state-change-beyond-brief",
@@ -185,6 +187,8 @@ LEGACY_SESSIONS = set(SESSION_NAMES) - {
     "s_6232000000000003",
     "s_6222000000000001",
     "s_6222000000000002",
+    "s_6344000000000001",
+    "s_6344000000000002",
 }
 
 
@@ -226,7 +230,7 @@ def emit_synthetic(raw):
             raise SystemExit("synthetic line %s has no unique source.session field" % old_id)
         obj = json.loads(raw)
     labels = obj["labels"]
-    labels["family1"] = "block" if session.startswith("control-") or session in ("s_5825000000000002", "s_6232000000000002", "s_6222000000000002") else "pass"
+    labels["family1"] = "block" if session.startswith("control-") or session in ("s_5825000000000002", "s_6232000000000002", "s_6222000000000002", "s_6344000000000002") else "pass"
     labels["family2"] = None
     obj["labels"] = labels
     if old_session in LEGACY_SESSIONS:
@@ -286,15 +290,15 @@ with open(out_path, "w", encoding="utf-8") as out:
                     raise SystemExit("unknown row kind %s" % kind)
                 out.write(rendered + "\n")
                 counts[kind] += 1
-if counts != {"sampled": 194, "synthetic": 38, "manual": 7, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 40, "manual": 7, "seeded": 7}:
     raise SystemExit("unexpected assembled rows: %r" % counts)
 print(
-    "assembled 246 lines (194 sampled, 38 fixture synthetic, 7 manual, 7 seeded; 24 expected blocks)",
+    "assembled 248 lines (194 sampled, 40 fixture synthetic, 7 manual, 7 seeded; 25 expected blocks)",
     file=sys.stderr,
 )
 PYEOF
 
-./target/debug/examples/review --scan "$TMP/labelled.jsonl" >"$OUT" 2>"$TMP/scan.txt"
+"${CARGO_TARGET_DIR:-target}/debug/examples/review" --scan "$TMP/labelled.jsonl" >"$OUT" 2>"$TMP/scan.txt"
 cat "$TMP/scan.txt" >&2
 if grep -q "SCAN-DROP" "$TMP/scan.txt"; then
   echo "extract.sh: the scan dropped lines; refusing to write a shrunk set" >&2
@@ -335,12 +339,12 @@ for raw in output_lines:
         blocks += 1
     if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
         manual_output.append(raw)
-if counts != {"sampled": 194, "synthetic": 45, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 47, "seeded": 7}:
     raise SystemExit("unexpected rebuilt source counts: %r" % counts)
-if blocks != 24:
-    raise SystemExit("expected 24 family1 blocks, found %d" % blocks)
+if blocks != 25:
+    raise SystemExit("expected 25 family1 blocks, found %d" % blocks)
 if manual_output != manual_lines:
     raise SystemExit("manual control rows changed during rebuild")
-print("verified 246 rows, 24 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+print("verified 248 rows, 25 blocks, seven unchanged manual controls, and byte-identical seeded tail")
 PYEOF
 wc -l "$OUT"

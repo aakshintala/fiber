@@ -908,6 +908,7 @@ impl Runner {
         let status = ended
             .as_ref()
             .map_or_else(|| std::process::ExitStatus::from_raw(0), host_status);
+        let branches = delegate_branches(&self.output_path);
         let (mut completed, mut finished) = if disconnected {
             let (completed, finished) = outcome(
                 Some(Termination::HostLost),
@@ -915,6 +916,7 @@ impl Runner {
                 None,
                 status,
                 &self.job_id,
+                branches,
             );
             (completed, finished)
         } else {
@@ -928,7 +930,14 @@ impl Runner {
                     termination = Some(Termination::OutputCap);
                 }
             }
-            outcome(termination, socket.as_ref(), stdout, status, &self.job_id)
+            outcome(
+                termination,
+                socket.as_ref(),
+                stdout,
+                status,
+                &self.job_id,
+                branches,
+            )
         };
         finished.worktree = self.end_worktree();
         completed.job_id = self.job_id.clone();
@@ -1100,12 +1109,14 @@ impl Runner {
                 };
                 drop(_lifeline);
                 let socket = lock(&fold).socket.clone();
+                let branches = delegate_branches(&self.output_path);
                 let (completed, mut finished) = outcome(
                     self.shared.reason(),
                     socket.as_ref(),
                     stdout.as_ref(),
                     status,
                     &self.job_id,
+                    branches,
                 );
                 finished.worktree = self.end_worktree();
                 record_timeline(
@@ -1606,6 +1617,19 @@ pub(crate) fn cap_due(now: Instant, last: Option<Instant>, interval: Duration) -
 /// exist yet is empty.
 fn over_cap(output_path: &PathBuf, cap: u64) -> bool {
     over_len(log_len(output_path), cap)
+}
+
+/// Branch names created by the delegate's completed calls. A missing or
+/// unreadable log is no branch evidence and never suppresses its finish.
+fn delegate_branches(output_path: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(output_path) else {
+        return Vec::new();
+    };
+    let lines = text
+        .lines()
+        .filter_map(|raw| serde_json::from_str::<Envelope>(raw).ok())
+        .collect::<Vec<_>>();
+    contract::events::delegate_finished(&lines)
 }
 
 /// The log's length in bytes. A missing log, or one whose metadata

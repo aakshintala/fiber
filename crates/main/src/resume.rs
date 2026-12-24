@@ -662,6 +662,15 @@ fn resumed_session(
         &log::history(dir.path()).map_err(|error| failed(error.code(), error))?,
     )
     .map_err(|error| failed(error.code(), error))?;
+    let (home, workspace) = crate::startup::startup()?;
+    let sources = config::Sources {
+        home,
+        workspace: workspace.clone(),
+        project: config::ProjectKey::new(log::project_key(&worktree::project(&workspace)))
+            .map_err(|error| failed(error.code(), error))?,
+        overrides: Vec::new(),
+    };
+    let (overrides, refusal_notices) = restore_run_overrides(dir.path(), overrides, sources)?;
     let overrides = reviewer_mode_overrides(dir.path(), overrides)
         .map_err(|error| failed(error.code(), error))?;
     let mut parts = crate::parts_with_session(
@@ -686,6 +695,7 @@ fn resumed_session(
         },
         fiber_path.clone(),
     )?;
+    parts.mcp.notices.extend(refusal_notices);
     // The resumed context keeps what the log's completed file calls saw,
     // through the point it continues from (`docs/tools.md`, "Stale files").
     parts.seen_files = folded.seen_files().clone();
@@ -702,22 +712,28 @@ fn resumed_session(
         start: crate::session_command::Start::Resume(resume),
         fiber_path: fiber_path.clone(),
         reads: Arc::clone(&reads),
+        overrides: Vec::new(),
     };
     crate::session_command::assemble_session(parts, inputs, signals, process)
+}
+
+/// The first line's `session_started`, when it can be read. Old logs and
+/// unreadable or malformed first lines have no starting event.
+fn recorded_session_started(dir: &Path) -> Option<contract::events::SessionStarted> {
+    let Some(Ok(line)) = log::lines(dir).ok().and_then(|mut lines| lines.next()) else {
+        return None;
+    };
+    match Event::from_envelope(&line) {
+        Ok(Some(Event::SessionStarted(started))) => Some(started),
+        Ok(_) | Err(_) => None,
+    }
 }
 
 /// The first line's `session_started` worktree, when it records one. Any
 /// read or parse failure is none; the caller opens the selected session's
 /// log and lets resume startup report its own refusal.
 fn recorded_worktree(dir: &Path) -> Option<Worktree> {
-    let lines = log::lines(dir).ok()?;
-    let mut lines = lines;
-    let line = lines.next()?;
-    let line = line.ok()?;
-    match Event::from_envelope(&line) {
-        Ok(Some(Event::SessionStarted(started))) => started.worktree,
-        Ok(_) | Err(_) => None,
-    }
+    recorded_session_started(dir).and_then(|started| started.worktree)
 }
 
 /// Appends the session's initial reviewer mode as the last per-run setting,
@@ -756,16 +772,303 @@ pub(crate) fn reviewer_mode_overrides(
     Ok(overrides)
 }
 
+/// The session's run-layer settings, after lifecycle-tracked values, refused
+/// settings and ignored keys have been removed. Explicit `sandbox.*` values
+/// replace recorded values at the same parsed path before validation.
+pub(crate) fn filtered_saved_overrides(
+    dir: &Path,
+    explicit: &[String],
+    sources: config::Sources,
+) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
+    let mut saved = recorded_overrides(dir)
+        .into_iter()
+        .filter_map(without_tracked_override)
+        .collect::<Vec<_>>();
+    let explicit_sandbox = explicit
+        .iter()
+        .filter(|arg| {
+            parse_override(arg)
+                .is_some_and(|parsed| parsed.path.first().is_some_and(|key| key == "sandbox"))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    remove_explicitly_replaced(&mut saved, &explicit_sandbox);
+    let mut notices = Vec::new();
+    loop {
+        let mut current = sources.clone();
+        current.overrides.clone_from(&saved);
+        match config::Config::load(current) {
+            Ok(config) => {
+                for notice in config.notices() {
+                    let removed_paths = remove_ignored_notice_paths(&mut saved, notice);
+                    if removed_paths.is_empty() {
+                        continue;
+                    }
+                    for removed_path in removed_paths {
+                        let key = config::path::display(&removed_path);
+                        if removed_path
+                            .first()
+                            .is_some_and(|segment| segment == "sandbox")
+                        {
+                            return Err(failed(
+                                ErrorCode::ConfigInvalid,
+                                format!(
+                                    "Recorded `-c` override for `{key}` is ignored because this Fiber does not recognize it."
+                                ),
+                            ));
+                        }
+                        notices.push(contract::events::Notice {
+                            code: ErrorCode::ConfigInvalid,
+                            message: format!(
+                                "ignored recorded `-c` override for `{key}` because this Fiber does not recognize it."
+                            ),
+                            extension: None,
+                        });
+                    }
+                }
+                return Ok((saved, notices));
+            }
+            Err(error) => {
+                let key = if let config::ConfigError::WrongType {
+                    source_name, key, ..
+                } = &error
+                {
+                    if source_name == "-c" {
+                        key.clone()
+                    } else {
+                        return Err(failed(error.code(), error));
+                    }
+                } else {
+                    return Err(failed(error.code(), error));
+                };
+                let Some(path) = config::path::parse(&key) else {
+                    return Err(failed(error.code(), error));
+                };
+                if path.first().is_some_and(|segment| segment == "sandbox") {
+                    return Err(failed(error.code(), error));
+                }
+                let mut removed = false;
+                while remove_saved_path(&mut saved, &path) {
+                    removed = true;
+                }
+                if !removed {
+                    return Err(failed(error.code(), error));
+                }
+                notices.push(contract::events::Notice {
+                    code: ErrorCode::ConfigInvalid,
+                    message: format!(
+                        "ignored recorded `-c` override for `{key}` because its value is not accepted."
+                    ),
+                    extension: None,
+                });
+            }
+        }
+    }
+}
+
+/// Restores the saved run layer, then applies this process's explicit values.
+fn restore_run_overrides(
+    dir: &Path,
+    explicit: Vec<String>,
+    sources: config::Sources,
+) -> Result<(Vec<String>, Vec<contract::events::Notice>), Failure> {
+    let (saved, notices) = filtered_saved_overrides(dir, &explicit, sources)?;
+    let overrides = saved.into_iter().chain(explicit).collect();
+    Ok((overrides, notices))
+}
+
+/// Filters override entries named by an ignored `-c` notice, retaining accepted
+/// siblings in an object-form override. Returns each parsed path it removed.
+pub(crate) fn remove_ignored_notice_paths(
+    overrides: &mut Vec<String>,
+    notice: &contract::events::Notice,
+) -> Vec<Vec<String>> {
+    let Some(path) = ignored_run_path(notice) else {
+        return Vec::new();
+    };
+    remove_ignored_saved_paths(overrides, &path)
+}
+
+/// Finds the parsed key named by a `-c` ignored-key notice.
+fn ignored_run_path(notice: &contract::events::Notice) -> Option<Vec<String>> {
+    if notice.code != ErrorCode::ConfigKeyIgnored {
+        return None;
+    }
+    let text = notice.message.strip_prefix("-c: ignored `")?;
+    let (key, _) = text.split_once('`')?;
+    config::path::parse(key)
+}
+
+/// Removes saved values that an explicit setting replaces, by parsed path.
+fn remove_explicitly_replaced(saved: &mut Vec<String>, explicit: &[String]) {
+    for arg in explicit {
+        let Some(parsed) = parse_override(arg) else {
+            continue;
+        };
+        while remove_saved_path(saved, &parsed.path) {}
+        saved.retain(|saved_arg| {
+            !parse_override(saved_arg)
+                .is_some_and(|saved_override| saved_override.path.starts_with(&parsed.path))
+        });
+    }
+}
+
+struct ParsedOverride {
+    path: Vec<String>,
+    value: serde_json::Value,
+}
+
+/// Parses one `-c key=value`, treating a non-JSON value as a string.
+fn parse_override(arg: &str) -> Option<ParsedOverride> {
+    let (key, text) = arg.split_once('=')?;
+    let path = config::path::parse(key)?;
+    let value =
+        serde_json::from_str(text).unwrap_or_else(|_| serde_json::Value::String(text.to_owned()));
+    Some(ParsedOverride { path, value })
+}
+
+/// Removes ignored saved paths and returns the recorded paths it removed.
+/// A config notice may name an ignored parent of a dotted override, so it
+/// removes those children too and reports their parsed keys.
+fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Vec<Vec<String>> {
+    let mut removed_paths = Vec::new();
+    for index in (0..saved.len()).rev() {
+        let Some(arg) = saved.get(index) else {
+            continue;
+        };
+        let Some(parsed) = parse_override(arg) else {
+            continue;
+        };
+        if parsed.path.starts_with(ignored) {
+            if !removed_paths.contains(&parsed.path) {
+                removed_paths.push(parsed.path.clone());
+            }
+            saved.remove(index);
+            continue;
+        }
+        let Some(suffix) = ignored.strip_prefix(parsed.path.as_slice()) else {
+            continue;
+        };
+        let mut value = parsed.value;
+        if !remove_nested_path(&mut value, suffix) {
+            continue;
+        }
+        if !removed_paths.contains(&ignored.to_vec()) {
+            removed_paths.push(ignored.to_vec());
+        }
+        if let Some(entry) = saved.get_mut(index) {
+            *entry = format!("{}={value}", config::path::display(&parsed.path));
+        }
+    }
+    removed_paths.reverse();
+    removed_paths
+}
+
+/// Removes a refused saved setting from its last object-form or dotted
+/// override, leaving sibling settings in the same object intact.
+fn remove_saved_path(saved: &mut Vec<String>, target: &[String]) -> bool {
+    for index in (0..saved.len()).rev() {
+        let Some(arg) = saved.get(index) else {
+            continue;
+        };
+        let Some(parsed) = parse_override(arg) else {
+            continue;
+        };
+        let Some(suffix) = target.strip_prefix(parsed.path.as_slice()) else {
+            continue;
+        };
+        if suffix.is_empty() {
+            saved.remove(index);
+            return true;
+        }
+        let mut value = parsed.value;
+        if !remove_nested_path(&mut value, suffix) {
+            continue;
+        }
+        let Some(entry) = saved.get_mut(index) else {
+            continue;
+        };
+        *entry = format!("{}={value}", config::path::display(&parsed.path));
+        return true;
+    }
+    false
+}
+
+fn remove_nested_path(value: &mut serde_json::Value, path: &[String]) -> bool {
+    let Some((name, rest)) = path.split_first() else {
+        return false;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return false;
+    };
+    if rest.is_empty() {
+        object.remove(name).is_some()
+    } else {
+        object
+            .get_mut(name)
+            .is_some_and(|child| remove_nested_path(child, rest))
+    }
+}
+
+/// Removes values whose lifecycle is recorded by model, credential or
+/// reviewer events, including leaves nested in an object-form `-c` value.
+fn without_tracked_override(arg: String) -> Option<String> {
+    let parsed = parse_override(&arg)?;
+    let filtered = without_tracked_value(&parsed.path, &parsed.value)?;
+    if filtered == parsed.value {
+        Some(arg)
+    } else {
+        Some(format!(
+            "{}={filtered}",
+            config::path::display(&parsed.path)
+        ))
+    }
+}
+
+/// Keeps an object while removing only its tracked descendants, so unrelated
+/// settings in the same object-form override retain their run-layer values.
+fn without_tracked_value(path: &[String], value: &serde_json::Value) -> Option<serde_json::Value> {
+    if tracked_setting(path) {
+        return None;
+    }
+    let serde_json::Value::Object(object) = value else {
+        return Some(value.clone());
+    };
+    let mut filtered = serde_json::Map::new();
+    for (name, value) in object {
+        let mut child = path.to_vec();
+        child.push(name.clone());
+        if let Some(value) = without_tracked_value(&child, value) {
+            filtered.insert(name.clone(), value);
+        }
+    }
+    Some(serde_json::Value::Object(filtered))
+}
+
+/// Whether the event log carries this key through a dedicated lifecycle
+/// record rather than as a starting run-layer override.
+fn tracked_setting(path: &[String]) -> bool {
+    matches!(path, [key] if key == "model" || key == "thinking")
+        || matches!(path, [area, _, key] if area == "models" && key == "thinking")
+        || matches!(path, [area, _, key] if area == "providers" && key == "credential")
+        || matches!(path, [area, key] if area == "reviewer" && key == "enabled")
+}
+
+/// The first line's starting run-layer settings, when it records them. Old
+/// logs and unreadable or malformed first lines resume or continue with no
+/// saved settings.
+pub(crate) fn recorded_overrides(dir: &Path) -> Vec<String> {
+    recorded_session_started(dir)
+        .map(|started| started.overrides)
+        .unwrap_or_default()
+}
+
 /// The first line's client environment, when it records one. Old logs and
 /// unreadable or malformed first lines resume with no client overrides.
 fn recorded_env(dir: &Path) -> Vec<String> {
-    let Some(Ok(line)) = log::lines(dir).ok().and_then(|mut lines| lines.next()) else {
-        return Vec::new();
-    };
-    match Event::from_envelope(&line) {
-        Ok(Some(Event::SessionStarted(started))) => started.env,
-        Ok(_) | Err(_) => Vec::new(),
-    }
+    recorded_session_started(dir)
+        .map(|started| started.env)
+        .unwrap_or_default()
 }
 
 /// Whether the recorded worktree is recreated: its repository is recorded

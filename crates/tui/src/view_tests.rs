@@ -103,6 +103,48 @@ fn process_started(session: &str, resumed: bool) -> Line {
     )
 }
 
+/// A new session's first event.
+fn session_started(session: &str) -> Line {
+    session_line(
+        session,
+        "session_started",
+        serde_json::json!({
+            "workspace": "/w/tree",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+        }),
+        None,
+    )
+}
+
+/// A rewound session's first event, continuing from `parent`.
+fn rewound_session_started(session: &str, parent: &str) -> Line {
+    session_line(
+        session,
+        "session_started",
+        serde_json::json!({
+            "workspace": "/w/tree",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": parent, "seq": 1},
+            "rewind": {"note": "rewound to this point"},
+        }),
+        None,
+    )
+}
+
+/// A session preamble event between reviewer mode and process start.
+fn preamble_built(session: &str) -> Line {
+    session_line(
+        session,
+        "preamble_built",
+        serde_json::json!({
+            "reason": "start", "model": "test/model", "context_window": 100_000,
+            "trigger_at": 80_000, "thinking": "off", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+        }),
+        None,
+    )
+}
+
 /// A `turn_started` envelope with one message.
 fn turn_started(session: &str, text: &str) -> Line {
     session_line(
@@ -143,6 +185,15 @@ fn assert_attention_label(buf: &Buffer, label: &str) {
         }
     }
     assert_eq!(rows_with_label, 2, "one label in the panel and input row");
+}
+
+/// Both visible permission-mode locations show `mode`.
+fn assert_permission_mode(app: &mut App, mode: &str) {
+    let shown = sized(app, 120, 32);
+    let other = if mode == "yolo" { "auto" } else { "yolo" };
+    assert_eq!(shown.matches(mode).count(), 2, "{shown}");
+    assert!(!shown.contains(other), "unexpected {other} mode: {shown}");
+    assert_attention_label(&buffer(app, 120, 32), mode);
 }
 
 /// A `turn_completed` envelope.
@@ -282,6 +333,82 @@ fn open_delegate_reviewer_disabled_draws_yolo_in_both_chips() {
         "open_delegate_reviewer_disabled_draws_yolo_in_both_chips",
         shown
     );
+}
+
+#[test]
+fn fork_order_delegate_child_draws_yolo_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(at(
+        "job_started",
+        None,
+        0,
+        json!({"job_id": "j_fork", "description": "review the change", "output_path": "/o"}),
+    ));
+    app.on_line(at(
+        "delegate_started",
+        Some("a_1"),
+        0,
+        json!({"job_id": "j_fork", "delegate_session_id": S_B,
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+    ));
+    let _effect = app.open_item(&contract::JobId("j_fork".to_owned()));
+    assert_eq!(
+        app.delegate_session(),
+        Some(contract::SessionId(S_B.to_owned()))
+    );
+
+    app.on_line(session_started(S_B));
+    app.on_line(session_line(S_B, "reviewer_disabled", json!({}), None));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+
+    assert_permission_mode(&mut app, "yolo");
+}
+
+#[test]
+fn rewound_child_start_draws_yolo_in_both_chips() {
+    let mut app = permission_screen_app();
+    attach(&mut app, S_B);
+    app.on_line(rewound_session_started(S_B, S_A));
+    app.on_line(session_line(
+        S_B,
+        "reviewer_disabled",
+        serde_json::json!({}),
+        None,
+    ));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+
+    assert_permission_mode(&mut app, "yolo");
+}
+
+#[test]
+fn auto_fork_draws_auto_in_both_chips() {
+    let mut app = permission_screen_app();
+    app.on_line(session_started(S_A));
+    app.on_line(preamble_built(S_A));
+    app.on_line(process_started(S_A, false));
+    assert_permission_mode(&mut app, "auto");
+}
+
+#[test]
+fn a_new_auto_session_after_yolo_draws_auto_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(session_started(S_A));
+    app.on_line(session_line(S_A, "reviewer_disabled", json!({}), None));
+    app.on_line(preamble_built(S_A));
+    app.on_line(process_started(S_A, false));
+    assert_permission_mode(&mut app, "yolo");
+
+    attach(&mut app, S_B);
+    app.on_line(session_started(S_B));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+    assert_permission_mode(&mut app, "auto");
 }
 
 #[test]
@@ -6653,8 +6780,29 @@ fn read_only_bar() {
     insta::assert_snapshot!("read_only_bar", shown);
 }
 
-/// A read-only attach at a narrow width draws the path-truncated branch:
-/// the head cut to the row, without the note.
+/// A read-only attach keeps its sentence, path's last component and fork action.
+#[test]
+fn read_only_bar_long_path() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    app.on_line(turn_started(S_A, "run it"));
+    app.set_unwritable(
+        contract::SessionId(S_A.to_owned()),
+        "/workspace/one/two/file.rs".to_owned(),
+    );
+    let shown = sized(&mut app, 65, HEIGHT);
+    assert!(
+        shown.contains("`…/file.rs` no longer exists. Read only."),
+        "the left-cut path keeps its last component and the full sentence: {shown}"
+    );
+    assert!(
+        shown.contains(super::READ_ONLY_FORK_ACTION_LABEL),
+        "the full fork action stays visible: {shown}"
+    );
+}
+
+/// A read-only attach at a narrow width keeps the clipped sentence and action,
+/// with no path because the sentence takes the available room.
 #[test]
 fn read_only_bar_narrow() {
     let mut app = empty();
@@ -6664,12 +6812,92 @@ fn read_only_bar_narrow() {
     app.set_unwritable(contract::SessionId(S_A.to_owned()), path.to_owned());
     let shown = sized(&mut app, 40, HEIGHT);
     assert!(
-        !shown.contains("Read only."),
-        "the truncated branch drops the note: {shown}"
+        shown.contains("no longer exists."),
+        "the sentence is cut at its end: {shown}"
     );
     assert!(
-        shown.contains("`/w/a/very/long"),
-        "the cut head keeps its start: {shown}"
+        !shown.contains("Read only."),
+        "the too-narrow row does not show a partial sentence as whole: {shown}"
+    );
+    assert!(!shown.contains("/w/a"), "the path has no room: {shown}");
+    assert!(
+        shown.contains(super::READ_ONLY_FORK_ACTION_LABEL),
+        "the full action stays visible: {shown}"
     );
     insta::assert_snapshot!("read_only_bar_narrow", shown);
+}
+
+#[test]
+fn read_only_bar_path_width_boundaries() {
+    let path = "/workspace/file.rs";
+    let sentence = "no longer exists. Read only.";
+    let exact_room = sentence.len() + 3 + path.len();
+    let exact = read_only_bar_at_room(path, exact_room);
+    assert!(
+        exact.contains("`/workspace/file.rs` no longer exists. Read only."),
+        "the path fits exactly beside the full sentence: {exact}"
+    );
+
+    let one_less = read_only_bar_at_room(path, exact_room - 1);
+    assert!(
+        one_less.contains("`…/file.rs` no longer exists. Read only."),
+        "one fewer path column cuts from the left and keeps the basename: {one_less}"
+    );
+}
+
+#[test]
+fn read_only_bar_sentence_width_boundaries_and_no_path_room() {
+    let path = "/w";
+    let sentence = "no longer exists. Read only.";
+    let exact = read_only_bar_at_room(path, sentence.len());
+    assert!(
+        exact.contains(sentence),
+        "the exact-fit sentence is whole: {exact}"
+    );
+    assert!(
+        !exact.contains('`'),
+        "an exact-fit sentence has no empty path: {exact}"
+    );
+
+    let one_less = read_only_bar_at_room(path, sentence.len() - 1);
+    assert!(
+        one_less.contains("no longer exists. Read only"),
+        "one fewer sentence column cuts its end: {one_less}"
+    );
+    assert!(
+        !one_less.contains("Read only."),
+        "the last dot is cut: {one_less}"
+    );
+    assert!(
+        !one_less.contains('`'),
+        "a short sentence has no path markers: {one_less}"
+    );
+
+    let no_path_room = read_only_bar_at_room(path, sentence.len() + 3);
+    assert!(
+        no_path_room.contains(sentence),
+        "with no path column, the sentence stays whole: {no_path_room}"
+    );
+    assert!(
+        !no_path_room.contains('`'),
+        "zero path columns do not draw empty backticks: {no_path_room}"
+    );
+}
+
+fn read_only_bar_at_room(path: &str, room: usize) -> String {
+    let text_indent = if crate::surface::boxed() { 1 } else { 2 };
+    let width = u16::try_from(
+        room + crate::text::width(super::READ_ONLY_FORK_ACTION_LABEL) + text_indent + 1,
+    )
+    .expect("the narrow test row fits in u16");
+    let mut app = empty();
+    app.set_size(width, 1);
+    app.set_unwritable(contract::SessionId(S_A.to_owned()), path.to_owned());
+    let area = Rect::new(0, 0, width, 1);
+    let mut buf = Buffer::empty(area);
+    let mut bottom = area.bottom();
+    let mut targets = Vec::new();
+    let row = super::input_box::draw(&app, area, &mut bottom, &mut buf, &mut targets);
+    super::draw_read_only_fork_action(area, row, &mut buf, &mut targets);
+    text(&buf)
 }

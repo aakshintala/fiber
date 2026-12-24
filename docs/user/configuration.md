@@ -60,6 +60,17 @@ Run `fiber config get model` to print its effective value and source layer. High
 
 See [configuration layers](../configuration.md#layers) for how values combine.
 
+## Set a value for one run
+
+Pass `-c key=value` to `fiber` or `fiber ask` to override one setting without
+changing a configuration file. Fiber stores the accepted setting text in the
+session log and restores it when the session resumes. Explicit `-c` values on
+`fiber ask --resume` apply after the saved values.
+
+The session log stores `-c` values as plain text. Do not put a password, key,
+or other secret in an override. Use [credential storage](../configuration.md#secrets)
+instead.
+
 ## Open the settings view
 
 In the terminal, type `/settings` or `/config` to open the configuration keys. See [terminal commands](../tui.md) for how the settings view works.

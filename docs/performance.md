@@ -381,6 +381,12 @@ include diagnostic timer overhead on boxed timing paths:
 `Diag::timings()` boxes each `Timer` after `start_timer` returns, so that
 box's allocation and live bytes fall inside the measured operation.
 
+A one-off comparison, such as a build time before and after a change, holds
+everything but the change equal: the same machine, workload, environment and
+metric. Take at least three interleaved base and head pairs, compare the
+medians, and record both SHAs beside the numbers. Measure again when a rebase
+changes either tree in a way that could move the result.
+
 ## When a budget is exceeded
 
 An exact or memory budget fails the pull request from its first run. Its
@@ -427,7 +433,9 @@ every median over 50 ms, whether it fails or not. When there is no base, the
 base failed, a base metric is missing or malformed, or the base ran on a
 different CPU, the 50 ms bound holds on its own.
 Middle, unknown and few-run models stay advisory. The opening-pass-end row
-stays advisory reference data, with no timing gate. Each over-ceiling fixture
+stays advisory reference data, with no timing gate, so its class cells stay
+`—` however many stored files carry its metric; the fold-per-MiB row gates that
+cost. Each over-ceiling fixture
 produces one named failure; malformed attach data fails without duplicating errors.
 A numeric first-frame tolerance also fails a fixture whose median exceeds its
 comparable base median by that tolerance, even below 50 ms. Either breach

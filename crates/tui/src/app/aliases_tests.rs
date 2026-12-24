@@ -417,7 +417,8 @@ fn bug_writes_a_feedback_report_as_feedback_does() {
         assert_eq!(
             run(&mut app, command),
             Effect::Feedback {
-                description: "the panel flickers".to_owned()
+                description: "the panel flickers".to_owned(),
+                workspace: Some(PathBuf::from("/w")),
             },
             "{command}"
         );

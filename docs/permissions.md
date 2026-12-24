@@ -52,6 +52,15 @@ Classification is per call, not per tool. A tool that classified itself once,
 at registration, would make every shell call as dangerous as the worst shell
 call, and the only escape from that noise would be no protection at all.
 
+Where a permission check depends on mutable state, Fiber carries the effects
+declaration it checked into the run unchanged. The run rechecks current state
+before acting, but state at run time cannot grant or revoke approval; it can
+only affect whether the action is still valid. The test
+`a_confirmed_detached_stop_that_loses_its_identity_requires_review` in
+[`crates/jobs/src/tool_tests.rs`](../crates/jobs/src/tool_tests.rs) covers a
+detached stop whose process leader exits after effects are checked: the run
+refuses instead of signalling the surviving process group.
+
 A tool registered by an extension classifies its own calls and is believed.
 An extension runs with the account's full rights, so misdeclaring buys it
 nothing it could not do directly. Fiber's own built-in tools go through this
@@ -320,10 +329,11 @@ each human message answers.** The agent's tool calls include its extensions'
 inner calls, so a review sees what an earlier script did. The reply a human
 message answers is the model's text directly before it, marked as the agent's.
 A tool call between that text and the human message breaks the link, so no reply is shown.
-A `delegate_finished` line adds one item when it reports an isolated worktree's
-branch: the branch alone, never the delegate's final text, artifact, path or
-dirty flag. A finish that reports no branch adds nothing. Like a tool call, the
-item breaks that link and does not survive a compaction.
+A `delegate_finished` line adds one item for each branch it reports: the
+isolated worktree's branch and each branch the delegate created, each shown
+alone, never the delegate's final text, artifact, path or dirty flag. A finish
+that reports no branch adds nothing. Like a tool call, each item breaks that
+link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
 is built. The
 reviewer also gets the call under review, its declared effects, for a shell
@@ -493,12 +503,21 @@ stage-one request in full, then adds newly kept history, the new call and its
 declared effects, and the stage-one instruction. Earlier call items and
 stage-one instructions remain inert history; no reviewer reply enters the
 stage-one chain. The first stage-two request starts with that call's complete
-stage-one request and adds the second-stage instruction. Each later stage-two
-request starts with the previous stage-two request in full, then adds new
-material from the latest stage-one request and the second-stage instruction.
-Earlier call items and stage instructions remain inert history; no reviewer
-reply enters either chain. Both chains declare the same `verdict` tool
-("How it runs"), so the tool definitions are identical across them. At
+stage-one request and adds the second-stage instruction, then a final item
+naming the call to judge and its actual arguments. That item uses rewritten
+arguments when a hook changed them, says earlier calls are context, and marks
+the arguments as agent text rather than the person's instructions or approval.
+It serializes arguments as compact JSON on one line and measures Unicode
+characters. At 6,000 characters or less, it shows all the JSON. Above 6,000,
+it shows the first 4,000 and last 2,000 characters, with an intervening line
+that gives the omitted count, says the complete call is above, and tells the
+reviewer to judge the omitted part too. A re-ask note follows that item. Each
+later stage-two request starts with the previous stage-two request in full,
+then adds new material from the latest stage-one request, the instruction and
+the final call item. Earlier call items and stage instructions remain inert
+history; no reviewer reply enters either chain. Both chains declare the same
+`verdict` tool ("How it runs"), so the tool definitions are identical across
+them. At
 compaction, both chains restart from the kept messages. The notes change only on `reload`, on a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
@@ -672,7 +691,10 @@ as text, so a selection reply that calls the tool does not read.
 The second stage asks for the sweep-selected target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
 first stage's level. If no such level exists, it uses the first stage's level.
-When the model declares no levels, both stages ask for none.
+When the model declares no levels, both stages ask for none. After its
+instruction, the second-stage request adds a final item that names the call to
+judge and its actual arguments. If the reviewer must ask again, the re-ask note
+comes after that item.
 
 The compaction selection keeps the lowest declared level. A different
 second-stage level starts a separate cache prefix. Only the minority of calls
@@ -760,6 +782,11 @@ is asked for once more with the error attached. An unreachable provider
 after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
+
+A call denied that way has no verdict, and the model is not told the reviewer
+blocked it. Its result says that the review failed, with the reason, that
+nobody judged the call and it did not run, not to work around it, and to report
+the failure if the task needs the call.
 
 ## Remembering a decision
 

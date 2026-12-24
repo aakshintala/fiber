@@ -4062,9 +4062,10 @@ fn attached_frame_is_discarded_without_a_stream() {
     assert!(!path.exists(), "no stream means no attached-frame line");
 }
 
-/// Typing `/feedback` plus Enter hands the writer the screen's ring:
-/// the snapshot the worker receives equals the ring as of the
-/// `Effect::Feedback` handling, with the typed description.
+/// Typing `/feedback` plus Enter hands the writer the workspace current
+/// at submission, the screen's ring, and typed description: the snapshot
+/// the worker receives equals the ring as of the `Effect::Feedback`
+/// handling.
 #[test]
 fn feedback_hands_the_screen_ring_to_the_writer() {
     use contract::feedback::FrameShape;
@@ -4078,9 +4079,17 @@ fn feedback_hands_the_screen_ring_to_the_writer() {
     };
     let (tx, rx) = mpsc::channel();
     let writer: crate::WriteFeedback = Arc::new(
-        move |description: &str, session: Option<&contract::SessionId>, shapes: &[FrameShape]| {
-            tx.send((description.to_owned(), session.cloned(), shapes.to_vec()))
-                .unwrap_or_else(|err| panic!("record shapes: {err}"));
+        move |description: &str,
+              workspace: Option<&Path>,
+              session: Option<&contract::SessionId>,
+              shapes: &[FrameShape]| {
+            tx.send((
+                description.to_owned(),
+                workspace.map(Path::to_path_buf),
+                session.cloned(),
+                shapes.to_vec(),
+            ))
+            .unwrap_or_else(|err| panic!("record shapes: {err}"));
             Ok(done.clone())
         },
     );
@@ -4099,9 +4108,10 @@ fn feedback_hands_the_screen_ring_to_the_writer() {
         (lp.handle_events_inner(events)).expect("event loop result succeeds"),
         None
     );
-    let (description, session, shapes) =
+    let (description, workspace, session, shapes) =
         Deadline::after(DEADLINE).recv_or_fail(&rx, "feedback shapes");
     assert_eq!(description, "hi");
+    assert_eq!(workspace, Some(PathBuf::from("/w")));
     assert_eq!(
         session,
         Some(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()))

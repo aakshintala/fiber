@@ -310,18 +310,24 @@ fn a_check_then_an_allow_sends_two_requests_identical_up_to_the_stage() {
         assert_eq!(request.thinking, None);
     }
     assert_eq!(requests[0].previous_end, None);
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(requests[0].conversation.len(), 4);
     assert_eq!(
         requests[1].previous_end,
         Some(requests[0].conversation.len())
     );
-    assert_eq!(requests[1].conversation.len(), 5);
+    assert_eq!(requests[1].conversation.len(), 6);
     assert_eq!(
         &requests[1].conversation[..requests[0].conversation.len()],
         &requests[0].conversation[..]
     );
     assert!(user_text(&requests[0].conversation[3]).starts_with("## first-pass\n"));
     assert!(user_text(&requests[1].conversation[4]).starts_with("## second-pass\n"));
+    assert!(
+        user_text(requests[1].conversation.last().unwrap())
+            .starts_with("The reviewer must judge this")
+    );
     assert_eq!(session.requests().len(), 2);
 }
 
@@ -1988,6 +1994,41 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     assert!(tool.ran().is_empty());
 }
 
+/// With no answer possible, a failed review tells the agent that nobody
+/// judged the call, not that the reviewer blocked it: after an unreadable
+/// second verdict and after a provider failure.
+#[test]
+fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
+    for replies in [
+        vec![Scripted::text("maybe"), Scripted::text("perhaps")],
+        vec![timed_out(), timed_out()],
+    ] {
+        let mut session = Session::with_tools(
+            vec![
+                calls_reply("", &[("shell", paris())]),
+                Scripted::text("Done."),
+            ],
+            None,
+            vec![shell(None, None) as Arc<dyn Tool>],
+        )
+        .retry(instant_retry())
+        .answerable(false);
+        session.reviewer(replies);
+        let lines = go(&mut session);
+        let reason = line(&lines, "permission_resolved").payload["reason"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            text_first(completed(&lines)[0]),
+            format!(
+                "The review of this call failed: {reason} Nobody judged the call, and it did \
+                 not run. Do not work around it. Report the failure if the task needs this call."
+            )
+        );
+    }
+}
+
 #[test]
 fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     // A delegate's escalation is a block, as for any unattended run: with
@@ -2358,9 +2399,19 @@ fn close_taken_during_an_escalation_leaves_later_calls_unanswerable() {
     );
     assert_eq!(resolved[1].payload["reason"], "second reason");
     assert_eq!(resolved[1].payload.get("request_id"), None);
-    for done in completed(&lines) {
+    for (done, reason) in completed(&lines)
+        .into_iter()
+        .zip(["first reason", "second reason"])
+    {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            format!(
+                "The reviewer blocked this call: {reason} Respect this boundary and find \
+                 another way to do the task. It did not run."
+            )
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
@@ -2471,9 +2522,16 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         resolved[1].payload["reviewer"],
         json!({"model": REVIEWER_MODEL, "stage": 1})
     );
+    // The closed call and the later one both say the review failed.
     for done in completed(&lines) {
         assert_eq!(done.payload["status"], "denied");
         assert_eq!(done.payload["reason"], "reviewer");
+        assert_eq!(
+            text_first(done),
+            "The review of this call failed: the reviewer timed out Nobody judged the call, \
+             and it did not run. Do not work around it. Report the failure if the task needs \
+             this call."
+        );
     }
     assert_eq!(reviewer.requests().len(), 4);
     assert!(tool.ran().is_empty());
@@ -3873,9 +3931,11 @@ fn a_transient_stage_2_failure_retries_then_allows() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 3);
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(requests[0].conversation.len(), 4);
-    assert_eq!(requests[1].conversation.len(), 5);
-    assert_eq!(requests[2].conversation.len(), 6);
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(requests[2].conversation.len(), 8);
     assert_eq!(
         requests[1].previous_end,
         Some(requests[0].conversation.len())
@@ -5168,7 +5228,11 @@ fn verdict_tool_on_a_forcing_route_forces_stage_two_and_reads_its_call() {
         requests[1].previous_end,
         Some(requests[0].conversation.len())
     );
-    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
+    let second_stage = &requests[1].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 2]).starts_with("## second-pass\n"));
+    assert!(user_text(second_stage.last().unwrap()).starts_with("The reviewer must judge this"));
     // The session's own requests never carry the reviewer's tool.
     for request in session.requests() {
         assert!(!tool_names(&request).contains(&"verdict"));
@@ -5305,7 +5369,11 @@ fn verdict_tool_a_stage_one_call_goes_to_stage_two_without_a_re_ask() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
-    assert!(user_text(requests[1].conversation.last().unwrap()).starts_with("## second-pass\n"));
+    // Item order and count: `docs/permissions.md`, "What it is shown", and
+    // `docs/prompt-cache.md`, "Rules for other areas".
+    let second_stage = &requests[1].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 2]).starts_with("## second-pass\n"));
+    assert!(user_text(second_stage.last().unwrap()).starts_with("The reviewer must judge this"));
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(
         resolved.payload["reviewer"],

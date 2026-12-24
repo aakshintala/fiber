@@ -1220,7 +1220,7 @@ impl Loop {
             // retrying and re-asking at most once each as the first stage
             // does.
             let mut second = StagedSecond {
-                sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, None)],
+                sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, &under, None)],
                 cancelled: false,
             };
             let mut retried = false;
@@ -1252,8 +1252,13 @@ impl Loop {
                                 second.cancelled = true;
                                 break;
                             }
-                            let resent =
-                                self.send_stage2(endpoint, prompt, &staged.chain, note.as_deref());
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &staged.chain,
+                                &under,
+                                note.as_deref(),
+                            );
                             second.sent.push(resent);
                             continue;
                         }
@@ -1269,8 +1274,13 @@ impl Loop {
                             }
                             reasked = true;
                             note = Some(reask_note(&unread, Ask::Second, second_channel));
-                            let resent =
-                                self.send_stage2(endpoint, prompt, &staged.chain, note.as_deref());
+                            let resent = self.send_stage2(
+                                endpoint,
+                                prompt,
+                                &staged.chain,
+                                &under,
+                                note.as_deref(),
+                            );
                             second.sent.push(resent);
                         }
                     },

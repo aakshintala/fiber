@@ -6,9 +6,9 @@
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 
-use contract::JobId;
 use contract::events::{DelegateFinished, FiberExited, JobCompleted, Outcome};
 use contract::shapes::{Failure, Process, Usage};
+use contract::{ErrorCode, JobId};
 
 use crate::error::JobsError;
 
@@ -37,16 +37,20 @@ pub(crate) fn outcome(
     stdout: Option<&FiberExited>,
     status: ExitStatus,
     job_id: &JobId,
+    branches: Vec<String>,
 ) -> (JobCompleted, DelegateFinished) {
     // The socket's line is used when the subscription received one; the
     // stdout line only when it did not.
     let exited = socket.or(stdout);
     let mut process = process_of(status);
     process.timed_out = matches!(termination, Some(Termination::Timeout));
-    let finished = match exited {
+    let mut finished = match exited {
         Some(exited) => exited.delegate_finished(job_id),
         None => empty(job_id),
     };
+    if !branches.is_empty() {
+        finished.branches = Some(branches);
+    }
     let completed = match termination {
         Some(Termination::Stopped) => JobCompleted {
             job_id: job_id.clone(),
@@ -65,7 +69,11 @@ pub(crate) fn outcome(
         None => match exited.and_then(|exited| exited.error.clone()) {
             Some(error) => JobCompleted {
                 job_id: job_id.clone(),
-                status: Outcome::Failed,
+                status: if error.code == ErrorCode::SessionEnded {
+                    Outcome::Cancelled
+                } else {
+                    Outcome::Failed
+                },
                 error: Some(error),
                 process: Some(process),
                 output_tail: None,
@@ -166,6 +174,7 @@ pub(crate) fn empty(job_id: &JobId) -> DelegateFinished {
         worktree: None,
 
         changed_by: None,
+        branches: None,
     }
 }
 

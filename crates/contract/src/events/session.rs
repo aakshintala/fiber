@@ -58,6 +58,10 @@ pub struct SessionStarted {
     /// Values are plain text in the session log and must not contain secrets.
     #[serde(default)]
     pub env: Vec<String>,
+    /// The accepted `-c` overrides, as plain strings in received order.
+    /// Values are visible in the session log and must not contain secrets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<String>,
     /// The environment variables the session runs commands with, without
     /// their values (`docs/invocation.md`, "A session's environment").
     pub variables: Variables,
@@ -90,6 +94,7 @@ impl SessionStarted {
         Self {
             workspace,
             env: Vec::new(),
+            overrides: Vec::new(),
             variables,
             parent: None,
             forked_from: None,

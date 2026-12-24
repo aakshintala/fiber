@@ -144,10 +144,15 @@ refresh; logout hides their models without deleting their caches.
 `fiber ask` has no `--continue`. Several callers run `fiber ask` at once, so
 "the most recent session" is a race.
 
-`-c <key>=<value>` sets one configuration key for one run, the per-run layer
+`-c <key>=<value>` sets one configuration key in the per-run layer
 (`docs/configuration.md`, "Layers"). Both doors take it, as they take
 `--model`, and it may be given more than once. The terminal passes it to each
-session it asks the hub to start, in `start`'s `overrides` ("The hub").
+session it asks the hub to start, in `start`'s `overrides` ("The hub"). A new
+session records its accepted override strings in `session_started.overrides`.
+When a process resumes, Fiber restores saved settings without separate
+lifecycle rules from that list after file layers, then applies explicit
+resume-time `-c` values. Resume-time values do not replace the saved list
+(`docs/events.md`, "Session and turn").
 
 `--yolo` on either session door sets `reviewer.enabled=false` for a new
 session. It does not change a resumed session's saved mode. Fiber applies the
@@ -158,9 +163,10 @@ force (`docs/permissions.md`, "The order a call is judged in").
 The terminal's new-session screen offers Auto or Yolo, defaulting to the
 effective `reviewer.enabled` setting. It sends the selected value explicitly
 in `start.overrides`, so inherited configuration cannot change the choice.
-The session log records the starting mode. A resume restores that mode and
-ignores resume-time configuration and flags; `reviewer_disabled` means Yolo,
-and its absence means Auto (`docs/events.md`).
+The session log records the starting mode. A resume restores it from
+`reviewer_disabled`; neither a saved nor a resume-time `reviewer.enabled`
+value changes it. Other accepted starting `-c` values restore from
+`session_started.overrides` before explicit resume-time values.
 
 `--credential <label>` on a resume switches the session to another credential
 label, and the log records the switch (`docs/model-routing.md`, "Which
@@ -728,11 +734,28 @@ first line; in a resumed process it is the process's first line
 full session id or any prefix of one that is unique among the project's
 sessions. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
-`--model` and `-c` on `fiber ask --resume` take effect when the resume starts
-the session's process. A session still running keeps the configuration it
-started with, and they are ignored. The reviewer mode is the exception: Fiber
-restores the mode recorded when the session started, whatever the current
-configuration or resume flags say.
+`--model` and `-c` on `fiber ask --resume` take effect only when the resume
+starts a new process. A running session keeps its current configuration and
+ignores them. A new session records only starting `-c` settings Fiber applies;
+an ignored key still produces its `config_key_ignored` notice. For an
+object-form setting, Fiber omits only ignored members and keeps accepted ones.
+A resumed process restores accepted starting `-c` settings after file layers,
+then applies explicit resume-time values. Fiber does not restore model,
+thinking, credential or reviewer settings from that saved list. Model, thinking
+and credential settings follow their own lifecycle rules; reviewer mode comes
+from the session's first events.
+
+Fiber skips a saved non-sandbox value it ignores or refuses and writes a
+`config_invalid` notice that names the key but not its value. An ignored or
+refused saved `sandbox.*` value fails the resume with `config_invalid`. An
+explicit resume-time value for the same parsed sandbox key replaces the saved
+value before validation.
+
+A rewind, workspace move or top-level fork uses the same skip-or-fail rule
+before starting the child session. If a saved `sandbox.*` key fails, the
+continuation writes no child session and leaves the source unchanged. A child
+session records the inherited settings without skipped values; delegates do
+not copy the source settings.
 
 **A session exits when it has been idle for `session.idle_exit_ms`**, 30 minutes
 by default (`docs/configuration.md`), whoever is connected. Idle means no turn
@@ -808,8 +831,13 @@ directory, or when the session recorded a Fiber `worktree` but its repository
 is gone too. When it is unrecoverable, the hub rejects the resume with
 `io_failed`, and the message names the missing path, the workspace or the
 repository: "<path> no longer exists". A recorded Fiber worktree whose
-repository still exists is made again, as "Isolation" says. A live session
-is attached as before, without the check.
+repository still exists is made again when its worktrees directory can be
+written to and searched. If that directory is missing, Fiber checks its
+nearest existing ancestor instead. If the existing directory, or the nearest
+existing ancestor when it is missing, cannot be written to and searched, the
+workspace is unrecoverable and resume opens it read-only. Once the worktrees
+directory can be written to and searched again, resume makes the worktree. A
+live session is attached as before, without the check.
 
 **A resume refuses a workspace that now holds a different repository.** When
 a session has `workspace_identified` roots, `fiber resume`,
@@ -1015,11 +1043,15 @@ wait for jobs without a cap. A supervisor that wants the work finished sends
 `close` without `now`; when its patience runs out, it sends `close` with `now`,
 or SIGTERM.
 
-**Three signals, one path.** SIGTERM, SIGINT and SIGHUP each start a
+**Three signals, one path.** SIGTERM, SIGINT and a real SIGHUP each start a
 shutdown. They differ only in the exit code: 143, 130 and 129. A second
 SIGTERM or SIGINT during a shutdown skips the grace period below: every
 process group still alive gets SIGKILL at once, and Fiber writes what it
 knows and exits.
+
+When a delegate's lifeline reaches EOF, the reader marks it closed before it
+handles SIGHUP. The delegate still exits 129, but its own `fiber_exited.error`
+carries `session_ended`. A real SIGHUP does not set this cause.
 
 A `close` with `now` takes the same path with exit code 0: the door answers
 it, then starts the shutdown a first signal would. A shutdown that already
@@ -1446,7 +1478,7 @@ required unless marked optional; unknown keys, wrong types and explicit
 | `revoke` | `workspace`, `scope`, `text` (strings), `line` (integer) | `revoked`, either `removed` or `stale`; `scope` is `global` or `project` |
 | `login_targets` | none | `targets`, objects with `name` and `kind` (`key`, `browser` or `secret`) |
 | `store_key` | `name`, `key` (strings), `label` (string, optional) | `path` (string, relative to Fiber home) and `replaced` (boolean), as `fiber login` stores it; the key is never returned or logged |
-| `reviewer_models` | `name` (string) | `models` (array of strings), optional `selected` (string), and `notices` (array of strings), from the hub's installed provider |
+| `reviewer_models` | `name` (string), `label` (string, optional) | `models` (array of strings), optional `selected` (string), and `notices` (array of strings), from the hub's installed provider; an absent label uses the configured credential |
 | `models` | `workspace` (string), `refresh` (string, optional: `cached`, `stale` or `every`; default `cached`) | `models`, `notices`, `lists`, `installable` and `left_out`, the hub's installed models as the terminal's picker lists them: a `models` element holds `reference`, `provider`, `id`, optional `name`, `levels`, optional `default_level` and `configured`, `roles`, `is_new` (boolean, true while the model carries the new-model mark), and optional `price` (`micros_per_mtok`, `input`, `output`, `tiers`); a `lists` element holds `provider`, optional `updated_ms` and `stale`; a `notices` element holds `code`, `message` and optional `extension`, naming the extension the notice concerns, absent when it groups items from more than one extension; `installable` (array of strings) names each first-party provider no installed extension declares, sorted; a `left_out` element holds `provider`, `extension`, `file`, `setting`, `login` and `models` for one provider and setting whose placeholder has no value, in provider then setting order, where `file` is the declaring extension's global configuration file, relative to Fiber home; a `left_out` model holds `id` and optional `name`; `cached` starts no extension, `stale` and `every` refresh the lists first (with and without the age check) |
 | `install_provider` | `workspace`, `provider` (strings) | `installed` and `summary` (arrays of strings) and `login` (array of objects): the first-party package serving `provider` installed as `fiber extension install` installs it, without asking; `installed` names each extension put in place, `summary` holds the lines "What an install shows" gives (`docs/extensions.md`), and `login` holds an object per provider it registered whose key is missing (`provider`) or could not be read (`provider` and `error`, string), for `fiber login <name>`; the configuration of `workspace` must load, or nothing is fetched; a provider no first-party package serves is rejected `invalid_arguments`, and a failed install installs nothing and is rejected with its code |
 | `blocking_hooks` | `workspace` (absolute string), `overrides` (array of strings, optional; absent means empty) | `names` (array of strings): sorted blocking hook names from the merged, repository-filtered configuration with the exact ordered overrides; empty when the hooks package is installed, even disabled or unloadable, or the filtered gate has no named blockers; configuration and listing errors retain their code and message |

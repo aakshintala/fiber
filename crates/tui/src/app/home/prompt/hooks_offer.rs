@@ -106,6 +106,12 @@ fn install_failure_text(error: &ConfigureError) -> String {
 }
 
 impl App {
+    /// Whether `code` and `message` are the exact refusal that opens
+    /// the hooks install offer.
+    pub(crate) fn is_missing_hooks_refusal(code: &ErrorCode, message: &str) -> bool {
+        code == &ErrorCode::ExtensionMissing && message == MISSING_HOOKS
+    }
+
     /// Whether the hooks install offer is open, on home or over the
     /// attached old session: while it is, every key, edit and frame
     /// click reaches it first.
@@ -196,10 +202,7 @@ impl App {
         code: &str,
         message: &str,
     ) -> bool {
-        if code != "extension_missing" {
-            return false;
-        }
-        if message != MISSING_HOOKS {
+        if !Self::is_missing_hooks_refusal(&ErrorCode::from_name(code), message) {
             return false;
         }
         // Another question owns the foot: the refusal settles as today

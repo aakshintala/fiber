@@ -314,7 +314,7 @@ Durable. The last line a process writes for a session.
 | `usage` | `usage` | yes | this process's model calls for the session, its delegates included (`docs/loop.md`, "Spending budget"); a cost that settles after exit is missing from it; absent only on the line a process prints when it fails before any session exists ("The envelope") |
 | `final_action_id` | string | no | the `action_id` of the final assistant message, when there is one |
 | `text` | string | no | that message's text: its `text_completed` parts joined in order; present exactly when `final_action_id` is |
-| `error` | `error` | no | why the process failed (`docs/errors.md`, "What a caller gets") |
+| `error` | `error` | no | why the process failed, or why a delegate exited after its parent session ended (`session_ended`; `docs/delegates.md`, "Results") |
 | `suspended_on` | string | no | the `request_id` of the pending approval, question or repository offer the process exited on; with an offer and an approval or question both pending, the approval or question (`docs/invocation.md`, "Lifecycle") |
 | `questions` | `questions` | no | copied from the last `turn_completed`, when its turn ended on questions |
 
@@ -357,11 +357,24 @@ the envelope's `ts`.
 | `workspace` | string | yes | the workspace root |
 | `variables` | object | yes | the environment variables the session runs commands with, without their values: `path` (string, the `PATH`), `names` (array of strings, the other variables' names, sorted) and `source`, `login_shell` when the hub's login-shell capture succeeded, or `inherited` when it failed or for a session `fiber ask` started; a delegate carries its parent's (`docs/invocation.md`, "A session's environment") |
 | `env` | array of strings | no | the client's `NAME=value` pairs, in received order; new events include the list, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/invocation.md`, "A session's environment") |
+| `overrides` | array of strings | no | the accepted starting `-c key=value` settings, in received order; an ignored key is omitted, and an object-form override keeps its accepted members; omitted when empty, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/configuration.md`, "Layers") |
 | `parent` | object | no | for a delegate: `session_id`, its parent session, and `delegate_id`, the delegate's `job_id` there (`docs/delegates.md`) |
 | `forked_from` | object | no | for a fork, a rewind, or a workspace move: `session_id` and `seq`, the parent session and the point it continues from; `project` (string, optional), the parent's project key when it differs from this session's (`docs/state.md`, "Projects"; `docs/delegates.md`, "Forks"; "Rewind" and "Change workspace" below) |
 | `rewind` | object | no | for a rewind: `summary` (string, optional) and `note` (string) |
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
+
+A resumed process restores settings from this field that have no separate
+lifecycle rule, without rewriting it. An ignored starting `-c` key still gets
+its `config_key_ignored` notice, but it is not recorded here. If Fiber ignores
+or refuses a saved `sandbox.*` key, resume fails with `config_invalid`, naming
+the key but not its value. An explicit resume-time value for that same parsed
+sandbox key replaces the saved value before validation. Fiber skips any other
+saved key it ignores or refuses and writes a `config_invalid` notice naming the
+key but not its value. A rewind, workspace move, or top-level fork applies the
+same rules before creating a session: failure writes no child session and
+leaves the source unchanged, and a created session records no skipped values.
+A delegate records none of the source settings.
 
 A fork, rewind or moved child starts with the source name when one exists. The
 child's first lines after `session_started` include the source name with a
@@ -1240,8 +1253,11 @@ Durable.
 | `trigger_at` | integer | yes | the context size at which an automatic compaction runs |
 
 The note request is an ordinary assistant message action with its own
-`usage_recorded`. `compaction_completed` points at the note and never copies its
-text ("Writing"), except a note a hook wrote, which appears on no earlier line.
+`usage_recorded`. When one checked call supplies its note, the log records
+`tool_call_requested` followed by `tool_call_completed` with `status: completed`,
+empty `content` and `control.compact`. It writes no `tool_call_started`; the call
+was recorded, not run. `compaction_completed.note` names that call's `action_id`.
+`compaction_completed` points at the note and never copies its text ("Writing"), except a note a hook wrote, which appears on no earlier line.
 `context_nudged` is durable because the model saw it; the nudge's text is
 generated from its payload.
 
@@ -1520,6 +1536,7 @@ ended while its parent was gone, whose `job_completed` the keeper wrote
 | `usage` | `usage` | yes | the run's totals |
 | `changed_by` | `changed_by` | no | when a hook changed the final message, and named itself |
 | `worktree` | object | no | when isolated: `path` and `branch` (strings) and `dirty` (boolean) |
+| `branches` | array of strings | no | names of branches the delegate successfully created through a shown branch-creation call, in log order; absent when none, including on older event lines |
 
 #### `job_completed`
 
@@ -1529,7 +1546,7 @@ Durable.
 |---|---|---|---|
 | `job_id` | string | yes | the job |
 | `status` | string | yes | `completed`, `failed` or `cancelled`; a closed set |
-| `error` | `error` | no | on `failed` |
+| `error` | `error` | no | on `failed` jobs, or on a cancelled delegate whose lifeline closed (`session_ended`; `docs/delegates.md`, "Results") |
 | `process` | `process` | no | for a job that ran a process |
 | `output_tail` | string | no | the tail of its output, capped; absent when a hook changed the completion notice (`notice` holds what the model was sent) |
 | `notice` | string | no | the text the model was sent, when a hook changed or withheld the completion notice |
@@ -1560,8 +1577,8 @@ the model saw.
 `job_completed` has no `denied`: the starting call is what gets denied.
 `error.code` values defined here are `nonzero_exit` and `timeout` (as on
 `tool_call_completed`), `signal` (a process killed by a signal Fiber did not
-send), `indeterminate`, `orphaned`, `keeper_timeout`, `flooded`, and
-`output_cap`. The output tail is the first time those bytes enter the log,
+send), `session_ended` (a delegate whose parent session ended), `indeterminate`,
+`orphaned`, `keeper_timeout`, `flooded`, and `output_cap`. The output tail is the first time those bytes enter the log,
 unless a hook changed the notice.
 
 Only the loop thread writes durable events, and it drains its inbox at step
@@ -1685,7 +1702,7 @@ What the reader can tell about work that was in flight, from the log alone:
 | `tool_call_requested` with `provider_item` | the provider ran it; Fiber never reviews, runs or answers it on resume |
 | `shell_command_started`, no `shell_command` | the session ended before the run's end was written: the process died, or the run outlived the shutdown's last drain; Fiber never re-runs it, and nothing from it joins the next turn's input |
 | `tool_call_started`, no `tool_call_completed` | uncertain; Fiber never re-runs it, and the model is told its outcome is unknown, unless a `fiber_exited` with `suspended_on` names an `interaction_requested` with `resumes: true` that call raised: the call was waiting on the person, and resuming runs it again, with no second `tool_call_started`, so it raises the request again |
-| `tool_call_completed` | ran, with its outcome |
+| `tool_call_completed` | settled with its outcome; without a matching `tool_call_started`, it did not run |
 | non-detached `job_started`, no `job_completed`, no keeper answers | the job's keeper died, or the session had none; on the resumed run's first step Fiber writes `job_completed` with `status: failed` and `error.code: orphaned`, except for a delegate whose current parent run (`job_started` count) matches the delegate log's `fiber_started` count and has a matching `fiber_exited`, which is settled from that exit; missing a matching start or exit leaves it orphaned |
 | non-detached `job_started`, no `job_completed`, the keeper answers | the job is still running under the keeper; the resumed session takes it back (`docs/tools.md`, "The keeper") |
 | detached `job_started`, no later `job_completed` | Fiber restores a live process group with a recorded process-group ID before exposing tools. A contradicted identity, missing ID or dead group is dropped silently; a missing or unreadable leader identity stays listed and requires review to stop. Detached jobs are not orphan-completed, and their in-memory end writes no synthetic `job_completed` or completion notice (`docs/tools.md`, "Background jobs") |

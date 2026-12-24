@@ -673,8 +673,8 @@ fn a_person_compaction_turn_with_no_input_ends_completed_after_the_hook_note() {
     // conversation the hook saw. That starts with the opening message,
     // which embeds the temp workspace and session-log paths (plus
     // os/arch), so its length differs between macOS and Linux: derive
-    // the expectation with the same `ceil(bytes / 4)` estimate instead
-    // of hardcoding it (as `compaction.rs`'s person-compaction test does).
+    // the expectation with the same sparse-text estimate rather
+    // than hardcoding it (`compaction.rs` also keeps ordinary text sparse).
     let seen = hooks.seen();
     assert_eq!(seen.len(), 1);
     let expected_tokens: u64 = seen[0]

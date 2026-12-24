@@ -318,9 +318,10 @@ Each project's "exited · N", "… N more" and the rail's "N ✓" count from the
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
 read only: the hub replays its log (`docs/invocation.md`, "Lifecycle"), and
-the conversation shows as it would live, paging as any session does. A
-one-row bar replaces the input box: "<path> no longer exists. Read only.",
-dim, with the path in `attention`. It adds no rail card, takes no prompt,
+the conversation shows as it would live, paging as any session does. A one-row
+bar replaces the input box: "<path> no longer exists. Read only.", dim, with
+the path in `attention`. Long paths are cut from the left at a slash to keep
+the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
 focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row deletes that session through the hub, after asking, and the question names any session `--cascade` would add (`docs/invocation.md`,
@@ -560,10 +561,9 @@ cut with "…". The cards draw:
 
 - **Session status.** The title is "Session status" in bold, with the
   permission mode right-aligned in `attention`. It reads `auto` by default.
-  A `reviewer_disabled` event after the latest `fiber_started` whose
-  `resumed` is `false` changes it to `yolo`. A later `fiber_started` whose
-  `resumed` is `false` resets it to `auto`; one whose `resumed` is `true`
-  keeps the restored mode. Then the working directory;
+  A `session_started` event sets it to `auto`. A `reviewer_disabled` event
+  sets it to `yolo`, regardless of event order. `fiber_started` never changes
+  it. Then the working directory;
   "git" dim and the branch
   in `secondary`; the model in `accent`, with the thinking level
   right-aligned in `attention` and a dim "∴" after it while the model thinks.
@@ -2643,10 +2643,9 @@ status row, in every layout, and the status line after them while the panel
 is not shown ("The narrow layout"). The rule is ─ in `rule` from the
 stripe's next column to one column short of the slab's right edge. The
 status row has two sides. On the left: the working directory, then the
-permission mode in `attention`, `auto` by default. A `reviewer_disabled`
-event after the latest `fiber_started` whose `resumed` is `false` changes
-it to `yolo`. A later `fiber_started` whose `resumed` is `false` resets it
-to `auto`; one whose `resumed` is `true` keeps the restored mode.
+permission mode in `attention`, `auto` by default. A `session_started` event
+sets it to `auto`. A `reviewer_disabled` event sets it to `yolo`, regardless of
+event order. `fiber_started` never changes it.
 Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
@@ -2948,7 +2947,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/close [all]`, `/stop [all]` | Stops the session on screen ("Quit"). `/close all` stops every live top-level session on this hub after one question ("Quit"): with no live session and no keeper it says "No sessions to close", and Enter closes exactly the sessions the question counted. |
 | `/archive` | Stops the session and its cascade as `/delete` does, then archives that one session and goes home, asking nothing ("The session list"). |
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
-| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). |
+| `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). Its path and doctor output use the workspace current at submission on a local launch, or the launch directory when no workspace is available; on a remote hub, they use the terminal's launch directory. |
 | `/quit`, `/exit` | Quits ("Quit"). |
 | `/approvals` | Reopens the waiting approvals and questions. |
 | `/?`, `/help` | Opens the key map. |

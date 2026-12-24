@@ -65,13 +65,24 @@ gitignored file in the working tree would be missing from
 every new worktree.
 
 `-c` works on both doors: `fiber ask`, and the terminal, which passes it to
-each session it asks the hub to start.
-The key is a dotted path and the value is JSON, or a bare string when it does
-not parse as JSON: `-c compaction.tokens=200000`, `-c model=openai/gpt-5.6`. It
-may be given more than once. A named flag such as `--model` is shorthand for
-the same thing, read before every `-c`, so `-c model=` wins over `--model`.
+each session it asks the hub to start. The key is a dotted path and the value
+is JSON, or a bare string when it does not parse as JSON: `-c
+compaction.tokens=200000`, `-c model=openai/gpt-5.6`. It may be given more
+than once. A named flag such as `--model` is shorthand for the same thing,
+read before every `-c`, so `-c model=` wins over `--model`.
+
+A new session records its accepted `-c` strings in
+`session_started.overrides`. Fiber restores saved settings without separate
+lifecycle rules after file layers when it starts a resumed process, then
+applies explicit resume-time settings. Model, thinking, credential and
+reviewer settings follow their separate lifecycle rules. Rewinds, workspace
+moves and top-level forks carry the source's other saved run-layer settings; a
+delegate records none. Saved `sandbox.*` overrides stay in the list and apply
+to each process in the session.
+
 `FIBER_HOME` names Fiber home, and `FIBER_CHANNEL` names the release channel `fiber update` follows: the `--channel` flag beats the environment, and an empty setting means stable. `install.sh` reads the same channel setting, plus `FIBER_INSTALL_DIR` and `FIBER_VERSION` (`docs/releasing.md`); the shell tool sets `FIBER_GREP_MATCHES` for the built-in `grep` it runs (`docs/tools.md`, "Shell"), and each command a session's tools run gets `FIBER_SESSION_ID` set to that session's id (`docs/invocation.md`, "A session's environment"); no environment variable overrides a key. Fiber also honours the platform's proxy
 variables (`docs/dependencies.md`, "Proxies").
+
 `FIBER_MODELS_DEV_URL` overrides the models.dev catalog endpoint (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them").
 
 ## What a repository may set
@@ -695,6 +706,7 @@ declares") lists:
   | `cache_key_field` | string | `openai-completions` | a body field that also carries the cache key, such as OpenRouter's `session_id` |
   | `cache_key_header` | string | `openai-responses`, `openai-completions`, `anthropic-messages`, `google-generative-ai` | a header that carries the cache key, such as OpenCode's `x-opencode-session` |
   | `thinking_budget` | boolean | `anthropic-messages` | the thinking level goes in `thinking: {type: "enabled", budget_tokens}` (`docs/model-routing.md`, "Thinking"); absent, it goes in `thinking: {type: "adaptive"}` and `output_config: {effort}` |
+  | `thinking_display` | boolean | `anthropic-messages` | when true, adaptive requests with thinking enabled send `thinking.display: "summarized"`; absent or false, no display field is sent. Budget-form requests ignore it. The `anthropic` and `bedrock` packages opt in adaptive Claude rows, and API-listed Anthropic models without a static row get it |
   | `bearer` | boolean | `anthropic-messages` | the key goes in `authorization: Bearer`; absent, it goes in `x-api-key` |
   | `bedrock_invoke` | boolean | `anthropic-messages` | the model is Claude on AWS Bedrock's Invoke API: the request goes to `<base_url>/model/<id>/invoke-with-response-stream` with `anthropic_version` in the body and no `model` or `stream`, the key goes in `authorization: Bearer`, and the reply is read in AWS event-stream framing (`docs/model-routing.md`, "Bedrock Invoke wire facts") |
   | `vertex_raw_predict` | boolean | `anthropic-messages` | the model is Claude on Google Vertex: the request goes to `<base_url>/models/<id>:streamRawPredict` with `anthropic_version` in the body and no `model`, and an error body that is a list of one object is read as that object (`docs/model-routing.md`, "Google Vertex wire facts") |

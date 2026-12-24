@@ -518,6 +518,12 @@ impl Decoder {
                     Finish::Paused { content }
                 }
             }
+            Some("schema_enforcement_failed") => {
+                return Err(Error::ReplyFailed {
+                    code: Some("schema_enforcement_failed".into()),
+                    message: "the model stopped with `schema_enforcement_failed`".into(),
+                });
+            }
             Some(other) => return Err(Error::UnknownStopReason(other.to_owned())),
             None => {
                 return Err(Error::StreamIncomplete(
@@ -609,3 +615,7 @@ fn tokens(usage: &Value) -> Tokens {
 fn index(event: &Value) -> u64 {
     event.get("index").and_then(Value::as_u64).unwrap_or(0)
 }
+
+#[cfg(test)]
+#[path = "anthropic_messages_decode_tests.rs"]
+mod tests;

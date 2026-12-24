@@ -371,7 +371,14 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
     } else if let Some(level) = &request.thinking
         && *level != contract::ThinkingLevel::Off
     {
-        body.insert("thinking".into(), json!({"type": "adaptive"}));
+        body.insert(
+            "thinking".into(),
+            if endpoint.compat.thinking_display {
+                json!({"type": "adaptive", "display": "summarized"})
+            } else {
+                json!({"type": "adaptive"})
+            },
+        );
         body.insert("output_config".into(), json!({"effort": level.as_str()}));
     }
     body.extend(endpoint.extra_body.clone());

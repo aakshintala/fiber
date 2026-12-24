@@ -52,6 +52,9 @@ pub struct Rewound {
     /// logged preamble deferred tools (`docs/tools.md`, "Tool search"):
     /// `None` renders logged searches as text.
     pub factory: Option<ToolSearchFactory>,
+    /// The accepted starting run-layer overrides to record on the new
+    /// continuation. Delegate forks ignore these for event recording.
+    pub overrides: Vec<String>,
 }
 
 impl Rewound {
@@ -189,12 +192,18 @@ impl Loop {
             }
         };
         let name = fork_name(source_name);
+        let overrides = if parent.is_some() {
+            Vec::new()
+        } else {
+            start.overrides
+        };
         session.log.append(
             &Event::SessionStarted(SessionStarted {
                 parent,
                 forked_from: Some(start.from),
                 rewind,
                 worktree,
+                overrides,
                 // A rewind or fork starts a new session: it is never a
                 // supervised resume of the old one.
                 supervised: false,

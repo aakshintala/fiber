@@ -1956,9 +1956,10 @@ fn a_rejected_extension_command_returns_its_draft_with_the_notice() {
 /// A writer answering `done` for every description.
 fn feedback_writer(done: crate::FeedbackDone) -> crate::WriteFeedback {
     std::sync::Arc::new(
-        move |_: &str, _: Option<&contract::SessionId>, _: &[contract::feedback::FrameShape]| {
-            Ok(done.clone())
-        },
+        move |_: &str,
+              _: Option<&std::path::Path>,
+              _: Option<&contract::SessionId>,
+              _: &[contract::feedback::FrameShape]| { Ok(done.clone()) },
     )
 }
 
@@ -1993,7 +1994,11 @@ fn feedback_without_a_description_asks_for_one() {
 fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
     use std::sync::mpsc;
     let mut app = attached();
-    let Effect::Feedback { description } = enter(&mut app, "/feedback the sound") else {
+    let Effect::Feedback {
+        description,
+        workspace,
+    } = enter(&mut app, "/feedback the sound")
+    else {
         panic!("feedback effect");
     };
     assert_eq!(description, "the sound");
@@ -2004,6 +2009,7 @@ fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
             app.feedback_writer(),
             Some(&tx),
             description,
+            workspace,
             None,
             Vec::new()
         ),
@@ -2016,13 +2022,18 @@ fn feedback_without_a_writer_lands_the_notice_through_the_loop() {
 
 #[test]
 fn feedback_sends_the_description_and_lands_path_plus_link() {
-    let mut app = attached();
+    let mut app = connected();
+    app.choose_workspace("/submitted".to_owned());
+    app.attach(contract::SessionId(
+        super::commands_testkit::SESSION.to_owned(),
+    ));
     app.set_feedback(Some(feedback_writer(feedback_done())));
     let effect = enter(&mut app, "/feedback the sound");
     assert_eq!(
         effect,
         Effect::Feedback {
-            description: "the sound".to_owned()
+            description: "the sound".to_owned(),
+            workspace: Some(PathBuf::from("/submitted")),
         }
     );
     // The draft stays until the worker's answer lands.
@@ -2041,6 +2052,45 @@ fn feedback_sends_the_description_and_lands_path_plus_link() {
     assert!(
         screen.contains("https://example.test/new?title=x"),
         "{screen}"
+    );
+}
+
+#[test]
+fn feedback_without_a_workspace_passes_none() {
+    let mut app = App::new(None);
+    app.set_home(crate::app::testkit::launch_remote("box"));
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    assert_eq!(app.workspace(), None);
+    assert_eq!(
+        enter(&mut app, "/feedback the sound"),
+        Effect::Feedback {
+            description: "the sound".to_owned(),
+            workspace: None,
+        }
+    );
+}
+
+#[test]
+fn feedback_on_remote_home_ignores_attached_row_workspace() {
+    let mut app = App::new(None);
+    app.set_home(crate::app::testkit::launch_remote("box"));
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    let mut row = crate::app::testkit::status(SESSION);
+    let Line::Session(envelope) = &mut row else {
+        panic!("session status");
+    };
+    envelope
+        .payload
+        .insert("workspace".to_owned(), json!("/remote/session"));
+    app.on_line(row);
+
+    assert_eq!(app.home_workspace(), Some(PathBuf::from("/remote/session")));
+    assert_eq!(
+        enter(&mut app, "/feedback the sound"),
+        Effect::Feedback {
+            description: "the sound".to_owned(),
+            workspace: None,
+        }
     );
 }
 
@@ -2338,7 +2388,11 @@ fn feedback_renders_the_prompt_then_the_written_report() {
     );
     assert!(prompt.contains("/feedback"), "{prompt}");
     type_text(&mut app, "the sound");
-    let Effect::Feedback { description } = app.on_key(Key::Enter, now()) else {
+    let Effect::Feedback {
+        description,
+        workspace,
+    } = app.on_key(Key::Enter, now())
+    else {
         panic!("feedback effect");
     };
     let (tx, rx) = mpsc::channel();
@@ -2347,6 +2401,7 @@ fn feedback_renders_the_prompt_then_the_written_report() {
             app.feedback_writer(),
             Some(&tx),
             description,
+            workspace,
             None,
             Vec::new()
         ),

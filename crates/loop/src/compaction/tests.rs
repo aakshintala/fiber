@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
 
 use crate::reviewer::{Reviewed, Shown};
-use contract::ActionId;
 use contract::events::{
-    CompactionCompleted, ContextNudged, Control, KeptMessage, Note, Outcome, SkillLoad,
-    ToolCallRequested, TurnOutcome,
+    CallStatus, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged, Control,
+    Event, EventKind, KeptMessage, Note, Outcome, SkillLoad, ToolCallCompleted, ToolCallRequested,
+    TurnOutcome,
 };
 use contract::provider::Input;
 use contract::shapes::{Question, Tokens};
+use contract::{ActionId, Envelope, Seq, SessionId};
 use serde_json::json;
 
 use super::{
@@ -889,7 +890,7 @@ fn call(name: &str, arguments: serde_json::Value) -> Input {
 }
 
 #[test]
-fn an_input_estimates_a_quarter_of_its_bytes_rounded_up() {
+fn sparse_inputs_estimate_a_quarter_of_their_bytes_rounded_up() {
     let user = |text: &str| Input::User {
         text: text.into(),
         images: Vec::new(),
@@ -923,6 +924,103 @@ fn an_input_estimates_a_quarter_of_its_bytes_rounded_up() {
         }),
         1
     );
+}
+
+#[test]
+fn dense_base64_spans_use_one_token_per_byte_at_and_above_256() {
+    let span = base64_span(257);
+    assert_eq!(estimate(&user(&span[..255])), 64);
+    assert_eq!(estimate(&user(&span[..256])), 256);
+    assert_eq!(estimate(&user(&span)), 257);
+}
+
+#[test]
+fn dense_base64_spans_need_twelve_distinct_symbols() {
+    let eleven_symbols = "ABCDEFGHIJK".repeat(24);
+    // The two digits must count as different base64 symbols.
+    let twelve_symbols = "ABCDEFGHIJ01".repeat(22);
+    let thirteen_symbols = "ABCDEFGHIJKLM".repeat(20);
+    assert_eq!(estimate(&user(&eleven_symbols[..256])), 64);
+    assert_eq!(estimate(&user(&twelve_symbols[..256])), 256);
+    assert_eq!(estimate(&user(&thirteen_symbols[..256])), 256);
+}
+
+#[test]
+fn dense_base64_spans_count_twelve_distinct_lowercase_symbols() {
+    let lowercase_symbols = "abcdefghijkl".repeat(22);
+    assert_eq!(estimate(&user(&lowercase_symbols[..256])), 256);
+}
+
+#[test]
+fn wrapped_base64_spans_are_dense() {
+    let payload = base64_span(256);
+    let wrapped = payload
+        .as_bytes()
+        .chunks(64)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    let line_breaks = wrapped.len() - payload.len();
+    assert_eq!(
+        estimate(&user(&wrapped)),
+        256 + line_breaks.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn low_diversity_urls_and_sparse_surroundings_keep_the_quarter_byte_estimate() {
+    let repeated = "x".repeat(256);
+    assert_eq!(estimate(&user(&repeated)), 64);
+
+    let url = "https://example.com/path?q=base64".repeat(10);
+    assert_eq!(estimate(&user(&url)), url.len().div_ceil(4) as u64);
+
+    let payload = base64_span(256);
+    let url_safe_and_padded = format!("{}==", "ABCDEFGHIJKL-_".repeat(20));
+    assert_eq!(
+        estimate(&user(&url_safe_and_padded)),
+        url_safe_and_padded.len() as u64
+    );
+
+    let mixed = format!("ordinary text {payload} ordinary text");
+    let sparse = mixed.len() - payload.len();
+    assert_eq!(
+        estimate(&user(&mixed)),
+        payload.len() as u64 + sparse.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn serialized_tool_arguments_count_matching_base64_as_dense() {
+    let payload = base64_span(256);
+    let arguments = json!({"payload": payload});
+    let serialized = arguments.to_string();
+    let sparse = "read".len() + serialized.len() - payload.len();
+    assert_eq!(
+        estimate(&call("read", arguments)),
+        payload.len() as u64 + sparse.div_ceil(4) as u64
+    );
+}
+
+#[test]
+fn estimate_parts_round_sparse_bytes_up_and_saturate() {
+    assert_eq!(super::estimate_parts(0, 0), 0);
+    assert_eq!(super::estimate_parts(3, 0), 1);
+    assert_eq!(super::estimate_parts(4, 0), 1);
+    assert_eq!(super::estimate_parts(5, 0), 2);
+    assert_eq!(super::estimate_parts(0, 5), 5);
+    assert_eq!(super::estimate_parts(u64::MAX, 1), u64::MAX.div_ceil(4) + 1);
+    assert_eq!(super::estimate_parts(u64::MAX, u64::MAX), u64::MAX);
+}
+
+fn base64_span(length: usize) -> String {
+    const BASE64: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    BASE64
+        .bytes()
+        .cycle()
+        .take(length)
+        .map(char::from)
+        .collect()
 }
 
 #[test]
@@ -981,6 +1079,102 @@ fn completed(note: Option<Note>) -> CompactionCompleted {
         tokens_before: 0,
         instructions: None,
     }
+}
+
+fn call_request(name: &str) -> Event {
+    Event::ToolCallRequested(ToolCallRequested {
+        name: name.into(),
+        arguments: json!({}),
+        provider_id: None,
+        repair: None,
+        ran_by: None,
+        provider_item: None,
+    })
+}
+
+fn call_result(note: &str, question_text: &str) -> Event {
+    Event::ToolCallCompleted(ToolCallCompleted {
+        status: CallStatus::Completed,
+        reason: None,
+        error: None,
+        process: None,
+        content: Vec::new(),
+        details: None,
+        artifact: None,
+        kept: None,
+        changes: None,
+        control: Some(Control {
+            compact: Some(note.into()),
+            questions: Some(vec![question(question_text)]),
+            skill: None,
+            name: None,
+        }),
+        changed_by: None,
+        hosts_surfaced: Vec::new(),
+        provider_item: None,
+        loaded: None,
+        protected_paths: None,
+    })
+}
+
+fn event_line(seq: u64, event: Event, action: Option<&ActionId>) -> Envelope {
+    Envelope {
+        kind: EventKind::from_name(event.kind()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").unwrap(),
+        ts: 1,
+        schema_version: contract::SCHEMA_VERSION,
+        turn_id: None,
+        action_id: action.cloned(),
+        seq: Some(Seq(seq)),
+        payload: event.payload().unwrap(),
+    }
+}
+
+fn carried_after_compaction(outcome: Option<Outcome>) -> Carry {
+    let before = ActionId("a_before_window".into());
+    let note = ActionId("a_note_reply".into());
+    let mut lines = vec![
+        event_line(1, call_request("before"), Some(&before)),
+        event_line(
+            2,
+            call_result("prior note", "prior question"),
+            Some(&before),
+        ),
+        event_line(
+            3,
+            Event::CompactionStarted(CompactionStarted {
+                trigger: CompactionTrigger::Auto,
+            }),
+            None,
+        ),
+        event_line(4, call_request("note reply"), Some(&note)),
+        event_line(
+            5,
+            call_result("discarded note", "discarded question"),
+            Some(&note),
+        ),
+    ];
+    if let Some(outcome) = outcome {
+        lines.push(event_line(
+            6,
+            Event::CompactionCompleted(CompactionCompleted {
+                outcome,
+                error: None,
+                note: None,
+                tokens_before: 100,
+                instructions: None,
+            }),
+            None,
+        ));
+    }
+    let (_, _, _, carry) = crate::conversation::rebuild_and_sent(
+        &lines,
+        "fake/model-1",
+        &Default::default(),
+        Carry::default(),
+    )
+    .unwrap();
+    carry
 }
 
 fn user(text: &str) -> Input {
@@ -1204,6 +1398,30 @@ fn a_compaction_note_alone_asks_nothing() {
     assert!(carry.asked().is_empty());
     assert_eq!(carry.noted(), [first]);
     assert_eq!(carry.step[0].note.as_deref(), Some("the note"));
+}
+
+#[test]
+fn failed_compaction_discards_only_calls_added_in_its_window_after_resume() {
+    let carry = carried_after_compaction(Some(Outcome::Failed));
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
+}
+
+#[test]
+fn cancelled_compaction_discards_only_calls_added_in_its_window_after_resume() {
+    let carry = carried_after_compaction(Some(Outcome::Cancelled));
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
+}
+
+#[test]
+fn resume_without_compaction_completion_discards_only_calls_added_in_its_window() {
+    let carry = carried_after_compaction(None);
+
+    assert_eq!(carry.noted(), [ActionId("a_before_window".into())]);
+    assert_eq!(carry.asked(), [question("prior question")]);
 }
 
 fn skilled(name: &str, path: &str) -> Control {
@@ -1992,6 +2210,7 @@ fn the_carry_does_not_hold_a_reported_branch() {
                 subscription_cost: 0.0,
             },
             changed_by: None,
+            branches: None,
             worktree: Some(FinishedWorktree {
                 worktree: Worktree {
                     path: "/w/j_1".into(),

@@ -232,6 +232,8 @@ pub(crate) struct Fake {
     install_gates: Mutex<Vec<InstallGate>>,
     /// Every reviewer read asked for, in order: the provider name.
     pub(crate) reviewer_reads: Mutex<Vec<String>>,
+    /// Every reviewer read's optional key label, in the same order.
+    pub(crate) reviewer_labels: Mutex<Vec<Option<String>>>,
     /// The threads reviewer reads ran on, in order: discovery never runs
     /// on the loop thread.
     pub(crate) reviewer_threads: Mutex<Vec<std::thread::ThreadId>>,
@@ -337,6 +339,7 @@ impl Fake {
             install_answer: Mutex::new(Ok(crate::ProviderInstall::default())),
             install_gates: Mutex::new(Vec::new()),
             reviewer_reads: Mutex::new(Vec::new()),
+            reviewer_labels: Mutex::new(Vec::new()),
             reviewer_threads: Mutex::new(Vec::new()),
             reviewer_gates: Mutex::new(Vec::new()),
             reviewer_answer: Mutex::new(Ok(ReviewerModels {
@@ -414,6 +417,14 @@ impl Fake {
         self.reviewer_reads
             .lock()
             .map(|reads| reads.clone())
+            .unwrap_or_default()
+    }
+
+    /// The optional labels reviewer choices were asked for, in order.
+    pub(crate) fn reviewer_labels(&self) -> Vec<Option<String>> {
+        self.reviewer_labels
+            .lock()
+            .map(|labels| labels.clone())
             .unwrap_or_default()
     }
 
@@ -916,11 +927,15 @@ impl Configure for Fake {
     fn reviewer_models(
         &self,
         name: &str,
+        label: Option<&str>,
         clock: Arc<dyn Clock>,
     ) -> Result<ReviewerModels, ConfigureError> {
         let _ = clock;
         if let Ok(mut reads) = self.reviewer_reads.lock() {
             reads.push(name.to_owned());
+        }
+        if let Ok(mut labels) = self.reviewer_labels.lock() {
+            labels.push(label.map(str::to_owned));
         }
         if let Ok(mut threads) = self.reviewer_threads.lock() {
             threads.push(std::thread::current().id());

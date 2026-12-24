@@ -23,11 +23,13 @@ fn reload_set(home: &Home, old: &Arc<SessionExtensions>) -> Arc<SessionExtension
     let path = home.home();
     let old = old.clone();
     Arc::new(bounded(move || {
-        old.reload(
+        old.reload_repository(
             &path,
             &config,
             fakes::clock::FakeClock::new(),
             Arc::new(fakes::FakeLock::new()),
+            crate::RepositorySet::default(),
+            None,
         )
     }))
 }

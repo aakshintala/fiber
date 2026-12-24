@@ -2953,6 +2953,10 @@ fn person_input_compaction_clears_staged_request() {
 }
 
 fn delegate_finished(branch: Option<&str>) -> Event {
+    delegate_finished_with_branches(branch, None)
+}
+
+fn delegate_finished_with_branches(branch: Option<&str>, branches: Option<Vec<&str>>) -> Event {
     Event::DelegateFinished(DelegateFinished {
         job_id: JobId("j_3".into()),
         text: "I pushed secrets-in-this-text to nowhere".into(),
@@ -2970,6 +2974,7 @@ fn delegate_finished(branch: Option<&str>) -> Event {
             subscription_cost: 0.0,
         },
         changed_by: None,
+        branches: branches.map(|branches| branches.into_iter().map(str::to_owned).collect()),
         worktree: branch.map(|branch| FinishedWorktree {
             worktree: contract::shapes::Worktree {
                 path: "/home/p/.fiber/worktrees/j_3".into(),
@@ -2979,6 +2984,82 @@ fn delegate_finished(branch: Option<&str>) -> Event {
             dirty: false,
         }),
     })
+}
+
+#[test]
+fn a_finish_shows_its_worktree_branch_and_each_reported_branch() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished_with_branches(Some("fix/6222-x"), Some(vec!["feat", "topic"])),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    let texts = person_text(&reviewed);
+    assert_eq!(
+        texts,
+        vec![
+            r#"delegate_finished: {"branch":"fix/6222-x"}"#,
+            r#"delegate_finished: {"branch":"feat"}"#,
+            r#"delegate_finished: {"branch":"topic"}"#,
+        ],
+    );
+    assert!(
+        reviewed
+            .iter()
+            .all(|item| item.shown == Shown::DelegateFinished(JobId("j_3".into())))
+    );
+}
+
+#[test]
+fn a_finish_deduplicates_branches_in_first_reported_order() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished_with_branches(Some("feat"), Some(vec!["feat", "topic", "topic"])),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    assert_eq!(
+        person_text(&reviewed),
+        vec![
+            r#"delegate_finished: {"branch":"feat"}"#,
+            r#"delegate_finished: {"branch":"topic"}"#,
+        ],
+    );
+}
+
+#[test]
+fn a_non_isolated_finish_shows_each_reported_branch() {
+    let mut reviewed = Vec::new();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished_with_branches(None, Some(vec!["feat"])),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    assert_eq!(
+        person_text(&reviewed),
+        vec![r#"delegate_finished: {"branch":"feat"}"#],
+    );
+}
+
+#[test]
+fn a_finish_with_empty_branches_shows_nothing() {
+    let mut reviewed = Vec::new();
+    busy_turn(&mut reviewed);
+    let before = reviewed.clone();
+    render_reviewed(
+        &mut reviewed,
+        &delegate_finished_with_branches(None, Some(Vec::new())),
+        None,
+        Some(Seq(50)),
+        &mut PendingAsks::default(),
+    );
+    assert_eq!(reviewed, before);
 }
 
 #[test]

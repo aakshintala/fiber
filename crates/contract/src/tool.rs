@@ -206,6 +206,12 @@ pub trait Tool: Send + Sync {
     fn review_note(&self, _arguments: &Map<String, Value>) -> Option<String> {
         None
     }
+
+    /// A compaction note held by a checked call, if this tool call carries one.
+    /// This is a read-only extraction from the arguments; the default is none.
+    fn compaction_note(&self, _arguments: &Map<String, Value>) -> Option<String> {
+        None
+    }
 }
 
 /// What a call declares before it runs (`docs/permissions.md`, "Effects" and

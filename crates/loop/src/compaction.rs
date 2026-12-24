@@ -49,6 +49,14 @@ pub struct CompactionSettings {
     pub nudge: bool,
 }
 
+/// A completed background note that can be used after its usage is accounted.
+struct TakenBackgroundNote {
+    reply: contract::provider::Reply,
+    tail: BackgroundTail,
+    action: ActionId,
+    call_note: Option<String>,
+}
+
 impl Default for CompactionSettings {
     fn default() -> Self {
         Self {
@@ -157,18 +165,80 @@ pub(crate) fn prompt_tokens(tokens: &Tokens) -> u64 {
         .saturating_add(written)
 }
 
-/// An estimate of the tokens `input` adds: `ceil(bytes / 4)` of its text; a
-/// tool call is its name plus its arguments' JSON.
+/// The estimate for sparse bytes plus one token for each dense byte.
+fn estimate_parts(sparse_bytes: u64, dense_bytes: u64) -> u64 {
+    sparse_bytes.div_ceil(4).saturating_add(dense_bytes)
+}
+
+/// Counts non-whitespace bytes in matching base64-like spans.
+fn dense_base64_bytes(bytes: &[u8]) -> usize {
+    let mut dense = 0usize;
+    let mut span_bytes = 0usize;
+    let mut symbols = 0u128;
+    for &byte in bytes {
+        if matches!(byte, b'\r' | b'\n') {
+            continue;
+        }
+        let Some(symbol) = base64_symbol(byte) else {
+            dense = dense.saturating_add(qualifying_base64_span(span_bytes, symbols));
+            span_bytes = 0;
+            symbols = 0;
+            continue;
+        };
+        span_bytes = span_bytes.saturating_add(1);
+        symbols |= 1u128 << symbol;
+    }
+    dense.saturating_add(qualifying_base64_span(span_bytes, symbols))
+}
+
+/// Returns a span's size when it meets the dense-base64 thresholds.
+fn qualifying_base64_span(bytes: usize, symbols: u128) -> usize {
+    if bytes >= 256 && symbols.count_ones() >= 12 {
+        bytes
+    } else {
+        0
+    }
+}
+
+/// The bit position for a standard or URL-safe base64 symbol, including padding.
+fn base64_symbol(byte: u8) -> Option<u32> {
+    match byte {
+        b'A'..=b'Z' => Some(u32::from(byte - b'A')),
+        b'a'..=b'z' => Some(u32::from(byte - b'a') + 26),
+        b'0'..=b'9' => Some(u32::from(byte - b'0') + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        b'-' => Some(64),
+        b'_' => Some(65),
+        b'=' => Some(66),
+        _ => None,
+    }
+}
+
+/// Estimates sparse text at `ceil(bytes / 4)` and matching base64 spans at
+/// one token per byte; `other_sparse_bytes` keeps structured names sparse.
+fn estimate_text(text: &str, other_sparse_bytes: usize) -> u64 {
+    let dense_bytes = dense_base64_bytes(text.as_bytes());
+    let sparse_bytes = other_sparse_bytes.saturating_add(text.len().saturating_sub(dense_bytes));
+    estimate_parts(
+        u64::try_from(sparse_bytes).unwrap_or(u64::MAX),
+        u64::try_from(dense_bytes).unwrap_or(u64::MAX),
+    )
+}
+
+/// An estimate of the tokens `input` adds: sparse text at `ceil(bytes / 4)`
+/// and one token per byte in matching base64 spans.
 pub(crate) fn estimate(input: &Input) -> u64 {
-    let bytes = match input {
+    match input {
         Input::User { text, .. }
         | Input::Assistant { text, .. }
         | Input::Reasoning { text, .. }
-        | Input::ToolResult { text, .. } => text.len(),
-        Input::ToolCall { call, .. } => call.name.len() + call.arguments.to_string().len(),
-        Input::ToolSearchResult { loaded, .. } => contract::provider::loaded_text(loaded).len(),
-    };
-    u64::try_from(bytes).unwrap_or(u64::MAX).div_ceil(4)
+        | Input::ToolResult { text, .. } => estimate_text(text, 0),
+        Input::ToolCall { call, .. } => estimate_text(&call.arguments.to_string(), call.name.len()),
+        Input::ToolSearchResult { loaded, .. } => {
+            estimate_text(&contract::provider::loaded_text(loaded), 0)
+        }
+    }
 }
 
 /// The size of the last session-model reply, measured, and the conversation
@@ -444,9 +514,7 @@ impl Loop {
     /// Takes a completed note only when it covers this context's prefix.
     /// The uncovered inputs stay after the note; current turn inputs that are
     /// already carried before it are marked so the restart does not repeat them.
-    fn take_background_note(
-        &mut self,
-    ) -> Result<Option<(contract::provider::Reply, BackgroundTail, ActionId)>, Error> {
+    fn take_background_note(&mut self) -> Result<Option<TakenBackgroundNote>, Error> {
         let Some(mut pending) = self.compaction.background.take() else {
             return Ok(None);
         };
@@ -482,12 +550,18 @@ impl Loop {
         let Ok(reply) = output.reply else {
             return Ok(None);
         };
+        let call_note = self.compaction_call_note(&reply);
         if reply.finish == contract::provider::Finish::OutputLimit
-            || note::reply_note(&reply).trim().is_empty()
+            || (note::reply_note(&reply).trim().is_empty() && call_note.is_none())
         {
             return Ok(None);
         }
-        Ok(Some((reply, tail, pending.action().clone())))
+        Ok(Some(TakenBackgroundNote {
+            reply,
+            tail,
+            action: pending.action().clone(),
+            call_note,
+        }))
     }
 
     /// The check before each request (`docs/loop.md`, "One step"): compacts

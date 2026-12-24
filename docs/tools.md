@@ -174,10 +174,12 @@ judged is `docs/permissions.md`; the events themselves are `docs/events.md`.
   not index that artifact.
 - `control`: instructions to the loop, absent on most results. Four fields
   are defined. `compact`, a compaction note: the loop restarts the model's
-  context from it at the step boundary (`docs/compaction.md`). `questions`, a
-  `questions` array: once every call in the step has completed, the turn ends
-  `completed` with the questions of every call that set it, in call order, on
-  `turn_completed`, after any compaction in the step. `name`, a session name: the
+  context from it at the step boundary (`docs/compaction.md`). A note reply
+  may carry this field on its one checked tool call; Fiber records that call's
+  completed result but does not run it. `questions`, a `questions` array: once
+  every call in the step has completed, the turn ends `completed` with the
+  questions of every call that set it, in call order, on `turn_completed`, after
+  any compaction in the step. `name`, a session name: the
   loop writes `session_named` just before the call's `tool_call_completed`, or
   fails the call `name_pinned` while the person's name pins it. `skill`, a
   skill the call loaded: the loop folds every completed call's into the
@@ -1245,9 +1247,10 @@ hub.
 - **The keeper waits 2 hours.** If no session takes the log back within 2
   hours of the crash, the keeper stops every job and delegate still running,
   as a shutdown does, writes each one's `job_completed` as `failed` with code
-  `keeper_timeout`, and exits. It exits sooner once its last job ends, and
-  never holds a job past that bound. `fiber stop` and `/close all` stop
-  it sooner, the same way (`docs/invocation.md`; `docs/tui.md`).
+  `keeper_timeout`, and exits. It exits sooner once its last job ends, and a
+  keeper that holds the log never holds a job past that bound. The bound does
+  not cover a job left with no keeper (below). `fiber stop` and `/close all`
+  stop it sooner, the same way (`docs/invocation.md`; `docs/tui.md`).
 - **A resume takes the log back.** A resuming process finds the lock held
   and connects to `run/<session_id>`. The keeper answers with the session's
   id, which is the proof of identity: Fiber never signals a recorded process
@@ -1271,15 +1274,18 @@ hub.
 - **A keeper that dies leaves its jobs unaccounted for.** If the keeper itself dies before
   a job's `job_completed` is written, the resumed session writes that job
   `orphaned` and touches no process.
-- **Two keepers that lose their session together keep one.** When a session
-  that holds jobs on an old keeper and a fresh one crashes, both keepers
-  take the log back at once, and only one can hold the lock. Either may win.
-  The winner keeps its jobs and serves the next resume. The other finds the
-  lock held, stops only the commands that were running as tool calls, writes
-  nothing, leaves the socket alone and exits. Its jobs go on running with
-  no keeper, and the next resume writes each of them `orphaned` and touches
-  no process. This is a known limit: such a job is lost to accounting, not
-  to the log.
+- **A keeper that does not get the log leaves its jobs running.** A keeper
+  fails to take the log when another keeper holds the lock, when a resume
+  took it first, or when the session directory is gone. Two keepers meet the
+  first case when a session that holds jobs on an old keeper and a fresh one
+  crashes: both take the log back at once, either may win, and the winner
+  keeps its jobs and serves the next resume. In every case the keeper that
+  fails stops only the commands that were running as tool calls, writes
+  nothing, leaves the socket alone and exits. Its jobs go on running with no
+  keeper, so no 2-hour bound stops them. The next resume, or the one that
+  took the lock, writes each of them `orphaned` and touches no process. With
+  the session directory gone there is no log, and nothing is written. This is
+  a known limit: such a job is lost to accounting.
 
 ## Asking the person
 
@@ -2036,6 +2042,30 @@ its tools are deferred, change only when the preamble is built.
   cache: pass (cache read 6329 of 6524 input tokens)
   probe: pass
   spend: 19470 input, 153 output tokens
+  ```
+- Probed 2026-12-15: `anthropic/claude-fable-5-2` pass, spend 19470 input and 312 output tokens. The run printed:
+  ```
+  probe: anthropic-messages claude-fable-5-2
+  load: pass (searched, loaded probe_calendar_create, then called it)
+  cache: pass (cache read 6329 of 6524 input tokens)
+  probe: pass
+  spend: 19470 input, 312 output tokens
+  ```
+- Probed 2026-12-22: `anthropic/claude-opus-5-6` pass, spend 19467 input and 153 output tokens. The run printed:
+  ```
+  probe: anthropic-messages claude-opus-5-6
+  load: pass (searched, loaded probe_calendar_create, then called it)
+  cache: pass (cache read 6328 of 6523 input tokens)
+  probe: pass
+  spend: 19467 input, 153 output tokens
+  ```
+- Probed 2026-12-22: `anthropic/claude-sonnet-5-6` pass, spend 19467 input and 153 output tokens. The run printed:
+  ```
+  probe: anthropic-messages claude-sonnet-5-6
+  load: pass (searched, loaded probe_calendar_create, then called it)
+  cache: pass (cache read 6328 of 6523 input tokens)
+  probe: pass
+  spend: 19467 input, 153 output tokens
   ```
 - The other Databricks Claude rows follow their `providers/anthropic` counterparts: set when that row has `deferred_tools`, unset when unset or inconclusive (`databricks-claude-opus-5`); `databricks-claude-opus-5-5` is set from its direct 2026-11-04 probe. Exception: the `claude-sonnet-4-5` / `claude-sonnet-4-5-20250929` Databricks rows do not follow their Anthropic counterparts — those Anthropic rows carry `deferred_tools`, but the Databricks rows don't, because the gateway rejects their deferred load (probed 2026-11-11, #4617). Pass-through was proved only on that model; uniform handling across rows is assumed.
 - Anthropic and OpenAI Responses (gpt-5.4 and later) both defer natively.

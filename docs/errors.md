@@ -75,6 +75,8 @@ caller gets back").
   exits 1 with an `error` only when the process itself failed.
 - **A signal** exits 129, 130 or 143 with no `error`; the exit code says what
   happened (`docs/invocation.md`, "Shutdown").
+- **A delegate lifeline EOF** also exits 129, but its own `fiber_exited.error`
+  carries `session_ended`; a real SIGHUP remains cause-free.
 
 Every exit of `fiber ask` with an `error` also prints the error's message as
 one sentence on stderr, `fiber: ` and the message, whether the failure came
@@ -170,7 +172,7 @@ policy is `docs/model-routing.md`, "When a model call fails".
 | `connection_failed` | DNS, refusal, reset, drop or another transport failure without a more specific code; or a listed hub connection failed outside a TLS failure, timeout or HTTP-status refusal | yes |
 | `timeout` | a connection or read that timed out: the model call's 15-second per-address connect limit or 300-second idle limit elapsed, or a listed hub connection deadline passed | yes |
 | `tls_failed` | the model call's TLS handshake or certificate verification failed, or a listed hub's TLS handshake or verification failed | yes |
-| `stream_incomplete` | a stream that ended before its protocol's terminal event, an `openai-responses` terminal event whose status is `in_progress` or `queued`, or an error inside an HTTP 200 response that no other code matches | yes |
+| `stream_incomplete` | a stream that ended before its protocol's terminal event, an `openai-responses` terminal event whose status is `in_progress` or `queued`, an Anthropic Messages `schema_enforcement_failed` stop reason, a Bedrock `ValidationException` whose HTTP 400 body or stream message says `the response could not be completed to match the schema`, or an error inside an HTTP 200 response that no other code matches | yes |
 | `quota_exceeded` | quota, billing or a subscription limit, as an HTTP status or inside the stream ("Recognising a quota or billing error") | never |
 | `authentication_failed` | HTTP 401, a rejected key, an AWS exception refusing the signature or the credential ("Recognising an AWS exception"), an OAuth refresh the token endpoint rejected, a login with nobody attached, or a login that did not finish within `credential()`'s timeout | never |
 | `context_overflow` | the request does not fit the model's context window | the overflow rule (`docs/compaction.md`, "Overflow") |
@@ -287,9 +289,12 @@ matched without regard to case, decides the code:
 Any other name, `ValidationException` among them, leaves the code to the
 status and the body, as for any provider: Bedrock's "The provided model
 identifier is invalid." is `model_not_found`, "prompt is too long"
-`context_overflow`, and the rest of its 400s `invalid_request`. Inside the
-stream a `validationException` is `invalid_request`, unless its message is an
-overflow, and any other name `stream_incomplete`.
+`context_overflow`, and the rest of its 400s `invalid_request`. The exception
+is a `ValidationException` whose message includes `the response could not be
+completed to match the schema`: whether it appears in an HTTP 400 body or as a
+stream exception message, it is `stream_incomplete`. Inside the stream, a
+`validationException` without that phrase is `invalid_request`, unless its
+message is an overflow; any other exception name is `stream_incomplete`.
 
 A usage-limit body wins over the name, then authentication, then a quota or
 billing shape, as for every provider.
@@ -408,6 +413,7 @@ the lines that carry it.
 | `reviewer_selection_failed` | notice | the reviewer could not choose which of the person's messages still bind at a compaction, so it kept every one | event |
 | `reviewer_setup` | notice | the reviewer blocked a call while both layers of the reviewer notes are empty; the notice names the `reviewer-setup` skill (`docs/permissions.md`, "Setting up the notes") | event |
 | `sandbox` | notice | `/sandbox` reports the session sandbox switch (`docs/tui.md`, "Slash commands") | event |
+| `session_ended` | exit, job | a running delegate's lifeline closed when its parent session ended; its own `fiber_exited` carries this cause with exit code 129, and its `job_completed` is `cancelled` | — |
 | `session_has_dependents` | exit, hub command, driver command (`rewind`) | a delete names a session that forks or rewinds point at; the message lists them, and `--cascade` deletes them too (`docs/invocation.md`, "Deleting and pruning") | — |
 | `session_held` | exit, hub command, notice, driver command (`rewind`, `change_workspace`) | another process holds the session, or runs it at a schema version this build cannot read (`docs/invocation.md`, "Processes"), or the terminal cannot attach: the session runs another Fiber build than this terminal, or its status did not parse | event |
 | `session_not_found` | exit, hub command, notice, driver command (`rewind`) | a resume names no session, or `fiber feedback --session` names no session or names a delegate (`docs/invocation.md`, "Commands and flags"), or a command whose `session_id` names no session, running or exited, or names a delegate that is not running, or a hub command's `session` argument names none, or a `start` `continues` names a session whose worktree is gone (`docs/invocation.md`, "The hub" and "Lifecycle"), or the terminal has no session on screen | event |
@@ -435,7 +441,7 @@ the lines that carry it.
 | `unreadable_reply` | extension call, permission request, compaction | a model replied, but not in the format Fiber asked for, such as a reviewer verdict that could not be read on the second ask (`docs/permissions.md`, "What happens on a block") | — |
 | `unsupported_file` | extension call, tool call | a file tool was given a directory, device or file it cannot handle | — |
 | `usage` | exit, driver command (`rewind`), hub command | the invocation or its environment is wrong, including an unknown `--hub` name; exits 2; or a hub configuration operation is refused by the configuration or credential writer | — |
-| `version_conflict` | exit, driver command (`rewind`) | an install needs two majors of one dependency, no tag meets a minimum, or the versions cannot be settled; pick compatible versions. Not retried automatically (`docs/extensions.md`, "Versions") | — |
+| `version_conflict` | exit, driver command (`rewind`) | `fiber update` finds a major conflict among its first-party update request, install/update floors and bundled extensions, with no third-party extension involved; reinstall with `install.sh`. Other conflicts, including any involving a third-party extension, mean an install needs two majors of one dependency, no tag meets a minimum, or the versions cannot be settled; pick compatible versions. Not retried automatically (`docs/extensions.md`, "Versions") | — |
 | `workspace` | notice | `/pwd` shows the attached session's recorded workspace root (`docs/tui.md`, "Slash commands") | event |
 
 Notices, for a failure outside any action or a login a person must finish:

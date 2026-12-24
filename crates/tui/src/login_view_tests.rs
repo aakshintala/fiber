@@ -1044,6 +1044,64 @@ fn a_typed_key_reaches_the_seam_as_typed() {
 }
 
 #[test]
+fn key_login_keeps_the_entered_label_for_reviewer_discovery() {
+    let seam = Fake::new(Vec::new());
+    if let Ok(mut targets) = seam.targets.lock() {
+        *targets = Ok(vec![LoginTarget {
+            name: "acme".to_owned(),
+            kind: LoginKind::Key,
+            label: None,
+        }]);
+    }
+    if let Ok(mut stored) = seam.stored.lock() {
+        *stored = Ok(Stored {
+            path: "credentials/acme/entered".to_owned(),
+            replaced: false,
+        });
+    }
+    let context = Ctx {
+        seam: &seam,
+        workspace: Path::new("/w"),
+        canonical_workspace: None,
+        home: None,
+        widgets: Vec::new(),
+        height: 24,
+        width: 80,
+        usage: None,
+    };
+    let mut login = Login::open(&context);
+    assert!(matches!(login.key(&Key::Enter, &context), Act::Stay));
+    for ch in "fixture-key".chars() {
+        login.key(&Key::Char(ch), &context);
+    }
+    login.key(&Key::Tab, &context);
+    for ch in "entered".chars() {
+        login.key(&Key::Char(ch), &context);
+    }
+    assert!(matches!(
+        login.key(&Key::Enter, &context),
+        Act::Reviewer(name) if name == "acme"
+    ));
+    assert_eq!(login.reviewer_label().as_deref(), Some("entered"));
+}
+
+#[test]
+fn key_login_uses_the_stored_default_label_when_another_label_is_configured() {
+    let mut target = targets()[0].clone();
+    target.label = Some("work".to_owned());
+    let fake = fake_with(vec![target]);
+    let mut login = Login::open(&ctx(&fake));
+    open_key_panel(&mut login, &fake);
+    typed(&mut login, &fake, "entered-key");
+    assert!(matches!(
+        login.key(&Key::Enter, &ctx(&fake)),
+        Act::Reviewer(name) if name == "acme"
+    ));
+    assert_eq!(fake.stores(), [("acme".to_owned(), None)]);
+    assert_eq!(login.reviewer_label().as_deref(), Some("default"));
+}
+
+#[test]
 fn a_pasted_key_is_one_secret_with_no_token() {
     let fake = fake_with(targets());
     let mut login = Login::open(&ctx(&fake));

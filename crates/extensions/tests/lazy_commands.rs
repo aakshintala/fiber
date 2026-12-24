@@ -836,7 +836,14 @@ fn reload(env: &Env, old: &Arc<SessionExtensions>) -> Arc<SessionExtensions> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        let _sent = tx.send(old.reload(&home, &config, FakeClock::new(), locks));
+        let _sent = tx.send(old.reload_repository(
+            &home,
+            &config,
+            FakeClock::new(),
+            locks,
+            extensions::RepositorySet::default(),
+            None,
+        ));
     });
     let session = Arc::new(Deadline::after(WAIT).recv_or_fail(&rx, "the reload"));
     let (log, _events) = fakes::EventLog::channel();

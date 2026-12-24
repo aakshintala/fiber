@@ -799,6 +799,7 @@ fn a_settled_delegate_renders_notice_and_final_text() {
         },
         worktree: None,
         changed_by: None,
+        branches: None,
     });
     let settled = Event::JobCompleted(JobCompleted {
         job_id: JobId("j_settle".into()),
@@ -946,6 +947,7 @@ fn a_settled_pair_behind_a_suspended_batch_holds_notice_and_final_text() {
         },
         worktree: None,
         changed_by: None,
+        branches: None,
     };
     let completed = JobCompleted {
         job_id: JobId("j_settle".into()),
@@ -1094,6 +1096,7 @@ fn an_owned_settled_pair_behind_a_suspended_batch_still_logs_its_finish() {
         },
         worktree: None,
         changed_by: None,
+        branches: None,
     };
     let completed = JobCompleted {
         job_id: JobId("j_owned_settle".into()),
@@ -1222,6 +1225,7 @@ fn finished(id: &str, text: &str, questions: Option<Vec<contract::shapes::Questi
         worktree: None,
 
         changed_by: None,
+        branches: None,
     })
 }
 

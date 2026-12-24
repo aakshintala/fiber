@@ -190,6 +190,8 @@ pub(crate) struct SessionInputs {
     pub(crate) start: Start,
     pub(crate) fiber_path: PathBuf,
     pub(crate) reads: Arc<crate::switch::Reads>,
+    /// The accepted override strings, recorded only for a top-level fresh start.
+    pub(crate) overrides: Vec<String>,
 }
 
 /// The startup contract: serve clients, or exit after an ask or delegate run.
@@ -490,6 +492,7 @@ pub(crate) fn new_session(
         return match run_new(
             id,
             overrides,
+            Vec::new(),
             env,
             prompt,
             one_turn,
@@ -581,6 +584,18 @@ pub(crate) fn new_session(
     }
 }
 
+/// The override entries that were applied at session start, in received order.
+fn accepted_start_overrides(
+    overrides: &[String],
+    notices: &[contract::events::Notice],
+) -> Vec<String> {
+    let mut accepted = overrides.to_vec();
+    for notice in notices {
+        let _ = crate::resume::remove_ignored_notice_paths(&mut accepted, notice);
+    }
+    accepted
+}
+
 /// Builds and runs the session with an optional worktree. Every `Err` is
 /// reported by [`report`], after the worktree ends when one was created.
 #[allow(
@@ -590,6 +605,7 @@ pub(crate) fn new_session(
 pub(crate) fn run_new(
     id: SessionId,
     overrides: Vec<String>,
+    recorded_notices: Vec<contract::events::Notice>,
     env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
@@ -608,6 +624,7 @@ pub(crate) fn run_new(
     // call: taking leaves the slot empty, so a panic leaves nothing
     // behind either.
     let opened: Option<doors::WorktreeOpener> = OPENED.with(|cell| cell.take());
+    let startup_overrides = overrides.clone();
     // Armed before the parts are read: from now a signal cancels the one
     // reads every startup credential command runs through.
     shutdown::arm(signals, &reads);
@@ -626,7 +643,7 @@ pub(crate) fn run_new(
     } else {
         log::diag::Process::Session
     };
-    let parts = match &rewound {
+    let mut parts = match &rewound {
         Some(start) => {
             let (home, workspace) = crate::startup::startup()?;
             let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
@@ -715,6 +732,8 @@ pub(crate) fn run_new(
             .map_err(|failure| ::cli::with_fix(failure, &overrides_for_fix))?
         }
     };
+    parts.mcp.notices.extend(recorded_notices);
+    let startup_overrides = accepted_start_overrides(&startup_overrides, &parts.mcp.notices);
     let workspace_start = WorkspaceStart::new(worktree, opened)?;
     let start = match (parent, rewound) {
         (Some(parent), None) => Start::Delegate {
@@ -743,6 +762,7 @@ pub(crate) fn run_new(
         start,
         fiber_path: fiber_path.clone(),
         reads,
+        overrides: startup_overrides,
     };
     assemble_session(parts, inputs, signals, process)
 }
@@ -881,12 +901,13 @@ fn start_fresh_loop(
     session: r#loop::Session,
     worktree: Option<Worktree>,
     env: Vec<String>,
+    overrides: Vec<String>,
     supervised: bool,
 ) -> Result<Loop, r#loop::Error> {
     if supervised {
-        Loop::supervised_with_env(session, worktree, env)
+        Loop::supervised_with_env(session, worktree, env, overrides)
     } else {
-        Loop::start_with_env(session, worktree, env)
+        Loop::start_with_env(session, worktree, env, overrides)
     }
 }
 
@@ -904,6 +925,7 @@ pub(crate) fn assemble_session(
         start,
         fiber_path,
         reads,
+        overrides,
     } = inputs;
     let one_turn = startup_admission != StartupAdmission::Serve;
     let Parts {
@@ -1595,6 +1617,7 @@ pub(crate) fn assemble_session(
                             loop_session,
                             worktree,
                             session_env.clone(),
+                            overrides.clone(),
                             supervised,
                         ),
                     };
@@ -2043,6 +2066,7 @@ pub(crate) fn assemble_session(
                                 loop_session,
                                 worktree,
                                 session_env.clone(),
+                                overrides.clone(),
                                 supervised,
                             ),
                         };
@@ -2176,6 +2200,7 @@ pub(crate) fn run_new_with(
     run_new(
         id,
         overrides,
+        Vec::new(),
         env,
         prompt,
         one_turn,

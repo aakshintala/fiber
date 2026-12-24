@@ -481,6 +481,51 @@ fn a_recorded_error_reply_is_classified_by_its_x_amzn_errortype() {
 }
 
 #[test]
+fn a_schema_enforcement_400_is_retryable_but_other_validation_400s_are_not() {
+    let schema = Response::status(
+        400,
+        r#"{"message":"The response could not be completed to match the schema."}"#,
+    )
+    .header("x-amzn-ErrorType", "ValidationException");
+    let other = Response::status(
+        400,
+        r#"{"message":"stream cannot be true when max_tokens is 0"}"#,
+    )
+    .header("x-amzn-ErrorType", "ValidationException");
+    let server = ProviderServer::start([schema, other]).unwrap();
+    let (failure, _) = failed(Messages::new(endpoint(&server)).call(&harness::request()));
+    assert_eq!(failure.code, ErrorCode::StreamIncomplete);
+    assert_eq!(
+        failure.provider.unwrap().message,
+        "The response could not be completed to match the schema."
+    );
+    let (failure, _) = failed(Messages::new(endpoint(&server)).call(&harness::request()));
+    assert_eq!(failure.code, ErrorCode::InvalidRequest);
+}
+
+#[test]
+fn a_schema_enforcement_exception_inside_the_stream_is_retryable() {
+    let mut body = first_messages(PLAIN, 3);
+    body.extend(frame(
+        &[
+            (":exception-type", "validationException"),
+            (":content-type", "application/json"),
+            (":message-type", "exception"),
+        ],
+        br#"{"message":"The response could not be completed to match the schema."}"#,
+    ));
+    let server = ProviderServer::start([stream(&body)]).unwrap();
+    let (failure, should_retry) =
+        failed(Messages::new(endpoint(&server)).call(&harness::request()));
+    assert_eq!(failure.code, ErrorCode::StreamIncomplete);
+    assert_eq!(should_retry, None);
+    assert_eq!(
+        failure.provider.unwrap().message,
+        "The response could not be completed to match the schema."
+    );
+}
+
+#[test]
 fn a_throttled_reply_is_rate_limited_and_a_quota_reply_keeps_its_status_code() {
     let throttled = Response::status(
         429,

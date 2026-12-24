@@ -173,6 +173,7 @@ fn start_with_reviewer(
         },
         Rewound {
             factory: None,
+            overrides: Vec::new(),
             from,
             worktree,
             how: how.with_reviewer_enabled(reviewer_enabled),
@@ -386,6 +387,7 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
                 name: None,
             },
             factory: None,
+            overrides: vec!["delegate.mode=must-not-record".to_owned()],
         },
         Some(effective.clone()),
     )
@@ -405,6 +407,7 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
         serde_json::to_value(effective).unwrap()
     );
     assert_eq!(lines[0].payload["workspace"], "/isolated");
+    assert!(lines[0].payload.get("overrides").is_none());
     drop(looped);
 }
 

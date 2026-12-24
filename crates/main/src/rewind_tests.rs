@@ -5,13 +5,14 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use contract::{Seq, SessionId};
 use serde_json::json;
 
-use super::{Context, fork_mode_overrides, point_dir};
+use super::{Context, continuation_overrides, point_dir};
 
 fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> String {
     let mut payload = json!({
@@ -46,6 +47,15 @@ fn located_migrated_session_matches_recorded_project_and_refuses_another() {
     );
     fs::write(dir.events(), started(&id.0, "/wrong/repository", None)).unwrap();
     assert!(super::located_session(&context, &id).is_none());
+}
+
+fn test_sources(home: &Path) -> config::Sources {
+    config::Sources {
+        home: home.to_path_buf(),
+        workspace: home.to_path_buf(),
+        project: config::ProjectKey::new("rewind-overrides").unwrap(),
+        overrides: Vec::new(),
+    }
 }
 
 fn event_line(id: &str, seq: u64, kind: &str, payload: serde_json::Value) -> String {
@@ -110,7 +120,10 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let first_fork_mode = fork_mode_overrides(&rewind_child, None, Vec::new()).unwrap();
+    let first_fork_mode =
+        continuation_overrides(&rewind_child, None, Vec::new(), test_sources(home.path()))
+            .unwrap()
+            .0;
     assert_eq!(
         first_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -131,7 +144,10 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
     )
     .unwrap();
 
-    let second_fork_mode = fork_mode_overrides(&fork_child, None, Vec::new()).unwrap();
+    let second_fork_mode =
+        continuation_overrides(&fork_child, None, Vec::new(), test_sources(home.path()))
+            .unwrap()
+            .0;
     assert_eq!(
         second_fork_mode.last().map(String::as_str),
         Some("reviewer.enabled=false"),
@@ -142,13 +158,153 @@ fn a_terminal_fork_inherits_the_source_reviewer_mode_without_changing_delegate_m
         session_id: SessionId("s_dddddddddddddddd".into()),
         delegate_id: contract::JobId("j_delegate".into()),
     };
-    let delegated = fork_mode_overrides(
+    let delegated = continuation_overrides(
         &rewind_child,
         Some(&parent),
         vec!["reviewer.enabled=true".to_owned()],
+        test_sources(home.path()),
     )
     .unwrap();
-    assert_eq!(delegated, ["reviewer.enabled=true"]);
+    assert_eq!(delegated.0, ["reviewer.enabled=true"]);
+    assert!(delegated.1.is_empty());
+}
+
+#[test]
+fn continuations_keep_source_and_explicit_overrides_and_delegates_do_not_copy_them() {
+    let home = fakes::TempDir::new("main-rewind-starting-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": "/source",
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": ["compaction.tokens=200000"]
+            }),
+        ),
+    )
+    .unwrap();
+
+    let inherited = continuation_overrides(
+        &source,
+        None,
+        vec!["compaction.tokens=300000".to_owned()],
+        test_sources(home.path()),
+    )
+    .unwrap()
+    .0;
+    assert_eq!(
+        inherited.into_iter().collect::<BTreeSet<_>>(),
+        [
+            "compaction.tokens=200000".to_owned(),
+            "compaction.tokens=300000".to_owned(),
+            "reviewer.enabled=true".to_owned()
+        ]
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+    );
+
+    let parent = contract::events::Parent {
+        session_id: SessionId("s_bbbbbbbbbbbbbbbb".into()),
+        delegate_id: contract::JobId("j_delegate".into()),
+    };
+    assert_eq!(
+        continuation_overrides(
+            &source,
+            Some(&parent),
+            vec!["compaction.tokens=400000".to_owned()],
+            test_sources(home.path()),
+        )
+        .unwrap()
+        .0,
+        ["compaction.tokens=400000"]
+    );
+}
+
+#[test]
+fn an_ignored_recorded_sandbox_key_refuses_continuation_overrides() {
+    let home = fakes::TempDir::new("main-rewind-ignored-sandbox-override");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": home.path().display().to_string(),
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": ["sandbox.typo=continuation-private-value"]
+            }),
+        ),
+    )
+    .unwrap();
+    let source_before = fs::read(source.events()).unwrap();
+    let failure =
+        continuation_overrides(&source, None, Vec::new(), test_sources(home.path())).unwrap_err();
+
+    assert_eq!(failure.code, contract::ErrorCode::ConfigInvalid);
+    assert!(failure.message.contains("sandbox.typo"));
+    assert!(!failure.message.contains("continuation-private-value"));
+    assert_eq!(fs::read(source.events()).unwrap(), source_before);
+}
+
+#[test]
+fn continuations_do_not_restore_tracked_source_overrides() {
+    let home = fakes::TempDir::new("main-rewind-tracked-start-overrides");
+    let sessions = home.path().join("sessions");
+    let id = SessionId("s_aaaaaaaaaaaaaaaa".into());
+    let source = log::SessionDir::new(&sessions, &id);
+    fs::create_dir_all(source.path()).unwrap();
+    fs::write(
+        source.events(),
+        event_line(
+            id.as_str(),
+            0,
+            "session_started",
+            json!({
+                "workspace": "/source",
+                "variables": {"path": "", "names": [], "source": "inherited"},
+                "overrides": [
+                    "model=acme/old",
+                    "thinking=high",
+                    "providers.acme.credential=old",
+                    "reviewer.enabled=true",
+                    "compaction.tokens=200000"
+                ]
+            }),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        continuation_overrides(
+            &source,
+            None,
+            vec![
+                "compaction.tokens=300000".to_owned(),
+                "reviewer.enabled=false".to_owned(),
+            ],
+            test_sources(home.path()),
+        )
+        .unwrap()
+        .0,
+        [
+            "compaction.tokens=200000",
+            "compaction.tokens=300000",
+            "reviewer.enabled=false",
+            "reviewer.enabled=true",
+        ]
+    );
 }
 
 #[test]
