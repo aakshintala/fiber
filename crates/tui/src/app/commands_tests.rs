@@ -1857,6 +1857,24 @@ fn read_only_fork_accept_attaches_to_the_child() {
 }
 
 #[test]
+fn read_only_fork_opens_the_child_the_hub_names() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    // The hub answers `fork` with `CommandResult::Start`.
+    let result = serde_json::to_value(contract::events::CommandResult::Start {
+        session_id: contract::SessionId(NEW.to_owned()),
+    })
+    .unwrap_or_default();
+    app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": lines[0]["id"], "result": result}),
+    ));
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
+}
+
+#[test]
 fn read_only_fork_refusal_keeps_the_source_and_shows_code_and_message() {
     let mut app = attached();
     app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
