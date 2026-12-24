@@ -555,6 +555,35 @@ impl Draft {
         };
     }
 
+    /// Puts `first` ahead of the box's text, a line break between them;
+    /// into an empty box it goes alone. The cursor stays with the text it
+    /// was in, and that text's paste tokens take numbers past `first`'s,
+    /// so no two tokens share one.
+    pub(crate) fn put_ahead(&mut self, first: Draft) {
+        if self.is_empty() {
+            self.put_back(first);
+            return;
+        }
+        let mut next = first.next;
+        let mut pieces = first.pieces;
+        pieces.push(Piece::Char('\n'));
+        let shift = pieces.len();
+        for piece in std::mem::take(&mut self.pieces) {
+            pieces.push(match piece {
+                Piece::Paste { text, .. } => {
+                    let renumbered = token(next, text);
+                    next = next.saturating_add(1);
+                    renumbered
+                }
+                other @ (Piece::Char(_) | Piece::Image { .. }) => other,
+            });
+        }
+        self.pieces = pieces;
+        self.next = next;
+        self.cursor = self.cursor.saturating_add(shift);
+        self.anchor = self.anchor.map(|anchor| anchor.saturating_add(shift));
+    }
+
     /// The cursor: the number of pieces before it.
     pub(crate) fn position(&self) -> usize {
         self.cursor

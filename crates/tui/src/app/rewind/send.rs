@@ -14,6 +14,7 @@ use contract::{CommandId, Envelope, ErrorCode, Seq};
 
 use super::Rewind;
 use super::view::{EnterAction, Vis};
+use crate::app::switching::Switch;
 use crate::app::{App, Effect, Waiting, history_args, session_line};
 use crate::keys::Key;
 use crate::link::history_answer;
@@ -355,6 +356,7 @@ impl App {
             (Waiting::Fork, Some(CommandResult::Start { session_id })) => session_id.clone(),
             (Waiting::Fork, _) => {
                 self.settle_fork(&accepted.command_id.0);
+                self.switch_failed(&accepted.command_id.0);
                 self.push_notice(ErrorCode::Malformed, Self::FORK_NO_SESSION.to_owned());
                 return Some(Vec::new());
             }
@@ -365,12 +367,13 @@ impl App {
             Waiting::Fork => {
                 // A new fork attachment asks commands directly; unlike a
                 // rewind, it does not replace the current conversation.
-                let lines = vec![
+                let mut lines = vec![
                     self.subscribe(&new, SubscribeLevel::Full),
                     self.ask_commands(&new),
                 ];
-                self.attach(new);
+                self.attach(new.clone());
                 self.close_session_view();
+                lines.extend(self.switch_done(&accepted.command_id.0, &new));
                 lines
             }
             Waiting::Dismiss(_)
@@ -456,6 +459,7 @@ impl App {
             Command::Rewind(RewindArgs::AtEnd),
         );
         self.outbox.wait(&id, Waiting::Fork);
+        self.switch_sent(&id, serving, Switch::Fork);
         Effect::Send(vec![line])
     }
 
@@ -482,6 +486,7 @@ impl App {
     /// through here, so retrying sends again either way.
     fn settle_fork_refusal(&mut self, id: &str, code: &ErrorCode, message: &str) {
         self.settle_fork(id);
+        self.switch_failed(id);
         if *code == ErrorCode::NotStepBoundary {
             self.push_notice(
                 ErrorCode::NotStepBoundary,

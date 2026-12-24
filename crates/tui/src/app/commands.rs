@@ -14,6 +14,7 @@ use contract::commands::{
 use contract::events::CommandAccepted;
 use contract::{CommandId, SessionId};
 
+use super::switching::Switch;
 use super::{App, Effect, Kind, Link, Phase, Sent, Surface, hub_line, session_line};
 use crate::editor::{OpenFile, Target};
 use crate::ext::{FocusedInput, HandlerResult};
@@ -72,6 +73,23 @@ pub(crate) fn aliases_of(name: &str) -> &'static [&'static str] {
         "delegates" => &["agents"],
         "jobs" => &["tasks", "ps"],
         _ => &[],
+    }
+}
+
+/// Whether the built-in `name`, run with `rest`, sends a command to the
+/// session on screen, so it waits out a pending switch (`docs/tui.md`,
+/// "Rewind").
+fn sends_to_session(name: &str, rest: &str) -> bool {
+    match name {
+        "archive" | "clear" | "compact" | "credential" | "delete" | "diff" | "fork" | "hooks"
+        | "mcp" | "name" | "quota" | "reload" | "rewind" | "skills" | "tools" => true,
+        // `all` only opens the close-all question.
+        "close" => rest.trim() != "all",
+        // With no argument these open a view or show their usage.
+        "add-dir" | "cd" | "thinking" => !rest.is_empty(),
+        "import" => parse_import(rest).is_some(),
+        "sandbox" => rest.eq_ignore_ascii_case("on") || rest.eq_ignore_ascii_case("off"),
+        _ => false,
     }
 }
 
@@ -588,6 +606,7 @@ impl App {
             path: rest.to_owned(),
         }));
         if let Some(id) = id {
+            self.switch_sent(&id, session.clone(), Switch::Move);
             self.outbox
                 .wait(&id, super::outbox::Waiting::ChangeWorkspace(session));
         }
@@ -1050,15 +1069,15 @@ impl App {
                     .iter()
                     .find(|known| known.as_str() == entry.name)
             });
-        if let Some(extension) = extension {
+        if let Some(name) = extension.cloned() {
+            if self.refuse_while_switching() {
+                return Some(Effect::None);
+            }
             let rest = rest.trim();
             let text = (!rest.is_empty()).then(|| rest.to_owned());
             return Some(
-                self.send_command(Command::Command(RunCommand {
-                    name: (*extension).clone(),
-                    text,
-                }))
-                .0,
+                self.send_command(Command::Command(RunCommand { name, text }))
+                    .0,
             );
         }
         if !slash::is_built_in(name) {
@@ -1070,6 +1089,9 @@ impl App {
         let entry = TABLE
             .iter()
             .find(|entry| entry.name == name || aliases_of(entry.name).contains(&name))?;
+        if sends_to_session(entry.name, &rest) && self.refuse_command_while_switching(entry.name) {
+            return Some(Effect::None);
+        }
         (entry.run)(self, &rest)
     }
 
@@ -1396,6 +1418,16 @@ impl App {
         }
         // An empty draft stays too, unless it holds an image.
         if !has_image && text.trim().is_empty() {
+            return Effect::None;
+        }
+        if self.switch_pending().is_some() {
+            // A `!` run and an amended queued message are commands to the
+            // session being left; anything else is the message to hold.
+            if shell.is_some() || self.steering.is_selected() {
+                self.refuse_while_switching();
+            } else {
+                self.hold_message();
+            }
             return Effect::None;
         }
         if self.steering.is_selected() {
