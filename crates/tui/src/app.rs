@@ -1243,12 +1243,13 @@ impl App {
         self.change_workspace_dropped(id);
         // A lost line settles a model, reply, steer or shell
         // wait with its entry: those register at queue time, so
-        // the entry the failure pops is theirs. A find, commands
+        // the entry the failure pops is theirs. A fork wait drops
+        // with its unwritten line, so it can be sent again. A find, commands
         // or offered-file wait has no entry to pop, so its own
         // exits settle it instead.
         if matches!(
             self.outbox.waiting(id),
-            Some(Waiting::Model | Waiting::Reply | Waiting::Steer | Waiting::Shell)
+            Some(Waiting::Model | Waiting::Reply | Waiting::Steer | Waiting::Shell | Waiting::Fork)
         ) {
             self.outbox.settled(id);
         }

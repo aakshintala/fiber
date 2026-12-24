@@ -16,6 +16,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+use fakes::wire::text_reply;
 use fakes::{ProviderServer, Response};
 use serde_json::json;
 use support::pty::Run;
@@ -240,11 +241,26 @@ fn resume_missing_worktree_on_surviving_branch(unwritable_worktrees: bool) {
     assert_eq!(output.status.code(), Some(0));
 }
 
-/// Starts a plain-workspace session under the repository, removes that
-/// workspace, and verifies that the unrecoverable session opens read-only.
-fn missing_plain_workspace_opens_read_only() {
+/// A terminal showing a plain-workspace session read-only: its workspace,
+/// under the repository, is removed after `fiber ask` ran there.
+struct ReadOnly {
+    setup: Setup,
+    server: ProviderServer,
+    id: String,
+    workspace: PathBuf,
+    run: Run,
+}
+
+/// Starts that session, serving `replies` after the two it takes, and
+/// waits for its read-only view.
+fn open_missing_plain_workspace(replies: Vec<Response>) -> ReadOnly {
     let setup = Setup::new();
-    let server = ProviderServer::start([write_call("note.txt", "changed\n"), hello()]).unwrap();
+    let server = ProviderServer::start(
+        [write_call("note.txt", "changed\n"), hello()]
+            .into_iter()
+            .chain(replies),
+    )
+    .unwrap();
     setup.provider(&server);
     init_repo(&setup);
     let workspace = setup.workspace().join("plain");
@@ -284,16 +300,90 @@ fn missing_plain_workspace_opens_read_only() {
             && grid.contents.contains("note.txt")
     });
 
+    ReadOnly {
+        setup,
+        server,
+        id,
+        workspace,
+        run,
+    }
+}
+
+/// Quits the terminal and stops the hub it started.
+fn quit_read_only(setup: &Setup, mut run: Run) {
     let quit = run.write(b"\x03\x03\r");
     run.wait_screen(quit, "the terminal's resume line", |grid| {
         !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
     });
     drop(run);
-    stop_resume_hub(&setup);
+    stop_resume_hub(setup);
+}
+
+/// Verifies that the unrecoverable session opens read-only.
+fn missing_plain_workspace_opens_read_only() {
+    let ReadOnly {
+        setup,
+        workspace,
+        run,
+        ..
+    } = open_missing_plain_workspace(Vec::new());
+    quit_read_only(&setup, run);
     assert!(
         !workspace.exists(),
         "the unrecoverable workspace stays absent"
     );
+}
+
+/// Forks the read-only session through the hub: the terminal opens the
+/// child with the source's history, a prompt runs in it, and the source's
+/// log does not change.
+#[test]
+fn forking_a_read_only_session_opens_the_child_and_runs_a_prompt_in_it() {
+    let ReadOnly {
+        setup,
+        server,
+        id,
+        mut run,
+        ..
+    } = open_missing_plain_workspace(vec![text_reply("Carried on in the child.")]);
+    let source_log = support::session_dir(&setup, &id).join("events.jsonl");
+    let source_before = fs::read_to_string(&source_log).unwrap();
+
+    run.click_where("the Fork action", |grid| grid.text_at("Fork to continue ›"));
+    // The first row under the picker's recents heading is the repository.
+    let picked = run.click_where("the picker's recent workspace", |grid| {
+        let (x, y) = grid.text_at("── recents ──")?;
+        Some((x + 3, y + 1))
+    });
+    run.wait_screen(picked, "the child with the source's history", |grid| {
+        !grid.contents.contains("Read only.")
+            && !grid.contents.contains("Fork to continue")
+            && grid.contents.contains("Hello.")
+    });
+    let prompted = run.write(b"carry on\r");
+    run.wait_screen(prompted, "the child's reply", |grid| {
+        grid.contents.contains("Carried on in the child.")
+    });
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 3, "one request for the child's prompt");
+    let sent = String::from_utf8_lossy(&requests[2].body).into_owned();
+    for inherited in ["\"hi\"", "write-1", "Hello.", "carry on"] {
+        assert!(sent.contains(inherited), "missing {inherited}: {sent}");
+    }
+    assert_eq!(
+        fs::read_to_string(&source_log).unwrap(),
+        source_before,
+        "the source stays unchanged"
+    );
+    let children = fs::read_dir(source_log.parent().unwrap().parent().unwrap())
+        .unwrap()
+        .filter_map(|entry| entry.unwrap().file_name().into_string().ok())
+        .filter(|name| *name != id)
+        .count();
+    assert_eq!(children, 1, "one pick makes one child");
+
+    quit_read_only(&setup, run);
 }
 
 #[test]

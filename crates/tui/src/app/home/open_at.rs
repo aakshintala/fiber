@@ -42,10 +42,11 @@ impl App {
         let mut lines = Vec::new();
         // The label applies to the first subscribe only: it may be the
         // one that starts the process, and no later subscribe, reconnect
-        // or reconciled subscription reasserts it.
-        let mut credential = credential.as_deref();
+        // or reconciled subscription reasserts it. Only the `full` retry
+        // of a closed session repeats it, as that one starts the process.
+        let mut label = credential.as_deref();
         for level in levels {
-            let (id, line) = subscribe_line(&session, *level, credential.take());
+            let (id, line) = subscribe_line(&session, *level, label.take());
             self.outbox.wait(
                 &id,
                 super::super::outbox::Waiting::Subscribe {
@@ -62,7 +63,7 @@ impl App {
             lines.push(self.ask_commands(&session));
         }
         let ack = ack.or_else(|| self.home.subs.pending_summary(&self.outbox, &session));
-        self.home.subs.gate(session, ack, held);
+        self.home.subs.gate(session, ack, held, credential);
         lines
     }
 
@@ -78,7 +79,7 @@ impl App {
             self.home.subs.accept(session.clone(), level);
         }
         if inherited == Some(SubscribeLevel::Full) {
-            self.home.subs.note_rewound_full(session);
+            self.home.subs.note_held_full(session);
         }
         lines
     }

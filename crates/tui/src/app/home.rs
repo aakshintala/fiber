@@ -1208,10 +1208,11 @@ impl App {
                             // A session answer names its source session:
                             // only the session the subscribe went out for
                             // folds it here. The exact already-held refusal
-                            // on a rewind starts the summary/full replay
-                            // retry instead of ending the opening gate.
+                            // of a level the hub holds by itself starts the
+                            // summary/full replay retry instead of ending the
+                            // opening gate.
                             if !accepted
-                                && let Some(lines) = self.retry_rewound_full(
+                                && let Some(lines) = self.retry_held_full(
                                     &envelope.session_id,
                                     id,
                                     &envelope.payload,

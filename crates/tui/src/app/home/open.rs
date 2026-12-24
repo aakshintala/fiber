@@ -30,12 +30,17 @@ pub(super) struct Subscriptions {
     /// carrying the path, cleared by leave, go-home and reset like the
     /// opening state.
     unwritable: Option<(SessionId, String)>,
-    /// The session a rewind opened from an attachment this connection held
-    /// at `full`: the hub subscribed the connection to it at that level, so
-    /// the open's own `full` raise is refused for holding it already
+    /// The session the hub subscribes this connection to at `full` by
+    /// itself: one a rewind opened from a `full` attachment, or a closed
+    /// one resumed that this connection held at `full`. The open's own
+    /// `full` subscribe is then refused for holding it already
     /// (`docs/invocation.md`, "What each command does").
     /// Replaced by the next open, cleared by reset.
-    rewound_full: Option<SessionId>,
+    held_full: Option<SessionId>,
+    /// The closed session being resumed, whose `commands` go out once its
+    /// `full` subscribe is accepted: its first stage was refused, so they
+    /// never did. Replaced by the next open, cleared by reset.
+    commands_owed: Option<SessionId>,
     /// Lowering lines reconciliation queued, sent from `on_line`'s tail.
     outbox: Vec<String>,
 }
@@ -107,10 +112,22 @@ impl Subscriptions {
     /// then. `held` keeps the screen's rows: the tail read is skipped
     /// and the raise goes out after the first frame draws, once the
     /// preview is up. Until the raise's acknowledgement the gate holds.
-    pub(super) fn gate(&mut self, session: SessionId, ack: Option<String>, held: bool) {
-        self.rewound_full = None;
+    pub(super) fn gate(
+        &mut self,
+        session: SessionId,
+        ack: Option<String>,
+        held: bool,
+        credential: Option<String>,
+    ) {
+        self.held_full = None;
+        self.commands_owed = None;
         self.opening = Some(match ack {
-            Some(ack) => Opening::Summary { session, ack, held },
+            Some(ack) => Opening::Summary {
+                session,
+                ack,
+                held,
+                credential,
+            },
             None => Opening::Due { session, held },
         });
     }
@@ -129,23 +146,29 @@ impl Subscriptions {
         self.opening = Some(Opening::Raised { session, ack: id });
     }
 
-    /// Marks the open just gated for `session` as a rewind from an
-    /// attachment held at `full`.
-    pub(super) fn note_rewound_full(&mut self, session: SessionId) {
-        self.rewound_full = Some(session);
+    /// Marks the open just gated for `session` as one the hub subscribes
+    /// at `full` by itself.
+    pub(super) fn note_held_full(&mut self, session: SessionId) {
+        self.held_full = Some(session);
     }
 
     /// Whether the refusal answering `id`, sent for `session`, is the
-    /// rewind's `full` raise after transfer already left the hub holding
-    /// `full`. The caller also checks the refusal's exact code and message.
+    /// open's `full` subscribe after the hub already holds `full`. The
+    /// caller also checks the refusal's exact code and message.
     fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
-        self.rewound_full.as_ref() == Some(session)
+        self.held_full.as_ref() == Some(session)
             && matches!(
                 &self.opening,
-                Some(Opening::Raised {
-                    session: opening,
-                    ack,
-                }) if opening == session && ack == id
+                Some(
+                    Opening::Raised {
+                        session: opening,
+                        ack,
+                    } | Opening::Retry {
+                        session: opening,
+                        ack,
+                        ..
+                    }
+                ) if opening == session && ack == id
             )
     }
 
@@ -184,7 +207,8 @@ impl Subscriptions {
         self.levels = Subs::default();
         self.opening = None;
         self.unwritable = None;
-        self.rewound_full = None;
+        self.held_full = None;
+        self.commands_owed = None;
     }
 
     /// Records `session` as read only with the hub's missing workspace
@@ -220,15 +244,18 @@ impl Subscriptions {
 }
 
 /// A session opening from home: its first `summary`, the raise due after
-/// the first frame, the tail read, the `full` raise, the two rewind
-/// retries, or the read-only retry. A refusal of either rewind retry
-/// fails the open; only the retrying `full` acceptance ends its gate.
+/// the first frame, the tail read, the `full` raise, the two retries for a
+/// level already held, or the `full` retry for a refused first stage. A
+/// refusal of any retry fails the open; only the retrying `full`
+/// acceptance ends its gate.
 enum Opening {
     /// The first-stage `summary` subscribe in flight.
     Summary {
         session: SessionId,
         ack: String,
         held: bool,
+        /// The `--credential` label, which a resuming retry carries on.
+        credential: Option<String>,
     },
     /// The first stage answered: the `full` raise goes out after the
     /// first frame draws, once the tail read installs the preview.
@@ -237,14 +264,15 @@ enum Opening {
     Reading { session: SessionId },
     /// The `full` raise in flight.
     Raised { session: SessionId, ack: String },
-    /// The `summary` retry in flight after the hub refused the full raise
-    /// as already held. Its acceptance sends the next full retry.
-    RewindRetrySummary { session: SessionId, ack: String },
+    /// The `summary` retry in flight after the hub refused the full
+    /// subscribe as already held. Its acceptance sends the next full retry.
+    HeldRetrySummary { session: SessionId, ack: String },
     /// The `full` retry in flight after the summary retry was accepted.
-    RewindRetryFull { session: SessionId, ack: String },
+    HeldRetryFull { session: SessionId, ack: String },
     /// The `full` retry in flight after the first stage was refused
-    /// with the exact missing-workspace shape: its accept must carry
-    /// the missing path, or the stored refusal fails the open verbatim.
+    /// `closing` or with the exact missing-workspace shape. A live
+    /// session's accept resumes it; a hub accept must carry the missing
+    /// path, or the stored refusal fails the open verbatim.
     Retry {
         session: SessionId,
         ack: String,
@@ -261,8 +289,8 @@ impl Opening {
             | Self::Due { session, .. }
             | Self::Reading { session }
             | Self::Raised { session, .. }
-            | Self::RewindRetrySummary { session, .. }
-            | Self::RewindRetryFull { session, .. }
+            | Self::HeldRetrySummary { session, .. }
+            | Self::HeldRetryFull { session, .. }
             | Self::Retry { session, .. } => session,
         }
     }
@@ -307,7 +335,18 @@ impl App {
         session: &SessionId,
         level: SubscribeLevel,
     ) -> super::super::Sent {
-        let (id, line) = subscribe_line(session, level, None);
+        self.subscribe_labelled(session, level, None)
+    }
+
+    /// `subscribe_sent` with the `--credential` label the subscribe starts
+    /// the session on.
+    fn subscribe_labelled(
+        &mut self,
+        session: &SessionId,
+        level: SubscribeLevel,
+        credential: Option<&str>,
+    ) -> super::super::Sent {
+        let (id, line) = subscribe_line(session, level, credential);
         self.outbox.wait(
             &id,
             Waiting::Subscribe {
@@ -486,10 +525,10 @@ impl App {
         Effect::Send(self.open_session(session, expected, None, false))
     }
 
-    /// Retrying the rewind's already-held full raise starts with one
-    /// summary subscribe. Only that exact refusal is recoverable; every
+    /// Retrying an already-held full subscribe starts with one summary
+    /// subscribe. Only that exact refusal is recoverable; every
     /// other refusal follows the open's ordinary failure path.
-    pub(super) fn retry_rewound_full(
+    pub(super) fn retry_held_full(
         &mut self,
         session: &SessionId,
         id: &str,
@@ -502,9 +541,9 @@ impl App {
             return None;
         }
         self.outbox.settled(id);
-        self.home.subs.rewound_full = None;
+        self.home.subs.held_full = None;
         let sent = self.subscribe_sent(session, SubscribeLevel::Summary);
-        self.home.subs.opening = Some(Opening::RewindRetrySummary {
+        self.home.subs.opening = Some(Opening::HeldRetrySummary {
             session: session.clone(),
             ack: sent.id.0.clone(),
         });
@@ -519,7 +558,7 @@ impl App {
     }
 
     /// Whether `id` is the opening's acknowledgement: the first-stage
-    /// summary, full raise, rewind summary/full retry, or read-only retry.
+    /// summary, full raise, held summary/full retry, or `full` retry.
     /// Either retry refusal fails the open; only a full acceptance ends it.
     fn is_ack(&self, id: &str) -> bool {
         self.home
@@ -529,8 +568,8 @@ impl App {
             .is_some_and(|opening| match opening {
                 Opening::Summary { ack, .. }
                 | Opening::Raised { ack, .. }
-                | Opening::RewindRetrySummary { ack, .. }
-                | Opening::RewindRetryFull { ack, .. }
+                | Opening::HeldRetrySummary { ack, .. }
+                | Opening::HeldRetryFull { ack, .. }
                 | Opening::Retry { ack, .. } => ack == id,
                 Opening::Due { .. } | Opening::Reading { .. } => false,
             })
@@ -613,26 +652,44 @@ impl App {
             .and_then(Value::as_str)
     }
 
-    /// The read-only retry for the exact missing-workspace refusal of
-    /// the first stage: one `full` subscribe with a fresh id, holding
-    /// the refusal for the verbatim fallback. Only the first stage
+    /// The `full` retry for a refused first stage: one `full` subscribe
+    /// with a fresh id, for the exact missing-workspace refusal, which
+    /// opens read only, and for `closing`, which the hub answers to a
+    /// closed session's `summary` subscribe and resumes for a `full` one
+    /// (`docs/invocation.md`, "Lifecycle"). A reconnect's reopen never
+    /// resumes a closed session: nobody asked. Only the first stage
     /// retries, so a refused retry fails the open instead of looping.
     /// Some with the line to send when the retry goes out, else `None`.
-    fn retry_gone_workspace(
+    fn retry_at_full(
         &mut self,
         session: &SessionId,
         id: &str,
         code: ErrorCode,
         message: &str,
     ) -> Option<Vec<String>> {
-        let first_stage =
-            self.home.subs.opening.as_ref().is_some_and(
-                |opening| matches!(opening, Opening::Summary { ack, .. } if ack == id),
-            );
-        if !first_stage || Self::missing_workspace(code.name(), message).is_none() {
+        let Some(Opening::Summary {
+            ack,
+            held,
+            credential,
+            ..
+        }) = &self.home.subs.opening
+        else {
+            return None;
+        };
+        let resumes = code == ErrorCode::Closing && !*held;
+        if ack != id || !(resumes || Self::missing_workspace(code.name(), message).is_some()) {
             return None;
         }
-        let sent = self.subscribe_sent(session, SubscribeLevel::Full);
+        let credential = if resumes { credential.clone() } else { None };
+        let sent = self.subscribe_labelled(session, SubscribeLevel::Full, credential.as_deref());
+        if resumes {
+            self.home.subs.commands_owed = Some(session.clone());
+            // The hub kept this connection's `full` through the exit, and
+            // subscribes the resumed session at it.
+            if self.home.subs.full(session) {
+                self.home.subs.note_held_full(session.clone());
+            }
+        }
         self.home.subs.opening = Some(Opening::Retry {
             session: session.clone(),
             ack: sent.id.0.clone(),
@@ -675,7 +732,7 @@ impl App {
         }
         if accepted {
             self.home.subs.accept(session.clone(), level);
-            // A hub-line accept answers the read-only retry: live
+            // A hub-line accept answers the `full` retry read only: live
             // sessions answer on their own lines. It ends the open only
             // with the missing path; without it the stored refusal fails
             // the open verbatim, taking the gate itself.
@@ -713,7 +770,7 @@ impl App {
         }
         if !accepted && self.is_ack(id) {
             if let Some(lines) =
-                self.retry_gone_workspace(&session, id, refusal_code(payload), &refusal(payload))
+                self.retry_at_full(&session, id, refusal_code(payload), &refusal(payload))
             {
                 return Some(lines);
             }
@@ -755,7 +812,7 @@ impl App {
                 return Some(Vec::new());
             }
             let retry_summary = self.home.subs.opening.as_ref().and_then(|opening| {
-                if let Opening::RewindRetrySummary {
+                if let Opening::HeldRetrySummary {
                     session: opening_session,
                     ack,
                 } = opening
@@ -769,7 +826,7 @@ impl App {
             });
             if let Some(session) = retry_summary {
                 let sent = self.subscribe_sent(&session, SubscribeLevel::Full);
-                self.home.subs.opening = Some(Opening::RewindRetryFull {
+                self.home.subs.opening = Some(Opening::HeldRetryFull {
                     session,
                     ack: sent.id.0.clone(),
                 });
@@ -782,6 +839,10 @@ impl App {
             // the cut.
             self.notices.clear_code(ErrorCode::StreamClosed, &session.0);
             self.home.subs.opening = None;
+            if self.home.subs.commands_owed.take().as_ref() == Some(session) {
+                let line = self.ask_commands(session);
+                self.home.subs.queue(line);
+            }
             return None;
         }
         Some(Vec::new())
@@ -802,8 +863,8 @@ impl App {
             Opening::Summary { .. }
             | Opening::Reading { .. }
             | Opening::Raised { .. }
-            | Opening::RewindRetrySummary { .. }
-            | Opening::RewindRetryFull { .. }
+            | Opening::HeldRetrySummary { .. }
+            | Opening::HeldRetryFull { .. }
             | Opening::Retry { .. } => None,
         });
         let reading_done = opening.is_some_and(|opening| {
@@ -850,7 +911,7 @@ impl App {
             matches!(
                 opening,
                 Opening::Raised { ack: open_ack, .. }
-                    | Opening::RewindRetryFull { ack: open_ack, .. }
+                    | Opening::HeldRetryFull { ack: open_ack, .. }
                     if open_ack == id
             ) && opening.session() == session
         })
