@@ -411,7 +411,7 @@ fn home_row_delete_previews_and_names_every_validated_id() {
         question(&app),
         format!(
             "Delete old work ({A}) and 3 sessions that continue it: {B}, {C}, {D}? \
-             They will be stopped and permanently deleted. It cannot be undone · Enter delete all · Esc keep"
+             It cannot be undone · Enter delete all · Esc keep"
         )
     );
     let shown = frame(&app);
@@ -437,19 +437,109 @@ fn home_row_confirmation_deletes_exact_preview_set() {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_default())
         .collect();
-    assert!(deletes(&lines).is_empty(), "stops precede the exact delete");
-    let stopped: Vec<String> = closes(&lines)
-        .iter()
-        .filter_map(|line| line["session_id"].as_str().map(str::to_owned))
-        .collect();
-    assert_eq!(stopped, [B, D]);
-
-    assert!(deletes(&fold_lines(&mut app, left(B, "exited"))).is_empty());
-    let deletion = deletes(&fold_lines(&mut app, left(D, "exited")));
-    assert_eq!(deletion.len(), 1);
+    assert!(
+        closes(&lines).is_empty(),
+        "a row delete never stops sessions"
+    );
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1, "the confirmed set deletes at once");
     assert_eq!(
         deletion[0]["args"],
         json!({"session": A, "cascade": true, "expect": [A, B, C, D]})
+    );
+
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+    let _refresh = fold_lines(&mut app, accepted(id, json!({})));
+    for session in [A, B, C, D] {
+        assert!(
+            app.home
+                .sessions
+                .row(&SessionId(session.to_owned()))
+                .is_none(),
+            "accepted cascade removes {session} from Home"
+        );
+    }
+}
+
+#[test]
+fn home_row_delete_with_a_live_child_is_refused_without_stopping_it() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A, B], &[B]).is_empty());
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(closes(&lines).is_empty(), "the row delete sends no close");
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1);
+    assert_eq!(
+        deletion[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A, B]})
+    );
+
+    let message = "Session `s_bbbbbbbbbbbbbbbb` is held by another process.";
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+    assert!(
+        app.on_line(rejected_with_held(id, message, &[B]))
+            .is_empty()
+    );
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
+    );
+    assert_eq!(app.notice(), Some(message));
+    assert!(!open(&app));
+    assert!(app.home.sessions.row(&SessionId(A.to_owned())).is_some());
+    assert!(app.home.sessions.row(&SessionId(B.to_owned())).is_some());
+}
+
+#[test]
+fn row_delete_refusal_keeps_another_session_on_screen() {
+    let mut app = attached();
+    app.on_line(live(B, "other work"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1);
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+
+    app.attach(SessionId(B.to_owned()));
+    let message = "Session `s_aaaaaaaaaaaaaaaa` is held by another process.";
+    assert!(
+        app.on_line(rejected(id, "session_held", message))
+            .is_empty()
+    );
+    assert_eq!(app.session(), Some(&SessionId(B.to_owned())));
+    assert_eq!(app.notice(), Some(message));
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
     );
 }
 
@@ -464,10 +554,7 @@ fn childless_home_row_delete_asks_once() {
     assert!(open(&app));
     assert_eq!(
         question(&app),
-        format!(
-            "Delete old work ({A})? It will be stopped and permanently deleted. \
-             It cannot be undone · Enter delete · Esc keep"
-        )
+        format!("Delete old work ({A})? It cannot be undone · Enter delete · Esc keep")
     );
 }
 
@@ -1509,6 +1596,9 @@ fn discovery_does_not_replace_another_sessions_screen_or_question() {
         } else {
             assert!(app.quit_open());
         }
+        let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+        assert!(notice.starts_with("Not deleted:"), "{notice}");
+        assert!(notice.ends_with("Nothing was deleted."), "{notice}");
     }
 }
 
@@ -1667,7 +1757,10 @@ fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "stale-row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -1701,7 +1794,10 @@ fn another_rows_delete_answer_does_not_finish_the_command() {
     let slash_id = deletion["id"].as_str().unwrap();
     app.home.questions.asks.insert(
         "other-row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(B.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(B.to_owned()),
+            sessions: vec![SessionId(B.to_owned())],
+        },
     );
     app.outbox
         .wait("other-row-delete", crate::app::Waiting::Delete);
@@ -1724,7 +1820,10 @@ fn same_target_row_delete_answer_does_not_settle_slash_delete() {
     let slash_id = slash_delete["id"].as_str().unwrap();
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -1839,7 +1938,10 @@ fn a_stale_same_target_row_delete_answer_cancels_the_open_slash_question() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "stale-row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -1990,7 +2092,10 @@ fn an_unrelated_accepted_row_delete_leaves_the_slash_question_running() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(D.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(D.to_owned()),
+            sessions: vec![SessionId(D.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -2195,7 +2300,10 @@ fn unsent_delete_command_id_settles_indeterminate_exactly_once() {
         .clone();
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(D.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(D.to_owned()),
+            sessions: vec![SessionId(D.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -2364,6 +2472,23 @@ fn a_refused_discovery_settles_its_tag() {
         State::Idle
     ));
     assert!(!open(&app));
+}
+
+#[test]
+fn disconnect_during_discovery_reports_nothing_deleted() {
+    let mut app = attached();
+    let command = discovery(&mut app);
+    app.disconnected();
+
+    assert_eq!(app.outbox.waiting(&command), None);
+    assert!(matches!(
+        app.home.questions.delete_command.state,
+        State::Idle
+    ));
+    assert!(!open(&app));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.starts_with("Not deleted:"), "{notice}");
+    assert!(notice.ends_with("Nothing was deleted."), "{notice}");
 }
 
 #[test]

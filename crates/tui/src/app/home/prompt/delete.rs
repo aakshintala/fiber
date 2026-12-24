@@ -48,13 +48,15 @@ enum State {
         name: String,
         origin: Origin,
     },
-    /// The hub named the confirmed set; Enter stops the held ones.
+    /// The hub named the confirmed set; the slash command stops held
+    /// sessions, while the Home-row command deletes the set without stops.
     Asked {
         target: SessionId,
         sessions: Vec<SessionId>,
         held: Vec<SessionId>,
         name: String,
         question: String,
+        origin: Origin,
     },
     /// Stops are out for each feed-backed held row that was live at
     /// confirmation; `session_left` with `how: exited` or `crashed`
@@ -73,12 +75,13 @@ enum State {
     },
 }
 
-/// The asked command's confirmed sets while its question is open.
+/// The asked command's confirmed sets and origin while its question is open.
 struct AskedSets {
     target: SessionId,
     sessions: Vec<SessionId>,
     held: Vec<SessionId>,
     name: String,
+    origin: Origin,
 }
 
 impl App {
@@ -312,8 +315,8 @@ impl App {
             self.delete_command_malformed();
             return Some(Vec::new());
         };
-        // The answer opens the question only while its session is still
-        // the attached one and no other question took the foot.
+        // The answer opens the question only while its target is still
+        // available on its originating screen and no other question took the foot.
         let target_open = match origin {
             Origin::AttachedSession => self.session() == Some(&target),
             Origin::HomeRow => self.on_home() && self.home.sessions.row(&target).is_some(),
@@ -328,7 +331,7 @@ impl App {
             );
             return Some(Vec::new());
         }
-        let question = command_question(&name, &target, &sessions);
+        let question = command_question(&name, &target, &sessions, origin);
         self.home.questions.prompt = Some(Prompt::Delete {
             id: target.clone(),
             expect: Some(sessions.clone()),
@@ -340,6 +343,7 @@ impl App {
             held,
             name,
             question,
+            origin,
         };
         Some(Vec::new())
     }
@@ -462,10 +466,8 @@ impl App {
         }
     }
 
-    /// Enter in the command's question: stops every still-live held id
-    /// through the existing close path, then deletes the confirmed set
-    /// once each one reports its exit. With the link down nothing goes
-    /// out and the question stays.
+    /// Enter in the command's question: stop held sessions first for
+    /// `/delete`, or send the Home row's exact-set delete directly.
     fn delete_command_confirm(&mut self) -> Effect {
         if !self.command_owns_prompt() {
             return Effect::None;
@@ -478,10 +480,16 @@ impl App {
             sessions,
             held,
             name,
+            origin,
         } = match self.delete_asked_sets() {
             Some(sets) => sets,
             None => return Effect::None,
         };
+        if origin == Origin::HomeRow {
+            let effect = self.send_delete();
+            self.delete_command_finish(false);
+            return effect;
+        }
         let feed_held: Vec<SessionId> = held
             .iter()
             .filter(|id| {
@@ -546,12 +554,14 @@ impl App {
                 sessions,
                 held,
                 name,
+                origin,
                 ..
             } => Some(AskedSets {
                 target: target.clone(),
                 sessions: sessions.clone(),
                 held: held.clone(),
                 name: name.clone(),
+                origin: *origin,
             }),
             State::Idle
             | State::Discovering { .. }
@@ -575,10 +585,13 @@ impl App {
             return None;
         }
         let sent = super::delete_line(&target, Some(&sessions));
-        self.home
-            .questions
-            .asks
-            .insert(sent.id.0.clone(), super::Ask::Delete(target.clone()));
+        self.home.questions.asks.insert(
+            sent.id.0.clone(),
+            super::Ask::Delete {
+                id: target.clone(),
+                sessions: sessions.clone(),
+            },
+        );
         self.outbox.wait(
             &sent.id.0,
             Waiting::DeleteFinal(self.home.questions.delete_command.generation),
@@ -786,21 +799,32 @@ pub(super) fn validated_sets(
     Some((set, held_set))
 }
 
-/// The command's delete question: the target and every session the
-/// cascade adds, stating they will be stopped and permanently deleted.
+/// The command question: `/delete` explains that it stops live sessions;
+/// a Home-row question does not, because the hub refuses held cascades.
 /// The legend keeps the home-row footer words, so the frame draws the
 /// same footer for the same set shape.
-fn command_question(name: &str, target: &SessionId, sessions: &[SessionId]) -> String {
+fn command_question(
+    name: &str,
+    target: &SessionId,
+    sessions: &[SessionId],
+    origin: Origin,
+) -> String {
     let others: Vec<&str> = sessions
         .iter()
         .filter(|id| *id != target)
         .map(|id| id.0.as_str())
         .collect();
     if others.is_empty() {
-        return format!(
-            "Delete {name} ({})? It will be stopped and permanently deleted. It cannot be undone · Enter delete · Esc keep",
-            target.0
-        );
+        return match origin {
+            Origin::AttachedSession => format!(
+                "Delete {name} ({})? It will be stopped and permanently deleted. It cannot be undone · Enter delete · Esc keep",
+                target.0
+            ),
+            Origin::HomeRow => format!(
+                "Delete {name} ({})? It cannot be undone · Enter delete · Esc keep",
+                target.0
+            ),
+        };
     }
     let continued = if others.len() == 1 {
         format!("and 1 session that continues it: {}", others.join(", "))
@@ -811,8 +835,14 @@ fn command_question(name: &str, target: &SessionId, sessions: &[SessionId]) -> S
             others.join(", ")
         )
     };
+    let consequence = match origin {
+        Origin::AttachedSession => {
+            "They will be stopped and permanently deleted. It cannot be undone"
+        }
+        Origin::HomeRow => "It cannot be undone",
+    };
     format!(
-        "Delete {name} ({}) {continued}? They will be stopped and permanently deleted. It cannot be undone · Enter delete all · Esc keep",
+        "Delete {name} ({}) {continued}? {consequence} · Enter delete all · Esc keep",
         target.0
     )
 }

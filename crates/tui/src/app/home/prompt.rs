@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::super::reconnect::UNANSWERED;
 use super::super::{App, Effect, Kind, Sent, hub_line, session_line};
 use super::{refusal, refusal_code};
-use crate::home::{Spot, State, dependents, title};
+use crate::home::{Spot, State, title};
 use crate::import_report::parse_import;
 use crate::input::Draft;
 use crate::keys::Key;
@@ -42,9 +42,12 @@ use delete::DeleteCommand;
 pub(super) enum Ask {
     /// A `close` with `now` for a live row: stopping one session.
     Stop(SessionId),
-    /// A `delete` for an exited row, cascading when the question named
-    /// the sessions it would remove.
-    Delete(SessionId),
+    /// A `delete` for an exited row, carrying every session named by
+    /// its question so an accepted cascade removes the same rows.
+    Delete {
+        id: SessionId,
+        sessions: Vec<SessionId>,
+    },
     /// An `archive` for an exited row that is not archived: archiving
     /// asks nothing first.
     Archive(SessionId),
@@ -265,7 +268,7 @@ impl App {
             .questions
             .asks
             .iter()
-            .filter(|(_, ask)| matches!(ask, Ask::Delete(_)))
+            .filter(|(_, ask)| matches!(ask, Ask::Delete { .. }))
             .map(|(id, _)| id.clone())
             .collect();
         deletes.sort();
@@ -489,10 +492,11 @@ impl App {
             return Effect::None;
         }
         let sent = delete_line(&id, expect.as_deref());
+        let sessions = expect.clone().unwrap_or_else(|| vec![id.clone()]);
         self.home
             .questions
             .asks
-            .insert(sent.id.0.clone(), Ask::Delete(id));
+            .insert(sent.id.0.clone(), Ask::Delete { id, sessions });
         self.outbox.wait(&sent.id.0, super::super::Waiting::Delete);
         Effect::SendTracked(vec![sent])
     }
@@ -637,15 +641,17 @@ impl App {
         self.home.sessions.note(id, note);
     }
 
-    /// Removes `id`'s row after an accepted row delete or archive and
-    /// refetches its project's first `recent` page. The row's project
-    /// goes with the refresh: the removal below erases where to re-ask.
+    /// Removes every confirmed session after an accepted row delete, or
+    /// one row after an accepted archive, then refetches the target's
+    /// project page. The target's project must be read before removal.
     /// The refill cruises the fold: each id rides paired, so a failed
     /// write settles by the carried id.
-    fn accept_row_removal(&mut self, id: &SessionId) -> Vec<String> {
+    fn accept_row_removal(&mut self, id: &SessionId, sessions: &[SessionId]) -> Vec<String> {
         self.clear_prompt(id);
         let project = self.home.sessions.row(id).map(|row| row.project.clone());
-        self.home.sessions.remove(id);
+        for session in sessions {
+            self.home.sessions.remove(session);
+        }
         self.ask_recent_first(project.as_deref())
             .into_iter()
             .map(|sent| {
@@ -655,11 +661,9 @@ impl App {
             .collect()
     }
 
-    /// Answers a stop or delete. An accepted delete drops the row and
-    /// asks the first `recent` page again. A dependents refusal, or a
-    /// stale cascade refusal, reopens the cascade question naming the
-    /// set the delete would remove now; every other refusal, and one
-    /// naming no other session, becomes the row's note and a notice.
+    /// Answers a stop or delete. An accepted row delete removes its
+    /// confirmed set; a refusal stays on the row and in a notice without
+    /// retrying. An accepted archive drops only its row.
     pub(super) fn answer_ask(
         &mut self,
         ask: Ask,
@@ -692,7 +696,7 @@ impl App {
             }
             Ask::Archive(id) => {
                 if accepted {
-                    return self.accept_row_removal(&id);
+                    return self.accept_row_removal(&id, std::slice::from_ref(&id));
                 }
                 let (code, message) = refusal_parts(payload);
                 self.note(&id, message.clone());
@@ -700,32 +704,20 @@ impl App {
                 self.clear_prompt(&id);
                 Vec::new()
             }
-            Ask::Delete(id) => {
+            Ask::Delete { id, sessions } => {
                 if accepted {
-                    return self.accept_row_removal(&id);
+                    return self.accept_row_removal(&id, &sessions);
                 }
                 let (code, message) = refusal_parts(payload);
-                if code == ErrorCode::SessionHasDependents || code == ErrorCode::StaleRequest {
-                    // The hub names the root too, so the row goes first
-                    // and the set deduplicates keeping first occurrence.
-                    let mut expect = vec![id.clone()];
-                    for session in dependents(&message) {
-                        if !expect.contains(&session) {
-                            expect.push(session);
-                        }
-                    }
-                    if expect.len() > 1 {
-                        self.close_delete_prompt();
-                        self.home.questions.prompt = Some(Prompt::Delete {
-                            id,
-                            expect: Some(expect),
-                            scroll: 0,
-                        });
-                        return Vec::new();
-                    }
-                }
+                let message = if code == ErrorCode::StaleRequest
+                    && !message.ends_with("Nothing was deleted.")
+                {
+                    format!("{message} Nothing was deleted.")
+                } else {
+                    message
+                };
                 self.note(&id, message.clone());
-                self.notices.push(refusal_code(payload), message);
+                self.notices.push(code, message);
                 self.clear_prompt(&id);
                 Vec::new()
             }
