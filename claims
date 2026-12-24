@@ -92,3 +92,4 @@ crates/tui/src/app/overlay_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundho
 crates/tui/src/home.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 crates/tui/src/home_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 docs/tui.md	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/home/prompt/stop_tests.rs	fiber-6438	grant	2026-12-24T10:37:53Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
