@@ -348,6 +348,10 @@ this adds no key or slash command. Esc or a click outside cancels and returns
 to the same read-only view. ⌥0 still goes home. Enter does nothing while the
 hub link is down.
 
+When the hub accepts the fork, the terminal opens the child. An accepted fork
+whose answer names no session shows a notice. While one fork waits for its
+answer, another pick sends nothing.
+
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
 the missing workspace that exists on the hub, with a trailing `/`. The walk
