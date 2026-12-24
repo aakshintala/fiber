@@ -75,6 +75,8 @@ fn credential_on_thread(
 /// after that names the one parked thread and the poll instant it holds.
 /// A reap can end a marked park at any moment and let the settle finish, so
 /// an advance that finds no park moves nothing and the loop looks at `done`.
+/// `between` runs after each park is marked and before its advance, so a test
+/// can force a wake there.
 #[track_caller]
 fn finish_past_one_park<D>(
     fake: &FakeClock,
@@ -83,6 +85,7 @@ fn finish_past_one_park<D>(
     done_what: &str,
     parked_again: mpsc::Receiver<()>,
     release_again: mpsc::Sender<()>,
+    mut between: impl FnMut(),
 ) -> D {
     let mut poll = fake
         .now()
@@ -111,7 +114,7 @@ fn finish_past_one_park<D>(
         if let Ok(value) = done.try_recv() {
             return value;
         }
-        if advance_one_poll(fake, poll, || {}) {
+        if advance_one_poll(fake, poll, &mut between) {
             poll = poll.checked_add(GROUP_POLL).expect("the poll is countable");
         }
         if drive.left().is_zero() {
@@ -146,9 +149,10 @@ fn advance_one_poll(fake: &FakeClock, poll: Instant, between: impl FnOnce()) -> 
     }
 }
 
-/// t-1723: `finish_past_one_park`'s own two steps, with the listed leader's
-/// reap forced between them. The reap's bump ends the marked park, the
-/// settle drains and finishes, and no later park ever arrives.
+/// t-1723: `finish_past_one_park` with the listed leader's reap forced
+/// between its mark and its advance. The reap's bump ends the marked park,
+/// the settle drains and finishes, no later park ever arrives, and the driver
+/// still returns.
 #[test]
 fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
     let root = fakes::TempDir::new("fiber-cancel-reap-race");
@@ -211,22 +215,33 @@ fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
         .recv(&late)
         .expect("the late read");
     releases.release_settle();
-    Deadline::after(DEADLINE)
-        .recv(&is_parked_again)
-        .expect("the settle parks again on the listed group");
-    let poll = fake.now() + GROUP_POLL;
-    resume_again.send(()).expect("the settle's second release");
     let now = fake.now();
-    // The forced ordering: the reap lands after the mark, and the settle has
-    // finished before the advance looks.
-    let advanced = advance_one_poll(&fake, poll, || {
-        reap.send(()).expect("the listed command's reap");
-        let signal = Deadline::after(DEADLINE)
-            .recv(&is_fired)
-            .expect("the watcher finishes with the clock frozen");
-        assert_eq!(signal, SIGTERM);
-    });
-    assert!(!advanced, "no park is left to advance");
+    // The driver takes the finish from a channel of its own: the hook waits
+    // for the watcher's, so the settle has finished before the advance looks.
+    let (finished, is_finished) = mpsc::channel();
+    let mut reap = Some(reap);
+    let drive = Deadline::after(DEADLINE);
+    let signal = finish_past_one_park(
+        &fake,
+        &drive,
+        &is_finished,
+        "the watcher's finish",
+        is_parked_again,
+        resume_again,
+        || {
+            let reap = reap.take().expect("the driver marks one park");
+            reap.send(()).expect("the listed command's reap");
+            let signal = Deadline::after(DEADLINE)
+                .recv(&is_fired)
+                .expect("the watcher finishes with the clock frozen");
+            finished.send(signal).expect("the driver's finish");
+        },
+    );
+    assert_eq!(signal, SIGTERM);
+    assert!(
+        reap.is_none(),
+        "the reap landed between the mark and advance"
+    );
     assert_eq!(fake.now(), now, "the clock stays unmoved");
     assert!(
         fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
@@ -337,6 +352,7 @@ fn the_watcher_drains_a_listed_group_before_it_finishes() {
         "the watcher's finish",
         is_parked_again,
         resume_again,
+        || {},
     );
     assert_eq!(signal, SIGTERM);
     assert!(
@@ -568,6 +584,7 @@ fn a_registered_signal_cancels_settles_and_then_finishes_with_its_number() {
         "the watcher's finish",
         is_parked_again,
         resume_again,
+        || {},
     );
     // The guard's drop joins the watcher: bounded on its own thread, so a
     // hung settle fails here instead of hanging the binary. `within` never
@@ -681,6 +698,7 @@ fn the_watcher_settles_an_in_flight_spawn_before_it_finishes() {
             "the watcher's finish",
             is_parked_again,
             resume_again,
+            || {},
         ),
         SIGTERM
     );
@@ -960,6 +978,7 @@ fn a_reapers_and_a_readers_bumps_before_the_settles_park_still_wake_it() {
         "the guard's drop",
         is_parked_again,
         resume_again,
+        || {},
     );
     let error = Deadline::after(DEADLINE)
         .recv(&finished)
@@ -1164,6 +1183,7 @@ fn terminal_watcher_run(held_for: Option<Duration>) {
         "the guard's drop",
         is_parked_again,
         resume_again,
+        || {},
     );
     let error = Deadline::after(DEADLINE)
         .recv(&finished)
