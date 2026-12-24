@@ -252,7 +252,10 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. This is the same entry point that
+arm64 with the runner's system `/bin/bash`. Before it, the job runs
+`cargo fetch --locked` for `research/session-search`, so the offline clean in
+the session-search lockfile self-test finds its registry index; the job restores
+no Cargo cache. This is the same entry point that
 `scripts/check` uses for its script self-tests. The job triggers only on pull
 requests, never on the backstop; the backstop already runs the macOS test leg.
 The job holds one macOS slot while it runs.
