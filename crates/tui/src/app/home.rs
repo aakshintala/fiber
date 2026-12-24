@@ -1189,6 +1189,7 @@ impl App {
                         self.reconcile(&session);
                     }
                     if self.gated(&session) {
+                        self.fold_rewound_opening_line(envelope);
                         return Some(Vec::new());
                     }
                     return None;
@@ -1361,6 +1362,7 @@ impl App {
                     return None;
                 }
                 if self.gated(&envelope.session_id) {
+                    self.fold_rewound_opening_line(envelope);
                     return Some(Vec::new());
                 }
                 None

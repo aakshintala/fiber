@@ -36,6 +36,8 @@ pub(super) struct Subscriptions {
     /// (`docs/invocation.md`, "What each command does").
     /// Replaced by the next open, cleared by reset.
     rewound_full: Option<SessionId>,
+    /// The rewind whose opening lines still fold into the attached panel.
+    rewound_opening: Option<SessionId>,
     /// Lowering lines reconciliation queued, sent from `on_line`'s tail.
     outbox: Vec<String>,
 }
@@ -109,6 +111,7 @@ impl Subscriptions {
     /// preview is up. Until the raise's acknowledgement the gate holds.
     pub(super) fn gate(&mut self, session: SessionId, ack: Option<String>, held: bool) {
         self.rewound_full = None;
+        self.rewound_opening = None;
         self.opening = Some(match ack {
             Some(ack) => Opening::Summary { session, ack, held },
             None => Opening::Due { session, held },
@@ -133,6 +136,19 @@ impl Subscriptions {
     /// attachment held at `full`.
     pub(super) fn note_rewound_full(&mut self, session: SessionId) {
         self.rewound_full = Some(session);
+    }
+
+    pub(super) fn note_rewound_opening(&mut self, session: SessionId) {
+        self.rewound_opening = Some(session);
+    }
+
+    /// Whether this rewind's opening is still gated for `session`.
+    pub(super) fn rewound_opening(&self, session: &SessionId) -> bool {
+        self.rewound_opening.as_ref() == Some(session)
+            && self
+                .opening
+                .as_ref()
+                .is_some_and(|opening| opening.session() == session)
     }
 
     /// Whether the refusal answering `id`, sent for `session`, is the
@@ -183,6 +199,7 @@ impl Subscriptions {
         self.opening = None;
         self.unwritable = None;
         self.rewound_full = None;
+        self.rewound_opening = None;
     }
 
     /// Records `session` as read only with the hub's missing workspace
