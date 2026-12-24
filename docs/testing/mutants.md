@@ -12,14 +12,25 @@ with a default or flipping a comparison, and runs the mutated crate's tests
 against each one. An edit that no test notices fails CI. Only the mutated
 crate's own tests run, so a test in another crate, the binary's included,
 kills none of its mutants: each behaviour a crate exposes is tested in
-that crate. Selection writes the
+that crate.
+
+Before it pushes, a lane names the test that catches each function and
+comparison its diff changes, and writes the missing ones. For each function the
+diff adds or changes, there is a test in that same crate that fails if the
+function returned a default value or did nothing. For each comparison it
+changes, there is one that fails if the comparison were flipped. A function
+exempted from mutants, as below, needs neither. The lane checks this by reading
+its own diff: mutation testing runs in CI only (`docs/workflow.md`, "The
+gate").
+
+After the push, the lane confirms this against CI's list. Selection writes the
 diff's full mutant list to its job summary on every pull request event, drafts
 included, and prints it to the job's log
 (readable as soon as Selection finishes, before the run ends):
 `gh api --allow-escape-sequences repos/aakshintala/fiber/actions/jobs/<id>/logs`,
 with the id from `gh run view <run> -R aakshintala/fiber --json jobs`
 (`gh run view --log` waits for the whole run; the run's summary page shows the
-list in a browser), so a lane maps each mutant to a test before CI runs the shards.
+list in a browser).
 
 A function is extracted and tested alone only where a surviving mutant would
 signal the wrong process or lose data, such as the `kill(-1)` refusal
