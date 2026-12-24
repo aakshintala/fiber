@@ -244,7 +244,8 @@ pub(crate) fn shard_timeout_minutes(count: u64) -> u64 {
 /// `mode` is the diff's selection mode, `packages` the selected packages,
 /// `event` the GitHub event name, `draft` whether the pull request is a
 /// draft, `bug` whether an issue the pull request resolves is labelled
-/// `bug`, and `mutants` supplies labels, count and the reuse result.
+/// `bug`, and `mutants` supplies labels, the head branch, count and the reuse
+/// result.
 pub(crate) fn plan(
     mode: &str,
     packages: &[String],
@@ -300,6 +301,8 @@ pub(crate) fn plan(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MutantPlanInput {
     pub(crate) labels: Vec<String>,
+    /// The pull request's head branch; empty outside a pull request.
+    pub(crate) head_ref: String,
     pub(crate) count: u64,
     pub(crate) reuse: Option<super::reuse::MatchedReuse>,
 }
