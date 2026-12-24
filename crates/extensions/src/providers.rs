@@ -1979,7 +1979,8 @@ impl Providers {
     /// The provider the session's model names, and why, when that provider
     /// has no models because discovery's `credential()` call failed. The
     /// session then fails with that credential failure, not as if the
-    /// provider were not installed (`docs/errors.md`, "Credentials").
+    /// provider were not installed (`docs/errors.md`, "Before a session
+    /// exists").
     pub fn unlisted_for_credential(
         &self,
         resumed: Option<&str>,
