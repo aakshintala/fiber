@@ -2670,7 +2670,7 @@ fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
 }
 
 /// The attached session's own token figures, in its panel
-/// (`docs/tui.md`, "Session status").
+/// (`docs/tui.md`, "The panel").
 fn token_figures_drawn(screen: &Grid, figures: &str) -> bool {
     // settled: every caller is a wait_screen predicate
     screen.rows.iter().any(|row| {
