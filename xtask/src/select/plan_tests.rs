@@ -33,6 +33,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -52,6 +53,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -70,6 +72,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -94,6 +97,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -120,6 +124,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
                 false,
                 MutantPlanInput {
                     labels: Vec::new(),
+                    head_ref: String::new(),
                     count: 0,
                     reuse: None,
                 },
@@ -144,6 +149,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
                 false,
                 MutantPlanInput {
                     labels: Vec::new(),
+                    head_ref: String::new(),
                     count: 0,
                     reuse: None,
                 },
@@ -169,6 +175,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
                 false,
                 MutantPlanInput {
                     labels: Vec::new(),
+                    head_ref: String::new(),
                     count: 0,
                     reuse: None,
                 },
@@ -188,6 +195,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -205,6 +213,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -304,6 +313,7 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
                 false,
                 MutantPlanInput {
                     labels: Vec::new(),
+                    head_ref: String::new(),
                     count: 0,
                     reuse: None,
                 },
@@ -355,6 +365,7 @@ fn changed_paths_restore_missing_macos_job_keys() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },
@@ -379,6 +390,7 @@ fn moved_matching_file_uses_its_head_path_and_content() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -405,6 +417,7 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -473,6 +486,7 @@ fn plan_computes_mutants_eligibility_and_reuse() {
             false,
             MutantPlanInput {
                 labels: labels.clone(),
+                head_ref: String::new(),
                 count: 40,
                 reuse,
             },
@@ -486,6 +500,37 @@ fn plan_computes_mutants_eligibility_and_reuse() {
 }
 
 #[test]
+fn a_draft_on_a_yard_branch_runs_mutants_without_the_label() {
+    let packages = strings(&["log"]);
+    let cases = [
+        ("yard/t-1", vec![], true),
+        ("feature/t-1", vec![], false),
+        ("fix/yard/t-1", vec![], false),
+        ("feature/t-1", strings(&["mutants"]), true),
+    ];
+    for (head_ref, labels, expected) in cases {
+        let actual = plan(
+            "crates",
+            &packages,
+            "pull_request",
+            true,
+            false,
+            MutantPlanInput {
+                labels: labels.clone(),
+                head_ref: head_ref.to_owned(),
+                count: 40,
+                reuse: None,
+            },
+        );
+        assert_eq!(
+            actual.jobs["mutants"], expected,
+            "{head_ref}, labels={labels:?}"
+        );
+        assert_eq!(actual.shards > 0, expected, "{head_ref}, labels={labels:?}");
+    }
+}
+
+#[test]
 fn a_docs_only_pull_request_runs_no_job_after_the_selection() {
     let plan = plan(
         "docs",
@@ -495,6 +540,7 @@ fn a_docs_only_pull_request_runs_no_job_after_the_selection() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -519,6 +565,7 @@ fn a_code_pull_request_runs_what_it_selected() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -542,6 +589,7 @@ fn bug_pr_plan(count: u64) -> Plan {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count,
             reuse: None,
         },
@@ -642,6 +690,7 @@ fn a_pull_request_without_a_bug_label_skips_the_bug_check() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -662,6 +711,7 @@ fn a_pull_request_that_selects_no_crate_skips_the_tests() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -683,6 +733,7 @@ fn a_draft_pull_request_skips_test_but_runs_test_linux() {
         true,
         MutantPlanInput {
             labels: strings(&["mutants"]),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -695,6 +746,7 @@ fn a_draft_pull_request_skips_test_but_runs_test_linux() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -736,6 +788,7 @@ fn no_pull_request_runs_the_release_job_for_any_input_that_selected_it() {
                 false,
                 MutantPlanInput {
                     labels: Vec::new(),
+                    head_ref: String::new(),
                     count: 0,
                     reuse: None,
                 },
@@ -754,6 +807,7 @@ fn no_pull_request_runs_the_release_job_for_any_input_that_selected_it() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },
@@ -771,6 +825,7 @@ fn a_ready_pull_request_with_packages_skips_the_stress_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -788,6 +843,7 @@ fn a_draft_pull_request_skips_the_stress_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -805,6 +861,7 @@ fn a_pull_request_without_packages_skips_the_stress_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -822,6 +879,7 @@ fn a_push_runs_the_stress_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -839,6 +897,7 @@ fn a_docs_only_pull_request_skips_the_stress_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -856,6 +915,7 @@ fn an_unlabelled_draft_skips_mutants_and_runs_the_rest() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -875,6 +935,7 @@ fn a_docs_push_runs_lint_tests_release_and_stress_but_no_mutants() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -899,6 +960,7 @@ fn a_code_push_runs_lint_tests_release_and_stress_but_no_mutants_or_bug_check() 
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 1000,
             reuse: None,
         },
@@ -923,6 +985,7 @@ fn a_push_with_mutants_requested_starts_no_shard() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 1000,
             reuse: None,
         },
@@ -941,6 +1004,7 @@ fn a_pull_request_that_selects_the_binary_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -962,6 +1026,7 @@ fn a_pull_request_that_runs_everything_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -982,6 +1047,7 @@ fn a_pull_request_without_the_binary_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1006,6 +1072,7 @@ fn a_pull_request_touching_the_bench_crate_skips_the_release_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 100,
                 reuse: None,
             },
@@ -1029,6 +1096,7 @@ fn a_pull_request_touching_the_bench_harness_skips_the_release_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 100,
                 reuse: None,
             },
@@ -1047,6 +1115,7 @@ fn a_pull_request_touching_the_release_size_script_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1064,6 +1133,7 @@ fn a_pull_request_touching_the_stored_results_script_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1081,6 +1151,7 @@ fn a_pull_request_touching_only_the_performance_table_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },
@@ -1105,6 +1176,7 @@ fn a_pull_request_touching_another_docs_file_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },
@@ -1137,6 +1209,7 @@ fn a_pull_request_touching_a_release_path_lookalike_skips_the_release_job() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 100,
                 reuse: None,
             },
@@ -1155,6 +1228,7 @@ fn a_docs_only_pull_request_touching_the_bench_crate_runs_no_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1179,6 +1253,7 @@ fn an_ordinary_docs_only_pull_request_still_runs_no_job() {
         true,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1203,6 +1278,7 @@ fn a_code_pull_request_with_a_bench_readme_skips_the_release_job() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 100,
             reuse: None,
         },
@@ -1628,6 +1704,7 @@ fn a_selected_run_with_no_mutants_starts_no_shard() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },

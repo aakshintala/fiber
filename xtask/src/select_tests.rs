@@ -269,6 +269,7 @@ fn a_prototype_diff_selects_lint_and_no_tests() {
             false,
             MutantPlanInput {
                 labels: Vec::new(),
+                head_ref: String::new(),
                 count: 0,
                 reuse: None,
             },
@@ -290,6 +291,7 @@ fn another_research_path_stays_docs_only_and_skips_lint() {
         false,
         MutantPlanInput {
             labels: Vec::new(),
+            head_ref: String::new(),
             count: 0,
             reuse: None,
         },

@@ -15,7 +15,7 @@
 //!   With `--rules-by-path`, the set narrows to the `docs/workflow.md`,
 //!   "Rules by path" touched crates plus docs-row crates, with no dependents.
 //! - `rules-tests --base REV`: package and nextest filter records for the changed modules and changed tests in the diff, as tab-separated lines
-//! - `plan --base REV --mode M --packages "A B" --event E --draft true|false --bug true|false --mutant-count N [--labels "L1 L2" --lookup-ok true|false --head H --run-id R --runs FILE --jobs DIR --pr N]`:
+//! - `plan --base REV --mode M --packages "A B" --event E --draft true|false --bug true|false --mutant-count N [--labels "L1 L2" --head-ref BRANCH --lookup-ok true|false --head H --run-id R --runs FILE --jobs DIR --pr N]`:
 //!   which CI jobs run, the mutant shards and each shard's time limit,
 //!   as `key=value` lines
 //! - `plan reuse-candidates --runs FILE`: prints unique run IDs from the raw
@@ -302,6 +302,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                 bug,
                 select::MutantPlanInput {
                     labels,
+                    head_ref: optional(rest, "--head-ref").unwrap_or_default(),
                     count: mutant_count,
                     reuse: reuse.clone(),
                 },
