@@ -601,6 +601,29 @@ fn home_row_delete_refusal_says_nothing_was_deleted() {
 }
 
 #[test]
+fn home_row_preview_refusal_puts_the_hub_message_on_the_row() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+    let message = "Session `s_aaaaaaaaaaaaaaaa` was not found.";
+
+    let outgoing = app.on_line(rejected(&command, "session_not_found", message));
+
+    assert!(outgoing.is_empty(), "a refusal sends no delete");
+    assert!(!open(&app));
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
+    );
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains(message), "{notice}");
+}
+
+#[test]
 fn target_only_set_asks_the_single_form() {
     let mut app = attached();
     let command = discovery(&mut app);

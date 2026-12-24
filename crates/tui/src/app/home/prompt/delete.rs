@@ -301,6 +301,9 @@ impl App {
         self.outbox.settled(id);
         if !accepted {
             self.delete_command_finish(false);
+            if matches!(origin, Origin::HomeRow) {
+                self.note(&target, refusal(payload));
+            }
             self.notices.push(
                 refusal_code(payload),
                 format!("Nothing was deleted: {}", refusal(payload)),
