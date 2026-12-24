@@ -344,10 +344,18 @@ fn models_runs_a_lua_providers_models_with_no_cached_copy() {
         &config::Secret::new("test".into()),
     )
     .unwrap();
-    let server = fakes::ProviderServer::start([fakes::Response::status(
-        200,
-        json!({"data": [{"id": "m1", "context_length": 1000}]}).to_string(),
-    )])
+    // The fixture's `credential()` runs before `models()` and takes the
+    // first reply.
+    let server = fakes::ProviderServer::start([
+        fakes::Response::status(
+            200,
+            json!({"access_token": "tok-1", "expires_at": 2_000_000_000u64}).to_string(),
+        ),
+        fakes::Response::status(
+            200,
+            json!({"data": [{"id": "m1", "context_length": 1000}]}).to_string(),
+        ),
+    ])
     .unwrap();
     let request = extensions::Request::Path(fakes::lua_fixture());
     support::install_with_retry(
@@ -629,10 +637,18 @@ fn models_prints_a_stale_list_at_once_and_it_is_fresh_on_the_next_run() {
     // Declared after `setup`, so it drops first: a failing run kills this
     // test's refresh child before its directory is removed.
     let refresh_guard = Watchdog::matching(&setup.refresh_pattern());
-    let server = fakes::ProviderServer::start([fakes::Response::status(
-        200,
-        json!({"data": [{"id": "m1", "context_length": 1000}]}).to_string(),
-    )])
+    // The fixture's `credential()` runs before `models()` and takes the
+    // first reply.
+    let server = fakes::ProviderServer::start([
+        fakes::Response::status(
+            200,
+            json!({"access_token": "tok-1", "expires_at": 2_000_000_000u64}).to_string(),
+        ),
+        fakes::Response::status(
+            200,
+            json!({"data": [{"id": "m1", "context_length": 1000}]}).to_string(),
+        ),
+    ])
     .unwrap();
     // Hold the child's response until the test releases it: the request
     // is recorded first, so `await_requests` signals while the child waits,

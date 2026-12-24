@@ -13,6 +13,7 @@ use config::{Config, ModelData, ProviderData, Source};
 use contract::ErrorCode;
 use contract::events::{ExtensionFailure, Notice};
 use contract::shapes::Failure;
+use contract::signing;
 
 use crate::git::short_name;
 use crate::{API, CredentialPair, Error, LuaProvider, ModelsArg, SessionExtensions};
@@ -73,6 +74,21 @@ struct PreparedModelsArg {
     credential_pair: Option<CredentialPair>,
 }
 
+/// The model text "Choosing the model" picks: the per-run layer first
+/// (`--model` via `per_run`, then `-c model=`), then the model a resumed
+/// session was using, then configuration's default. Only the per-run layer
+/// beats the recorded model: a persistent default never does
+/// (`docs/model-routing.md`, "Choosing the model").
+fn typed_model(resumed: Option<&str>, config: &Config) -> Option<String> {
+    let configured = config.get("model", None);
+    let per_run = configured
+        .as_ref()
+        .filter(|(_, source)| *source == Source::Run)
+        .and_then(|(value, _)| value.as_str());
+    let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
+    per_run.or(resumed).or(fallback).map(str::to_owned)
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -95,6 +111,8 @@ pub struct Providers {
     /// order: one entry per failing registration, each mirroring its
     /// per-entry notice.
     discovery_failures: Vec<ExtensionFailure>,
+    /// Why discovery's `credential()` call failed, by provider name.
+    credential_failures: BTreeMap<String, signing::Error>,
     /// Each provider's models' addendum texts, by provider name then
     /// model id: read with the data that declared them and replaced
     /// together with it.
@@ -1308,6 +1326,9 @@ impl Providers {
                 Err(error) => {
                     let code = error.code();
                     let message = error.to_string();
+                    if let Error::ModelCredential { cause, .. } = error {
+                        self.credential_failures.insert(name, cause);
+                    }
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
                         code,
                         message,
@@ -1436,6 +1457,7 @@ impl Providers {
         self.extension_of.remove(name);
         self.addenda.remove(name);
         self.unconfigured.remove(name);
+        self.credential_failures.remove(name);
         self.lua.remove(name);
         self.code_candidates.remove(name);
     }
@@ -1950,17 +1972,24 @@ impl Providers {
         resumed: Option<&str>,
         config: &Config,
     ) -> Result<Model<'a>, Error> {
-        let configured = config.get("model", None);
-        // Only the per-run layer beats the recorded model: a persistent
-        // default never does (`docs/model-routing.md`, "Choosing the
-        // model").
-        let per_run = configured
-            .as_ref()
-            .filter(|(_, source)| *source == Source::Run)
-            .and_then(|(value, _)| value.as_str());
-        let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
-        let typed = per_run.or(resumed).or(fallback).ok_or(Error::NoModel)?;
-        self.resolve_named(&self.naming(), config, typed)
+        let typed = typed_model(resumed, config).ok_or(Error::NoModel)?;
+        self.resolve_named(&self.naming(), config, &typed)
+    }
+
+    /// The provider the session's model names, and why, when that provider
+    /// has no models because discovery's `credential()` call failed. The
+    /// session then fails with that credential failure, not as if the
+    /// provider were not installed (`docs/errors.md`, "Credentials").
+    pub fn unlisted_for_credential(
+        &self,
+        resumed: Option<&str>,
+        config: &Config,
+    ) -> Option<(ProviderData, signing::Error)> {
+        let typed = typed_model(resumed, config)?;
+        let (name, _) = typed.split_once('/')?;
+        let cause = self.credential_failures.get(name)?;
+        let data = self.data(name);
+        data.models.is_empty().then(|| (data, cause.clone()))
     }
 
     /// A model as a person types it: the exact `provider/model`, then the

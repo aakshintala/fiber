@@ -10,7 +10,7 @@ mod common;
 use common::set_source_mtime;
 
 use common::write_record;
-use common::{Setup, config, install, lua_named, manifest, provider, write};
+use common::{Setup, config, install, lua_named, manifest, pair, provider, write};
 use config::{ModelData, Secret, write_model_cache};
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -5552,6 +5552,133 @@ fiber.provider("acme", {
     assert!(notices.is_empty(), "{notices:?}");
     assert_eq!(cached, ["refreshed-model"]);
     assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn a_failed_credential_keeps_the_cached_list_with_one_extension_failed() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    stale(&setup.home(), "acme", &["old"]);
+    config::store_credential(&setup.home(), "acme", "default", &Secret::new("k1".into())).unwrap();
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        r#"fiber.provider("acme", {
+  credential = { timeout = 1000, run = function() error("login required") end },
+  models = { timeout = 1000, run = function() error("models ran") end },
+})"#,
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        ext,
+        setup.home(),
+        fakes::clock::FakeClock::new(),
+    ));
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let mut failures = fakes::within(
+        "refresh with a failing credential",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            extensions::refresh_lists(
+                &[lua],
+                &providers,
+                &config,
+                None,
+                &fakes::children::grouped_output,
+                &env_empty,
+            )
+            .into_iter()
+            .filter_map(|(_, handle)| handle.join().unwrap().err())
+            .collect::<Vec<_>>()
+        },
+    );
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    let failure = failures.remove(0);
+    assert_eq!(failure.code(), ErrorCode::ExtensionFailed);
+    assert_eq!(
+        failure.to_string(),
+        "`acme-ext`: model discovery could not refresh the stored credential"
+    );
+    assert_eq!(cached_ids(&setup.home(), "acme"), ["old"]);
+}
+
+#[test]
+fn a_token_discovery_fetched_starts_no_refresh_on_its_first_request_read() {
+    let setup = Setup::new();
+    let providers = installed_placeholders(
+        &setup,
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+        &json!({}),
+        &json!([]),
+    );
+    config::store_credential(&setup.home(), "acme", "default", &Secret::new("k1".into())).unwrap();
+    let clock = fakes::clock::FakeClock::new();
+    // Due for an early refresh, and not expired.
+    let expires = clock
+        .wall()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 120;
+    let ext = setup.home().join("ext");
+    write(
+        &ext.join("providers/acme.lua"),
+        &format!(
+            "local calls = 0\n\
+             fiber.provider(\"acme\", {{\n\
+             credential = {{ timeout = 1000, run = function()\n\
+             calls = calls + 1\n\
+             return {{ token = \"token-\" .. calls, expires_at = {expires} }}\n\
+             end }},\n\
+             models = {{ timeout = 1000, run = function() return {{{{ id = \"m\",\n\
+             protocol = \"openai-responses\", base_url = \"http://127.0.0.1:1/v1\",\n\
+             context_window = 1000 }}}} end }},\n\
+             }})"
+        ),
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        ext,
+        setup.home(),
+        clock,
+    ));
+    let lua = extensions::LuaProvider::new(extension, "acme");
+    let config = config(&setup, &[]);
+    let tokens = fakes::within(
+        "discovery then three token reads",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let mut providers = providers;
+            let notices = providers.add_lua(
+                "acme-ext",
+                &lua,
+                &config,
+                &fakes::children::grouped_output,
+                &env_empty,
+            );
+            assert!(notices.is_empty(), "{notices:?}");
+            let pair = pair("acme", "default");
+            (0..3)
+                .map(|_| {
+                    let token = lua.token(&pair).unwrap().expose().to_owned();
+                    assert!(lua.await_idle(&pair, MUST_SUCCEED_WITHIN));
+                    token
+                })
+                .collect::<Vec<_>>()
+        },
+    );
+    // The second read is the first that may refresh early.
+    assert_eq!(tokens, ["token-1", "token-1", "token-2"]);
 }
 
 #[test]

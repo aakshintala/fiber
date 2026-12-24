@@ -211,6 +211,11 @@ struct TokenState {
     /// Bumped at every fetch completion, success or failure, so a waiter
     /// wakes for exactly the fetch it waited on.
     generation: u64,
+    /// Model discovery fetched `current` already within [`REFRESH_BEFORE`]
+    /// of expiry, and no request or `quota()` has read it yet. That first
+    /// read is the one that would have fetched it, so it starts no early
+    /// refresh.
+    discovered_due: bool,
 }
 
 fn parse_credential_headers(
@@ -602,16 +607,11 @@ impl LuaProvider {
     ) -> Result<(Secret, BTreeMap<String, Secret>), Error> {
         let current = self
             .current_with_mode(pair, RefreshMode::ModelDiscovery)
-            .map_err(|_| self.model_discovery_credential_failure())?;
+            .map_err(|e| Error::ModelCredential {
+                extension: self.extension.name().to_owned(),
+                cause: signing_error(&e),
+            })?;
         Ok((current.secret, current.headers.into_iter().collect()))
-    }
-
-    /// A discovery failure never carries callback text or credential values.
-    fn model_discovery_credential_failure(&self) -> Error {
-        Error::Lua {
-            extension: self.extension.name().to_owned(),
-            message: "model discovery could not refresh the stored credential".to_owned(),
-        }
     }
 
     /// The token and headers `credential()` last returned for `pair`. With
@@ -644,7 +644,10 @@ impl LuaProvider {
                 && !left.is_zero()
             {
                 let current = current.clone();
-                let due = left <= REFRESH_BEFORE;
+                // A model list read never refreshes a valid token early.
+                let due = mode == RefreshMode::Standard
+                    && !std::mem::take(&mut entry.discovered_due)
+                    && left <= REFRESH_BEFORE;
                 if due && !entry.refreshing {
                     entry.refreshing = true;
                     let this = Arc::clone(self);
@@ -655,7 +658,7 @@ impl LuaProvider {
                     )]
                     let _worker = thread::Builder::new()
                         .name("token-refresh".to_owned())
-                        .spawn(move || this.refresh_token(pair, mode))
+                        .spawn(move || this.refresh_token(pair))
                         .expect("starting token-refresh worker");
                 }
                 return Ok(current);
@@ -696,15 +699,15 @@ impl LuaProvider {
         // while it is held.
         drop(tokens);
         let fresh = self.fetch_token(pair, mode);
-        self.finish_fetch(pair, fresh)
+        self.finish_fetch(pair, mode, fresh)
     }
 
     /// Runs `credential()` for `pair` on a background refresh: a failure
     /// keeps the old token, and clears the flag and wakes the waiters as a
     /// foreground fetch does.
-    fn refresh_token(self: &Arc<Self>, pair: CredentialPair, mode: RefreshMode) {
-        let fresh = self.fetch_token(&pair, mode);
-        let _finished = self.finish_fetch(&pair, fresh);
+    fn refresh_token(self: &Arc<Self>, pair: CredentialPair) {
+        let fresh = self.fetch_token(&pair, RefreshMode::Standard);
+        let _finished = self.finish_fetch(&pair, RefreshMode::Standard, fresh);
     }
 
     /// Stores a fetch's success, clears its flag, bumps its generation and
@@ -714,6 +717,7 @@ impl LuaProvider {
     fn finish_fetch(
         &self,
         pair: &CredentialPair,
+        mode: RefreshMode,
         fresh: Result<Token, Error>,
     ) -> Result<Token, Error> {
         let mut tokens = lock(&self.token);
@@ -722,6 +726,11 @@ impl LuaProvider {
         entry.generation = entry.generation.wrapping_add(1);
         if let Ok(fresh) = &fresh {
             entry.current = Some(fresh.clone());
+            entry.discovered_due = mode == RefreshMode::ModelDiscovery
+                && fresh
+                    .expires
+                    .duration_since(self.extension.clock().wall())
+                    .is_ok_and(|left| left <= REFRESH_BEFORE);
         }
         drop(tokens);
         self.fetched.notify_all();
@@ -753,19 +762,7 @@ impl LuaProvider {
     /// The token and headers `LuaSigner::sign` sends; a failure as the
     /// signing seam carries it.
     fn signing_token(self: &Arc<Self>, pair: &CredentialPair) -> Result<Token, signing::Error> {
-        self.current(pair).map_err(|e| {
-            let message = detail(&e);
-            if matches!(e, Error::Unattended { .. }) {
-                signing::Error::Unattended { message }
-            } else if matches!(e, Error::LoginTimedOut { .. }) {
-                signing::Error::LoginTimedOut { message }
-            } else {
-                signing::Error::Credential {
-                    code: e.code(),
-                    message,
-                }
-            }
-        })
+        self.current(pair).map_err(|e| signing_error(&e))
     }
 
     /// The token `credential()` last returned, without fetching or
@@ -1164,6 +1161,21 @@ fn push_unique(secrets: &mut Vec<Secret>, secret: Secret) {
         .any(|known| known.expose() == secret.expose())
     {
         secrets.push(secret);
+    }
+}
+
+/// A token failure as the signing seam carries it.
+fn signing_error(e: &Error) -> signing::Error {
+    let message = detail(e);
+    if matches!(e, Error::Unattended { .. }) {
+        signing::Error::Unattended { message }
+    } else if matches!(e, Error::LoginTimedOut { .. }) {
+        signing::Error::LoginTimedOut { message }
+    } else {
+        signing::Error::Credential {
+            code: e.code(),
+            message,
+        }
     }
 }
 
