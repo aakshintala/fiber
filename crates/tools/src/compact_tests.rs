@@ -41,6 +41,17 @@ fn it_declares_no_effects() {
 }
 
 #[test]
+fn compaction_note_returns_the_note_that_run_carries() {
+    let note = "Continue with the tests.";
+    let arguments = fakes::tool_args(json!({"note": note}));
+    let extracted = Compact.compaction_note(&arguments);
+    let output = run(&arguments);
+
+    assert_eq!(extracted.as_deref(), Some(note));
+    assert_eq!(output.control.unwrap().compact.as_deref(), Some(note));
+}
+
+#[test]
 fn the_result_has_no_content_and_carries_the_note() {
     let output = run(&fakes::tool_args(
         json!({"note": "Continue with the tests."}),

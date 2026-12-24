@@ -42,6 +42,16 @@ schedule.
 A release is one pull request that changes the version in `Cargo.toml` and
 adds that version's section to `CHANGELOG.md`. Merging it releases it.
 
+Fiber's role gives the go for a minor or patch release, and the chief ratifies
+it. The owner gives the go for a major version.
+
+A release ticket gets a merge hold as soon as it is filed, before it starts:
+`yard ticket hold <ticket> --merge-only --why "waiting for the release go"`.
+Its jobs, checks and reviews still run. Fiber's role clears the hold with
+`yard ticket hold <ticket> --merge-only --clear`, only after the go is given,
+because yard merges a passing ticket by itself and that merge publishes the
+release.
+
 The go/no-go for a stable release requires a passing install smoke on the
 nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
 enforces it: the person merging the release pull request checks the smoke's

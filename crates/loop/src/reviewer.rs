@@ -944,9 +944,10 @@ impl Loop {
     /// One reviewer request's bytes: the shared instructions with the
     /// person's notes, the stage's conversation, and the cursor the cache
     /// chain extends from. One builder serves the serial send and every
-    /// batch request, so the two match byte for byte. Every request declares
-    /// the `verdict` tool where the route takes a declared tool, so the tool
-    /// prefix is the same in both chains; `ask` picks the `tool_choice`
+    /// batch request, so the two match byte for byte. Routes that take a
+    /// declared tool declare the same `verdict` tool in both chains; routes
+    /// that ignore tools or take only `auto` send no tool and use `auto` on
+    /// both stages. The ask picks the `tool_choice`
     /// (`docs/permissions.md`, "How it runs").
     #[allow(
         clippy::too_many_arguments,

@@ -189,7 +189,14 @@ pub struct ScriptedProvider {
     calls: AtomicUsize,
     before: Mutex<Option<BeforeHook>>,
     after: Mutex<Option<AfterHook>>,
+    answer_mode: Option<AnswerMode>,
     tool_choice_support: Option<fn(Option<ThinkingLevel>) -> ToolChoiceSupport>,
+}
+
+/// A reusable answer mode for requests whose tools are determined at call time.
+#[derive(Debug)]
+enum AnswerMode {
+    CallFirstOfferedTool { arguments: Value, text: String },
 }
 
 /// What a before-call hook runs: it sees the request, then the script
@@ -237,8 +244,20 @@ impl ScriptedProvider {
             calls: AtomicUsize::new(0),
             before: Mutex::default(),
             after: Mutex::default(),
+            answer_mode: None,
             tool_choice_support: None,
         }
+    }
+
+    /// Calls the first tool offered on each request, or answers with `text`
+    /// when the request offers no tools.
+    pub fn calling_offered_tool(arguments: Value, text: &str) -> Self {
+        let mut provider = Self::new([]);
+        provider.answer_mode = Some(AnswerMode::CallFirstOfferedTool {
+            arguments,
+            text: text.to_owned(),
+        });
+        provider
     }
 
     /// Reports `by(thinking)` as the route's `tool_choice` support. Without
@@ -338,14 +357,22 @@ impl Provider for ScriptedProvider {
         {
             (hook.fire)(request);
         }
-        let next = lock(&self.script).pop_front().unwrap_or_else(|| {
-            Scripted::failed(Failure {
-                code: ErrorCode::Other("script_exhausted".into()),
-                message: "The scripted provider has no reply left.".into(),
-                retry_after_ms: None,
-                provider: None,
-            })
-        });
+        let next = match &self.answer_mode {
+            Some(AnswerMode::CallFirstOfferedTool { arguments, text }) => {
+                request.tools.first().map_or_else(
+                    || Scripted::text(text),
+                    |tool| Scripted::tool_call(&tool.name, arguments.clone()),
+                )
+            }
+            None => lock(&self.script).pop_front().unwrap_or_else(|| {
+                Scripted::failed(Failure {
+                    code: ErrorCode::Other("script_exhausted".into()),
+                    message: "The scripted provider has no reply left.".into(),
+                    retry_after_ms: None,
+                    provider: None,
+                })
+            }),
+        };
         Box::new(Call {
             scripted: Mutex::new(Some(next)),
             cancelled: AtomicBool::new(false),

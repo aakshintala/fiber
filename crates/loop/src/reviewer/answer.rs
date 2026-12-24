@@ -1,8 +1,9 @@
 //! How the reviewer asks for a verdict and reads it back
 //! (`docs/permissions.md`, "Its verdict"): a call to the `verdict` tool
-//! where the route takes a declared tool, prose where it ignores one. This
-//! module never names a vendor or a route: the provider reports what the
-//! route takes, and the channel follows from that and the stage.
+//! where the route takes a declared tool, prose where it ignores tools or
+//! takes only `auto`. This module never names a vendor or a route: the
+//! provider reports what the route takes, and the channel follows from that
+//! and the stage.
 
 use contract::provider::{Reply, ReplyAction, ToolChoiceSupport, ToolDefinition};
 use serde_json::{Value, json};
@@ -10,9 +11,9 @@ use serde_json::{Value, json};
 use super::{First, Second, read_first, read_second};
 
 /// The reviewer's own reply format, not a tool in the session's tool set.
-/// Every reviewer request declares it, so the tool prefix is the same in
-/// both chains and in the compaction selection (`docs/prompt-cache.md`,
-/// "Rules for other areas").
+/// Only routes that take a declared tool include it, so those routes share
+/// the tool prefix in both chains and in the compaction selection
+/// (`docs/prompt-cache.md`, "Rules for other areas").
 pub(crate) const VERDICT_TOOL: &str = "verdict";
 
 /// What the tool says it does.
@@ -70,13 +71,15 @@ impl Channel {
 /// stage answers one word, so it asks the tool not to be called where the
 /// route takes `none`, and leaves the choice open where it does not. The
 /// second stage forces the tool where the route takes that, and offers it
-/// otherwise. A route that ignores tools gets neither the tool nor a choice.
+/// otherwise. Routes that ignore tools or take only `auto` use prose and
+/// declare no tool.
 pub(crate) fn channel(ask: Ask, support: ToolChoiceSupport) -> Channel {
     Channel::Tool(match (ask, support) {
-        (_, ToolChoiceSupport::Ignored) => return Channel::Prose,
+        (_, ToolChoiceSupport::Ignored | ToolChoiceSupport::AutoOnly) => {
+            return Channel::Prose;
+        }
         (Ask::First, ToolChoiceSupport::AutoOrNone | ToolChoiceSupport::Forced) => Choice::None,
-        (Ask::First | Ask::Second, ToolChoiceSupport::AutoOnly)
-        | (Ask::Second, ToolChoiceSupport::AutoOrNone) => Choice::Auto,
+        (Ask::Second, ToolChoiceSupport::AutoOrNone) => Choice::Auto,
         (Ask::Second, ToolChoiceSupport::Forced) => Choice::Verdict,
     })
 }
@@ -135,10 +138,10 @@ fn calls(reply: &Reply) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-/// Reads a first-stage reply. The stage asks for one word, so its text reads
-/// as prose. A reply that calls the verdict tool instead answered more
-/// than one word, whatever its arguments or text say: it reads as `check`,
-/// the side that goes on to the second stage.
+/// Reads a first-stage reply. The stage asks for one word. On a channel that
+/// declares the `verdict` tool, a call to it is `check`, whatever its
+/// arguments or text say. On a prose channel (`Ignored` or `AutoOnly`), only
+/// the reply text is read.
 pub(crate) fn read_first_reply(reply: &Reply, channel: Channel) -> Result<First, String> {
     if channel.declares_tool() && calls(reply).iter().any(|(name, _)| *name == VERDICT_TOOL) {
         return Ok(First::Check);
@@ -147,10 +150,11 @@ pub(crate) fn read_first_reply(reply: &Reply, channel: Channel) -> Result<First,
 }
 
 /// Reads a second-stage reply: the arguments of its one `verdict` call on a
-/// tool channel, prose otherwise. A reply with no call, a call of another
-/// name, more than one call, arguments that are not an object, a `verdict`
-/// that is not exactly `allow` or `block`, a `reason` that is not a string,
-/// or a `block` with no reason does not read. An `allow` may carry no
+/// route that declares the tool, prose otherwise. Routes that ignore tools or
+/// take only `auto` read only the reply text. A reply with no call, a call of
+/// another name, more than one call, arguments that are not an object, a
+/// `verdict` that is not exactly `allow` or `block`, a `reason` that is not a
+/// string, or a `block` with no reason does not read. An `allow` may carry no
 /// reason, and keys the schema does not name are ignored. The verdict is one
 /// field, so no reason's last word can contradict it.
 pub(crate) fn read_second_reply(reply: &Reply, channel: Channel) -> Result<Second, String> {

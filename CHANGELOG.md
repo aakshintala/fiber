@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.1.0
+
+### New features
+
+- Settings kept on resume: a session started with `-c key=value` keeps those settings when it resumes, and passes them on when you rewind, fork or move its workspace. Explicit `-c` values on `fiber ask --resume` still win for that run. The session log stores these values as plain text, so don't put a secret in one.
+- Claude Opus 5.6 and Sonnet 5.6: both are in the Anthropic and OpenCode Zen model lists, with thinking levels from `low` to `max`.
+
+### Improvements
+
+- Visible Claude thinking: on Anthropic, Fiber asks Claude models that think adaptively for a summary of their thinking, so there is text to read when you open a thought.
+- Tools loaded on demand: Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 load tools when they need them, on Anthropic and Databricks.
+- Fewer wrong blocks: the reviewer blocks a call over a credential when the call targets one, not because its output might contain one. It also knows which branches a delegate created, treats text the agent writes for a worker as the agent's own, and is clearer about scratch files.
+- Clearer failed reviews: when a review fails and nobody can answer, the agent is told that nobody judged the call, not that the reviewer blocked it.
+- Read-only sessions: the bar that explains why a session is read-only keeps its sentence whole and shortens the path instead.
+- Update conflicts: when `fiber update` can't move Fiber and its bundled extensions across a major version, it tells you to reinstall with `install.sh`.
+- Ended delegates: a delegate stopped because its parent session ended shows as cancelled, with the reason "its session ended", not as failed.
+
+### Bug fixes
+
+- Reviewer judging the wrong call: the reviewer could judge a call by the details of an earlier one, and so allow a call it should have blocked. Its request now ends by naming the call to judge.
+- Yolo forks: after you fork a yolo session, the panel shows `yolo`, not `auto`.
+- Rewind display: `/rewind` no longer sometimes misses the start of the new session, which could show `auto` in a yolo session.
+- Login checks the key you entered: `fiber login` and `/login` test the new key, not another one already stored for that provider.
+- Broken structured replies: when Anthropic or Bedrock reports that a reply couldn't match its schema, Fiber retries instead of using the partial reply.
+- Oversized requests: Fiber no longer underestimates long base64 text, so it catches a request that is too big before sending it.
+- Interrupted deletes: if deleting a session fails partway, deleting it again finishes the job.
+- Missing worktrees: when a session's worktree is gone and can't be made again, the session opens read-only with the option to fork, rather than failing to resume.
+- Rebuilt releases: `fiber update` installs a release that was rebuilt under the same tag.
+- Linked folders in the sandbox: a path the sandbox must not read now works when the same link appears in it more than once.
+- Feedback reports: `/feedback` and `/bug` use the workspace of the session on screen, not the folder Fiber started in.
+- First-run setup: the login and model screens no longer replace the screen you're on; they wait until you're back on Home.
+- Home warnings: on another machine's Home screen, closing the login screen no longer clears warnings about problems that are still there.
+- Extension tools: a second tool registered under the same name in one Lua extension is refused with a message, rather than replacing the first.
+
+### Security
+
+- Sandbox control: an extension driving a session can turn its sandbox on but not off.
+
 ## 1.0.0
 
 The first stable release.
