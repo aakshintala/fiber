@@ -517,6 +517,147 @@ fn the_draft_flow_publishes_last() {
 /// unset, so every `gh` call carries the repository from
 /// `GITHUB_REPOSITORY` instead of a git-remote lookup. The second version
 /// covers the delete kind, so every call kind carries the repository.
+/// The release merge supplies the version and notes, while the named source
+/// supplies the archive and release target (`docs/releasing.md`, "Cutting a release").
+#[test]
+fn a_named_source_uses_release_merge_version_and_targets_selected_commit() {
+    let pack = Pack::start();
+    let repo = pack.root.path();
+    let release_version = "1.2.3";
+    let release_notes = "### Changes\n\n- From the release merge.\n";
+
+    pack.wfile(
+        "crates/main/Cargo.toml",
+        b"[package]\nname = \"main\"\nversion = \"1.1.0\"\n",
+        0o644,
+    );
+    pack.wfile(
+        "Cargo.lock",
+        b"[[package]]\nname = \"main\"\nversion = \"1.1.0\"\n",
+        0o644,
+    );
+    pack.wfile(
+        "extensions/example/extension.json",
+        b"{\"name\":\"example\",\"version\":\"1.1.0\"}\n",
+        0o644,
+    );
+    pack.wfile(
+        "providers/example/extension.json",
+        b"{\"name\":\"example-provider\",\"version\":\"1.1.0\"}\n",
+        0o644,
+    );
+    pack.wfile("CHANGELOG.md", b"# Changelog\n\n## [1.1.0]\n", 0o644);
+    pack.wfile("bin/fiber", b"fiber from the named source\n", 0o755);
+    pack.wfile("bin/fiber-keeper", b"keeper from the named source\n", 0o755);
+    pack.wfile("bin/THIRD-PARTY-NOTICES", b"named source notices\n", 0o644);
+
+    fakes::git::git(repo, &["init", "--quiet"]);
+    fakes::git::git(
+        repo,
+        &[
+            "add",
+            "Cargo.lock",
+            "CHANGELOG.md",
+            "bin",
+            "crates/main/Cargo.toml",
+            "extensions",
+            "providers",
+        ],
+    );
+    fakes::git::git(repo, &["commit", "--quiet", "-m", "nightly-tested source"]);
+    let selected = fakes::git::git(repo, &["rev-parse", "HEAD"]);
+
+    pack.wfile(
+        "crates/main/Cargo.toml",
+        format!(
+            "[package]\nname = \"main\"\nversion = \"{release_version}\"\n\n[package.metadata.release]\ncommit = \"{selected}\"\n"
+        )
+        .as_bytes(),
+        0o644,
+    );
+    pack.wfile(
+        "CHANGELOG.md",
+        format!("# Changelog\n\n## [{release_version}] - 2026-12-23\n\n{release_notes}").as_bytes(),
+        0o644,
+    );
+    pack.wfile("bin/fiber", b"fiber from the release merge\n", 0o755);
+    fakes::git::git(
+        repo,
+        &["add", "CHANGELOG.md", "crates/main/Cargo.toml", "bin/fiber"],
+    );
+    fakes::git::git(repo, &["commit", "--quiet", "-m", "release merge"]);
+    let release_merge = fakes::git::git(repo, &["rev-parse", "HEAD"]);
+    assert_ne!(selected, release_merge, "the fixture needs distinct SHAs");
+    let merge_manifest = fs::read_to_string(pack.path("crates/main/Cargo.toml")).unwrap();
+    assert!(
+        merge_manifest.contains(&format!("version = \"{release_version}\"")),
+        "release merge does not carry its version: {merge_manifest}"
+    );
+    assert!(
+        merge_manifest.contains(&format!("commit = \"{selected}\"")),
+        "release merge does not name the selected source: {merge_manifest}"
+    );
+
+    fakes::git::git(repo, &["checkout", "--quiet", "--detach", &selected]);
+    assert_eq!(fakes::git::git(repo, &["rev-parse", "HEAD"]), selected);
+    let stamp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/release-stamp-version");
+    let stamped = pack.tool(&stamp, &[release_version, &selected], None);
+    assert_eq!(stamped.code, Some(0), "{}", stamped.stderr);
+    let stamped_manifest = fs::read_to_string(pack.path("crates/main/Cargo.toml")).unwrap();
+    assert!(
+        stamped_manifest.contains(&format!("version = \"{release_version}\"")),
+        "named source did not receive the release merge version: {stamped_manifest}"
+    );
+    assert!(
+        stamped_manifest.contains(&format!("commit = \"{selected}\"")),
+        "named source did not record its selected SHA: {stamped_manifest}"
+    );
+    assert_eq!(
+        fs::read_to_string(pack.path("Cargo.lock")).unwrap(),
+        format!("[[package]]\nname = \"main\"\nversion = \"{release_version}\"\n")
+    );
+
+    let bin = pack.path("bin").to_string_lossy().into_owned();
+    let run = pack.pack(&["pack-target", &bin, host_target(), "out"]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    let archive_name = format!("fiber-{}.tar.gz", host_target());
+    pack.assert_archive(
+        &archive_name,
+        &["THIRD-PARTY-NOTICES", "fiber", "fiber-keeper"],
+    );
+    let archive = pack
+        .path(&format!("out/{archive_name}"))
+        .to_string_lossy()
+        .into_owned();
+    let extracted = pack.tool(Path::new("tar"), &["-xOzf", &archive, "fiber"], None);
+    assert_eq!(extracted.code, Some(0), "{}", extracted.stderr);
+    assert_eq!(extracted.stdout, "fiber from the named source\n");
+
+    let notes = pack.wfile("notes.md", release_notes.as_bytes(), 0o644);
+    let notes = notes.to_string_lossy().into_owned();
+    let draft = pack.pack(&["draft-begin", release_version, &selected, &notes]);
+    assert_eq!(draft.code, Some(0), "{}", draft.stderr);
+    assert_eq!(
+        fs::read_to_string(pack.state().join("draft-1.2.3")).unwrap(),
+        format!("{selected}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(pack.state().join("notes-1.2.3")).unwrap(),
+        release_notes
+    );
+    let create = pack
+        .calls()
+        .lines()
+        .find(|line| line.starts_with("create"))
+        .unwrap()
+        .to_owned();
+    assert!(create.contains(&selected), "{create}");
+    assert!(
+        !create.contains(&release_merge),
+        "draft used the merge SHA: {create}"
+    );
+}
+
 #[test]
 fn the_draft_flow_outside_a_checkout_scopes_every_call_to_the_repo() {
     let pack = Pack::start();
