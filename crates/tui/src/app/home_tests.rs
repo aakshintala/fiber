@@ -9135,10 +9135,373 @@ fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
 }
 
 #[test]
-fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
+fn a_refusal_of_either_rewind_retry_fails_the_open() {
     let mut app = attached_at(true);
     let raise = rewound_raise(&mut app);
-    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(summary["args"]["level"], "summary");
+    assert!(
+        app.opening_session().is_some(),
+        "the summary retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+
+    assert!(
+        app.on_line(session_refused(
+            REWOUND,
+            summary["id"].as_str().unwrap_or_default(),
+            "invalid_arguments",
+            "summary retry refused",
+        ))
+        .is_empty()
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the summary refusal fails the open"
+    );
+    assert!(app.session().is_none(), "the summary refusal returns home");
+    assert!(app.notice().is_some());
+
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    let full = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(full.len(), 1);
+    let full: Value = serde_json::from_str(&full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(full["args"]["level"], "full");
+    assert!(
+        app.opening_session().is_some(),
+        "the full retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+
+    assert!(
+        app.on_line(session_refused(
+            REWOUND,
+            full["id"].as_str().unwrap_or_default(),
+            "invalid_arguments",
+            "full retry refused",
+        ))
+        .is_empty()
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the full refusal fails the open"
+    );
+    assert!(app.session().is_none(), "the full refusal returns home");
+    assert!(app.notice().is_some());
+}
+
+#[test]
+fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
+    let mut app = attached_at(true);
+    let child = SessionId(REWOUND.to_owned());
+    let line = |session: &str, seq, kind: &str, payload: Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+    let conversation_line = |seq, kind: &str, action: Option<&str>, payload: Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            child.clone(),
+            0,
+            Some(contract::TurnId("t_post_tail".to_owned())),
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+
+    let opening = app.open_rewound_session(child.clone());
+    let summary: Value = serde_json::from_str(&opening[0]).unwrap_or_default();
+    assert_eq!(summary["command"], "subscribe");
+    assert_eq!(summary["args"]["level"], "summary");
+
+    let started = line(
+        REWOUND,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": OLD, "seq": 0},
+            "rewind": {"summary": null, "note": "rewound"}
+        }),
+    );
+    // The tail contains this line even when the live stream delivered it
+    // before the summary acknowledgement.
+    assert!(app.on_line(Line::Session(started.clone())).is_empty());
+
+    let commands = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(
+        commands.len(),
+        1,
+        "the summary acknowledgement releases commands"
+    );
+    let commands: Value = serde_json::from_str(&commands[0]).unwrap_or_default();
+    assert_eq!(commands["command"], "commands");
+    assert!(
+        app.on_line(session_accepted(
+            REWOUND,
+            commands["id"].as_str().unwrap_or_default(),
+        ))
+        .is_empty()
+    );
+
+    assert_eq!(app.tail_due(), Some(child.clone()), "the tail read starts");
+    assert!(app.tail_next().is_some(), "the child tail is requested");
+    let named = line(
+        REWOUND,
+        1,
+        "session_named",
+        json!({"name": "rewound child", "by": "person"}),
+    );
+    let reviewer_disabled = line(REWOUND, 2, "reviewer_disabled", json!({}));
+    for envelope in [&named, &reviewer_disabled] {
+        assert!(
+            app.on_line(Line::Session(envelope.clone())).is_empty(),
+            "the opening gate holds lines written during the tail read"
+        );
+    }
+    app.tail_lines(vec![started.clone()]);
+    let parent = app.tail_next().expect("the child history names its parent");
+    assert_eq!(parent.session_id, Some(SessionId(OLD.to_owned())));
+    app.tail_lines(vec![line(
+        OLD,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"}
+        }),
+    )]);
+    assert!(
+        app.tail_next().is_none(),
+        "the history chain reaches its root"
+    );
+    app.install_tail();
+
+    let preamble = line(
+        REWOUND,
+        3,
+        "preamble_built",
+        json!({
+            "reason": "start", "model": "fake/m", "context_window": 100000,
+            "trigger_at": 80000, "thinking": "high", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": []
+        }),
+    );
+    assert!(
+        app.on_line(Line::Session(preamble.clone())).is_empty(),
+        "the child can finish its preamble before the raise is acknowledged"
+    );
+
+    let changed_during_raise = line(
+        REWOUND,
+        4,
+        "model_changed",
+        json!({
+            "before": {"model": "fake/m", "thinking": "high", "cache_lifetime": "5m"},
+            "after": {"model": "fake/raised", "thinking": "medium", "cache_lifetime": "5m"},
+            "source": "driver"
+        }),
+    );
+    assert!(
+        app.on_line(Line::Session(changed_during_raise.clone()))
+            .is_empty()
+    );
+
+    // The tail is already installed; these later lines are lost behind
+    // the raise gate until the retrying full replay restores them.
+    let user = conversation_line(
+        5,
+        "turn_started",
+        None,
+        json!({"input": [{"type": "message", "source": "driver",
+            "content": [{"type": "text", "text": "post-tail prompt"}]}]}),
+    );
+    let step = conversation_line(6, "step_started", None, json!({}));
+    let assistant_started = conversation_line(
+        7,
+        "assistant_message_started",
+        Some("a_post_tail"),
+        json!({}),
+    );
+    let assistant_text = conversation_line(
+        8,
+        "text_completed",
+        Some("a_post_tail"),
+        json!({"text": "post-tail reply"}),
+    );
+    let assistant_completed = conversation_line(
+        9,
+        "assistant_message_completed",
+        Some("a_post_tail"),
+        json!({"outcome": "completed"}),
+    );
+    let turn_completed =
+        conversation_line(10, "turn_completed", None, json!({"outcome": "completed"}));
+    for envelope in [
+        user.clone(),
+        step.clone(),
+        assistant_started.clone(),
+        assistant_text.clone(),
+        assistant_completed.clone(),
+        turn_completed.clone(),
+    ] {
+        assert!(app.on_line(Line::Session(envelope)).is_empty());
+    }
+    assert_eq!(app.panel_state().session_model(), None);
+    assert!(!app.panel_state().reviewer_disabled());
+
+    let raise: Value =
+        serde_json::from_str(&app.take_raise().expect("the tail installs before raise"))
+            .unwrap_or_default();
+    assert_eq!(raise["args"]["level"], "full");
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    assert_eq!(
+        retry.len(),
+        1,
+        "the held full refusal retries summary first"
+    );
+    let retry_summary: Value =
+        serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_summary["command"], "subscribe");
+    assert_eq!(retry_summary["args"]["level"], "summary");
+    assert_ne!(retry_summary["id"], raise["id"]);
+    let retry_full = app.on_line(session_accepted(
+        REWOUND,
+        retry_summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(retry_full.len(), 1, "summary acceptance raises full again");
+    let retry_full: Value =
+        serde_json::from_str(&retry_full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_full["command"], "subscribe");
+    assert_eq!(retry_full["args"]["level"], "full");
+    assert_ne!(retry_full["id"], retry_summary["id"]);
+
+    let full_accept = crate::app::testkit::envelope_with_metadata(
+        EventKind::CommandAccepted,
+        child.clone(),
+        0,
+        None,
+        None,
+        None,
+        [
+            (
+                "command_id".to_owned(),
+                Value::String(retry_full["id"].as_str().unwrap_or_default().to_owned()),
+            ),
+            ("result".to_owned(), json!({"last_seq": 10})),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert!(
+        app.on_line(Line::Session(full_accept)).is_empty(),
+        "the accepted full retry starts the replay fold at the hub boundary"
+    );
+    for envelope in [
+        started,
+        named,
+        reviewer_disabled,
+        preamble,
+        changed_during_raise,
+        user,
+        step,
+        assistant_started,
+        assistant_text,
+        assistant_completed,
+        turn_completed,
+    ] {
+        app.on_line(Line::Session(envelope));
+    }
+
+    assert!(
+        app.opening_session().is_none(),
+        "the full replay ends the gate"
+    );
+    assert_eq!(
+        app.accepted_subscribed_level(&child),
+        Some(contract::commands::SubscribeLevel::Full),
+        "the retry leaves the connection at full"
+    );
+    assert!(
+        app.panel_state().reviewer_disabled(),
+        "the replay restores reviewer mode"
+    );
+    assert_eq!(app.panel_state().session_model(), Some("fake/raised"));
+    assert_eq!(app.panel_state().thinking(), Some("medium"));
+    assert_eq!(app.title(), "rewound child · fiber");
+    let screen = screen_text(&mut app);
+    assert_eq!(
+        screen.matches("post-tail prompt").count(),
+        1,
+        r#"one user line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+    assert_eq!(
+        screen.matches("post-tail reply").count(),
+        1,
+        r#"one assistant line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+    assert_eq!(
+        screen.matches('⟲').count(),
+        1,
+        r#"the opening is applied once (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+}
+
+#[test]
+fn a_rewind_held_at_full_retries_summary_then_full() {
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    assert_eq!(retry.len(), 1, "the refused raise starts summary retry");
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(summary["args"]["level"], "summary");
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert_eq!(app.notice(), None);
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Summary),
+        "the original summary acknowledgement is still the recorded level"
+    );
+    assert!(app.opening_session().is_some(), "the retry keeps the gate");
+
+    let retry_full = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(retry_full.len(), 1, "summary acceptance sends full retry");
+    let retry_full: Value =
+        serde_json::from_str(&retry_full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_full["args"]["level"], "full");
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Summary)
+    );
+    assert!(
+        app.on_line(session_accepted(
+            REWOUND,
+            retry_full["id"].as_str().unwrap_or_default(),
+        ))
+        .is_empty()
+    );
     assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
     assert_eq!(app.notice(), None);
     assert_eq!(
@@ -9147,8 +9510,39 @@ fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
     );
     assert!(
         app.opening_session().is_none(),
-        "the refusal ended the gate"
+        "the full retry ends the gate"
     );
+}
+
+#[test]
+fn a_rewind_retries_only_on_the_exact_already_held_refusal() {
+    for (code, message) in [
+        (
+            "io_failed",
+            "This connection is already subscribed at this level.",
+        ),
+        (
+            "invalid_arguments",
+            "This connection is already subscribed at this level",
+        ),
+    ] {
+        let mut app = attached_at(true);
+        let raise = rewound_raise(&mut app);
+        assert!(
+            app.on_line(session_refused(
+                REWOUND,
+                raise["id"].as_str().unwrap_or_default(),
+                code,
+                message,
+            ))
+            .is_empty(),
+            "a refusal with a different code or message does not retry"
+        );
+        assert!(
+            app.session().is_none(),
+            "the ordinary refusal fails the open"
+        );
+    }
 }
 
 #[test]
