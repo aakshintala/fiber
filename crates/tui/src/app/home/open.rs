@@ -117,7 +117,7 @@ impl Subscriptions {
 
     /// Records the raise sent with `id`: the first stage is answered,
     /// so the open moves from due to raised; a read preview moves from
-    /// reading to raised.
+    /// reading to raised and stays gated until the raise is accepted.
     pub(super) fn raise(&mut self, id: String) {
         let session = match self.opening.take() {
             Some(Opening::Due { session, .. }) | Some(Opening::Reading { session }) => session,
@@ -136,14 +136,16 @@ impl Subscriptions {
     }
 
     /// Whether the refusal answering `id`, sent for `session`, is the
-    /// `full` raise of the open `note_rewound_full` marked: the connection
-    /// already holds `full` there, so the refusal counts as its
-    /// acceptance. Any other refusal stays one.
-    pub(super) fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
+    /// rewind's `full` raise after transfer already left the hub holding
+    /// `full`. The caller also checks the refusal's exact code and message.
+    fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
         self.rewound_full.as_ref() == Some(session)
             && matches!(
                 &self.opening,
-                Some(Opening::Raised { session: opening, ack }) if opening == session && ack == id
+                Some(Opening::Raised {
+                    session: opening,
+                    ack,
+                }) if opening == session && ack == id
             )
     }
 
@@ -217,11 +219,10 @@ impl Subscriptions {
     }
 }
 
-/// A session opening from home: the first stage in flight, the raise
-/// due after the first frame, the tail reading before the raise, the
-/// raise in flight, or the read-only retry in flight. Either
-/// acknowledgement's rejection fails the open; the raise's acceptance
-/// ends the gate.
+/// A session opening from home: its first `summary`, the raise due after
+/// the first frame, the tail read, the `full` raise, the two rewind
+/// retries, or the read-only retry. A refusal of either rewind retry
+/// fails the open; only the retrying `full` acceptance ends its gate.
 enum Opening {
     /// The first-stage `summary` subscribe in flight.
     Summary {
@@ -236,6 +237,11 @@ enum Opening {
     Reading { session: SessionId },
     /// The `full` raise in flight.
     Raised { session: SessionId, ack: String },
+    /// The `summary` retry in flight after the hub refused the full raise
+    /// as already held. Its acceptance sends the next full retry.
+    RewindRetrySummary { session: SessionId, ack: String },
+    /// The `full` retry in flight after the summary retry was accepted.
+    RewindRetryFull { session: SessionId, ack: String },
     /// The `full` retry in flight after the first stage was refused
     /// with the exact missing-workspace shape: its accept must carry
     /// the missing path, or the stored refusal fails the open verbatim.
@@ -255,6 +261,8 @@ impl Opening {
             | Self::Due { session, .. }
             | Self::Reading { session }
             | Self::Raised { session, .. }
+            | Self::RewindRetrySummary { session, .. }
+            | Self::RewindRetryFull { session, .. }
             | Self::Retry { session, .. } => session,
         }
     }
@@ -478,6 +486,31 @@ impl App {
         Effect::Send(self.open_session(session, expected, None, false))
     }
 
+    /// Retrying the rewind's already-held full raise starts with one
+    /// summary subscribe. Only that exact refusal is recoverable; every
+    /// other refusal follows the open's ordinary failure path.
+    pub(super) fn retry_rewound_full(
+        &mut self,
+        session: &SessionId,
+        id: &str,
+        payload: &serde_json::Map<String, Value>,
+    ) -> Option<Vec<String>> {
+        if !self.home.subs.raise_already_held(session, id)
+            || refusal_code(payload) != ErrorCode::InvalidArguments
+            || refusal(payload) != "This connection is already subscribed at this level."
+        {
+            return None;
+        }
+        self.outbox.settled(id);
+        self.home.subs.rewound_full = None;
+        let sent = self.subscribe_sent(session, SubscribeLevel::Summary);
+        self.home.subs.opening = Some(Opening::RewindRetrySummary {
+            session: session.clone(),
+            ack: sent.id.0.clone(),
+        });
+        Some(vec![sent.line])
+    }
+
     /// Whether the open's first-stage summary subscribe is in flight:
     /// the attach summary span runs while this holds, through the
     /// acceptance that queues the session's commands line.
@@ -485,10 +518,9 @@ impl App {
         matches!(self.home.subs.opening, Some(Opening::Summary { .. }))
     }
 
-    /// Whether `id` is the open's subscribe in flight: the first
-    /// stage's, the raise's, or the read-only retry's. Only its
-    /// rejection fails the open, and only the raise's acceptance ends
-    /// the gate.
+    /// Whether `id` is the opening's acknowledgement: the first-stage
+    /// summary, full raise, rewind summary/full retry, or read-only retry.
+    /// Either retry refusal fails the open; only a full acceptance ends it.
     fn is_ack(&self, id: &str) -> bool {
         self.home
             .subs
@@ -497,6 +529,8 @@ impl App {
             .is_some_and(|opening| match opening {
                 Opening::Summary { ack, .. }
                 | Opening::Raised { ack, .. }
+                | Opening::RewindRetrySummary { ack, .. }
+                | Opening::RewindRetryFull { ack, .. }
                 | Opening::Retry { ack, .. } => ack == id,
                 Opening::Due { .. } | Opening::Reading { .. } => false,
             })
@@ -546,10 +580,9 @@ impl App {
         Some(path)
     }
 
-    /// A rejection of the open's subscribe in flight fails the open:
-    /// home again when still attached, with the message as the row's
-    /// note and a notice, rendered verbatim. A rejection of an earlier
-    /// step changes nothing by itself.
+    /// A rejection of the open's subscribe in flight fails the open.
+    /// The row note and notice show the message verbatim. A rejection of
+    /// an earlier step changes nothing by itself.
     fn fail_open(&mut self, code: ErrorCode, message: String) -> Vec<String> {
         let session = self
             .home
@@ -721,10 +754,32 @@ impl App {
                 }
                 return Some(Vec::new());
             }
-            // The raise's acceptance ends the gate: the full open
-            // succeeded, so a stale close notice for this session ends
-            // with it. A log still cut past here re-pushes
-            // `stream_closed` when its replay reaches the cut.
+            let retry_summary = self.home.subs.opening.as_ref().and_then(|opening| {
+                if let Opening::RewindRetrySummary {
+                    session: opening_session,
+                    ack,
+                } = opening
+                    && opening_session == session
+                    && ack == id
+                {
+                    Some(opening_session.clone())
+                } else {
+                    None
+                }
+            });
+            if let Some(session) = retry_summary {
+                let sent = self.subscribe_sent(&session, SubscribeLevel::Full);
+                self.home.subs.opening = Some(Opening::RewindRetryFull {
+                    session,
+                    ack: sent.id.0.clone(),
+                });
+                return Some(vec![sent.line]);
+            }
+            // The full acceptance ends the gate: the replay now fills
+            // the preview and conversation from the session log. A stale
+            // close notice for this session ends with it; a log still cut
+            // past here re-pushes `stream_closed` when its replay reaches
+            // the cut.
             self.notices.clear_code(ErrorCode::StreamClosed, &session.0);
             self.home.subs.opening = None;
             return None;
@@ -747,6 +802,8 @@ impl App {
             Opening::Summary { .. }
             | Opening::Reading { .. }
             | Opening::Raised { .. }
+            | Opening::RewindRetrySummary { .. }
+            | Opening::RewindRetryFull { .. }
             | Opening::Retry { .. } => None,
         });
         let reading_done = opening.is_some_and(|opening| {
@@ -790,8 +847,12 @@ impl App {
     /// `pass_line` reads while the overlay is shown.
     pub(in crate::app) fn raise_ack(&self, session: &SessionId, id: &str) -> bool {
         self.home.subs.opening.as_ref().is_some_and(|opening| {
-            matches!(opening, Opening::Raised { ack, .. } if ack == id)
-                && opening.session() == session
+            matches!(
+                opening,
+                Opening::Raised { ack: open_ack, .. }
+                    | Opening::RewindRetryFull { ack: open_ack, .. }
+                    if open_ack == id
+            ) && opening.session() == session
         })
     }
 
