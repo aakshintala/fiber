@@ -12,7 +12,7 @@ use fakes::MUST_SUCCEED_WITHIN;
 use std::ffi::c_int;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -22,7 +22,7 @@ use super::{CancelAndSettle, CancelOnSignal, FOREGROUND, TERMINAL, guarded};
 use crate::switch::Reads;
 use fakes::Deadline;
 use fakes::children::Ready;
-use fakes::clock::{FakeClock, SystemClock};
+use fakes::clock::{FakeClock, Miss, SystemClock};
 use support::group::GROUP_POLL;
 
 /// The deadline of each wait in these tests.
@@ -73,6 +73,8 @@ fn credential_on_thread(
 /// never parks again drives no advance. The whole wait shares `drive`.
 /// No clock call happens before the second pause arrives; every advance
 /// after that names the one parked thread and the poll instant it holds.
+/// A reap can end a marked park at any moment and let the settle finish, so
+/// an advance that finds no park moves nothing and the loop looks at `done`.
 #[track_caller]
 fn finish_past_one_park<D>(
     fake: &FakeClock,
@@ -109,26 +111,49 @@ fn finish_past_one_park<D>(
         if let Ok(value) = done.try_recv() {
             return value;
         }
-        // The caller drained every bump before releasing the first pass,
-        // and each advance wakes the one waiter once, so a marked park is
-        // still held when the advance looks: only this advance can end it.
-        if let Some(mark) = fake.mark_parked(
-            poll,
-            Deadline::after(drive.left().min(Duration::from_millis(200))),
-        ) {
-            let threads = mark.threads();
-            assert!(
-                threads.len() == 1,
-                "one thread parks at the poll: {threads:?}"
-            );
-            let thread = threads.into_iter().next().expect("the one parked thread");
-            fake.advance_when_parked(Some(poll), Some(thread), GROUP_POLL, drive);
+        if advance_one_poll(fake, drive, poll, || {}) {
             poll = poll.checked_add(GROUP_POLL).expect("the poll is countable");
         }
         if drive.left().is_zero() {
             return drive.recv_or_fail(done, done_what);
         }
         std::thread::yield_now();
+    }
+}
+
+/// One step of [`finish_past_one_park`]'s drive: marks the settle parked at
+/// `poll`, runs `between`, then advances to `poll` if the settle still parks
+/// there or parks there again. `false`, with the clock unmoved, when no such
+/// park shows: a wake that is not the clock's can end the marked park, and a
+/// settle that then finished never parks again.
+#[track_caller]
+fn advance_one_poll(
+    fake: &FakeClock,
+    drive: &Deadline,
+    poll: Instant,
+    between: impl FnOnce(),
+) -> bool {
+    // Never zero: the soft advance refuses a zero pause.
+    let pause = || {
+        drive
+            .left()
+            .min(Duration::from_millis(200))
+            .max(Duration::from_millis(1))
+    };
+    let Some(mark) = fake.mark_parked(poll, Deadline::after(pause())) else {
+        return false;
+    };
+    let threads = mark.threads();
+    assert!(
+        threads.len() == 1,
+        "one thread parks at the poll: {threads:?}"
+    );
+    let thread = threads.into_iter().next().expect("the one parked thread");
+    between();
+    match fake.try_advance_when_parked(Some(poll), Some(thread), GROUP_POLL, pause()) {
+        Ok(_) => true,
+        Err(Miss::NoPark) => false,
+        Err(miss @ Miss::Mismatch { .. }) => panic!("{miss}"),
     }
 }
 
@@ -202,17 +227,19 @@ fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
         .expect("the settle parks again on the listed group");
     let poll = fake.now() + GROUP_POLL;
     resume_again.send(()).expect("the settle's second release");
-    let threads = fake
-        .mark_parked(poll, Deadline::after(DEADLINE))
-        .expect("the settle parked at the poll")
-        .threads();
-    let thread = threads.into_iter().next().expect("the one parked thread");
-    // The forced ordering: the reap lands after the mark.
-    reap.send(()).expect("the listed command's reap");
-    let signal = Deadline::after(DEADLINE)
-        .recv(&is_fired)
-        .expect("the watcher finishes with the clock frozen");
-    assert_eq!(signal, SIGTERM);
+    let now = fake.now();
+    let drive = Deadline::after(DEADLINE);
+    // The forced ordering: the reap lands after the mark, and the settle has
+    // finished before the advance looks.
+    let advanced = advance_one_poll(&fake, &drive, poll, || {
+        reap.send(()).expect("the listed command's reap");
+        let signal = Deadline::after(DEADLINE)
+            .recv(&is_fired)
+            .expect("the watcher finishes with the clock frozen");
+        assert_eq!(signal, SIGTERM);
+    });
+    assert!(!advanced, "no park is left to advance");
+    assert_eq!(fake.now(), now, "the clock stays unmoved");
     assert!(
         fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
         "the finish came after the group drained"
@@ -220,12 +247,6 @@ fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
     let _listed = fakes::within("the killed command", Deadline::after(DEADLINE), move || {
         listed.join().unwrap()
     });
-    fake.advance_when_parked(
-        Some(poll),
-        Some(thread),
-        GROUP_POLL,
-        &Deadline::after(DEADLINE),
-    );
     drop(guard);
     watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
