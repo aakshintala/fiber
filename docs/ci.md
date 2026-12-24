@@ -516,19 +516,25 @@ On Linux x86_64 alone:
   search those logs. At most
   16 shards run at once, and a concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
-  ceil(count / 4800))` days, so each day runs 16 shards of about 300 mutants:
+  ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
+  mutants:
   the day is the days since 1970-01-01 modulo the rotation length, and its
   shards are `--shard k/T` with round-robin sharding for the 16 values of `k`
   starting at 16 times the day, where `T` is 16 times the rotation length. Each
   shard's artifact name and job summary carry its `k`, `T` and rotation day.
-  The 300-mutant target comes from run 39399082087, which listed about 28,900
-  workspace mutants and tested 18 to over 30 seconds a mutant, so 602-mutant
-  shards ran over the 300-minute step limit while 300 mutants keep a shard
-  near 150 minutes.
+  The size rests on about 54 seconds a mutant: in the runs of 19 to 24 December
+  2026, shards of about 283 mutants had a median mutation step of 255 minutes,
+  and the slowest were cut off at the 300-minute step limit. At 49,733
+  workspace mutants the rotation is 20 days of 155-mutant shards, which puts
+  the median shard near 140 minutes.
   Both baseline and shard jobs install zsh and fish for the completion tests.
   Each shard always uploads `mutants.out`, including survivors and logs. A
-  shard that finishes with only missed mutants is green: its job summary
-  lists each missed mutant's file and line, and survivors are filed after
+  shard that finishes with only missed and timed-out mutants is green: its job
+  summary lists each missed and each timed-out mutant's file and line. A mutant
+  times out when its test run passes the 120-second `--timeout`, either because
+  it loops or because no test catches it before a slow suite runs that long.
+  Any other failure, such as a failed preflight test or an out-of-memory kill,
+  is red. Survivors are filed after
   each full rotation as per-crate "kill or exempt" tickets. The
   initial job limit is a generous 360 minutes because scheduled cold-run history
   is not available; each mutation step has a 300-minute limit. This report gates
