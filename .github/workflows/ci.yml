@@ -933,6 +933,11 @@ jobs:
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
           tool: cargo-nextest
+      # The session-search lockfile self-test runs cargo clean offline, which
+      # needs the registry index for the locked packages. This job restores no
+      # cache, so fetch them first; --locked fails here if the lock is stale.
+      - name: Fetch the session-search registry for the lockfile self-test
+        run: cargo fetch --locked --manifest-path research/session-search/Cargo.toml
       - name: scripts/check self-test block with system Bash
         run: |
           /bin/bash --version
