@@ -162,3 +162,4 @@ crates/tui/src/app/home/open.rs	fiber-6436	grant	2026-12-24T01:11:32Z	roundhouse
 crates/tui/src/app/home_tests.rs	fiber-6436	grant	2026-12-24T01:11:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6436-rewind-opening-lines	
 crates/main/tests/screens/journeys.rs	fiber-6436	grant	2026-12-24T01:11:32Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6436-rewind-opening-lines	
 crates/tui/src/app/home.rs	fiber-6436	grant	2026-12-24T01:55:21Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6436-rewind-opening-lines	
+crates/hub/src/rewind_tests.rs	fiber-6436	plan	2026-12-24T04:02:58Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6436-rewind-opening-lines	
