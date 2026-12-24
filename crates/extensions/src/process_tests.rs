@@ -7369,3 +7369,188 @@ fn process_model_usage_attribution() {
     };
     assert_eq!(record.extension.as_deref(), Some("fiber.test/proc"));
 }
+
+/// Starts a process provider with `credential` and `models`, a person
+/// attached at `browser`.
+fn attended_provider(
+    script: &str,
+    args: &[&str],
+    browser: &Arc<crate::test_support::AttendedBrowser>,
+) -> Harness {
+    let browser = Arc::clone(browser);
+    Harness::start_with_services_on_manifest(
+        script,
+        args,
+        serde_json::Map::new(),
+        None,
+        {
+            let dir = fakes::TempDir::new("fiber-process-owner");
+            std::fs::write(
+                dir.path().join("extension.json"),
+                json!({
+                    "name": "fiber.test/proc",
+                    "version": "v1.2.3",
+                    "fiber": "0.1.0",
+                    "api": 1,
+                    "providers": {"testprov": []},
+                })
+                .to_string(),
+            )
+            .unwrap();
+            dir
+        },
+        super::process::context::ProcessRun::Session {
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
+            reason: contract::events::SessionReason::New,
+        },
+        move |store, clock, runtime| -> Arc<dyn super::process::context::ProcessHostServices> {
+            Arc::new(super::process::context::NativeHostServices {
+                runtime,
+                state: store,
+                clock,
+                browser,
+                model: Mutex::new(None),
+                delegate: Mutex::new(None),
+                secrets: Vec::new(),
+                host_script: None,
+                session: Mutex::new(None),
+                diagnostics: None,
+            })
+        },
+        FakeServices::new(),
+    )
+}
+
+/// The peer's start: registers the provider and reports ready.
+fn discovery_plan_start() -> Vec<Value> {
+    let run = json!({"timeout": 60000, "run": true});
+    vec![
+        json!({"read": {}}),
+        json!({"send": {"id": "c-reg", "command": "call", "args": {"call": "fiber.provider", "args": ["testprov", {"credential": run.clone(), "models": run}]}}}),
+        json!({"read_until": {"path": "payload.command_id", "equals": "c-reg"}}),
+        json!({"send": {"id": "ready", "command": "ready"}}),
+    ]
+}
+
+/// A discovery `credential()` in the peer: a refresh that is refused, then
+/// `call`, whose answer it writes before it fails.
+fn discovery_plan_refused(call: &str, args: &Value) -> Vec<Value> {
+    vec![
+        json!({"read_until": {"path": "kind", "equals": "extension_request", "as": "request"}}),
+        json!({"send": {"id": "c1", "command": "call", "args": {"call": "host.oauth.refresh", "args": [true], "request_id": {"$ref": "request.payload.request_id"}}}}),
+        json!({"read_until": {"path": "payload.command_id", "equals": "c1"}}),
+        json!({"send": {"id": "c2", "command": "call", "args": {"call": call, "args": args, "request_id": {"$ref": "request.payload.request_id"}}}}),
+        json!({"read_until": {"path": "payload.command_id", "equals": "c2", "as": "answer"}}),
+        json!({"write_file": {"path": {"$ref": "args.0"}, "value": {"$ref": "answer"}}}),
+        json!({"send": {"id": "p1", "command": "reply", "args": {"request_id": {"$ref": "request.payload.request_id"}, "error": {"code": "extension_failed", "message": "login required"}}}}),
+    ]
+}
+
+/// Runs one list refresh whose process `credential()` makes `call`, and
+/// checks that it was refused, nothing reached the person and the cached
+/// list stayed.
+fn refresh_refused(
+    owner: &Harness,
+    browser: &crate::test_support::AttendedBrowser,
+    out: &std::path::Path,
+) {
+    let cached = json!([{"id": "cached-model"}]);
+    config::write_model_cache(owner.workspace(), "testprov", &cached).unwrap();
+    let cache = config::model_cache_file(owner.workspace(), "testprov").unwrap();
+    let before = std::fs::read(&cache).unwrap();
+    let provider = process_provider(owner, "testprov");
+    let worker = provider
+        .refresh_with_model_credentials(None, crate::ModelsArg::default(), Some(test_pair()))
+        .expect("a refresh starts");
+    for _ in 0..3 {
+        owner.pump();
+    }
+    let failure = worker.join().expect("the refresh ends").expect_err("fails");
+    assert_eq!(browser.calls(), Vec::<String>::new());
+    let answer = read_json_file(out, "the login call's answer");
+    assert_eq!(answer["kind"], json!("command_rejected"), "{answer}");
+    assert_eq!(answer["payload"]["code"], json!("authentication_failed"));
+    assert_eq!(failure.code(), contract::ErrorCode::ExtensionFailed);
+    assert_eq!(std::fs::read(&cache).unwrap(), before);
+}
+
+fn process_discovery_refuses(call: &str, args: &Value) {
+    let out = fakes::TempDir::new("fiber-process-discovery-login");
+    let out_path = out.path().join("answer.json");
+    let mut plan = discovery_plan_start();
+    plan.extend(discovery_plan_refused(call, args));
+    plan.push(json!({"read": {}}));
+    let browser = Arc::new(crate::test_support::AttendedBrowser::default());
+    let owner = attended_provider(
+        &json!(plan).to_string(),
+        &[out_path.to_str().unwrap()],
+        &browser,
+    );
+    owner.pump();
+    owner.pump();
+    refresh_refused(&owner, &browser, &out_path);
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}
+
+#[test]
+fn process_discovery_credential_cannot_open_a_login() {
+    process_discovery_refuses("host.oauth.open", &json!(["https://login.example"]));
+}
+
+#[test]
+fn process_discovery_credential_cannot_show_a_device_code() {
+    process_discovery_refuses("host.oauth.show", &json!(["https://login.example", "CODE"]));
+}
+
+#[test]
+fn process_discovery_credential_cannot_listen_for_a_callback() {
+    process_discovery_refuses("host.oauth.callback", &json!([8080, "/cb"]));
+}
+
+#[test]
+fn process_discovery_credential_cannot_poll_for_a_login() {
+    let server = fakes::ProviderServer::start_responding(|_| {
+        fakes::Response::status(200, r#"{"access_token":"x"}"#)
+    })
+    .unwrap();
+    process_discovery_refuses(
+        "host.oauth.poll",
+        &json!([format!("{}/token", server.url())]),
+    );
+    assert_eq!(server.requests().len(), 0);
+}
+
+#[test]
+fn process_request_path_still_logs_in_after_a_refused_discovery() {
+    let out = fakes::TempDir::new("fiber-process-discovery-then-request");
+    let out_path = out.path().join("answer.json");
+    let args = json!(["https://login.example"]);
+    let mut plan = discovery_plan_start();
+    plan.extend(discovery_plan_refused("host.oauth.open", &args));
+    plan.extend([
+        json!({"read_until": {"path": "kind", "equals": "extension_request", "as": "second"}}),
+        json!({"send": {"id": "c3", "command": "call", "args": {"call": "host.oauth.open", "args": args, "request_id": {"$ref": "second.payload.request_id"}}}}),
+        json!({"read_until": {"path": "payload.command_id", "equals": "c3"}}),
+        json!({"send": {"id": "p2", "command": "reply", "args": {"request_id": {"$ref": "second.payload.request_id"}, "result": {"token": "tok-login", "expires_at": FRESH_EXPIRES}}}}),
+        json!({"read": {}}),
+    ]);
+    let browser = Arc::new(crate::test_support::AttendedBrowser::default());
+    let owner = attended_provider(
+        &json!(plan).to_string(),
+        &[out_path.to_str().unwrap()],
+        &browser,
+    );
+    owner.pump();
+    owner.pump();
+    refresh_refused(&owner, &browser, &out_path);
+    let provider = process_provider(&owner, "testprov");
+    let worker = std::thread::spawn(move || provider.token(&test_pair()).map(|_| ()));
+    owner.pump();
+    owner.pump();
+    worker
+        .join()
+        .expect("the request ends")
+        .expect("the request logs in");
+    assert_eq!(browser.calls(), ["open https://login.example"]);
+    assert_eq!(owner.drain(), CloseReason::Eof);
+}

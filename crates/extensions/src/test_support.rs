@@ -192,3 +192,37 @@ pub(crate) fn request() -> ModelRequest {
         media: Default::default(),
     }
 }
+
+/// A browser with a person at it, recording every operation asked of it.
+/// Its callback listener is refused, so no login wait starts.
+#[derive(Default)]
+pub(crate) struct AttendedBrowser(std::sync::Mutex<Vec<String>>);
+
+impl AttendedBrowser {
+    pub(crate) fn calls(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: String) {
+        self.0.lock().unwrap().push(call);
+    }
+}
+
+impl crate::Browser for AttendedBrowser {
+    fn open(&self, url: &str) {
+        self.record(format!("open {url}"));
+    }
+
+    fn show(&self, url: &str, code: &str) {
+        self.record(format!("show {url} {code}"));
+    }
+
+    fn attended(&self) -> bool {
+        true
+    }
+
+    fn callback_listener(&self, port: u16) -> std::io::Result<std::net::TcpListener> {
+        self.record(format!("listen {port}"));
+        Err(std::io::Error::other("no listener in this test"))
+    }
+}

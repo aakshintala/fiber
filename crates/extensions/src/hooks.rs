@@ -47,6 +47,8 @@ mod start;
 pub use start::dep_dirs;
 pub(crate) use start::is_repository_copy;
 #[cfg(test)]
+mod discovery_login_tests;
+#[cfg(test)]
 mod state_tests;
 
 use settle::Meta;
