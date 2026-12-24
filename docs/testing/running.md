@@ -66,8 +66,8 @@ provides the pinned binary through a cache. To build it locally from the
 repository root:
 
 ```sh
-git worktree add --detach target/older-source ad0aa27eff8521eed48565b298ad7d1db611fdf9
-FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path target/older-source/Cargo.toml --target-dir "$PWD/target/older-build" -p main --bin fiber
+git worktree add --detach target/older-source ec56eb52a40b15a6cb190ec74dc8be28819505ba
+FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path target/older-source/Cargo.toml --target-dir "$PWD/target/older-build" -p main --bin fiber
 git worktree remove target/older-source
 export FIBER_OLDER_BIN="$PWD/target/older-build/debug/fiber"
 ```
