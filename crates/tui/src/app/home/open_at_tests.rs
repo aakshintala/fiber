@@ -1696,3 +1696,151 @@ fn a_closing_first_stage_refusal_retries_full_and_resumes() {
     assert_eq!(retry[0]["command"], "subscribe", "{retry:?}");
     assert_eq!(retry[0]["args"], json!({"level": "full"}), "{retry:?}");
 }
+
+/// The hub's `closing` refusal of `id` (`docs/invocation.md`,
+/// "Lifecycle").
+fn refused_closed(id: &str) -> Line {
+    refused_code(
+        id,
+        "closing",
+        "The session was closed; a prompt resumes it.",
+    )
+}
+
+/// Opens the row with `label` and refuses its first stage `closing`: the
+/// `full` retry's line.
+fn closing_retry(app: &mut App, label: Option<&str>) -> Value {
+    let lines = commands(app.open_session(
+        id("s_aaaaaaaaaaaaaaaa"),
+        None,
+        label.map(str::to_owned),
+        false,
+    ));
+    let first = lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("first id"));
+    let mut retry = commands(app.on_line(refused_closed(first)));
+    assert_eq!(retry.len(), 1, "one retry goes out: {retry:?}");
+    retry.remove(0)
+}
+
+#[test]
+fn an_accepted_closing_retry_opens_the_session_and_asks_its_commands() {
+    let mut app = home_with_row();
+    let retry = closing_retry(&mut app, None);
+    let full = retry["id"].as_str().unwrap_or_else(|| panic!("retry id"));
+    assert!(app.gated(&id("s_aaaaaaaaaaaaaaaa")));
+    assert!(app.take_raise().is_none(), "the retry is the raise");
+    let send = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full)));
+    assert_eq!(send.len(), 1, "the skipped commands go out: {send:?}");
+    assert_eq!(send[0]["command"], "commands");
+    assert_eq!(send[0]["session_id"], "s_aaaaaaaaaaaaaaaa");
+    assert!(!app.gated(&id("s_aaaaaaaaaaaaaaaa")));
+    assert_eq!(app.session(), Some(&id("s_aaaaaaaaaaaaaaaa")));
+    assert_eq!(app.notice(), None);
+}
+
+#[test]
+fn a_refused_closing_retry_fails_the_open_once() {
+    let mut app = home_with_row();
+    let retry = closing_retry(&mut app, None);
+    let full = retry["id"].as_str().unwrap_or_else(|| panic!("retry id"));
+    assert!(
+        app.on_line(refused_closed(full)).is_empty(),
+        "a refused retry sends nothing"
+    );
+    assert!(app.on_home());
+    assert!(app.session().is_none());
+    assert!(!app.subscribe_pending(&id("s_aaaaaaaaaaaaaaaa")));
+    assert_eq!(
+        app.notice(),
+        Some("The session was closed; a prompt resumes it.")
+    );
+}
+
+#[test]
+fn a_closing_retry_carries_the_launch_label() {
+    let mut app = home_with_row();
+    let retry = closing_retry(&mut app, Some("work"));
+    assert_eq!(
+        retry["args"],
+        json!({"level": "full", "credential": "work"}),
+        "the retry is the subscribe that starts the process"
+    );
+}
+
+/// The connection that closed the session still holds `full`, so the hub
+/// subscribes the resumed session at it and refuses the retry as held
+/// (`docs/invocation.md`, "What each command does").
+#[test]
+fn a_closing_retry_on_a_held_full_level_replays_through_summary() {
+    let mut app = home_with_row();
+    app.home
+        .subs
+        .accept(id("s_aaaaaaaaaaaaaaaa"), SubscribeLevel::Full);
+    let retry = closing_retry(&mut app, None);
+    let full = retry["id"].as_str().unwrap_or_else(|| panic!("retry id"));
+    let refusal = Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "command_rejected",
+        json!({
+            "command_id": full,
+            "code": "invalid_arguments",
+            "message": "This connection is already subscribed at this level.",
+        }),
+    ));
+    let summary = commands(app.on_line(refusal));
+    assert_eq!(summary.len(), 1, "{summary:?}");
+    assert_eq!(summary[0]["args"], json!({"level": "summary"}));
+    let lowered = summary[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("summary id"));
+    let raise = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", lowered)));
+    assert_eq!(raise.len(), 1, "{raise:?}");
+    assert_eq!(raise[0]["args"], json!({"level": "full"}));
+    let last = raise[0]["id"].as_str().unwrap_or_else(|| panic!("full id"));
+    let send = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", last)));
+    assert_eq!(send.len(), 1, "{send:?}");
+    assert_eq!(send[0]["command"], "commands");
+    assert!(!app.gated(&id("s_aaaaaaaaaaaaaaaa")));
+}
+
+#[test]
+fn a_closing_retry_for_a_gone_workspace_opens_read_only() {
+    let mut app = home_with_row();
+    let retry = closing_retry(&mut app, None);
+    let full = retry["id"].as_str().unwrap_or_else(|| panic!("retry id"));
+    assert!(
+        app.on_line(accepted(
+            full,
+            json!({"last_seq": 3, "workspace_gone": "/w"})
+        ))
+        .is_empty(),
+        "a read-only session is sent nothing"
+    );
+    assert!(app.unwritable().is_some());
+    assert!(!app.gated(&id("s_aaaaaaaaaaaaaaaa")));
+}
+
+#[test]
+fn a_subscribe_that_opens_nothing_never_retries_a_closed_session() {
+    let mut app = home_with_row();
+    let session = id("s_aaaaaaaaaaaaaaaa");
+    let summary = subscribe_id(&mut app, &session, SubscribeLevel::Summary);
+    assert!(app.on_line(refused_closed(&summary)).is_empty());
+    assert!(!app.subscribe_pending(&session));
+}
+
+#[test]
+fn a_reconnect_never_resumes_a_closed_session() {
+    let mut app = home_with_row();
+    let lines = commands(app.open_session(id("s_aaaaaaaaaaaaaaaa"), None, None, true));
+    let first = lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("first id"));
+    assert!(
+        app.on_line(refused_closed(first)).is_empty(),
+        "nobody asked for this open"
+    );
+    assert!(app.on_home());
+}
