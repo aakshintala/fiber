@@ -218,7 +218,12 @@ fn run(args: &[String]) -> Result<bool, String> {
         .ok_or("usage: cargo xtask <command>; see xtask/src/main.rs")?;
     match command.as_str() {
         "journey-streak" => journey_streak::run(rest),
-        "loaded-runs" => loaded_runs::run(rest),
+        "loaded-runs" => loaded_runs::run(
+            rest,
+            &mut loaded_runs::System,
+            std::env::consts::OS,
+            std::hint::spin_loop,
+        ),
         "select" => {
             let members = workspace_members()?;
             let rules = rest.iter().any(|arg| arg == "--rules-by-path");

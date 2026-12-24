@@ -25,7 +25,7 @@ const WARM_UP_POLLS: u32 = 60;
 const NO_TESTS: i32 = 4;
 
 /// The programs the runs start.
-trait Host {
+pub(crate) trait Host {
     /// Runs `program` and returns its standard output; a failure is an error.
     fn stdout(&mut self, program: &str, args: &[&str]) -> Result<String, String>;
     /// Runs `program` with this process's output and returns its exit status,
@@ -33,7 +33,7 @@ trait Host {
     fn status(&mut self, program: &str, args: &[&str]) -> Result<Option<i32>, String>;
 }
 
-struct System;
+pub(crate) struct System;
 
 impl Host for System {
     fn stdout(&mut self, program: &str, args: &[&str]) -> Result<String, String> {
@@ -251,13 +251,15 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
     Ok(false)
 }
 
-pub(crate) fn run(args: &[String]) -> Result<bool, String> {
-    loaded_runs(
-        &Inputs::parse(args)?,
-        &mut System,
-        std::env::consts::OS,
-        std::hint::spin_loop,
-    )
+/// The command: parses `args`, then makes the runs on `host`, a machine of
+/// `os`, with `work` as the load.
+pub(crate) fn run<F: Fn() + Clone + Send + 'static>(
+    args: &[String],
+    host: &mut impl Host,
+    os: &str,
+    work: F,
+) -> Result<bool, String> {
+    loaded_runs(&Inputs::parse(args)?, host, os, work)
 }
 
 #[cfg(test)]

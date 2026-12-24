@@ -63,9 +63,9 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|&a| a.to_owned()).collect()
 }
 
-fn inputs(temp: &TempDir) -> Inputs {
+fn command_line(temp: &TempDir) -> Vec<String> {
     let summary = temp.path().join("summary.md");
-    Inputs::parse(&args(&[
+    args(&[
         "--package",
         "main",
         "--binary",
@@ -76,8 +76,11 @@ fn inputs(temp: &TempDir) -> Inputs {
         "ubuntu-24.04",
         "--summary",
         summary.to_str().unwrap(),
-    ]))
-    .unwrap()
+    ])
+}
+
+fn inputs(temp: &TempDir) -> Inputs {
+    Inputs::parse(&command_line(temp)).unwrap()
 }
 
 /// Work that waits, so the tests put no load on the host.
@@ -102,6 +105,16 @@ fn thirty_loaded_passes_pass_and_the_table_names_the_runner_and_load() {
     assert!(summary.contains("Load made by 6 busy threads"));
     assert!(summary.contains("| 30 | 4 | 4.00 | passed |\n"));
     assert!(summary.contains("**Passed**: 30 counted runs."));
+}
+
+#[test]
+fn the_command_answers_whether_the_runs_passed() {
+    for (status, passed) in [(0, true), (100, false)] {
+        let mut fake = Fake::new(&[4.0], &[Some(status)]);
+        let temp = TempDir::new("xtask-loaded-runs");
+        let answer = run(&command_line(&temp), &mut fake, "linux", idle);
+        assert_eq!(answer, Ok(passed), "nextest exit {status}");
+    }
 }
 
 #[test]
