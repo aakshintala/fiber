@@ -15,6 +15,7 @@ for test_name in \
   mutants-rotation \
   mutants-shard-finish \
   no-lfs \
+  session-search-lockfile \
   bug-red \
   class-data \
   measure-process-tree \
