@@ -1695,6 +1695,10 @@ fn a_closing_first_stage_refusal_retries_full_and_resumes() {
     assert_eq!(retry.len(), 1, "exactly one retry goes out: {retry:?}");
     assert_eq!(retry[0]["command"], "subscribe", "{retry:?}");
     assert_eq!(retry[0]["args"], json!({"level": "full"}), "{retry:?}");
+    let fresh = retry[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("retry id"));
+    assert_ne!(fresh, first, "the retry has a fresh id: {retry:?}");
 }
 
 /// The hub's `closing` refusal of `id` (`docs/invocation.md`,
