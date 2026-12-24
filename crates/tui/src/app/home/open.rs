@@ -138,7 +138,7 @@ impl Subscriptions {
     /// Whether the refusal answering `id`, sent for `session`, is the
     /// rewind's `full` raise after transfer already left the hub holding
     /// `full`. The caller also checks the refusal's exact code and message.
-    pub(super) fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
+    fn raise_already_held(&self, session: &SessionId, id: &str) -> bool {
         self.rewound_full.as_ref() == Some(session)
             && matches!(
                 &self.opening,
