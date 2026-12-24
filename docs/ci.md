@@ -71,9 +71,9 @@ selection chose succeeded and every job it did not choose was skipped. A
 selected job that skips fails `CI`. If the selection itself fails, `CI`
 fails. On a draft pull request the verdict
 job reports as `CI (draft)`, so the required `CI` check stays pending. A
-draft selects the same jobs as a ready pull request, so marking it ready
-starts nothing new: the Linux jobs already ran, and the `bug_red` legs run
-on drafts too.
+draft selects the same jobs as a ready pull request, and the `bug_red` legs
+run on drafts too. Marking it ready runs the whole selection again at the
+same head, reusing a same-head mutants pass.
 The owner can merge without a green `CI` only by a break-glass merge
 (`docs/workflow.md`, "Break-glass merge").
 

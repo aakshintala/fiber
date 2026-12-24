@@ -383,15 +383,11 @@ that no longer makes sense is closed and its work replanned.
 
 ## Merging
 
-A pull request opens as a draft and stays a draft until its review loop is
-done. A draft runs the same jobs as a ready pull request, with mutation
-testing only when its head branch starts with `yard/` or it carries the
-`mutants` label, and its verdict reports as `CI (draft)`. Marking it ready runs the selection again at the same head,
-reusing a same-head mutants pass, and reports the required `CI` check
-(`docs/ci.md`, "The merge gate"). When `CI` is
-green, the full run passed on the exact head, and every review finding is
-resolved, the orchestrator squash-merges the pull request, deletes its
-branch and checks the ticket closed.
+A pull request opens ready for review, once its reviews are done, so each
+head gets one full CI run, mutation testing included (`docs/ci.md`, "The
+merge gate"). When `CI` is green, the full run passed on the exact head, and
+every review finding is resolved, the orchestrator squash-merges the pull
+request, deletes its branch and checks the ticket closed.
 
 A red nightly pauses no merges. Its red `main` bug is taken before any other ticket (below), and its fix pull request merges as soon as it is green and reviewed, like any other pull request. A red post-merge backstop pauses no merges either (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
 
