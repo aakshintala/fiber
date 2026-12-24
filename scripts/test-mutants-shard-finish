@@ -24,7 +24,7 @@ cat >mutants.out/missed.txt <<'EOF'
 crates/tui/src/login_view.rs:411:23: delete ! in Login::draw
 crates/hub/src/session.rs:87:5: replace Ok(()): () with Err(()): ()
 EOF
-printf '%s\n' 'crates/tui/src/login_view.rs:411' 'crates/hub/src/session.rs:87' >"$tmp/want2.txt"
+printf '%s\n' 'Missed mutants:' 'crates/tui/src/login_view.rs:411' 'crates/hub/src/session.rs:87' >"$tmp/want2.txt"
 
 # Status 0 exits 0 silently: empty stdout and an empty summary.
 GITHUB_STEP_SUMMARY="$tmp/summary0.txt" "$finish" 0 >"$tmp/got0.txt" 2>"$tmp/err0.txt" \
@@ -62,12 +62,39 @@ GITHUB_STEP_SUMMARY="$tmp/summary-missing.txt" "$finish" 2 >"$tmp/got-missing.tx
 [ -s "$tmp/got-missing.txt" ] && fail "status 2 with missing input printed stdout"
 [ -s "$tmp/summary-missing.txt" ] 2>/dev/null && fail "status 2 with missing input wrote the summary"
 
-# Any other status passes through unchanged.
-for other in 1 3; do
+# Status 3 (at least one mutant timed out) exits 0 and lists the missed and
+# the timed-out mutants; cargo-mutants exits 3 even when it also has misses.
+cat >mutants.out/missed.txt <<'EOF'
+crates/hub/src/session.rs:87:5: replace Ok(()): () with Err(()): ()
+EOF
+cat >mutants.out/timeout.txt <<'EOF'
+xtask/src/flake_report.rs:697:15: replace += with -= in report
+EOF
+printf '%s\n' 'Missed mutants:' 'crates/hub/src/session.rs:87' \
+  'Timed-out mutants:' 'xtask/src/flake_report.rs:697' >"$tmp/want3.txt"
+GITHUB_STEP_SUMMARY="$tmp/summary3.txt" "$finish" 3 >"$tmp/got3.txt" 2>"$tmp/err3.txt" \
+  || fail "status 3 exited $?"
+[ -s "$tmp/got3.txt" ] && fail "status 3 printed stdout when the summary is set"
+[ -s "$tmp/err3.txt" ] && fail "status 3 printed stderr"
+cmp -s "$tmp/want3.txt" "$tmp/summary3.txt" || fail "status 3 summary differs: $(cat "$tmp/summary3.txt")"
+
+# Status 3 with only timeouts lists them alone.
+: >mutants.out/missed.txt
+printf '%s\n' 'Timed-out mutants:' 'xtask/src/flake_report.rs:697' >"$tmp/want-timeouts.txt"
+GITHUB_STEP_SUMMARY="$tmp/summary-timeouts.txt" "$finish" 3 >/dev/null 2>"$tmp/err-timeouts.txt" \
+  || fail "status 3 with only timeouts exited $?"
+cmp -s "$tmp/want-timeouts.txt" "$tmp/summary-timeouts.txt" \
+  || fail "status 3 with only timeouts summary differs: $(cat "$tmp/summary-timeouts.txt")"
+
+# A real failure passes through unchanged, leftover lists or not: a usage
+# or tool error (1), a failed baseline (4), an internal error (70) and an
+# out-of-memory kill (137).
+for other in 1 4 70 137; do
   rc=0
   GITHUB_STEP_SUMMARY="$tmp/summary$other.txt" "$finish" "$other" \
     >"$tmp/got$other.txt" 2>"$tmp/err$other.txt" || rc=$?
   [ "$rc" -eq "$other" ] || fail "status $other exited $rc, want $other"
+  if [ -s "$tmp/summary$other.txt" ]; then fail "status $other wrote the summary"; fi
 done
 
 # A non-numeric status exits 2 with empty stdout.
