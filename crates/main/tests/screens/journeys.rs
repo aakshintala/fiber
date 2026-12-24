@@ -2669,6 +2669,17 @@ fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
         && screen.rows.iter().filter(|row| row.contains(mode)).count() == 2
 }
 
+/// The attached session's own token figures, in its panel
+/// (`docs/tui.md`, "Session status").
+fn token_figures_drawn(screen: &Grid, figures: &str) -> bool {
+    // settled: every caller is a wait_screen predicate
+    screen.rows.iter().any(|row| {
+        row.trim_end()
+            .strip_suffix(figures)
+            .is_some_and(|label| label.trim_end().ends_with("tokens in / out"))
+    })
+}
+
 fn show_session_panel(setup: &Setup) {
     let path = setup.home().join("config.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -2752,7 +2763,9 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
 
     let parent_prompt = run.write(b"parent prompt\r");
     run.wait_screen(parent_prompt, "the yolo parent answer", |screen| {
-        shows(screen, "Parent answer.") && permission_mode_drawn(screen, "yolo")
+        shows(screen, "Parent answer.")
+            && permission_mode_drawn(screen, "yolo")
+            && token_figures_drawn(screen, "10 / 3")
     });
     run.turn_finished(parent_prompt);
     let parent = only_session(&setup);
@@ -2760,8 +2773,14 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     let fork = run.write(b"/fork\r");
     let child = fork_child_id(&setup, &parent);
     wait_for_real_yolo_child_start(&setup, &child, &parent);
+    // The parent draws the ⟲ line and "yolo" too. Only the child shows zero
+    // tokens: the wait above saw the parent's finished turn at 10 / 3.
+    // debt: typing waits until the child is on screen, because a prompt sent
+    // sooner runs in the parent; #6450 removes the need for the wait.
     run.wait_screen(fork, "the forked child's yolo mode", |screen| {
-        shows(screen, "⟲") && permission_mode_drawn(screen, "yolo")
+        shows(screen, "⟲")
+            && permission_mode_drawn(screen, "yolo")
+            && token_figures_drawn(screen, "0 / 0")
     });
 
     let child_prompt = run.write(b"child command\r");
