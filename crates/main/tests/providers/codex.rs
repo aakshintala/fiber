@@ -144,12 +144,17 @@ fn feed(child: &mut std::process::Child, input: &str) {
 }
 
 /// The turn's own requests. The background quota() fetch races the turn: it
-/// may or may not be recorded yet, so it is left out.
+/// may or may not be recorded yet, so it is left out, as is the model
+/// listing `models()` asks for at startup.
 fn turn_requests(server: &ProviderServer) -> Vec<Request> {
     server
         .requests()
         .into_iter()
         .filter(|request| request.path != "/backend-api/wham/usage")
+        .filter(|request| {
+            let path = request.path.split('?').next().unwrap_or_default();
+            (request.method.as_str(), path) != ("GET", "/backend-api/codex/models")
+        })
         .collect()
 }
 

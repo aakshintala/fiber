@@ -9,7 +9,7 @@ use std::sync::Arc;
 use config::{Config, ProviderData, Secret};
 use contract::events::Notice;
 use contract::shapes::Failure;
-use contract::signing::Signer;
+use contract::signing::{self, Signer};
 use extensions::{CredentialPair, LuaProvider, Providers, SessionExtensions};
 use provider::LoginAdvice;
 use provider::redact::Secrets;
@@ -200,18 +200,23 @@ pub fn session_credential(
                 .registers("credential")
                 .map_err(|e| failure(e.code(), e))? =>
         {
-            lua.credential_token(&pair).map(|_| ()).map_err(|e| {
-                provider::Error::Sign(e).failure(
-                    &provider.name,
-                    login_advice(true, provider),
-                    &Secrets::default(),
-                )
-            })?;
+            lua.credential_token(&pair)
+                .map(|_| ())
+                .map_err(|e| credential_failure(provider, e))?;
             None
         }
         _ => Some(key()?),
     };
     Ok((key, signer(lua, pair)?))
+}
+
+/// The startup failure for `provider`'s `credential()` call failing.
+pub fn credential_failure(provider: &ProviderData, error: signing::Error) -> Failure {
+    provider::Error::Sign(error).failure(
+        &provider.name,
+        login_advice(true, provider),
+        &Secrets::default(),
+    )
 }
 
 /// Whether `provider`'s credential sentences advise `fiber login`, given

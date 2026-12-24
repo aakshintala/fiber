@@ -2,6 +2,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use support::lock;
 
@@ -42,6 +43,28 @@ impl Browser for SessionBrowser {
             Some((browser, _)) => browser.callback_listener(port),
             None => TcpListener::bind((Ipv4Addr::LOCALHOST, port)),
         }
+    }
+}
+
+/// The browser a VM's calls see: nobody is attached while `no_login` is
+/// set, which it is for the steps of a model discovery's `credential()` call
+/// (`docs/extensions.md`, "What writing a provider looks like").
+pub(crate) struct Gated {
+    pub(crate) browser: Arc<dyn Browser>,
+    pub(crate) no_login: Arc<AtomicBool>,
+}
+impl Browser for Gated {
+    fn open(&self, url: &str) {
+        self.browser.open(url);
+    }
+    fn show(&self, url: &str, device: &str) {
+        self.browser.show(url, device);
+    }
+    fn attended(&self) -> bool {
+        !self.no_login.load(Ordering::Relaxed) && self.browser.attended()
+    }
+    fn callback_listener(&self, port: u16) -> io::Result<TcpListener> {
+        self.browser.callback_listener(port)
     }
 }
 

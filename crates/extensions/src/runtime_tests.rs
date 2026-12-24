@@ -817,6 +817,9 @@ fn concurrent_process_dispatches_keep_their_own_scope() {
                       _state_call: Option<u64>| {
                     let label = match &scope {
                         Some(CredentialFor::Stored(pair)) => pair.label.clone(),
+                        Some(CredentialFor::StoredNoLogin(pair)) => {
+                            format!("stored-no-login:{}", pair.label)
+                        }
                         Some(CredentialFor::Login(_)) => "login".to_owned(),
                         None => "none".to_owned(),
                     };

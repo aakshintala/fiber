@@ -13,9 +13,10 @@ use config::{Config, ModelData, ProviderData, Source};
 use contract::ErrorCode;
 use contract::events::{ExtensionFailure, Notice};
 use contract::shapes::Failure;
+use contract::signing;
 
 use crate::git::short_name;
-use crate::{API, Error, LuaProvider, ModelsArg, SessionExtensions};
+use crate::{API, CredentialPair, Error, LuaProvider, ModelsArg, SessionExtensions};
 use contract::ThinkingLevel;
 
 mod declared;
@@ -68,6 +69,26 @@ struct LuaAdmission<'a> {
     http_status: Option<&'a mut Option<u16>>,
 }
 
+struct PreparedModelsArg {
+    arg: ModelsArg,
+    credential_pair: Option<CredentialPair>,
+}
+
+/// The model text "Choosing the model" picks: the per-run layer first
+/// (`--model` via `per_run`, then `-c model=`), then the model a resumed
+/// session was using, then configuration's default. Only the per-run layer
+/// beats the recorded model: a persistent default never does
+/// (`docs/model-routing.md`, "Choosing the model").
+fn typed_model(resumed: Option<&str>, config: &Config) -> Option<String> {
+    let configured = config.get("model", None);
+    let per_run = configured
+        .as_ref()
+        .filter(|(_, source)| *source == Source::Run)
+        .and_then(|(value, _)| value.as_str());
+    let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
+    per_run.or(resumed).or(fallback).map(str::to_owned)
+}
+
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
@@ -90,6 +111,8 @@ pub struct Providers {
     /// order: one entry per failing registration, each mirroring its
     /// per-entry notice.
     discovery_failures: Vec<ExtensionFailure>,
+    /// Why discovery's `credential()` call failed, by provider name.
+    credential_failures: BTreeMap<String, signing::Error>,
     /// Each provider's models' addendum texts, by provider name then
     /// model id: read with the data that declared them and replaced
     /// together with it.
@@ -1301,9 +1324,14 @@ impl Providers {
                 // per-account host").
                 Ok(None) => return Vec::new(),
                 Err(error) => {
+                    let code = error.code();
+                    let message = error.to_string();
+                    if let Error::ModelCredential { cause, .. } = error {
+                        self.credential_failures.insert(name, cause);
+                    }
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
-                        code: error.code(),
-                        message: error.to_string(),
+                        code,
+                        message,
                         extension: Some(extension.to_owned()),
                     })];
                 }
@@ -1429,45 +1457,72 @@ impl Providers {
         self.extension_of.remove(name);
         self.addenda.remove(name);
         self.unconfigured.remove(name);
+        self.credential_failures.remove(name);
         self.lua.remove(name);
         self.code_candidates.remove(name);
     }
 
-    /// The argument `provider`'s `models()` receives: the session's key,
-    /// absent when the provider registers `credential()`, beside the host
-    /// each declared placeholder holds (`docs/model-routing.md`, "Model
-    /// discovery"). `None` when a declared placeholder has no host:
-    /// `models()` is not called, and with no cached copy the data file's
-    /// models serve until `fill_placeholders` leaves them out with
-    /// `model_unconfigured`. A credential source or settings file that
-    /// cannot be read is `Error::Config`, never an absent key.
+    /// The argument `provider`'s no-cache `models()` receives: the session's
+    /// key and token/header credentials, beside the host each declared
+    /// placeholder holds (`docs/model-routing.md`, "Model discovery").
+    /// Credential acquisition stays synchronous because this path runs only
+    /// when the list is first needed. A declared placeholder with no host
+    /// returns `None`, so `models()` is not called; a credential or settings
+    /// file that cannot be read returns `Error::Config`, never an absent key.
     fn models_arg(
         &self,
         extension: &str,
-        provider: &LuaProvider,
+        provider: &Arc<LuaProvider>,
         config: &Config,
         run: config::Runner<'_>,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Option<ModelsArg>, Error> {
+        let Some(mut prepared) = self.prepare_models_arg(extension, provider, config, run, env)?
+        else {
+            return Ok(None);
+        };
+        if let Some(pair) = &prepared.credential_pair {
+            let (token, headers) = provider.model_credentials(pair)?;
+            prepared.arg.token = Some(token);
+            prepared.arg.headers = Some(headers);
+        }
+        Ok(Some(prepared.arg))
+    }
+
+    fn prepare_models_arg(
+        &self,
+        extension: &str,
+        provider: &Arc<LuaProvider>,
+        config: &Config,
+        run: config::Runner<'_>,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Option<PreparedModelsArg>, Error> {
         let data = self.data(provider.name());
-        let key = if provider.registers("credential").unwrap_or(false) {
-            None
+        let credential = provider.registers("credential").unwrap_or(false);
+        let (key, credential_pair) = if credential {
+            let label = config.credentials().credential_label(&data);
+            (None, Some(CredentialPair::for_provider(&data, label)))
         } else {
             let read = config.credentials().credential_with(
                 &data,
                 &config.credentials().credential_label(&data),
                 run,
             )?;
-            Some(read.secret)
+            (Some(read.secret), None)
         };
         let declared = data.placeholders;
         let lookup = |name: &str| placeholders::value(config, extension, &declared, name, env);
         let Some(hosts) = placeholders::hosts(&declared, &lookup)? else {
             return Ok(None);
         };
-        Ok(Some(ModelsArg {
-            key,
-            placeholders: hosts,
+        Ok(Some(PreparedModelsArg {
+            arg: ModelsArg {
+                key,
+                placeholders: hosts,
+                token: None,
+                headers: None,
+            },
+            credential_pair,
         }))
     }
 
@@ -1917,17 +1972,25 @@ impl Providers {
         resumed: Option<&str>,
         config: &Config,
     ) -> Result<Model<'a>, Error> {
-        let configured = config.get("model", None);
-        // Only the per-run layer beats the recorded model: a persistent
-        // default never does (`docs/model-routing.md`, "Choosing the
-        // model").
-        let per_run = configured
-            .as_ref()
-            .filter(|(_, source)| *source == Source::Run)
-            .and_then(|(value, _)| value.as_str());
-        let fallback = configured.as_ref().and_then(|(value, _)| value.as_str());
-        let typed = per_run.or(resumed).or(fallback).ok_or(Error::NoModel)?;
-        self.resolve_named(&self.naming(), config, typed)
+        let typed = typed_model(resumed, config).ok_or(Error::NoModel)?;
+        self.resolve_named(&self.naming(), config, &typed)
+    }
+
+    /// The provider the session's model names, and why, when that provider
+    /// has no models because discovery's `credential()` call failed. The
+    /// session then fails with that credential failure, not as if the
+    /// provider were not installed (`docs/errors.md`, "Before a session
+    /// exists").
+    pub fn unlisted_for_credential(
+        &self,
+        resumed: Option<&str>,
+        config: &Config,
+    ) -> Option<(ProviderData, signing::Error)> {
+        let typed = typed_model(resumed, config)?;
+        let (name, _) = typed.split_once('/')?;
+        let cause = self.credential_failures.get(name)?;
+        let data = self.data(name);
+        data.models.is_empty().then(|| (data, cause.clone()))
     }
 
     /// A model as a person types it: the exact `provider/model`, then the
@@ -2067,11 +2130,13 @@ pub fn refresh_lists(
         let extension = providers
             .extension_of(provider.name())
             .unwrap_or(provider.name());
-        let arg = match providers.models_arg(extension, provider, config, run, env) {
-            Ok(Some(arg)) => arg,
+        let prepared = match providers.prepare_models_arg(extension, provider, config, run, env) {
+            Ok(Some(prepared)) => prepared,
             Ok(None) | Err(_) => continue,
         };
-        if let Some(handle) = provider.refresh(max_age, arg) {
+        if let Some(handle) =
+            provider.refresh_with_model_credentials(max_age, prepared.arg, prepared.credential_pair)
+        {
             started.push((provider.name().to_owned(), handle));
         }
     }
