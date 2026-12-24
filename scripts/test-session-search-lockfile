@@ -11,7 +11,9 @@
 # changes, and it checks the lockfile is in sync with --locked. It copies the
 # index rather than the working copy because the yard clean above has already
 # rewritten the working copy by the time this runs. The index is what a job
-# commits. The command needs the offline registry cache the build already uses.
+# commits. The offline clean needs the registry index for the packages the
+# lockfile names, so the test fetches them first, in a scratch copy, which
+# works with an empty CARGO_HOME (the macOS self-test job restores no cache).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 top=$PWD
@@ -34,6 +36,13 @@ git -C "$copy" add -A
 git -C "$copy" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false commit -qm base
 before=$(git -C "$copy" status --short --untracked-files=all)
 [ -z "$before" ] || fail "the copy is not clean before the command: $before"
+
+# Populate the registry cache from a scratch copy, so a fetch that rewrites
+# its lockfile never touches the copy the clean is checked against.
+fetched="$work/fetched"
+cp -R "$copy" "$fetched"
+(cd "$fetched" && cargo fetch --manifest-path research/session-search/Cargo.toml) \
+  >"$work/fetch.out" 2>&1 || { cat "$work/fetch.out" >&2; fail "cargo fetch exited"; }
 
 # The command yard runs before every slot job. Its target directory is the
 # scratch area, never the checkout's.
