@@ -515,10 +515,12 @@ reviewer to judge the omitted part too. A re-ask note follows that item. Each
 later stage-two request starts with the previous stage-two request in full,
 then adds new material from the latest stage-one request, the instruction and
 the final call item. Earlier call items and stage instructions remain inert
-history; no reviewer reply enters either chain. Both chains declare the same
-`verdict` tool ("How it runs"), so the tool definitions are identical across
-them. At
-compaction, both chains restart from the kept messages. The notes change only on `reload`, on a resume, or in a new session
+history; no reviewer reply enters either chain. When both stages report support
+for a declared tool, both chains use the same `verdict` definition. When both
+stages report only `auto` or ignore tools, neither chain declares a tool; both
+send `tool_choice` `auto` and read replies as prose. At compaction, both
+chains restart from the kept messages. The notes change only on `reload`, on
+a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
 
@@ -672,21 +674,19 @@ It asks for none when the model declares no levels (`docs/model-routing.md`,
 "Thinking"). It caps its reply at 4,096 tokens. The cap limits a model that does
 not stop, not the answer's length.
 
-Every reviewer request declares the `verdict` tool ("Its verdict"), the first
-stage's and the compaction selection's included, so the tool definitions are
-identical across both chains and the tool prefix always hits. The first stage
-sends `tool_choice` `none` where the route takes it and `auto` where it takes
-only that, and still answers one word. A first-stage reply that calls the
-tool instead of answering is read as `check`, the safe side: it goes on to the
-second stage. The second stage forces the `verdict` tool where the route takes
-a forced choice at the stage's thinking level, and offers it with `auto`
-where it does not. The route reports what it takes from its provider data
-(`docs/configuration.md`, "A provider's data", the `tool_choice` flag) and the
-level the stage asks for, so the two stages can differ on one model. A route
-that ignores tools gets neither the tool nor a choice: its requests carry no
-tools and `tool_choice` `auto`, and its replies read as prose. The compaction
-selection declares the tool with the first stage's choice and reads its reply
-as text, so a selection reply that calls the tool does not read.
+At each stage's requested thinking level, the provider reports what it takes
+(`docs/configuration.md`, "A provider's data", the `tool_choice` flag). When it
+reports `auto` only or ignores tools, that request declares no `verdict` tool,
+sends `tool_choice` `auto`, and reads the reply as prose. When it reports
+`none` or a forced choice, that request declares the tool. The first stage
+sends `none`; the second sends `auto` for a route that takes `none`, or the
+named `verdict` choice for a route that takes a forced choice. The provider
+can report different support at the two thinking levels, so the stages can use
+different channels. On a declared-tool first-stage channel, a `verdict` call
+means `check`, whatever its arguments; it never means `allow`. A prose
+first-stage reply is read from text only. The compaction selection uses the
+first-stage channel and reads its numbered reply from text, so a tool-call-only
+reply does not read.
 
 The second stage asks for the sweep-selected target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
@@ -723,25 +723,28 @@ Only an explicit `reviewer.model` may name the session's own model.
 
 ### Its verdict
 
-`allow` or `block`, plus a reason. The reviewer gives it by calling the
-`verdict` tool with two arguments: `reason`, a string, and `verdict`, which is
+`allow` or `block`, plus a reason. On a route that declares the `verdict` tool,
+the reviewer gives it by calling the tool with two arguments: `reason`, a
+string, and `verdict`, which is
 `allow` or `block`. The reason comes first. The tool's schema rules out a
 missing verdict and a contradicting word. A `block` needs a reason that is not
 empty, which a schema cannot say, so the reader checks it; an `allow` may carry
 none. The tool is the reviewer's own reply format, not a tool in the session's
-tool set. A reply that holds no valid call does not read: no call, a call of
-another name, more than one call, arguments that are not an object, a `verdict`
-that is not exactly `allow` or `block`, a `reason` that is not a string, or a
-`block` with an empty reason. Text and reasoning in the reply are ignored. The
-error begins `invalid tool call:`, and the reply is asked for once more with
-it attached ("What happens on a block").
+tool set. On a route that declares the tool, a reply that holds no valid call
+does not read: no call, a call of another name, more than one call, arguments
+that are not an object, a `verdict` that is not exactly `allow` or `block`, a
+`reason` that is not a string, or a `block` with an empty reason. Text and
+reasoning in the reply are ignored. The error begins `invalid tool call:`, and
+the reply is asked for once more with it attached ("What happens on a block").
 
-A route that ignores tools gets the prose form instead: the reason comes first,
-and the verdict word alone comes last. The verdict word may carry one wrapping
-pair of `**`, `*`, backticks or quotes, and a `.` inside or outside it. A
-verdict that shares its line with other words does not read, and neither does
-one whose reason ends in the opposite verdict word. The choice is made per
-route, never per call, and a route that takes the tool is never read as prose.
+A route whose stage reports `auto` only or ignores tools gets the prose form
+instead: the reason comes first, and the verdict word alone comes last. The
+verdict word may carry one wrapping pair of `**`, `*`, backticks or quotes,
+and a `.` inside or outside it. A verdict that shares its line with other
+words does not read, and neither does one whose reason ends in the opposite
+verdict word. The reader uses the reply text only; a tool call does not become
+an `allow` or `block` on a prose route. A route that declares the tool for
+this stage is never read as prose.
 
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped

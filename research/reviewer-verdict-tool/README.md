@@ -40,11 +40,14 @@ a valid call. These four have one:
 
 ## Routes that refuse or restrict a forced choice
 
-These stay undeclared, so the reviewer offers the tool and sends `tool_choice` `auto`:
+These routes stay undeclared. The reviewer sends `tool_choice` `auto` on both
+stages, declares no `verdict` tool, and reads each reply as prose:
 
 - `claude-sonnet-5-5` on `anthropic-messages` answers 400 "are not supported for this model" to `tool_choice`
   `{"type": "any"}` with no `thinking` key (`research/strict-nullable-probe/raw/P3_anthropic_messages_attempt1_request-shape-error.json`).
 - Muse answers 400 on all three protocols to a `tool_choice` other than `auto`
   (`research/provider-errors/README.md`, "Unsupported `tool_choice`"), so `none` is refused there too.
-- Bedrock Converse has no `none` (`research/bedrock-converse-probe/README.md`), so a `none` declaration is read as `auto`
-  there.
+- Bedrock Converse has no `none` (`research/bedrock-converse-probe/README.md`), so a `none` declaration is read as `auto` there.
+- No `bedrock-converse` model is declared `forced`: Converse has no `none`,
+  so a forced model would still be offered the tool with `auto` in the first
+  stage.
