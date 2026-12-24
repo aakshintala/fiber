@@ -5534,8 +5534,41 @@ fn click_stop(app: &mut App) -> Effect {
 /// the path the key map gives it now that Backspace archives.
 fn delete_first_row(app: &mut App) {
     let key = keys(app)[0];
+    let target = app
+        .home
+        .sessions
+        .by_key(key)
+        .map(|row| row.id.0.clone())
+        .unwrap_or_else(|| panic!("first row"));
     app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    let Effect::SendTracked(sents) = app.on_edit(Edit::Delete) else {
+        panic!("Delete starts a cascading dry run");
+    };
+    let discovery = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(discovery.len(), 1);
+    assert_eq!(discovery[0]["command"], "delete");
+    assert_eq!(
+        discovery[0]["args"],
+        json!({
+            "session": target,
+            "cascade": true,
+            "dry_run": true
+        })
+    );
+    let id = discovery[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("dry-run id"));
+    assert!(
+        app.on_line(accepted(
+            id,
+            json!({
+                "sessions": [target],
+                "held": []
+            })
+        ))
+        .is_empty()
+    );
+    assert!(app.home_question_open(), "the delete question is open");
 }
 
 /// One crashed `recent` row for `session`.
