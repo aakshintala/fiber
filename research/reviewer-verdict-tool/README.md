@@ -40,8 +40,9 @@ a valid call. These four have one:
 
 ## Routes that refuse or restrict a forced choice
 
-These routes stay undeclared. The reviewer sends `tool_choice` `auto` on both
-stages, declares no `verdict` tool, and reads each reply as prose:
+These routes do not declare a forced choice. The reviewer sends `tool_choice`
+`auto` on both stages, declares no `verdict` tool, and reads each reply as
+prose:
 
 - `claude-sonnet-5-5` on `anthropic-messages` answers 400 "are not supported for this model" to `tool_choice`
   `{"type": "any"}` with no `thinking` key (`research/strict-nullable-probe/raw/P3_anthropic_messages_attempt1_request-shape-error.json`).
