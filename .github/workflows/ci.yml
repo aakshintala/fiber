@@ -180,7 +180,7 @@ jobs:
 
           lookup_ok=true
           args=(--base "$BASE" --mode "$MODE" --packages "$PACKAGES" --event "$GITHUB_EVENT_NAME"
-            --draft "$DRAFT" --bug "$BUG" --labels "$LABELS" --mutant-count "$count")
+            --draft "$DRAFT" --bug "$BUG" --labels "$LABELS" --head-ref "$HEAD_REF" --mutant-count "$count")
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             runs_file="$RUNNER_TEMP/runs.json"
             jobs_dir="$RUNNER_TEMP/jobs"

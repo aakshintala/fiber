@@ -456,9 +456,10 @@ On Linux x86_64 alone:
 - the built-in tool definitions within their byte budget, with each
   definition's size printed
 - mutation testing: `cargo-mutants --in-diff`, split across runners. It runs
-  on a ready pull request and on a draft pull request
-  that carries the label `mutants`, never on a push to `main`; an unlabelled draft skips it, and adding
-  the label starts a run. A ready run whose pull request number and head sha
+  on a ready pull request and on a draft pull request whose head branch starts
+  with `yard/` or that carries the label `mutants`, never on a push to `main`;
+  another unlabelled draft skips it, and adding the label starts a run. A ready
+  run whose pull request number and head sha
   match an earlier completed run on the same head, and whose every mutants
   shard in that run names the current merge parent in its job name and
   succeeded with the same shard count, reuses the pass instead of starting
@@ -466,7 +467,7 @@ On Linux x86_64 alone:
   pull request mismatch, a shard naming a different base, partial, cancelled,
   or failed shards, count mismatch, or self-match starts the shards. A reused
   run still lists the diff's mutants in the selection
-  summary, and the label rule above is unchanged. Shards start when the Linux
+  summary, and the draft rule above is unchanged. Shards start when the Linux
   x86_64 test job (`test_linux`) passes. They also start when every head test
   failure is confirmed to fail at base. In that case, every shard's nextest
   run excludes those exact test ids. A newly broken or unclassified head
