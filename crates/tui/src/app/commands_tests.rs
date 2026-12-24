@@ -1853,7 +1853,7 @@ fn read_only_fork_accept_attaches_to_the_child() {
     let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
     let answered = app.on_line(hub_line(
         "command_accepted",
-        json!({"command_id": lines[0]["id"], "result": {"new_session_id": NEW}}),
+        json!({"command_id": lines[0]["id"], "result": {"session_id": NEW}}),
     ));
     let answered: Vec<Value> = answered
         .iter()
@@ -1868,6 +1868,101 @@ fn read_only_fork_accept_attaches_to_the_child() {
             .any(|line| line["command"] == "commands" && line["session_id"] == NEW)
     );
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
+}
+
+#[test]
+fn read_only_fork_opens_the_child_the_hub_names() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    // The hub answers `fork` with `CommandResult::Start`.
+    let result = serde_json::to_value(contract::events::CommandResult::Start {
+        session_id: contract::SessionId(NEW.to_owned()),
+    })
+    .unwrap_or_default();
+    app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": lines[0]["id"], "result": result}),
+    ));
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
+}
+
+#[test]
+fn read_only_fork_sends_one_fork_while_one_waits() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    assert_eq!(lines.len(), 1);
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    assert_eq!(app.home_click(crate::home::Spot::Pick(0)), Effect::None);
+}
+
+#[test]
+fn read_only_fork_never_written_can_be_picked_again() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let Effect::SendTracked(unsent) = app.home_click(crate::home::Spot::Pick(0)) else {
+        panic!("the pick sends a tracked fork");
+    };
+    app.write_failed_tracked(&unsent);
+    app.on_line(hub_line(
+        "hub_hello",
+        json!({"schema_version": contract::SCHEMA_VERSION}),
+    ));
+    // The reconnect replays the source read only.
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    assert_eq!(sent(app.home_click(crate::home::Spot::Pick(0))).len(), 1);
+}
+
+#[test]
+fn read_only_fork_answer_is_not_sent_again_on_reconnect() {
+    for (kind, fields) in [
+        ("command_accepted", json!({"result": {"session_id": NEW}})),
+        (
+            "command_rejected",
+            json!({"code": "busy", "message": "start failed"}),
+        ),
+    ] {
+        let mut app = attached();
+        app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+        let _listing = app.home_click(crate::home::Spot::Workspace);
+        let Effect::SendTracked(forks) = app.home_click(crate::home::Spot::Pick(0)) else {
+            panic!("the pick sends a tracked fork");
+        };
+        app.outbox.wrote(&forks[0].line);
+        assert!(app.outbox.is_kept(&forks[0].id.0));
+        let mut payload = fields;
+        payload["command_id"] = json!(forks[0].id.0);
+        app.on_line(hub_line(kind, payload));
+        assert!(!app.outbox.is_kept(&forks[0].id.0), "{kind}");
+    }
+}
+
+#[test]
+fn read_only_fork_accept_naming_no_session_shows_a_notice() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": lines[0]["id"]}),
+    ));
+    assert_eq!(
+        app.notice(),
+        Some("The fork was accepted, but the answer names no session. Look for it on Home.")
+    );
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(SESSION)
+    );
+    // The fork settled, so the next pick sends.
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    assert_eq!(sent(app.home_click(crate::home::Spot::Pick(0))).len(), 1);
 }
 
 #[test]
