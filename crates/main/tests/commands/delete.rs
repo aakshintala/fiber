@@ -1431,16 +1431,12 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
         grid.contents.contains("It cannot be undone")
             && grid.contents.contains("delete all")
             && expected.iter().all(|id| grid.contents.contains(id))
+            && !grid.contents.contains(unrelated)
     });
     for id in &expected {
         // settled: the question wait just above checked this cascade set.
         assert!(question.contents.contains(id), "the question names {id}");
     }
-    // settled: the question wait just above checked this cascade set.
-    assert!(
-        !question.contents.contains(unrelated),
-        "the question excludes the unrelated session"
-    );
     let cancel = run.write(b"\x1b[27u");
     let back = run.wait_screen(cancel, "the canceled cascade question", |grid| {
         grid.contents.contains("parent ready") && !grid.contents.contains("It cannot be undone")
@@ -1575,8 +1571,8 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
             grid.contents.contains("It cannot be undone")
                 && expected.iter().all(|id| grid.contents.contains(id))
         });
-        // settled: the question wait just above checked this cascade set.
         for id in &expected {
+            // settled: the question wait just above checked this cascade set.
             assert!(question.contents.contains(id), "the question names {id}");
         }
 
