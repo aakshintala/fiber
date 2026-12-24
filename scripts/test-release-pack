@@ -450,6 +450,15 @@ fi
 grep -Fqx 'version-changed=false' "$stdout" || fail "stable tag did not skip release jobs: $(cat "$stdout")"
 [ ! -s "$calls" ] || fail 'already-published stable tag queried nightly evidence'
 
+# Existing stable versions skip even when their source field is absent, as on
+# a normal main push that is not starting a new release.
+prepare_api completed success
+if ! run_preflight "$absent_merge"; then
+  fail "existing stable tag required a selected source: $(cat "$stderr")"
+fi
+grep -Fqx 'version-changed=false' "$stdout" || fail "existing stable tag did not skip without a source: $(cat "$stdout")"
+[ ! -s "$calls" ] || fail 'existing stable tag without a source queried nightly evidence'
+
 # Rehearsal cleanup deletes only a release whose published target is the
 # selected source commit supplied by the workflow.
 gh_calls=$tmp/gh-calls

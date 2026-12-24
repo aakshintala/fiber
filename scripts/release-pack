@@ -490,6 +490,12 @@ stable_preflight() {
   header=$(changelog_section "$tree" "$version")
   [ -n "$header" ] || fail "$tree/CHANGELOG.md has no section for $version."
 
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
+  if [ -n "$tags" ]; then
+    printf 'version-changed=false\nversion=%s\n' "$version"
+    return 0
+  fi
+
   selected=$(release_commit "$tree")
   [ -n "$selected" ] || fail "release commit is missing from [package.metadata.release]."
   case $selected in
@@ -501,11 +507,6 @@ stable_preflight() {
   git -C "$tree" diff --quiet "$selected" "$merge" -- .github/workflows/ ||
     fail "release commit has different or unreadable .github/workflows/ files from the release merge; name a commit at or after the last workflow change."
 
-  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
-  if [ -n "$tags" ]; then
-    printf 'version-changed=false\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
-    return 0
-  fi
   nightly_tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*-nightly.*') || fail "could not list nightly tags at origin."
   matching_tag=
   while read -r tag_sha tag_ref; do
