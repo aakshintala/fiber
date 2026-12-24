@@ -687,7 +687,7 @@ fn delete_answers_register_a_tag_and_settle_it() {
         .and_then(|line| line["id"].as_str())
         .unwrap_or_default()
         .to_owned();
-    assert_eq!(app.outbox.waiting(&delete), Some(Waiting::DeleteFinal(1)));
+    assert_eq!(app.outbox.waiting(&delete), Some(Waiting::Delete));
     let out = commands(app.on_line(accepted(&delete, json!({}))));
     assert_eq!(app.outbox.waiting(&delete), None);
     assert!(out.iter().any(|line| line["command"] == "recent"));
@@ -716,9 +716,12 @@ fn a_refused_delete_settles_its_tag() {
         .and_then(|line| line["id"].as_str())
         .unwrap_or_default()
         .to_owned();
-    assert_eq!(app.outbox.waiting(&delete), Some(Waiting::DeleteFinal(1)));
+    assert_eq!(app.outbox.waiting(&delete), Some(Waiting::Delete));
     let out = commands(app.on_line(rejected(&delete, "busy", "Busy.")));
     assert_eq!(app.outbox.waiting(&delete), None);
-    assert!(out.iter().any(|line| line["command"] == "recent"));
-    assert_eq!(app.notice(), Some("Delete failed: Busy."));
+    assert!(
+        out.iter().all(|line| line["command"] != "delete"),
+        "a refusal is not retried"
+    );
+    assert_eq!(app.notice(), Some("Busy."));
 }

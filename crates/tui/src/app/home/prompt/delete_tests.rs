@@ -354,18 +354,17 @@ fn delete_with_the_link_down_shows_nothing_deleted_and_keeps_the_draft() {
 }
 
 #[test]
-fn offline_repeat_during_lost_discovery_is_silent_and_keeps_the_first_state() {
+fn offline_repeat_during_lost_discovery_reports_link_down_and_keeps_the_first_state() {
     let mut app = attached();
     let _first = discovery(&mut app);
     app.disconnected();
-    let prior_notice = app.notice().map(str::to_owned);
     assert_eq!(slash(&mut app, "/delete"), Effect::None);
     assert_eq!(app.draft(), "/delete");
-    assert_eq!(app.notice(), prior_notice.as_deref());
-    assert!(matches!(
-        app.home.questions.delete_command.state,
-        State::Discovering { .. }
-    ));
+    assert_eq!(
+        app.notice(),
+        Some("Not deleted: the hub link is down. Nothing was deleted.")
+    );
+    assert!(!open(&app), "disconnect closes the pending preview");
 }
 
 #[test]
@@ -1749,7 +1748,7 @@ fn disconnect_uses_single_waiting_session_wording() {
 }
 
 #[test]
-fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
+fn a_stale_row_delete_refusal_leaves_the_slash_question_open() {
     let mut app = attached();
     let command = discovery(&mut app);
     answer_discovery(&mut app, &command, &[A], &[A]);
@@ -1762,27 +1761,38 @@ fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
             sessions: vec![SessionId(A.to_owned())],
         },
     );
-    // A sent row delete carries its tag beside its ask, as `send_delete`
-    // registers; the fixture inserts both halves of that production state.
     app.outbox
         .wait("stale-row-delete", crate::app::Waiting::Delete);
 
-    app.on_line(rejected(
-        "stale-row-delete",
-        "stale_request",
-        "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`.",
-    ));
+    let message =
+        "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`.";
+    app.on_line(rejected("stale-row-delete", "stale_request", message));
     assert!(matches!(
         app.home.questions.delete_command.state,
-        State::Idle
+        State::Asked { .. }
     ));
     assert!(matches!(
         app.home.questions.prompt(),
         Some(super::super::Prompt::Delete {
             expect: Some(expect),
             ..
-        }) if expect == &[SessionId(A.to_owned()), SessionId(B.to_owned())]
+        }) if expect == &[SessionId(A.to_owned())]
     ));
+    assert_eq!(
+        app.notice(),
+        Some(
+            "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`. Nothing was deleted."
+        )
+    );
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(
+            "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`. Nothing was deleted."
+        )
+    );
     assert!(app.home_question_open());
 }
 

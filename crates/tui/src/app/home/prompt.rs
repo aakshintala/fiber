@@ -718,7 +718,9 @@ impl App {
                 };
                 self.note(&id, message.clone());
                 self.notices.push(code, message);
-                self.clear_prompt(&id);
+                if !self.command_owns_prompt() {
+                    self.clear_prompt(&id);
+                }
                 Vec::new()
             }
         }

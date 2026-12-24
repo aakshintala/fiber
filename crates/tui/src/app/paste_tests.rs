@@ -533,12 +533,27 @@ fn ctrl_v_does_nothing_with_the_delete_question_open() {
         &recent,
         json!({"sessions": [exited(S_A, "old work")]}),
     ));
-    type_text(&mut app, "hi");
     let key = row_keys(&app)[0];
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
     app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    let Effect::SendTracked(sents) = app.on_edit(Edit::Delete) else {
+        panic!("Delete sends the cascade preview");
+    };
+    assert_eq!(sents.len(), 1);
+    let preview: Value = serde_json::from_str(&sents[0].line)
+        .unwrap_or_else(|err| panic!("{}: {err}", sents[0].line));
+    assert_eq!(preview["command"], "delete");
+    assert_eq!(
+        preview["args"],
+        json!({"session": S_A, "cascade": true, "dry_run": true})
+    );
+    type_text(&mut app, "hi");
+    let id = preview["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("preview id"));
+    assert!(
+        app.on_line(accepted(id, json!({"sessions": [S_A], "held": []})))
+            .is_empty()
+    );
     assert!(
         app.home_screen()
             .and_then(|screen| screen.question)
