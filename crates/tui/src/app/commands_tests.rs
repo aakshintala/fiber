@@ -1651,6 +1651,20 @@ fn rewind_opens_the_rewind_view_and_asks_history() {
     assert_eq!(frame.command, "/rewind");
 }
 
+/// A message entered while `/fork` waits for its answer never goes to
+/// the original session: it is held for the new one (`docs/tui.md`,
+/// "Rewind").
+#[test]
+fn a_message_sent_while_fork_is_pending_never_reaches_the_original() {
+    let mut app = attached();
+    assert_eq!(sent(enter(&mut app, "/fork")).len(), 1);
+    let lines = sent(enter(&mut app, "after the fork"));
+    assert!(
+        lines.iter().all(|line| line["session_id"] != SESSION),
+        "{lines:?}"
+    );
+}
+
 /// `/fork` sends `rewind` with `at_end`, opening no view: the terminal
 /// switches to the new session on its answer (`docs/tui.md`, "Rewind").
 #[test]
