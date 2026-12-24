@@ -332,13 +332,16 @@ fn delete_with_no_session_says_so_and_clears_the_draft() {
 }
 
 #[test]
-fn delete_with_the_link_down_sends_nothing_and_keeps_the_draft() {
+fn delete_with_the_link_down_shows_nothing_deleted_and_keeps_the_draft() {
     let mut app = attached();
     app.disconnected();
-    let prior_notice = app.notice().map(str::to_owned);
     assert_eq!(slash(&mut app, "/delete"), Effect::None);
     assert_eq!(app.draft(), "/delete");
-    assert_eq!(app.notice(), prior_notice.as_deref());
+    assert_eq!(
+        app.notice(),
+        Some("Not deleted: the hub link is down. Nothing was deleted.")
+    );
+    assert!(frame(&app).contains("Nothing was deleted"));
 }
 
 #[test]
