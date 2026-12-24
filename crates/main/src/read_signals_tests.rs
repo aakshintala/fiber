@@ -111,7 +111,7 @@ fn finish_past_one_park<D>(
         if let Ok(value) = done.try_recv() {
             return value;
         }
-        if advance_one_poll(fake, drive, poll, || {}) {
+        if advance_one_poll(fake, poll, || {}) {
             poll = poll.checked_add(GROUP_POLL).expect("the poll is countable");
         }
         if drive.left().is_zero() {
@@ -127,20 +127,8 @@ fn finish_past_one_park<D>(
 /// park shows: a wake that is not the clock's can end the marked park, and a
 /// settle that then finished never parks again.
 #[track_caller]
-fn advance_one_poll(
-    fake: &FakeClock,
-    drive: &Deadline,
-    poll: Instant,
-    between: impl FnOnce(),
-) -> bool {
-    // Never zero: the soft advance refuses a zero pause.
-    let pause = || {
-        drive
-            .left()
-            .min(Duration::from_millis(200))
-            .max(Duration::from_millis(1))
-    };
-    let Some(mark) = fake.mark_parked(poll, Deadline::after(pause())) else {
+fn advance_one_poll(fake: &FakeClock, poll: Instant, between: impl FnOnce()) -> bool {
+    let Some(mark) = fake.mark_parked(poll, Deadline::after(Duration::from_millis(200))) else {
         return false;
     };
     let threads = mark.threads();
@@ -150,7 +138,8 @@ fn advance_one_poll(
     );
     let thread = threads.into_iter().next().expect("the one parked thread");
     between();
-    match fake.try_advance_when_parked(Some(poll), Some(thread), GROUP_POLL, pause()) {
+    let pause = Duration::from_millis(200);
+    match fake.try_advance_when_parked(Some(poll), Some(thread), GROUP_POLL, pause) {
         Ok(_) => true,
         Err(Miss::NoPark) => false,
         Err(miss @ Miss::Mismatch { .. }) => panic!("{miss}"),
@@ -228,10 +217,9 @@ fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
     let poll = fake.now() + GROUP_POLL;
     resume_again.send(()).expect("the settle's second release");
     let now = fake.now();
-    let drive = Deadline::after(DEADLINE);
     // The forced ordering: the reap lands after the mark, and the settle has
     // finished before the advance looks.
-    let advanced = advance_one_poll(&fake, &drive, poll, || {
+    let advanced = advance_one_poll(&fake, poll, || {
         reap.send(()).expect("the listed command's reap");
         let signal = Deadline::after(DEADLINE)
             .recv(&is_fired)
