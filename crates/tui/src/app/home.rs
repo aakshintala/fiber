@@ -1204,12 +1204,19 @@ impl App {
                     match &answer.waiting {
                         Some(super::Waiting::Subscribe { .. }) => {
                             // A session answer names its source session:
-                            // only the session the subscribe went out
-                            // for folds it here. A rewound open's `full`
-                            // raise refused for the level the hub already
-                            // gave this connection is accepted.
-                            let accepted = accepted
-                                || self.home.subs.raise_already_held(&envelope.session_id, id);
+                            // only the session the subscribe went out for
+                            // folds it here. The exact already-held refusal
+                            // on a rewind starts the summary/full replay
+                            // retry instead of ending the opening gate.
+                            if !accepted
+                                && let Some(lines) = self.retry_rewound_full(
+                                    &envelope.session_id,
+                                    id,
+                                    &envelope.payload,
+                                )
+                            {
+                                return Some(lines);
+                            }
                             if let Some(lines) = self.subscribe_answer(
                                 id,
                                 accepted,

@@ -2443,15 +2443,15 @@ fn journey_drag_approval_copies_its_text() {
 /// `rewind.summary` carries.
 const REWIND_SUMMARY: &str = "Tried the cache fix and reverted it.";
 
-/// The row of `screen` whose trimmed text is `text`, last first: the
-/// Rewind view's title row and its Rewind button read the same.
+/// The Rewind view's title and button begin with the same label; the
+/// Session card may share the button's row and add text after it.
 fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
     // settled: the click helper runs this on the frame its report acts on.
     let (y, row) = screen
         .rows
         .iter()
         .enumerate()
-        .rfind(|(_, row)| row.trim() == text)?;
+        .rfind(|(_, row)| row.trim_start().starts_with(text))?;
     let x = row.find(text)?;
     Some((
         u16::try_from(row[..x].chars().count()).ok()?,
@@ -2460,11 +2460,17 @@ fn last_row_cell(screen: &Grid, text: &str) -> Option<(u16, u16)> {
 }
 
 /// Runs a turn, then rewinds to its start in the Rewind view, with the summary
-/// box ticked when `summarise`. The model answers the turn and, with the box
-/// ticked, the summary. Returns the rewound session's id, the running terminal
-/// and the mark of the click that sent the rewind.
-fn rewound_session(setup: &Setup, env: &[(&str, &str)], summarise: bool) -> (String, Run, Mark) {
-    let mut run = Run::spawn(setup, 120, 32, &[], env);
+/// box ticked when `summarise`. `args` are the terminal's launch flags. The
+/// model answers the turn and, with the box ticked, the summary. Returns the
+/// rewound session's id, the running terminal and the mark of the click that
+/// sent the rewind.
+fn rewound_session(
+    setup: &Setup,
+    env: &[(&str, &str)],
+    summarise: bool,
+    args: &[&str],
+) -> (String, Run, Mark) {
+    let mut run = Run::spawn(setup, 120, 32, args, env);
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
     run.ready();
     run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
@@ -2540,7 +2546,7 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     let server = ProviderServer::start([reply("Hi there."), reply(REWIND_SUMMARY)]).unwrap();
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (new, mut run, sent) = rewound_session(&setup, &env, true);
+    let (new, mut run, sent) = rewound_session(&setup, &env, true, &[]);
     // The summary is part of the new session's one ⟲ line, so the frame that
     // draws the control holds its final row; the pointer goes out after it.
     // The needle is the control's last word: the redraw emits the line's
@@ -2625,7 +2631,7 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     let server = ProviderServer::start([reply("Hi there.")]).unwrap();
     provider_full(&setup, &json!({}), &server, &json!({}));
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
-    let (new, mut run, _) = rewound_session(&setup, &env, false);
+    let (new, mut run, _) = rewound_session(&setup, &env, false, &[]);
     // The rewound session stays on screen awaiting its prompt: a typed key
     // lands in its box after the session's first frames have settled, with
     // the ⟲ line still drawn, and Home has not taken over.
@@ -2661,12 +2667,33 @@ fn rewind_summary_is_absent_when_the_rewind_asked_for_none() {
     quit_terminal(run);
 }
 
+fn parent_session_id(setup: &Setup, child: &str) -> String {
+    let path = support::session_dir(setup, child).join("events.jsonl");
+    support::complete_lines(&fs::read_to_string(path).unwrap())
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["payload"]["forked_from"]["session_id"].as_str())
+        .unwrap()
+        .to_owned()
+}
+
 const REAL_YOLO_CHILD_ORDER_DOC: &str = r#"`docs/events.md`, "`reviewer_disabled`": A new session writes it after `session_started` and before its first `preamble_built`."#;
 
 fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
     shows(screen, "Session status")
         // settled: every caller is a wait_screen predicate
         && screen.rows.iter().filter(|row| row.contains(mode)).count() == 2
+}
+
+/// Whether the status row and Session status card show the same model and
+/// thinking (`docs/tui.md`, "The input box"; `docs/tui.md`, "The panel").
+fn model_thinking_drawn(screen: &Grid, model: &str, thinking: &str) -> bool {
+    // settled: callers pass a frame returned by or matched in wait_screen.
+    let rows = &screen.rows;
+    rows.iter()
+        .filter(|row| row.contains(model) && row.contains(thinking))
+        .count()
+        == 2
 }
 
 /// The attached session's own token figures, in its panel
@@ -2751,10 +2778,74 @@ fn fork_child_id(setup: &Setup, parent: &str) -> String {
 }
 
 #[test]
+fn journey_yolo_rewind_child_keeps_mode_model_and_thinking_in_both_locations() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([reply("Hi there."), reply("After rewind.")]).unwrap();
+    provider_full(
+        &setup,
+        &json!({"thinking_levels": ["low", "medium", "high"], "thinking_default": "high"}),
+        &server,
+        &json!({}),
+    );
+    show_session_panel(&setup);
+    let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
+    let (child, mut run, sent) = rewound_session(&setup, &env, false, &["--yolo"]);
+    let parent = parent_session_id(&setup, &child);
+    wait_for_real_yolo_child_start(&setup, &child, &parent);
+    let opened = run.wait_screen(sent, "the yolo rewind child on screen", |screen| {
+        shows(screen, "⟲")
+            && permission_mode_drawn(screen, "yolo")
+            && model_thinking_drawn(screen, "fake/m", "high")
+            && token_figures_drawn(screen, "0 / 0")
+    });
+    assert!(
+        permission_mode_drawn(&opened, "yolo"),
+        "status bar and Session card must show yolo:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        opened.contents
+    );
+    assert!(
+        model_thinking_drawn(&opened, "fake/m", "high"),
+        "status bar and Session card must show fake/m with high thinking:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        opened.contents
+    );
+
+    let prompt = run.write(b"after rewind\r");
+    let answer = run.wait_screen(
+        prompt,
+        "the first rewind-child answer in yolo mode",
+        |screen| {
+            shows(screen, "After rewind.")
+                && permission_mode_drawn(screen, "yolo")
+                && model_thinking_drawn(screen, "fake/m", "high")
+        },
+    );
+    assert!(
+        model_thinking_drawn(&answer, "fake/m", "high"),
+        "the answered child still shows fake/m with high thinking:\n{}",
+        // settled: wait_screen returned the frame it matched.
+        answer.contents
+    );
+    run.turn_finished(prompt);
+    quit_terminal(run);
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the parent and rewind child each ran one turn (`docs/loop.md`, \"One step\"; `docs/events.md`, \"Rewind\")"
+    );
+}
+
+#[test]
 fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     let setup = Setup::new();
     let server = ProviderServer::start([reply("Parent answer."), reply("Child answer.")]).unwrap();
-    provider_full(&setup, &json!({}), &server, &json!({}));
+    provider_full(
+        &setup,
+        &json!({"thinking_levels": ["low", "medium", "high"], "thinking_default": "high"}),
+        &server,
+        &json!({}),
+    );
     show_session_panel(&setup);
     let env = [("FIBER_TEST_FAKE_KEY", "sk-test")];
     let mut run = Run::spawn(&setup, 120, 32, &["--yolo"], &env);
@@ -2765,6 +2856,7 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     run.wait_screen(parent_prompt, "the yolo parent answer", |screen| {
         shows(screen, "Parent answer.")
             && permission_mode_drawn(screen, "yolo")
+            && model_thinking_drawn(screen, "fake/m", "high")
             && token_figures_drawn(screen, "10 / 3")
     });
     run.turn_finished(parent_prompt);
@@ -2780,6 +2872,7 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     run.wait_screen(fork, "the forked child's yolo mode", |screen| {
         shows(screen, "⟲")
             && permission_mode_drawn(screen, "yolo")
+            && model_thinking_drawn(screen, "fake/m", "high")
             && token_figures_drawn(screen, "0 / 0")
     });
 
@@ -2787,7 +2880,11 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     run.wait_screen(
         child_prompt,
         "the first child answer in yolo mode",
-        |screen| shows(screen, "Child answer.") && permission_mode_drawn(screen, "yolo"),
+        |screen| {
+            shows(screen, "Child answer.")
+                && permission_mode_drawn(screen, "yolo")
+                && model_thinking_drawn(screen, "fake/m", "high")
+        },
     );
     run.turn_finished(child_prompt);
 
@@ -2813,7 +2910,11 @@ fn journey_yolo_fork_child_keeps_mode_after_command_and_resume() {
     resumed.wait_screen(
         resumed_mark,
         "the resumed fork child's yolo mode",
-        |screen| permission_mode_drawn(screen, "yolo") && shows(screen, "Child answer."),
+        |screen| {
+            permission_mode_drawn(screen, "yolo")
+                && model_thinking_drawn(screen, "fake/m", "high")
+                && shows(screen, "Child answer.")
+        },
     );
     quit_terminal(resumed);
     assert_eq!(
