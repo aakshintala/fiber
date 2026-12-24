@@ -143,9 +143,6 @@ crates/extensions/src/lua/schedule.rs:420-421	fiber-6416	plan	2026-12-23T15:21:5
 crates/extensions/src/lua/schedule_tests.rs:19-20	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/extensions/src/lua/schedule_tests.rs:23-24	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
 crates/main/tests/tool_calls/watchers.rs:847-848	fiber-6416	plan	2026-12-23T15:21:57Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6416-abandon-stuck-watcher	
-crates/tui/src/app/home/prompt/delete.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
-crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
-crates/main/tests/commands/delete.rs	fiber-6438	grant	2026-12-23T19:51:33Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 .github/workflows/release.yml	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 crates/main/Cargo.toml	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 scripts/release-pack	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
@@ -160,8 +157,6 @@ docs/ci.md	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-wo
 crates/tui/src/app/home/prompt.rs	fiber-6438	plan	2026-12-24T04:49:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 crates/tui/src/app/home/prompt/hooks_offer.rs	fiber-6438	plan	2026-12-24T04:49:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 crates/tui/src/app/home/prompt/hooks_offer_tests.rs	fiber-6438	plan	2026-12-24T04:49:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
-crates/tui/src/app/home.rs	fiber-6438	grant	2026-12-24T05:15:52Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
-crates/tui/src/app/home/prompt/stop_tests.rs	fiber-6438	grant	2026-12-24T07:29:05Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
 crates/loop/src/reviewer/answer.rs	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 crates/loop/src/reviewer/answer_tests.rs	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 crates/loop/src/reviewer.rs	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
