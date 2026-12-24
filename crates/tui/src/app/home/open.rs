@@ -581,16 +581,9 @@ impl App {
     }
 
     /// A rejection of the open's subscribe in flight fails the open.
-    /// Retry failures keep the rewind preview visible; other attached
-    /// failures return home. The row note and notice show the message
-    /// verbatim. A rejection of an earlier step changes nothing by itself.
+    /// The row note and notice show the message verbatim. A rejection of
+    /// an earlier step changes nothing by itself.
     fn fail_open(&mut self, code: ErrorCode, message: String) -> Vec<String> {
-        let preserve_preview = self.home.subs.opening.as_ref().is_some_and(|opening| {
-            matches!(
-                opening,
-                Opening::RewindRetrySummary { .. } | Opening::RewindRetryFull { .. }
-            )
-        });
         let session = self
             .home
             .subs
@@ -604,11 +597,7 @@ impl App {
         let attached = self.session() == Some(&session);
         self.notices.push(code, message);
         if attached {
-            if preserve_preview {
-                self.end_overlay();
-            } else {
-                self.go_home();
-            }
+            self.go_home();
         }
         Vec::new()
     }

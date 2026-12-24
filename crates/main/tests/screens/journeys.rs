@@ -2685,7 +2685,8 @@ fn permission_mode_drawn(screen: &Grid, mode: &str) -> bool {
         && screen.rows.iter().filter(|row| row.contains(mode)).count() == 2
 }
 
-/// Whether the status bar and Session card show the same model and thinking.
+/// Whether the status row and Session status card show the same model and
+/// thinking (`docs/tui.md`, "The input box"; `docs/tui.md`, "The panel").
 fn model_thinking_drawn(screen: &Grid, model: &str, thinking: &str) -> bool {
     // settled: callers pass a frame returned by or matched in wait_screen.
     let rows = &screen.rows;
@@ -2831,7 +2832,7 @@ fn journey_yolo_rewind_child_keeps_mode_model_and_thinking_in_both_locations() {
     assert_eq!(
         server.requests().len(),
         2,
-        "the parent and rewind child each ran one turn"
+        "the parent and rewind child each ran one turn (`docs/loop.md`, \"One step\"; `docs/events.md`, \"Rewind\")"
     );
 }
 

@@ -9134,128 +9134,18 @@ fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
     ))
 }
 
-fn rewound_raise_with_preview() -> (App, Value) {
-    let mut app = attached_at(true);
-    let child = SessionId(REWOUND.to_owned());
-    let opening = app.open_rewound_session(child.clone());
-    let summary: Value = serde_json::from_str(&opening[0]).unwrap_or_else(|err| panic!("{err}"));
-    let commands = app.on_line(session_accepted(
-        REWOUND,
-        summary["id"].as_str().unwrap_or_default(),
-    ));
-    assert_eq!(commands.len(), 1);
-    let commands: Value = serde_json::from_str(&commands[0]).unwrap_or_else(|err| panic!("{err}"));
-    assert!(
-        app.on_line(session_accepted(
-            REWOUND,
-            commands["id"].as_str().unwrap_or_default(),
-        ))
-        .is_empty()
-    );
-
-    let event = |seq, kind: &str, turn: Option<&str>, action: Option<&str>, payload: Value| {
-        crate::app::testkit::envelope_with_metadata(
-            EventKind::from_name(kind),
-            child.clone(),
-            0,
-            turn.map(|id| contract::TurnId(id.to_owned())),
-            action.map(|id| contract::ActionId(id.to_owned())),
-            Some(contract::Seq(seq)),
-            payload.as_object().cloned().unwrap_or_default(),
-        )
-    };
-    let started = event(
-        0,
-        "session_started",
-        None,
-        None,
-        json!({
-            "workspace": "/w",
-            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
-            "forked_from": {"session_id": OLD, "seq": 0},
-            "rewind": {"summary": null, "note": "rewound"}
-        }),
-    );
-    let turn = "t_retry_preview";
-    let action = "a_retry_preview";
-    let preview = vec![
-        started,
-        event(
-            1,
-            "turn_started",
-            Some(turn),
-            None,
-            json!({"input": [{"type": "message", "source": "driver",
-                "content": [{"type": "text", "text": "retry preview prompt"}]}]}),
-        ),
-        event(2, "step_started", Some(turn), None, json!({})),
-        event(
-            3,
-            "assistant_message_started",
-            Some(turn),
-            Some(action),
-            json!({}),
-        ),
-        event(
-            4,
-            "text_completed",
-            Some(turn),
-            Some(action),
-            json!({"text": "retry preview reply"}),
-        ),
-        event(
-            5,
-            "assistant_message_completed",
-            Some(turn),
-            Some(action),
-            json!({"outcome": "completed"}),
-        ),
-        event(
-            6,
-            "turn_completed",
-            Some(turn),
-            None,
-            json!({"outcome": "completed"}),
-        ),
-    ];
-    assert_eq!(app.tail_due(), Some(child.clone()));
-    assert!(app.tail_next().is_some());
-    app.tail_lines(preview);
-    let parent = app.tail_next().expect("the child history names its parent");
-    assert_eq!(parent.session_id, Some(SessionId(OLD.to_owned())));
-    app.tail_lines(vec![crate::app::testkit::envelope_with_metadata(
-        EventKind::from_name("session_started"),
-        SessionId(OLD.to_owned()),
-        0,
-        None,
-        None,
-        Some(contract::Seq(0)),
-        json!({
-            "workspace": "/w",
-            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"}
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default(),
-    )]);
-    assert!(app.tail_next().is_none());
-    app.install_tail();
-    let raise: Value = serde_json::from_str(
-        &app.take_raise()
-            .unwrap_or_else(|| panic!("the tail installs before raise")),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(raise["args"]["level"], "full");
-    (app, raise)
-}
-
 #[test]
-fn a_rewind_summary_retry_refusal_fails_the_open_and_keeps_the_preview() {
-    let (mut app, raise) = rewound_raise_with_preview();
+fn a_refusal_of_either_rewind_retry_fails_the_open() {
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
     let retry = refuse_as_held(&mut app, &raise["id"]);
     let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(summary["args"]["level"], "summary");
-    assert!(screen_text(&mut app).contains("retry preview reply"));
+    assert!(
+        app.opening_session().is_some(),
+        "the summary retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
 
     assert!(
         app.on_line(session_refused(
@@ -9268,20 +9158,13 @@ fn a_rewind_summary_retry_refusal_fails_the_open_and_keeps_the_preview() {
     );
     assert!(
         app.opening_session().is_none(),
-        "the failed retry ends the gate"
+        "the summary refusal fails the open"
     );
-    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert!(app.session().is_none(), "the summary refusal returns home");
     assert!(app.notice().is_some());
-    assert_eq!(
-        screen_text(&mut app).matches("retry preview reply").count(),
-        1,
-        "a refused summary retry leaves the preview visible"
-    );
-}
 
-#[test]
-fn a_rewind_full_retry_refusal_fails_the_open_and_keeps_the_preview() {
-    let (mut app, raise) = rewound_raise_with_preview();
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
     let retry = refuse_as_held(&mut app, &raise["id"]);
     let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
     let full = app.on_line(session_accepted(
@@ -9291,7 +9174,11 @@ fn a_rewind_full_retry_refusal_fails_the_open_and_keeps_the_preview() {
     assert_eq!(full.len(), 1);
     let full: Value = serde_json::from_str(&full[0]).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(full["args"]["level"], "full");
-    assert!(screen_text(&mut app).contains("retry preview reply"));
+    assert!(
+        app.opening_session().is_some(),
+        "the full retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
 
     assert!(
         app.on_line(session_refused(
@@ -9304,15 +9191,10 @@ fn a_rewind_full_retry_refusal_fails_the_open_and_keeps_the_preview() {
     );
     assert!(
         app.opening_session().is_none(),
-        "the failed retry ends the gate"
+        "the full refusal fails the open"
     );
-    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert!(app.session().is_none(), "the full refusal returns home");
     assert!(app.notice().is_some());
-    assert_eq!(
-        screen_text(&mut app).matches("retry preview reply").count(),
-        1,
-        "a refused full retry leaves the preview visible"
-    );
 }
 
 #[test]
@@ -9570,17 +9452,17 @@ fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
     assert_eq!(
         screen.matches("post-tail prompt").count(),
         1,
-        "one user line"
+        r#"one user line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
     );
     assert_eq!(
         screen.matches("post-tail reply").count(),
         1,
-        "one assistant line"
+        r#"one assistant line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
     );
     assert_eq!(
         screen.matches('⟲').count(),
         1,
-        "the opening is applied once"
+        r#"the opening is applied once (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
     );
 }
 
