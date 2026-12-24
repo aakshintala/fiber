@@ -172,3 +172,4 @@ docs/prompt-cache.md	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lane
 docs/configuration.md	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 research/reviewer-verdict-tool/README.md	fiber-6422	plan	2026-12-24T07:44:09Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 crates/tui/src/app/home/prompt/exit_tests.rs	fiber-6438	grant	2026-12-24T08:01:41Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/home/scoped_page_tests.rs	fiber-6438	grant	2026-12-24T08:29:12Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
