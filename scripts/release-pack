@@ -54,6 +54,7 @@
 #   draft-delete <version>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
+#   rehearsal-target <tree> <github-sha>
 #   parse-time-l <file>
 #   parse-footprint <file>
 set -euo pipefail
@@ -497,6 +498,8 @@ stable_preflight() {
   [ "${#selected}" -eq 40 ] || fail "release commit is not a full 40-character commit id."
   git -C "$tree" cat-file -e "$selected^{commit}" 2> /dev/null || fail "release commit does not exist: $selected."
   git -C "$tree" merge-base --is-ancestor "$selected" "$merge" 2> /dev/null || fail "release commit is not an ancestor of the release merge."
+  git -C "$tree" diff --quiet "$selected" "$merge" -- .github/workflows/ ||
+    fail "release commit has different or unreadable .github/workflows/ files from the release merge; name a commit at or after the last workflow change."
 
   tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
   if [ -n "$tags" ]; then
@@ -658,6 +661,27 @@ draft_delete() {
   fi
 }
 
+# Resolves the rehearsal's one release target. When the workflow directory
+# matches the first parent, the parent is a proven target behind the merge;
+# otherwise the workflow-changing merge itself is the only safe target.
+rehearsal_target() {
+  [ "$#" -eq 2 ] || fail "usage: release-pack rehearsal-target <tree> <github-sha>." 2
+  local tree=$1 head=$2 actual parent target behind_main_proven
+  [ -d "$tree" ] || fail "$tree is not a rehearsal tree."
+  [[ "$head" =~ ^[0-9a-fA-F]{40}$ ]] || fail "rehearsal github sha is not a full 40-character commit id."
+  actual=$(git -C "$tree" rev-parse --verify 'HEAD^{commit}' 2> /dev/null) || fail "could not read the rehearsal checkout commit."
+  [ "$actual" = "$head" ] || fail "rehearsal checkout HEAD does not match github sha $head."
+  parent=$(git -C "$tree" rev-parse --verify "$head^1^{commit}" 2> /dev/null) || fail "could not read the rehearsal commit's first parent."
+  if git -C "$tree" diff --quiet "$head" "$parent" -- .github/workflows/; then
+    target=$parent
+    behind_main_proven=true
+  else
+    target=$head
+    behind_main_proven=false
+  fi
+  printf 'release-commit=%s\nbehind-main-proven=%s\n' "$target" "$behind_main_proven"
+}
+
 # Deletes the rehearsal release `v$1` created from $2, for the rehearsal
 # job's always-run cleanup. A draft goes like any failed run's. A
 # published release goes only when this execution created it:
@@ -670,6 +694,8 @@ draft_delete() {
 # only on a confirmed not-found; any other lookup failure fails instead
 # of skipping the delete.
 rehearsal_cleanup() {
+  [ "$#" -eq 2 ] || fail "rehearsal cleanup has no resolved target commit."
+  [[ "$2" =~ ^[0-9a-fA-F]{40}$ ]] || fail "rehearsal cleanup has no resolved target commit."
   err=$(mktemp) || fail "rehearsal-cleanup could not stage its error file."
   if state=$(gh release view "v$1" --json isDraft --jq .isDraft 2> "$err"); then
     rm -f "$err"
@@ -752,6 +778,7 @@ case $command in
   draft-publish) draft_publish "$@" ;;
   draft-delete) draft_delete "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
+  rehearsal-target) rehearsal_target "$@" ;;
   stable-preflight) stable_preflight "$@" ;;
   parse-time-l) parse_time_l "$@" ;;
   parse-footprint) parse_footprint "$@" ;;

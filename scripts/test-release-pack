@@ -83,6 +83,7 @@ missing_object_merge=
 non_ancestor_merge=
 equal_merge=
 decrease_merge=
+workflow_diff_merge=
 nightly_tag=v1.3.0-nightly.20261223
 
 write_manifest() {
@@ -102,13 +103,16 @@ commit_release_tree() {
   manifest_commit=$2
   message=$3
   write_manifest "$release_version" "$manifest_commit"
-  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md
+  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md .github/workflows/release.yml
   git -C "$repo" commit -q -m "$message"
   git -C "$repo" rev-parse HEAD
 }
 
 setup_repository() {
-  mkdir -p "$repo/crates/main"
+  mkdir -p "$repo/crates/main" "$repo/.github/workflows"
+  cat > "$repo/.github/workflows/release.yml" <<'WORKFLOW'
+name: release fixture
+WORKFLOW
   git -C "$repo" init -q
   git -C "$repo" config user.name 'Release Pack Test'
   git -C "$repo" config user.email 'release-pack-test@example.invalid'
@@ -126,7 +130,7 @@ TOML
 
 - Source commit fixture.
 CHANGELOG
-  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md
+  git -C "$repo" add crates/main/Cargo.toml CHANGELOG.md .github/workflows/release.yml
   git -C "$repo" commit -q -m 'nightly source fixture'
   git -C "$repo" branch -M main
   before=$(git -C "$repo" rev-parse HEAD)
@@ -168,6 +172,20 @@ CHANGELOG
   missing_object_merge=$(commit_release_tree 1.2.3 0000000000000000000000000000000000000000 'release with a missing object')
   non_ancestor_merge=$(commit_release_tree 1.2.3 "$unrelated" 'release naming a non-ancestor')
   decrease_merge=$(commit_release_tree 1.2.1 "$selected" 'release version decrease')
+
+  cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Workflow mismatch fixture.
+CHANGELOG
+  cat > "$repo/.github/workflows/release.yml" <<'WORKFLOW'
+name: changed release fixture
+WORKFLOW
+  workflow_diff_merge=$(commit_release_tree 1.2.3 "$selected" 'release with changed workflows')
 
   git init -q --bare "$origin"
   git -C "$repo" remote add origin "$origin"
@@ -240,6 +258,17 @@ expect_rejection() {
   [ ! -s "$stdout" ] || fail "$reject_reason wrote output that could enable a build: $(cat "$stdout")"
 }
 
+expect_rehearsal_target_rejection() {
+  reason=$1
+  shift
+  if bash "$top/scripts/release-pack" rehearsal-target "$@" > "$stdout" 2> "$stderr"; then
+    fail "rehearsal target accepted invalid input: $*"
+  fi
+  grep -Fq "$reason" "$stderr" ||
+    fail "rehearsal target did not report $reason: $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "rehearsal target refusal wrote output: $(cat "$stdout")"
+}
+
 expect_smoke_rejection() {
   smoke_status=$1
   smoke_conclusion=$2
@@ -255,6 +284,23 @@ expect_smoke_rejection() {
 
 mkdir -p "$tmp/bin"
 ln -s "$top/scripts/test-release-pack" "$tmp/bin/curl"
+cat > "$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$RELEASE_PACK_TEST_GH_CALLS"
+case $1/$2 in
+  release/view)
+    case " $* " in
+      *' --jq .isDraft '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_DRAFT" ;;
+      *' --jq .targetCommitish '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_TARGET" ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  release/delete) ;;
+  *) exit 2 ;;
+esac
+GH
+chmod +x "$tmp/bin/gh"
 setup_repository
 
 # The release version comes from the merge tree (1.2.3), while the source
@@ -266,6 +312,35 @@ expect_rejection "$long_sha_merge" 'not a full 40-character commit id'
 expect_rejection "$missing_object_merge" 'release commit does not exist'
 expect_rejection "$non_ancestor_merge" 'release commit is not an ancestor of the release merge'
 expect_rejection "$decrease_merge" 'release version decreased from 1.2.2 to 1.2.1'
+expect_rejection "$workflow_diff_merge" 'different or unreadable .github/workflows/ files'
+[ ! -s "$calls" ] || fail 'workflow mismatch made a nightly evidence API request'
+
+expect_rehearsal_target_rejection 'usage: release-pack rehearsal-target'
+expect_rehearsal_target_rejection 'usage: release-pack rehearsal-target' "$repo" "$valid_merge" extra
+expect_rehearsal_target_rejection 'not a rehearsal tree' "$tmp/missing-repository" "$valid_merge"
+expect_rehearsal_target_rejection 'not a full 40-character commit id' "$repo" ''
+expect_rehearsal_target_rejection 'not a full 40-character commit id' "$repo" "${valid_merge%?}"
+expect_rehearsal_target_rejection 'not a full 40-character commit id' "$repo" "${valid_merge}0"
+expect_rehearsal_target_rejection 'not a full 40-character commit id' "$repo" "${valid_merge%?}g"
+git -C "$repo" checkout -q --detach "$valid_merge"
+expect_rehearsal_target_rejection 'does not match github sha' "$repo" "$workflow_diff_merge"
+git -C "$repo" checkout -q --detach "$selected"
+expect_rehearsal_target_rejection 'could not read the rehearsal commit' "$repo" "$selected"
+
+git -C "$repo" checkout -q --detach "$valid_merge"
+rehearsal_target=$(bash "$top/scripts/release-pack" rehearsal-target "$repo" "$valid_merge") ||
+  fail "rehearsal target resolution failed: $(cat "$stderr")"
+grep -Fqx "release-commit=$(git -C "$repo" rev-parse "$valid_merge^1")" <<< "$rehearsal_target" ||
+  fail "matching workflow trees did not select the first parent: $rehearsal_target"
+grep -Fqx 'behind-main-proven=true' <<< "$rehearsal_target" ||
+  fail "matching workflow trees did not prove a behind-main target: $rehearsal_target"
+git -C "$repo" checkout -q --detach "$workflow_diff_merge"
+rehearsal_target=$(bash "$top/scripts/release-pack" rehearsal-target "$repo" "$workflow_diff_merge") ||
+  fail "changed workflow target resolution failed: $(cat "$stderr")"
+grep -Fqx "release-commit=$workflow_diff_merge" <<< "$rehearsal_target" ||
+  fail "changed workflow trees did not select github.sha: $rehearsal_target"
+grep -Fqx 'behind-main-proven=false' <<< "$rehearsal_target" ||
+  fail "changed workflow trees claimed a behind-main target: $rehearsal_target"
 
 # No matching tag means there is no published nightly; this refusal makes no
 # API request and writes no output that downstream build jobs can consume.
@@ -375,4 +450,62 @@ fi
 grep -Fqx 'version-changed=false' "$stdout" || fail "stable tag did not skip release jobs: $(cat "$stdout")"
 [ ! -s "$calls" ] || fail 'already-published stable tag queried nightly evidence'
 
+# Rehearsal cleanup deletes only a release whose published target is the
+# selected source commit supplied by the workflow.
+gh_calls=$tmp/gh-calls
+expect_unresolved_cleanup_rejection() {
+  description=$1
+  shift
+  : > "$gh_calls"
+  if env PATH="$tmp/bin:$PATH" \
+    GITHUB_REPOSITORY=aakshintala/fiber \
+    RELEASE_PACK_TEST_GH_CALLS="$gh_calls" \
+    RELEASE_PACK_TEST_GH_DRAFT=false \
+    RELEASE_PACK_TEST_GH_TARGET="$selected" \
+    REHEARSAL_CREATED=true \
+    bash "$top/scripts/release-pack" rehearsal-cleanup 0.0.0-rehearsal.1 "$@" \
+    > "$stdout" 2> "$stderr"; then
+    fail "rehearsal cleanup accepted $description"
+  fi
+  grep -Fq 'no resolved target commit' "$stderr" ||
+    fail "$description was not refused: $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "$description wrote cleanup output: $(cat "$stdout")"
+  [ ! -s "$gh_calls" ] || fail "$description made a GitHub API request"
+}
+
+: > "$gh_calls"
+if ! env PATH="$tmp/bin:$PATH" \
+  GITHUB_REPOSITORY=aakshintala/fiber \
+  RELEASE_PACK_TEST_GH_CALLS="$gh_calls" \
+  RELEASE_PACK_TEST_GH_DRAFT=false \
+  RELEASE_PACK_TEST_GH_TARGET="$selected" \
+  REHEARSAL_CREATED=true \
+  bash "$top/scripts/release-pack" rehearsal-cleanup 0.0.0-rehearsal.1 "$selected"; then
+  fail "rehearsal cleanup refused its selected source commit"
+fi
+grep -Fq 'release delete' "$gh_calls" || fail 'rehearsal cleanup did not delete the selected-target release'
+expect_unresolved_cleanup_rejection 'a missing target'
+expect_unresolved_cleanup_rejection 'an empty target' ''
+expect_unresolved_cleanup_rejection 'an extra target' "$selected" extra
+expect_unresolved_cleanup_rejection 'a 39-character target' "${selected%?}"
+expect_unresolved_cleanup_rejection 'a 41-character target' "${selected}0"
+expect_unresolved_cleanup_rejection 'a non-hex target' "${selected%?}g"
+: > "$gh_calls"
+if env PATH="$tmp/bin:$PATH" \
+  GITHUB_REPOSITORY=aakshintala/fiber \
+  RELEASE_PACK_TEST_GH_CALLS="$gh_calls" \
+  RELEASE_PACK_TEST_GH_DRAFT=false \
+  RELEASE_PACK_TEST_GH_TARGET="$selected" \
+  REHEARSAL_CREATED=true \
+  bash "$top/scripts/release-pack" rehearsal-cleanup 0.0.0-rehearsal.1 "$unrelated" \
+  > "$stdout" 2> "$stderr"; then
+  fail 'rehearsal cleanup accepted a target other than the selected source commit'
+fi
+grep -Fq 'refusing to delete a release this run did not create' "$stderr" ||
+  fail "wrong rehearsal target was not refused: $(cat "$stderr")"
+if grep -Fq 'release delete' "$gh_calls"; then
+  fail 'rehearsal cleanup deleted a mismatched release target'
+fi
+
+bash "$top/scripts/test-release-stamp-version"
 printf 'test-release-pack: PASS\n'

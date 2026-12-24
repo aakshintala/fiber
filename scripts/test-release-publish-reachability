@@ -17,6 +17,23 @@ run_check() {
   bash "$top/scripts/check" --release-publish-reachability "$workflow" >"$output" 2>&1 || check_rc=$?
 }
 
+job_has() {
+  local job=$1 expected=$2 body
+  body=$(awk -v wanted="  $job:" '
+    $0 == wanted { inside = 1; next }
+    inside && /^  [A-Za-z0-9_-]+:/ { exit }
+    inside { print }
+  ' "$top/.github/workflows/release.yml")
+  printf '%s\n' "$body" | grep -Fq "$expected"
+}
+
+expect_job_line() {
+  local job=$1 expected=$2
+  if ! job_has "$job" "$expected"; then
+    fail "workflow job $job does not contain: $expected"
+  fi
+}
+
 # The committed workflow must satisfy every trigger path.
 run_check "$top/.github/workflows/release.yml" "$tmp/current.out"
 [ "$check_rc" -eq 0 ] || {
@@ -24,6 +41,46 @@ run_check "$top/.github/workflows/release.yml" "$tmp/current.out"
   fail "current release workflow exited $check_rc"
 }
 grep -Fqx 'release-publish-reachability: PASS' "$tmp/current.out" || fail "current workflow did not report PASS"
+
+# Stable releases must treat the release merge as version/changelog input and
+# the selected commit as the source for every build and published target.
+expect_job_line preflight "ref: \${{ github.sha }}"
+expect_job_line preflight "scripts/release-pack stable-preflight \"\$GITHUB_WORKSPACE\" \"\$BEFORE\" \"\$HEAD\" >> \"\$GITHUB_OUTPUT\""
+expect_job_line preflight "release-commit: \${{ steps.compare.outputs.release-commit }}"
+for job in build assets release-gate; do
+  expect_job_line "$job" "ref: \${{ needs.preflight.outputs.release-commit }}"
+  expect_job_line "$job" "VERSION: \${{ needs.preflight.outputs.version }}"
+  expect_job_line "$job" "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
+  expect_job_line "$job" "scripts/release-stamp-version \"\$VERSION\" \"\$RELEASE_COMMIT\""
+done
+expect_job_line publish "ref: \${{ github.sha }}"
+expect_job_line publish "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
+expect_job_line publish "draft-begin \"\$VERSION\" \"\$RELEASE_COMMIT\" notes.md"
+expect_job_line publish 'CHANGELOG.md" > notes.md'
+expect_job_line linux-x86_64-benchmarks "SOURCE_SHA: \${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}"
+expect_job_line linux-x86_64-benchmarks "ref: \${{ env.SOURCE_SHA }}"
+expect_job_line linux-x86_64-benchmarks "name: benchmarks-release-workflow-\${{ env.SOURCE_SHA }}"
+expect_job_line benchmark-linux "SOURCE_SHA: \${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}"
+expect_job_line benchmark-linux "ref: \${{ env.SOURCE_SHA }}"
+expect_job_line benchmark-macos "SOURCE_SHA: \${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}"
+expect_job_line benchmark-macos "ref: \${{ env.SOURCE_SHA }}"
+expect_job_line release-lower "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
+expect_job_line release-lower "name: benchmarks-release-workflow-\${{ needs.preflight.outputs.release-commit }}"
+expect_job_line release-lower "RELEASE_COMMIT\" > \"\$out/report/commit"
+expect_job_line release-lower "cargo xtask release-lower --commit \"\$RELEASE_COMMIT\""
+expect_job_line release-lower "name: ceilings-patch-\${{ needs.preflight.outputs.release-commit }}"
+expect_job_line rehearsal "ref: \${{ github.sha }}"
+expect_job_line rehearsal "scripts/release-pack rehearsal-target \"\$GITHUB_WORKSPACE\" \"\$GITHUB_SHA\" >> \"\$GITHUB_OUTPUT\""
+expect_job_line rehearsal "RELEASE_COMMIT=%s\\n"
+expect_job_line rehearsal 'Selected target: '
+expect_job_line rehearsal 'first parent workflow files match'
+expect_job_line rehearsal 'A release of a commit behind main was not proven because .github/workflows/ differs from the first parent.'
+if job_has rehearsal 'stable-preflight'; then
+  fail 'rehearsal resolves its target through stable preflight'
+fi
+expect_job_line rehearsal "draft-begin --prerelease \"\$VERSION\" \"\$RELEASE_COMMIT\" notes.md"
+expect_job_line rehearsal "rehearsal-cleanup \"\$VERSION\" \"\$RELEASE_COMMIT\""
+
 if (cd "$tmp" && bash "$top/scripts/check" --release-publish-reachability) >"$tmp/current-from-other-cwd.out" 2>&1; then
   :
 else
