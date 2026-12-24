@@ -198,3 +198,14 @@ docs/permissions.md:732-744	fiber-6422	plan	2026-12-24T09:33:39Z	roundhouse-1:/s
 docs/prompt-cache.md:358-365	fiber-6422	plan	2026-12-24T09:33:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 research/reviewer-verdict-tool/README.md:43-43	fiber-6422	plan	2026-12-24T09:33:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
 research/reviewer-verdict-tool/README.md:49-50	fiber-6422	plan	2026-12-24T09:33:39Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6422-first-stage-verdict-call	
+crates/main/tests/commands/delete.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/home/prompt/delete.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/home/prompt/delete_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/keyboard_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/paste_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/reconnect_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/top_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/app/overlay_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/home.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+crates/tui/src/home_tests.rs	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
+docs/tui.md	fiber-6438	plan	2026-12-24T09:35:07Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/6438-delete-parent-session	
