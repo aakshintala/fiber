@@ -132,6 +132,105 @@ fn finish_past_one_park<D>(
     }
 }
 
+/// t-1723: `finish_past_one_park`'s own two steps, with the listed leader's
+/// reap forced between them. The reap's bump ends the marked park, the
+/// settle drains and finishes, and no later park ever arrives.
+#[test]
+fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
+    let root = fakes::TempDir::new("fiber-cancel-reap-race");
+    let ready = Ready::new(root.path());
+    let fake = FakeClock::new();
+    let clock: Arc<dyn Clock> = fake.clone();
+    let reads = Arc::new(Reads::default());
+    let releases = Arc::new(Releases {
+        spawn: Mutex::new(None),
+        reaper: Mutex::new(None),
+        settle: Mutex::new(None),
+    });
+    let script = format!("echo $$ > '{}'; exec sleep 600", ready.path().display());
+    let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
+    // Held before the listed command starts its reaper: its group stays
+    // listed until the test releases it.
+    let (at_reap, is_at_reap) = mpsc::channel::<()>();
+    let (reap, reap_freed) = mpsc::channel::<()>();
+    reads.pause_at_command_reap(at_reap, reap_freed);
+    let listed = {
+        let reads = Arc::clone(&reads);
+        std::thread::spawn(move || {
+            reads.command(&mut sh(&script), Duration::from_secs(600), &SystemClock)
+        })
+    };
+    let pgid = ready.wait(fakes::Deadline::after(DEADLINE))[0];
+    let watchdog = fakes::Watchdog::group(pgid);
+    Deadline::after(DEADLINE)
+        .recv(&is_at_reap)
+        .expect("the listed command reached its reap");
+    let (entered, is_entered) = mpsc::channel::<()>();
+    let (release, freed) = mpsc::channel::<()>();
+    reads.pause_at_spawn(entered, freed);
+    *releases
+        .spawn
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(release);
+    let late = credential_on_thread(&reads, sh("sleep 30"), Duration::from_secs(30), &clock);
+    Deadline::after(DEADLINE)
+        .recv(&is_entered)
+        .expect("the spawn reached its pause");
+    let (parked, is_parked) = mpsc::channel::<()>();
+    let (resume, held) = mpsc::channel::<()>();
+    reads.pause_at_settle_park(parked, held);
+    *releases
+        .settle
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(resume);
+    let (is_fired, guard) = arm_recording(&reads, &clock, &[SIGTERM]);
+    let _release = ReleaseOnDrop(Arc::clone(&releases));
+    signal_hook::low_level::raise(SIGTERM).expect("the test's raise");
+    Deadline::after(DEADLINE)
+        .recv(&is_parked)
+        .expect("the settle reached its park");
+    let (parked_again, is_parked_again) = mpsc::channel::<()>();
+    let (resume_again, held_again) = mpsc::channel::<()>();
+    reads.pause_at_settle_park(parked_again, held_again);
+    releases.release_spawn();
+    let _late = Deadline::after(DEADLINE)
+        .recv(&late)
+        .expect("the late read");
+    releases.release_settle();
+    Deadline::after(DEADLINE)
+        .recv(&is_parked_again)
+        .expect("the settle parks again on the listed group");
+    let poll = fake.now() + GROUP_POLL;
+    resume_again.send(()).expect("the settle's second release");
+    let threads = fake
+        .mark_parked(poll, Deadline::after(DEADLINE))
+        .expect("the settle parked at the poll")
+        .threads();
+    let thread = threads.into_iter().next().expect("the one parked thread");
+    // The forced ordering: the reap lands after the mark.
+    reap.send(()).expect("the listed command's reap");
+    let signal = Deadline::after(DEADLINE)
+        .recv(&is_fired)
+        .expect("the watcher finishes with the clock frozen");
+    assert_eq!(signal, SIGTERM);
+    assert!(
+        fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
+        "the finish came after the group drained"
+    );
+    let _listed = fakes::within("the killed command", Deadline::after(DEADLINE), move || {
+        listed.join().unwrap()
+    });
+    fake.advance_when_parked(
+        Some(poll),
+        Some(thread),
+        GROUP_POLL,
+        &Deadline::after(DEADLINE),
+    );
+    drop(guard);
+    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
 /// The watcher reaches its finish only after every cancelled group is
 /// empty: a listed sleep group and a held spawn both hold the shared
 /// shutdown. Releasing the spawn drains both, and only then does the
