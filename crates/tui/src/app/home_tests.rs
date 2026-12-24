@@ -9135,6 +9135,138 @@ fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
 }
 
 #[test]
+fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
+    let mut app = attached_at(true);
+    let child = SessionId(REWOUND.to_owned());
+    let line = |session: &str, seq, kind: &str, payload: Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+
+    let opening = app.open_rewound_session(child.clone());
+    let summary: Value = serde_json::from_str(&opening[0]).unwrap_or_default();
+    assert_eq!(summary["command"], "subscribe");
+    assert_eq!(summary["args"]["level"], "summary");
+
+    let started = line(
+        REWOUND,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": OLD, "seq": 0},
+            "rewind": {"summary": null, "note": "rewound"}
+        }),
+    );
+    // The tail contains this line even when the live stream delivered it
+    // before the summary acknowledgement.
+    assert!(app.on_line(Line::Session(started.clone())).is_empty());
+
+    let commands = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(
+        commands.len(),
+        1,
+        "the summary acknowledgement releases commands"
+    );
+    let commands: Value = serde_json::from_str(&commands[0]).unwrap_or_default();
+    assert_eq!(commands["command"], "commands");
+    assert!(
+        app.on_line(session_accepted(
+            REWOUND,
+            commands["id"].as_str().unwrap_or_default(),
+        ))
+        .is_empty()
+    );
+
+    assert_eq!(app.tail_due(), Some(child.clone()), "the tail read starts");
+    assert!(app.tail_next().is_some(), "the child tail is requested");
+    let reviewer_disabled = line(REWOUND, 1, "reviewer_disabled", json!({}));
+    assert!(
+        app.on_line(Line::Session(reviewer_disabled)).is_empty(),
+        "the child can write its yolo marker while the tail is in flight"
+    );
+    app.tail_lines(vec![started]);
+    let parent = app.tail_next().expect("the child history names its parent");
+    assert_eq!(parent.session_id, Some(SessionId(OLD.to_owned())));
+    app.tail_lines(vec![line(
+        OLD,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"}
+        }),
+    )]);
+    assert!(
+        app.tail_next().is_none(),
+        "the history chain reaches its root"
+    );
+    app.install_tail();
+
+    let preamble = line(
+        REWOUND,
+        2,
+        "preamble_built",
+        json!({
+            "reason": "start", "model": "fake/m", "context_window": 100000,
+            "trigger_at": 80000, "thinking": "high", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": []
+        }),
+    );
+    assert!(
+        app.on_line(Line::Session(preamble)).is_empty(),
+        "the child can finish its preamble before the raise is acknowledged"
+    );
+
+    let raise: Value =
+        serde_json::from_str(&app.take_raise().expect("the tail installs before raise"))
+            .unwrap_or_default();
+    assert_eq!(raise["args"]["level"], "full");
+    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    assert!(
+        app.opening_session().is_none(),
+        "the inherited full level ends the gate"
+    );
+
+    assert!(
+        app.panel_state().reviewer_disabled(),
+        "the yolo opening line survives the staged open"
+    );
+    assert_eq!(app.panel_state().session_model(), Some("fake/m"));
+    assert_eq!(app.panel_state().thinking(), Some("high"));
+
+    let changed = line(
+        REWOUND,
+        3,
+        "model_changed",
+        json!({
+            "before": {"model": "fake/m", "thinking": "high", "cache_lifetime": "5m"},
+            "after": {"model": "fake/next", "thinking": "low", "cache_lifetime": "5m"},
+            "source": "driver"
+        }),
+    );
+    assert!(app.on_line(Line::Session(changed)).is_empty());
+    assert_eq!(app.panel_state().session_model(), Some("fake/next"));
+    assert_eq!(app.panel_state().thinking(), Some("low"));
+    assert_eq!(
+        screen_text(&mut app).matches('⟲').count(),
+        1,
+        "the tail's opening line is not applied twice"
+    );
+}
+
+#[test]
 fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
     let mut app = attached_at(true);
     let raise = rewound_raise(&mut app);
