@@ -5142,8 +5142,8 @@ fn named_reviewer_model_resolution_failure_notice() {
 }
 
 // The second stage's verdict by tool call (`docs/permissions.md`, "Its
-// verdict"): a route that takes a declared tool is sent the `verdict` tool in
-// every reviewer request, and its replies read as calls.
+// verdict"): routes that declare a tool use calls on both stages. `AutoOnly`
+// and `Ignored` routes use prose and declare no tool.
 
 fn forced(_: Option<ThinkingLevel>) -> ToolChoiceSupport {
     ToolChoiceSupport::Forced
@@ -5273,7 +5273,12 @@ fn verdict_tool_stage_two_reply_with_no_call_is_asked_for_once_more() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 3);
-    let note = user_text(requests[2].conversation.last().unwrap());
+    let second_stage = &requests[2].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 3]).starts_with("## second-pass\n"));
+    let call_item = user_text(&second_stage[second_stage.len() - 2]);
+    assert!(call_item.starts_with("The reviewer must judge this shell call."));
+    assert!(call_item.contains(r#"{"city":"Paris"}"#));
+    let note = user_text(second_stage.last().unwrap());
     assert!(
         note.starts_with("Your reply could not be read: invalid tool call: "),
         "{note}"
@@ -5398,6 +5403,11 @@ fn verdict_tool_an_auto_only_route_uses_prose_at_both_stages() {
         line(&lines, "permission_resolved").payload["reason"],
         "reads only"
     );
+    let second_stage = &requests[1].conversation;
+    assert!(user_text(&second_stage[second_stage.len() - 2]).starts_with("## second-pass\n"));
+    let call_item = user_text(second_stage.last().unwrap());
+    assert!(call_item.starts_with("The reviewer must judge this shell call."));
+    assert!(call_item.contains(r#"{"city":"Paris"}"#));
     assert_eq!(tool.ran().len(), 1);
 }
 

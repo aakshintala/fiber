@@ -1650,10 +1650,11 @@ impl Session {
     }
 
     /// As [`Session::reviewer`], on a route that reports `by(thinking)` as
-    /// the `tool_choice` it takes at the level a stage asks at, so the
-    /// reviewer declares the `verdict` tool and reads its replies as calls
-    /// (`docs/permissions.md`, "How it runs"). The reviewer's model declares
-    /// no thinking levels, so both stages ask at `None`.
+    /// the `tool_choice` it takes at the level a stage asks at. Routes that
+    /// declare a tool use calls; `AutoOnly` and `Ignored` routes send no tool
+    /// and read replies as prose (`docs/permissions.md`, "How it runs"). The
+    /// reviewer's model declares no thinking levels, so both stages ask at
+    /// `None`.
     pub(crate) fn reviewer_tool_choice(
         &mut self,
         script: Vec<Scripted>,
