@@ -68,6 +68,17 @@ fn credential_debug_redacts_identity_and_value() {
         !login.contains("tok-secret"),
         "redacted debug names no value: {login}"
     );
+    let no_login = format!(
+        "{:?}",
+        crate::lua::CredentialFor::StoredNoLogin(CredentialPair {
+            credential: "remote".to_owned(),
+            label: "default".to_owned(),
+        })
+    );
+    // Each rendering still says which variant it is.
+    assert_eq!(stored, "CredentialFor::Stored(..)");
+    assert_eq!(no_login, "CredentialFor::StoredNoLogin(..)");
+    assert_eq!(login, "CredentialFor::Login(..)");
 }
 
 #[test]
