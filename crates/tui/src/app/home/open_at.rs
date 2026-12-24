@@ -74,7 +74,6 @@ impl App {
             .session()
             .and_then(|old| self.accepted_subscribed_level(old));
         let lines = self.open_session(session.clone(), inherited, None, false);
-        self.home.subs.note_rewound_opening(session.clone());
         if let Some(level) = inherited {
             self.home.subs.accept(session.clone(), level);
         }
@@ -82,24 +81,6 @@ impl App {
             self.home.subs.note_rewound_full(session);
         }
         lines
-    }
-
-    /// Folds opening state into the panel while the rewind's live session
-    /// lines are held behind the tail and full-raise gate.
-    pub(super) fn fold_rewound_opening_line(&mut self, envelope: &contract::Envelope) {
-        if !self.home.subs.rewound_opening(&envelope.session_id) {
-            return;
-        }
-        if matches!(
-            envelope.kind(),
-            contract::events::EventKind::SessionStarted
-                | contract::events::EventKind::SessionStatus
-                | contract::events::EventKind::ReviewerDisabled
-                | contract::events::EventKind::PreambleBuilt
-                | contract::events::EventKind::ModelChanged
-        ) {
-            self.panel_state.fold(envelope);
-        }
     }
 
     /// The launch's session open, going out with home's first `feed` and
