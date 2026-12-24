@@ -331,9 +331,6 @@ impl App {
         let Some(row) = self.home.sessions.by_key(key).cloned() else {
             return Effect::None;
         };
-        if row.left.is_none() || row.state == State::Unreadable {
-            return Effect::None;
-        }
         self.delete_home_row(row.id.clone(), title(&row))
     }
 
