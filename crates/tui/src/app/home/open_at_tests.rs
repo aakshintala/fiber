@@ -1677,3 +1677,22 @@ fn pending_summary_ignores_a_full_ask() {
     app.outbox.settled(&full);
     assert_eq!(pending(&app), Some(summary));
 }
+
+#[test]
+fn a_closing_first_stage_refusal_retries_full_and_resumes() {
+    // `docs/invocation.md`, "Lifecycle": the hub refuses a closed
+    // session's `summary` subscribe and resumes it for a `full` one.
+    let mut app = home_with_row();
+    let lines = commands(app.open_session(id("s_aaaaaaaaaaaaaaaa"), None, None, false));
+    let first = lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("first id"));
+    let retry = commands(app.on_line(refused_code(
+        first,
+        "closing",
+        "The session was closed; a prompt resumes it.",
+    )));
+    assert_eq!(retry.len(), 1, "exactly one retry goes out: {retry:?}");
+    assert_eq!(retry[0]["command"], "subscribe", "{retry:?}");
+    assert_eq!(retry[0]["args"], json!({"level": "full"}), "{retry:?}");
+}
