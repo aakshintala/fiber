@@ -2236,6 +2236,45 @@ fn discovery_answer_cannot_open_question_reports_nothing_deleted() {
     assert!(shown.contains("Nothing was deleted"), "{shown}");
 }
 
+/// Opens a session through the launch path used by `fiber resume`, then
+/// returns whether the accepted dry-run's delete question is on that
+/// attached session screen.
+fn resumed_delete_question_visible(pending_import: bool, sessions: &[&str], held: &[&str]) -> bool {
+    let session = SessionId(A.to_owned());
+    let mut app = home_with(80, 24, launch());
+    app.set_import_offer(pending_import);
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    let lines: Vec<String> = app.on_line(hello());
+    let resume: Value = lines
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .find(|line: &Value| line["command"] == "subscribe" && line["session_id"] == session.0)
+        .unwrap_or_else(|| panic!("fiber resume sends a subscribe: {lines:?}"));
+    assert_eq!(resume["command"], "subscribe");
+    assert_eq!(
+        app.session(),
+        Some(&session),
+        "fiber resume attaches the session"
+    );
+
+    let command = discovery(&mut app);
+    assert!(answer_discovery(&mut app, &command, sessions, held).is_empty());
+    // settled: folding the accepted discovery synchronously updated the
+    // attached session screen before this frame is read.
+    frame(&app).contains("It cannot be undone.")
+}
+
+#[test]
+fn resumed_delete_question_survives_pending_import_offer() {
+    let pending_with_child = resumed_delete_question_visible(true, &[A, B], &[A]);
+    let pending_childless = resumed_delete_question_visible(true, &[A], &[]);
+    let no_offer_control = resumed_delete_question_visible(false, &[A, B], &[A]);
+    assert!(
+        pending_with_child && pending_childless && no_offer_control,
+        "resumed delete question: pending with child={pending_with_child}; pending childless={pending_childless}; no-offer control={no_offer_control}"
+    );
+}
+
 #[test]
 fn delete_stop_answers_settle_their_tags() {
     use crate::app::Waiting;
