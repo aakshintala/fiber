@@ -282,6 +282,28 @@ fn confirm(app: &mut App) -> Vec<String> {
     }
 }
 
+/// The dry-run command from deleting a Home row, after checking its shape.
+fn row_discovery(app: &mut App, session: &str) -> String {
+    let key = app
+        .home
+        .sessions
+        .row(&SessionId(session.to_owned()))
+        .unwrap_or_else(|| panic!("the row for {session}"))
+        .key;
+    app.focus = Some(TargetId::Home(Spot::Entry(key)));
+    let lines = sent(app.on_edit(Edit::Delete));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["command"], "delete");
+    assert_eq!(
+        lines[0]["args"],
+        json!({"session": session, "cascade": true, "dry_run": true})
+    );
+    lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("row discovery id"))
+        .to_owned()
+}
+
 /// Answers the discovery for `sessions` held by `held`, and confirms.
 fn asked(app: &mut App, sessions: &[&str], held: &[&str]) -> Vec<String> {
     let command = discovery(app);
@@ -358,6 +380,32 @@ fn accepted_discovery_opens_the_question_naming_every_cascade_id() {
     assert!(shown.contains("permanently deleted"), "{shown}");
     assert!(shown.contains("It cannot be undone."), "{shown}");
     insta::assert_snapshot!("cascade", frame(&app));
+}
+
+#[test]
+fn home_row_delete_previews_and_names_every_validated_id() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    recent_only(&mut app, C, "exited child");
+    app.on_line(live(D, "live grandchild"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(!open(&app), "the row waits for its real dry-run answer");
+    assert!(answer_discovery(&mut app, &command, &[A, B, C, D], &[B, D]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        question(&app),
+        format!(
+            "Delete old work ({A}) and 3 sessions that continue it: {B}, {C}, {D}? \
+             They will be stopped and permanently deleted. It cannot be undone · Enter delete all · Esc keep"
+        )
+    );
+    let shown = frame(&app);
+    for id in [A, B, C, D] {
+        assert!(shown.contains(id), "the question names the dry-run id {id}");
+    }
 }
 
 #[test]
