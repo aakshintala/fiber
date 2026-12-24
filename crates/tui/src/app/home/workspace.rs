@@ -860,8 +860,10 @@ impl App {
     }
 
     /// Sends the hub-started fork without changing the read-only source.
+    /// One fork at a time, as `/fork`: a second pick while one waits sends
+    /// nothing.
     fn send_hub_fork(&mut self, workspace: String) -> Effect {
-        if !self.outbox.is_up() {
+        if !self.outbox.is_up() || self.outbox.waiting_any(&Waiting::Fork) {
             return Effect::None;
         }
         let Some(source) = self.session().cloned() else {
