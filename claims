@@ -64,10 +64,6 @@ docs/model-routing.md:695-695	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:
 docs/model-routing.md:980-984	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:24-25	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
 providers/codex/providers/codex.lua:337-338	fiber-4638	plan	2026-12-23T08:53:45Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/4638-codex-models-list	
-.github/workflows/ci.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
-.github/workflows/mutants-scheduled.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
-.github/workflows/release.yml	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
-docs/testing/running.md	fiber-5674	grant	2026-12-23T13:02:46Z	roundhouse-1:/srv/lanes/fiber-worktrees/fix/5674-older-keeper-pin	
 .github/workflows/release.yml	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 crates/main/Cargo.toml	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
 scripts/release-pack	fiber-6400	plan	2026-12-23T22:04:28Z	roundhouse-1:/srv/lanes/fiber-worktrees/feat/6400-release-named-commit	
