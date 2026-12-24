@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Self-test for research/session-search/Cargo.lock (ticket t-1697).
+#
+# `yard slot run` cleans every cargo workspace among the **/Cargo.toml files
+# before the wrapped command, and that clean runs
+#   cargo clean --offline --manifest-path research/session-search/Cargo.toml -p session-search
+# without --locked. A lockfile that is out of date for its path dependencies
+# is rewritten by it, so the job's working copy shows an unrelated change.
+#
+# This test runs that command on a copy of the index and fails if any file
+# changes, and it checks the lockfile is in sync with --locked. It copies the
+# index rather than the working copy because the yard clean above has already
+# rewritten the working copy by the time this runs. The index is what a job
+# commits. The command needs the offline registry cache the build already uses.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-session-search-lockfile: $1" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tmp"
+export TMPDIR="$work/tmp"
+copy="$work/tree"
+mkdir -p "$copy"
+
+# Every file in the index, written under the copy. The checkout's own working
+# copy is untouched.
+git -C "$top" checkout-index -a --prefix="$copy/"
+
+# A commit of the copy as it stands, so any later change shows in git status.
+git -C "$copy" init -q
+git -C "$copy" add -A
+git -C "$copy" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false commit -qm base
+before=$(git -C "$copy" status --short --untracked-files=all)
+[ -z "$before" ] || fail "the copy is not clean before the command: $before"
+
+# The command yard runs before every slot job. Its target directory is the
+# scratch area, never the checkout's.
+code=0
+(cd "$copy" && CARGO_TARGET_DIR="$work/target" \
+  cargo clean --offline --manifest-path research/session-search/Cargo.toml -p session-search) \
+  >"$work/clean.out" 2>&1 || code=$?
+[ "$code" -eq 0 ] || { cat "$work/clean.out" >&2; fail "the clean command exited $code"; }
+
+changed=$(git -C "$copy" status --short --untracked-files=all)
+if [ -n "$changed" ]; then
+  echo "$changed" >&2
+  fail "the clean command changed files: research/session-search/Cargo.lock is out of date; refresh it with cargo metadata --offline (see t-1697)"
+fi
+
+# The lockfile must also be in sync for a build that refuses to change it.
+code=0
+(cd "$copy" && CARGO_TARGET_DIR="$work/target" \
+  cargo metadata --locked --format-version 1 --manifest-path research/session-search/Cargo.toml) \
+  >/dev/null 2>"$work/locked.err" || code=$?
+[ "$code" -eq 0 ] || { cat "$work/locked.err" >&2; fail "cargo metadata --locked exited $code"; }
+
+echo "test-session-search-lockfile: PASS"
