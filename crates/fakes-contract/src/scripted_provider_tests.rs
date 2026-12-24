@@ -519,3 +519,64 @@ fn a_scripted_tool_call_is_one_call_with_no_text_and_the_counts_of_a_text_reply(
     assert_eq!(got.input_size, text.input_size);
     assert_eq!(got.generation_id, text.generation_id);
 }
+
+#[test]
+fn calling_offered_tool_calls_the_first_tool_repeatedly_and_records_each_request() {
+    use std::sync::{Arc, Mutex};
+
+    let arguments = json!({"query": "first offered tool"});
+    let provider = ScriptedProvider::calling_offered_tool(arguments.clone(), "allow");
+    let before = Arc::new(Mutex::new(Vec::new()));
+    let before_hook = Arc::clone(&before);
+    provider.on_before_call(move |request| {
+        before_hook
+            .lock()
+            .unwrap()
+            .push(request.system_prompt.clone());
+    });
+    let after = Arc::new(Mutex::new(Vec::new()));
+    let after_hook = Arc::clone(&after);
+    provider.on_after_reply(move |end| {
+        after_hook.lock().unwrap().push(end.is_ok());
+    });
+
+    let tools = definitions();
+    for prompt in ["first", "second"] {
+        let mut request = request(prompt);
+        request.tools = tools.clone();
+        let got = provider.call(&request).run(&mut |_| {}).unwrap();
+        assert_eq!(
+            got.actions,
+            Scripted::tool_call("b", arguments.clone())
+                .end
+                .unwrap()
+                .actions
+        );
+    }
+
+    assert_eq!(*before.lock().unwrap(), ["first", "second"]);
+    assert_eq!(*after.lock().unwrap(), [true, true]);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.system_prompt.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+    assert_eq!(requests[0].tools, tools);
+    assert_eq!(requests[1].tools, tools);
+}
+
+#[test]
+fn calling_offered_tool_answers_with_text_when_no_tool_is_offered() {
+    let provider =
+        ScriptedProvider::calling_offered_tool(json!({"query": "unused without tools"}), "allow");
+    let request = request("plain");
+    let got = provider.call(&request).run(&mut |_| {}).unwrap();
+
+    assert_eq!(got, reply("allow"));
+    assert_eq!(provider.requests().len(), 1);
+    assert!(provider.requests()[0].tools.is_empty());
+}

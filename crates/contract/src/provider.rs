@@ -62,7 +62,8 @@ pub enum ToolChoiceSupport {
     /// The route ignores a declared tool, so a caller that needs the tool's
     /// answer reads text instead.
     Ignored,
-    /// The route takes `auto` and nothing else: the tool is offered.
+    /// The route takes `auto` and nothing else. The reviewer declares no
+    /// tool on this route and reads its replies as prose.
     AutoOnly,
     /// The route takes `auto` and `none`.
     AutoOrNone,

@@ -228,8 +228,9 @@ pub struct Compat {
     /// Absent, no level is sent.
     pub reasoning_field: Option<ReasoningField>,
     /// What the route takes as `tool_choice`: `ignored`, `auto`, `none` or
-    /// `forced`. Absent, the route takes `auto` only, so a request that
-    /// needs a tool's answer offers the tool and never forces it.
+    /// `forced`. Absent, the route takes `auto` only, so a caller may offer a
+    /// tool but cannot force it. The reviewer does not offer its verdict tool
+    /// on this route.
     pub tool_choice: Option<ToolChoiceSupport>,
 }
 
