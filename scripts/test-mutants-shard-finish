@@ -86,6 +86,17 @@ GITHUB_STEP_SUMMARY="$tmp/summary-timeouts.txt" "$finish" 3 >/dev/null 2>"$tmp/e
 cmp -s "$tmp/want-timeouts.txt" "$tmp/summary-timeouts.txt" \
   || fail "status 3 with only timeouts summary differs: $(cat "$tmp/summary-timeouts.txt")"
 
+# A summary that cannot be written fails the shard, so a green shard never
+# hides its timed-out mutants. A directory fails at the open, on every
+# platform; Linux's /dev/full fails at the write, as a full disk does.
+unwritable=("$tmp")
+if [ -c /dev/full ]; then unwritable+=(/dev/full); fi
+for summary in "${unwritable[@]}"; do
+  rc=0
+  GITHUB_STEP_SUMMARY="$summary" "$finish" 3 >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "status 3 with summary $summary unwritable exited 0"
+done
+
 # A real failure passes through unchanged, leftover lists or not: a usage
 # or tool error (1), a failed baseline (4), an internal error (70) and an
 # out-of-memory kill (137).
