@@ -46,7 +46,7 @@ code=0
 changed=$(git -C "$copy" status --short --untracked-files=all)
 if [ -n "$changed" ]; then
   echo "$changed" >&2
-  fail "the clean command changed files: research/session-search/Cargo.lock is out of date; refresh it with cargo metadata --offline (see t-1697)"
+  fail "the clean command changed files: the Cargo.lock in the index is out of date; refresh it with cargo metadata --offline, then stage or commit it (see t-1697)"
 fi
 
 # The lockfile must also be in sync for a build that refuses to change it.
