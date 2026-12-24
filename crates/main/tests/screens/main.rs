@@ -33,6 +33,7 @@ mod pty_sync_output;
 mod rail_focus;
 mod rail_shown;
 mod rail_state_tints;
+mod reopen_closed;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
 mod shell_exit_line;
