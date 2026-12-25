@@ -59,8 +59,8 @@
 //!   gated timing row breaches on a pull request; `--head-extra` and
 //!   `--base-extra` judge again with the remeasure run's samples merged in
 //! - `release-lower --commit SHA --doc FILE [--report FILE] --output FILE`:
-//!   lowers only numeric budget ceilings more than twice the measured value
-//!   in the exact release-commit backstop report; `--report` reads its commit
+//!   lowers measured budget ceilings under the rounding and class-floor rule
+//!   using the exact release-commit backstop report; `--report` reads its commit
 //!   from a sibling `commit` file. Missing or mismatched evidence writes the
 //!   document unchanged (`docs/performance.md`, "When a budget is exceeded")
 //! - `nightly-pair ...`: the nightly release decisions
@@ -117,6 +117,10 @@
 //! - `shellcheck-files [DIR]`: the bash files under DIR (default `scripts`) that
 //!   `scripts/check` shellchecks, one per line (`docs/ci.md`, "On every pull
 //!   request that changes code")
+//! - `loaded-runs --package P --binary B [--module M] --runner NAME --summary FILE`:
+//!   builds, loads the host with busy threads and runs the binary, or one
+//!   module of it, until 30 runs at a load of at least the CPU count pass,
+//!   appending the table to FILE (`docs/testing/running.md`, "Flaky tests")
 //! - `threads <cpus> <load>`: the nextest `--test-threads` count for the
 //!   host's load, printed as one integer
 //! - `budget-bounds --base REV`: whether any line changed against the merge
@@ -162,6 +166,7 @@ mod doc_citations;
 mod docs;
 mod flake_report;
 mod journey_streak;
+mod loaded_runs;
 mod logo;
 mod models_dev;
 mod models_dev_table;
@@ -213,6 +218,12 @@ fn run(args: &[String]) -> Result<bool, String> {
         .ok_or("usage: cargo xtask <command>; see xtask/src/main.rs")?;
     match command.as_str() {
         "journey-streak" => journey_streak::run(rest),
+        "loaded-runs" => loaded_runs::run(
+            rest,
+            &mut loaded_runs::System,
+            std::env::consts::OS,
+            std::hint::spin_loop,
+        ),
         "select" => {
             let members = workspace_members()?;
             let rules = rest.iter().any(|arg| arg == "--rules-by-path");

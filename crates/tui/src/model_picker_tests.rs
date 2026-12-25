@@ -2725,7 +2725,8 @@ fn a_failed_spawn_followed_by_two_asks_keeps_the_mark_until_the_last_answer() {
     assert_eq!(picker.owed, 1);
     assert_eq!(picker.refreshing, Some(Refresh::Every));
     // The queued read runs now and answers last, clearing the mark.
-    let second = match wait.recv(&rx) {
+    let queued = fakes::Deadline::after(Duration::from_secs(10));
+    let second = match queued.recv(&rx) {
         Ok(Input::Models(result)) => result,
         Ok(_) => panic!("the queued read: an answer, not anything else"),
         Err(error) => panic!("waited 10s for the queued read: {error}"),

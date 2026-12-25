@@ -904,7 +904,12 @@ fn the_job_pty_view_matches_the_doc() {
         "the item view opens",
         |grid| {
             *last.borrow_mut() = Some(grid.rows.clone());
-            grid.contents.contains(&command) && grid.contents.contains("type into the job")
+            grid.contents.contains(&command)
+                && grid.contents.contains("type into the job")
+                && grid
+                    .contents
+                    .contains("live screen · 80 columns × 24 rows from attach")
+                && grid.contents.contains("■ stop")
         },
         || {
             item_view_open_lead(

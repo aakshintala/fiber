@@ -490,14 +490,14 @@ fn bounded_returns_the_status_and_stdout_of_a_child_that_exits() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let (status, stdout) = crate::within(
+    let out = crate::within(
         "bounded to return",
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || bounded(child, "the listing shell", MUST_SUCCEED_WITHIN),
     )
     .unwrap();
-    assert_eq!(status.code(), Some(3));
-    assert_eq!(stdout, b"listed\n");
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(out.stdout, b"listed\n");
 }
 
 #[test]
@@ -639,6 +639,56 @@ fn kill_matching_kills_each_match_and_its_group() {
     kill_matching(&marker, MUST_SUCCEED_WITHIN / 2).unwrap();
     assert_eq!(reaped(child, "the killed shell").signal(), Some(9));
     piped.closed("the shell's group to empty");
+}
+
+/// Present in a re-executed child, absent in the parent: the child drives
+/// production `matching` into a failing `pgrep`.
+const FAILING_PGREP_CHILD: &str = "FIBER_TEST_FAILING_PGREP_CHILD";
+
+/// A `pgrep` that exits 3 after writing to stderr, more than a pipe holds,
+/// while its stdout is still open: the error carries the status and all of
+/// it. One that writes nothing leaves the status alone. The parent
+/// re-executes this test with the fake first on `PATH`.
+#[test]
+fn a_failing_pgrep_reports_its_status_and_stderr() {
+    if std::env::var_os(FAILING_PGREP_CHILD).is_some() {
+        let error = matching("noisy-failure", MUST_SUCCEED_WITHIN).expect_err("pgrep exits 3");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "pgrep failed: exit status: 3: pgrep: cannot read the process table\n{}\nlast words",
+                "x".repeat(200_000)
+            )
+        );
+        let error = matching("quiet-failure", MUST_SUCCEED_WITHIN).expect_err("pgrep exits 3");
+        assert_eq!(error.to_string(), "pgrep failed: exit status: 3");
+        return;
+    }
+    let dir = crate::TempDir::new("fiber-failing-pgrep");
+    let body = format!(
+        "case \"$3\" in\n  *'{}'*) exit 3 ;;\nesac\necho 'pgrep: cannot read the process table' >&2\nhead -c 200000 /dev/zero | tr '\\0' x >&2\nprintf '\\nlast words\\n' >&2\nexit 3\n",
+        pattern("quiet-failure"),
+    );
+    crate::script(dir.path(), "pgrep", &body);
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let output = crate::rerun(
+        "process_group::tests::a_failing_pgrep_reports_its_status_and_stderr",
+        &[(FAILING_PGREP_CHILD, "1"), ("PATH", path.as_str())],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "the failing-pgrep child reads the error:\nstdout:\n{stdout}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "the child ran exactly the failing-pgrep test: {stdout}"
+    );
 }
 
 /// Present in a re-executed child, absent in the parent: the child drives

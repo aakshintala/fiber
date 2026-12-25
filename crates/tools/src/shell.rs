@@ -50,6 +50,7 @@ mod cwd;
 mod entry;
 mod gh_owner;
 mod git;
+pub(crate) mod guard;
 mod kill;
 mod matches;
 mod syntax;
@@ -707,7 +708,19 @@ impl Tool for Shell {
         )
         .ok()?;
         let entries = support::lock(&self.read_only).clone();
-        classify::not_shown_read_only(&parsed.command, &self.workspace, &parsed.workdir, &entries)
+        let lines: Vec<String> = [
+            classify::not_shown_read_only(
+                &parsed.command,
+                &self.workspace,
+                &parsed.workdir,
+                &entries,
+            ),
+            guard::guard_note(&parsed.command),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 }
 

@@ -132,7 +132,7 @@ pub(crate) struct PageKey {
 }
 
 impl PageKey {
-    /// The home notice key: the empty session with an index no page
+    /// The home key: the empty session with an index no page
     /// takes, so it never equals a real page key.
     pub(crate) fn home() -> Self {
         Self {
@@ -143,10 +143,8 @@ impl PageKey {
 }
 
 type FailKey = (PageKey, String, u64, String, Option<String>);
-/// Ordinary entries by input and width: items file under no notice, a
-/// notice's successful closed-draw lines under its instance, so pruning
-/// that instance never touches item lines.
-type EntryKey = (FailKey, Option<usize>, u16, Option<u64>);
+/// Ordinary entries by input and width, with the built-in rows' key.
+type EntryKey = (FailKey, u16, Option<u64>);
 type AnimEntries = HashMap<AnimKey, HashMap<u16, Arc<Vec<FittedLine>>>>;
 
 /// One closed draw's stored result: the fitted lines at the frame they
@@ -308,7 +306,7 @@ impl Cache {
         if support::lock(&self.failed).contains(&key) {
             return None;
         }
-        let entry = (key.clone(), None, width, None);
+        let entry = (key.clone(), width, None);
         if let Some(hit) = support::lock(&self.entries).get(&entry).cloned() {
             return Some(hit);
         }
@@ -374,7 +372,7 @@ impl Cache {
         if support::lock(&self.failed).contains(&key) {
             return None;
         }
-        let replacement_entry = (key.clone(), None, width, None);
+        let replacement_entry = (key.clone(), width, None);
         if let Some(hit) = support::lock(&self.entries)
             .get(&replacement_entry)
             .cloned()
@@ -382,7 +380,7 @@ impl Cache {
             return Some(hit);
         }
         let builtin_key = builtin_rows_key(builtin_rows);
-        let decorated_entry = (key.clone(), None, width, Some(builtin_key));
+        let decorated_entry = (key.clone(), width, Some(builtin_key));
         if let Some(hit) = support::lock(&self.entries).get(&decorated_entry).cloned() {
             return Some(hit);
         }
@@ -471,7 +469,7 @@ impl Cache {
             return None;
         }
         let builtin_key = builtin_rows_key(builtin_rows);
-        let entry = (key.clone(), None, width, Some(builtin_key));
+        let entry = (key.clone(), width, Some(builtin_key));
         if let Some(hit) = support::lock(&self.entries).get(&entry).cloned() {
             return Some(hit);
         }
@@ -552,7 +550,7 @@ impl Cache {
         if support::lock(&self.failed).contains(&key) {
             return None;
         }
-        let entry = (key.clone(), None, input.width, None);
+        let entry = (key.clone(), input.width, None);
         if let Some(hit) = support::lock(&self.layout_entries).get(&entry).copied() {
             return Some(hit);
         }
@@ -596,7 +594,7 @@ impl Cache {
     /// Opens the animation frame at `now`: paint draws advance, closed
     /// draws take the still path. `reduced` stills every painted item at
     /// frame 0. Called once per frame on the resident cache, before its
-    /// conversation and notice paints.
+    /// conversation paints.
     pub(crate) fn begin_anim_frame(&self, now: Option<Instant>, reduced: bool) {
         support::lock(&self.anim).at = now.map(|at| (at, reduced));
     }
@@ -640,56 +638,6 @@ impl Cache {
         self.lines_animated_with_key(
             key,
             fail_key,
-            None,
-            extension,
-            input_flat,
-            width,
-            interval,
-            DrawMode::Auto,
-            call,
-        )
-    }
-
-    /// The animated notice's lines for one draw: the item schedule with
-    /// the notice instance qualifying the animation key, on the stable
-    /// home page that never drops or recounts. The failure memo stays
-    /// instance-free and page-stable, so a re-raised failure recalls
-    /// nothing until its public input changes; successful closed-draw
-    /// lines carry the instance and go with it.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the key, draw flags and callback describe one animated row"
-    )]
-    pub(crate) fn lines_animated_notice(
-        &self,
-        id: usize,
-        extension: &str,
-        half: Option<String>,
-        input: &Input<'_>,
-        width: u16,
-        interval: Duration,
-        call: impl FnOnce(u64) -> (Decision, bool),
-    ) -> Option<Arc<Vec<FittedLine>>> {
-        let (input_key, input_flat) = key_of(input, "notice");
-        let key = AnimKey::for_notice(
-            PageKey::home(),
-            "notice",
-            input_key,
-            extension,
-            half.clone(),
-            id,
-        );
-        let fail_key = (
-            PageKey::home(),
-            "notice".to_owned(),
-            input_key,
-            extension.to_owned(),
-            half,
-        );
-        self.lines_animated_with_key(
-            key,
-            fail_key,
-            Some(id),
             extension,
             input_flat,
             width,
@@ -723,7 +671,6 @@ impl Cache {
         self.lines_animated_with_key(
             key,
             fail_key,
-            None,
             extension,
             input_flat,
             width,
@@ -758,7 +705,6 @@ impl Cache {
         self.lines_animated_with_key(
             key,
             fail_key,
-            None,
             extension,
             input_flat,
             width,
@@ -768,10 +714,8 @@ impl Cache {
         )
     }
 
-    /// The shared animated draw: the separately built animation, failure
-    /// and closed-entry keys let notices qualify animation by instance
-    /// while failures stay on public input. Item keys carry no notice,
-    /// so item behavior is unchanged.
+    /// The shared animated draw, over the separately built animation and
+    /// failure keys.
     #[allow(
         clippy::too_many_arguments,
         reason = "the keys, draw flags and callback describe one animated row"
@@ -780,7 +724,6 @@ impl Cache {
         &self,
         key: AnimKey,
         fail_key: FailKey,
-        notice_id: Option<usize>,
         extension: &str,
         flat: bool,
         width: u16,
@@ -794,11 +737,11 @@ impl Cache {
         if mode == DrawMode::Count {
             // A count takes the closed path even in an open frame: no
             // animation state and no mark.
-            return self.closed_draw(&fail_key, notice_id, &key, extension, flat, width, call);
+            return self.closed_draw(&fail_key, &key, extension, flat, width, call);
         }
         let frame = support::lock(&self.anim).at;
         let Some((now, frame_reduced)) = frame else {
-            return self.closed_draw(&fail_key, notice_id, &key, extension, flat, width, call);
+            return self.closed_draw(&fail_key, &key, extension, flat, width, call);
         };
         let reduced = frame_reduced;
         let promote = mode == DrawMode::Paint;
@@ -816,7 +759,7 @@ impl Cache {
                 // the same width instead of calling again.
                 let frame = 0;
                 let promoted = promote
-                    .then(|| self.promoted(&(fail_key.clone(), notice_id, width, None), frame))
+                    .then(|| self.promoted(&(fail_key.clone(), width, None), frame))
                     .flatten();
                 let drawn = match promoted {
                     Some((lines, continues)) => (lines, continues),
@@ -896,7 +839,7 @@ impl Cache {
                 if promote
                     && self.stored_entry(&key, width).is_none()
                     && let Some((lines, _)) =
-                        self.promoted(&(fail_key.clone(), notice_id, width, None), state.frame)
+                        self.promoted(&(fail_key.clone(), width, None), state.frame)
                 {
                     self.store_frame(&key, width, lines, false)
                 } else if state.kind == AnimKind::Active && painted && due {
@@ -926,9 +869,7 @@ impl Cache {
                     // result at the same width and frame instead of
                     // calling again.
                     let promoted = promote
-                        .then(|| {
-                            self.promoted(&(fail_key.clone(), notice_id, width, None), state.frame)
-                        })
+                        .then(|| self.promoted(&(fail_key.clone(), width, None), state.frame))
                         .flatten();
                     let drawn = match promoted {
                         Some((lines, continues)) => (lines, continues),
@@ -950,9 +891,7 @@ impl Cache {
 
     /// A closed draw: hits stored animated lines, else calls at the
     /// stored frame or 0 and caches the result in the ordinary
-    /// input-and-width entries, with no animation-state write or mark. A
-    /// notice's closed lines file under its instance, so pruning the
-    /// instance drops them; items file under no notice.
+    /// input-and-width entries, with no animation-state write or mark.
     #[allow(
         clippy::too_many_arguments,
         reason = "the keys, draw flags and callback describe one animated row"
@@ -960,7 +899,6 @@ impl Cache {
     fn closed_draw(
         &self,
         fail_key: &FailKey,
-        notice_id: Option<usize>,
         key: &AnimKey,
         extension: &str,
         flat: bool,
@@ -974,7 +912,7 @@ impl Cache {
             .states
             .get(key)
             .map(|state| state.frame);
-        let entry = (fail_key.clone(), notice_id, width, None);
+        let entry = (fail_key.clone(), width, None);
         if frame.is_none()
             && let Some(hit) = support::lock(&self.entries).get(&entry).cloned()
         {
@@ -1010,24 +948,8 @@ impl Cache {
     /// The animation dues of items painted this frame: each active one's
     /// last tick with its interval, for the wake fold. The fold asks each
     /// one's next frame at its last tick plus its interval. Rotates the
-    /// painted sets and closes the frame. Production folds through
-    /// [`Cache::anim_dues_live`]; this unfiltered seam is test-only.
-    #[cfg(test)]
+    /// painted sets and closes the frame.
     pub(crate) fn anim_dues(&self) -> Vec<(Instant, Duration)> {
-        self.dues_filtered(None)
-    }
-
-    /// The animation dues for the live notice set: like [`Cache::anim_dues`],
-    /// but a painted notice no longer stacked contributes no due, so a
-    /// notice expiring in the post-draw sweep arms no animation timer.
-    /// Keys without a notice always count, so item dues never change.
-    pub(crate) fn anim_dues_live(&self, live_ids: &[usize]) -> Vec<(Instant, Duration)> {
-        self.dues_filtered(Some(live_ids))
-    }
-
-    /// Rotates the painted sets, closes the frame, and returns each
-    /// active painted key's due, dropping notice keys outside `live`.
-    fn dues_filtered(&self, live: Option<&[usize]>) -> Vec<(Instant, Duration)> {
         let mut anim = support::lock(&self.anim);
         let painted = std::mem::take(&mut anim.painted_this);
         anim.painted_last = painted.clone();
@@ -1037,11 +959,6 @@ impl Cache {
         painted
             .into_iter()
             .filter_map(|key| {
-                if let Some(live_ids) = live
-                    && key.notice_id().is_some_and(|id| !live_ids.contains(&id))
-                {
-                    return None;
-                }
                 let state = anim.states.get(&key)?;
                 (state.kind == AnimKind::Active).then_some((state.last, state.interval))
             })
@@ -1235,73 +1152,6 @@ impl Cache {
         // The prune scans every store, so the animation guard above is
         // already released: the mutex is not reentrant.
         self.prune_clicks();
-    }
-
-    /// Drops every per-notice store for instances outside `live_ids`:
-    /// animation state, both painted sets, stored animated lines, line
-    /// counts and instance-filed closed-draw lines. Item keys carry no
-    /// notice and stay, as do instance-free failure memos. A stale state
-    /// waits in an unrendered cache until that cache's next render, which
-    /// prunes before painting, so pruned state is never painted or reused.
-    pub(crate) fn retain_notices(&self, live_ids: &[usize]) {
-        let live = |key: &AnimKey| match key.notice_id() {
-            None => true,
-            Some(id) => live_ids.contains(&id),
-        };
-        let before = self.stored_line_count();
-        let mut anim = support::lock(&self.anim);
-        anim.states.retain(|key, _| live(key));
-        anim.painted_this.retain(|key| live(key));
-        anim.painted_last.retain(|key| live(key));
-        anim.entries.retain(|key, _| live(key));
-        anim.line_counts.retain(|key, _| live(key));
-        drop(anim);
-        support::lock(&self.entries)
-            .retain(|(_, notice_id, _, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
-        support::lock(&self.closed)
-            .retain(|(_, notice_id, _, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
-        // The retain runs every frame: only a dropped instance pays the
-        // registry scan.
-        if self.stored_line_count() != before {
-            self.prune_clicks();
-        }
-    }
-
-    /// How many fitted lines the stores hold: the prune guard above
-    /// reads it, not the lines.
-    // `*` for the first `+` is behaviorally identical: every closed
-    // entry pairs an entries entry under the same key (written together
-    // in `closed_draw`, dropped together), so a retain drops as many of
-    // each. With x dropped pairs and z dropped animated widths the `*`
-    // sum moves by -x(entries + closed - x) - z, which vanishes exactly
-    // when the `+` sum's -(2x + z) move vanishes, so no test can tell
-    // them apart. The dropped-notice prune tests pin the other moves.
-    #[cfg_attr(false, mutants::skip)]
-    fn stored_line_count(&self) -> usize {
-        support::lock(&self.entries).len()
-            + support::lock(&self.closed).len()
-            + support::lock(&self.anim)
-                .entries
-                .values()
-                .map(|widths| widths.len())
-                .sum::<usize>()
-    }
-
-    /// Whether any per-notice store retains `id`: animation state, either
-    /// painted set, stored animated lines, line counts or closed-draw
-    /// lines. A miss reads as none; this test-only view never invokes.
-    #[cfg(test)]
-    pub(crate) fn has_notice_state(&self, id: usize) -> bool {
-        let anim = support::lock(&self.anim);
-        let keyed = |key: &AnimKey| key.notice_id() == Some(id);
-        anim.states.keys().any(keyed)
-            || anim.painted_this.iter().any(keyed)
-            || anim.painted_last.iter().any(keyed)
-            || anim.entries.keys().any(keyed)
-            || anim.line_counts.keys().any(keyed)
-            || support::lock(&self.entries)
-                .keys()
-                .any(|(_, notice_id, _, _)| *notice_id == Some(id))
     }
 
     pub(crate) fn drop_entries(&self) {
@@ -1649,7 +1499,6 @@ fn key_of(input: &Input<'_>, slot: &str) -> (u64, bool) {
         Input::Answers(answers) => (answers.key(slot), answers.flat),
         Input::CompactionBand(band) => (band.key(slot), band.flat),
         Input::ErrorLine(line) => (line.key(slot), line.flat),
-        Input::Notice(notice) => (notice.key(slot), notice.flat),
         Input::Layout(layout) => (layout.key(slot), layout.flat),
         Input::Home(home) | Input::View(home) => (home.key(slot), home.flat),
         Input::WorkingLine(line) => (line.key(slot), line.flat),
