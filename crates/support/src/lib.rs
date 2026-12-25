@@ -2,8 +2,9 @@
 //! process clock and the clock-parked wait, the cancel signal, the process-group
 //! guard, the poison-ignoring `lock`, the admission lock, the stoppable read, the line
 //! framing, the counted body reader, lowercase hex and SHA-256, the `mint` id,
-//! the atomic file write, and the scrubbed `git`
-//! command builder (`docs/architecture.md`, "The modules").
+//! the atomic file write, the scrubbed `git`
+//! command builder, and the one-at-a-time process start
+//! (`docs/architecture.md`, "The modules").
 
 #[cfg(test)]
 extern crate self as support;
@@ -53,6 +54,10 @@ pub mod git;
 
 /// A new id from random bytes, such as a session's or a command's.
 pub mod id;
+
+/// Starting child processes one at a time (`docs/ci.md`, the
+/// `spawn-sites` check).
+pub mod spawn;
 
 /// The pacing rule for streamed output: the interval a delta costs and the
 /// cap on held text (`docs/tools.md`, "Progress").

@@ -8,7 +8,7 @@ See [The session list](../tui.md#the-session-list), [session commands](../invoca
 
 ## Resume a session
 
-Run `fiber resume <id>` to open a session in the terminal. Use its full id or a prefix unique among the project's sessions. Run `fiber continue` to open the most recent session in the project. To send one prompt to an existing session, run `fiber ask --resume <id> "<prompt>"`.
+Run `fiber resume <id>` to open a session in the terminal. Use its full id or a prefix unique among the project's sessions. Run `fiber continue` to open the most recent session in the project. To send one prompt to an existing session, run `fiber ask --resume <id> "<prompt>"`. A label selected with `--credential` on resume stays with the session for later resumes ([Which credential a session uses](../model-routing.md#which-credential-a-session-uses)).
 
 In the terminal, select an exited row and press Enter to resume it. Use `/resume` to go home with the first exited row focused.
 

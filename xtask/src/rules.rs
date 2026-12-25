@@ -1,7 +1,8 @@
 //! Checks that the code matches the rules and tables in the docs: the
 //! 800-line report (`docs/code-quality.md`, "Size"), the `unsafe` table in
 //! `docs/code-quality.md`, the crate list in `docs/dependencies.md`, and
-//! that process signals stay in the guarded helpers.
+//! that process signals stay in the guarded helpers, and that child processes
+//! start through one function.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -668,6 +669,81 @@ pub(crate) fn signal_sites(files: &[RustFile]) -> Vec<String> {
         walk_tokens(&f.path, &trees, &mut failures);
     }
     failures
+}
+
+/// The one file that starts a child process itself.
+const SPAWN_OWNER: &str = "crates/support/src/spawn.rs";
+
+/// Files whose `.status()` is not a process's: each names a process command
+/// and also reads a session's status.
+const STATUS_ALLOWLIST: &[&str] = &[
+    "crates/loop/src/status.rs",
+    "crates/tui/src/app/session_views.rs",
+];
+
+/// Each direct start of a child process in production code under `crates/`:
+/// `.spawn()` with no argument, which a thread's spawn never is, and
+/// `.output()` or `.status()` in a file that names a process command.
+pub(crate) fn spawn_sites(files: &[RustFile]) -> Vec<String> {
+    let production = match production_files(files) {
+        Ok(production) => production,
+        Err(failure) => return vec![failure],
+    };
+    let mut failures = Vec::new();
+    for file in production {
+        if !file.path.starts_with("crates/")
+            || file.path.starts_with("crates/fakes-contract/")
+            || file.path == SPAWN_OWNER
+        {
+            continue;
+        }
+        match direct_starts(file) {
+            Ok(starts) => failures.extend(starts),
+            Err(stalled) => failures.push(stalled_cursor_diagnostic(file, stalled)),
+        }
+    }
+    failures
+}
+
+/// The direct starts in one file's production code.
+fn direct_starts(file: &RustFile) -> Result<Vec<String>, StalledCursor> {
+    let mut tokens = source_tokens(&file.source)?;
+    let tests = test_only_tokens(&tokens)?;
+    let mut tests = tests.into_iter();
+    tokens.retain(|_| !tests.next().unwrap_or(false));
+    let names = |word: &str| (0..tokens.len()).any(|i| ident(tokens.get(i), word));
+    let git_command = (0..tokens.len()).any(|i| {
+        ident(tokens.get(i), "git")
+            && punct(tokens.get(i + 1), ':')
+            && punct(tokens.get(i + 2), ':')
+            && ident(tokens.get(i + 3), "command")
+    });
+    let runs_commands = (names("process") && names("Command")) || git_command;
+    let reads_status = runs_commands && !STATUS_ALLOWLIST.contains(&file.path.as_str());
+    let mut starts = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if !punct(Some(token), '.')
+            || !punct(tokens.get(i + 2), '(')
+            || !punct(tokens.get(i + 3), ')')
+        {
+            continue;
+        }
+        let method = if ident(tokens.get(i + 1), "spawn") {
+            "spawn"
+        } else if runs_commands && ident(tokens.get(i + 1), "output") {
+            "output"
+        } else if reads_status && ident(tokens.get(i + 1), "status") {
+            "status"
+        } else {
+            continue;
+        };
+        let line = tokens.get(i + 1).map_or(token.line, |name| name.line);
+        starts.push(format!(
+            "{}:{line}: `.{method}()` starts a child process: use `support::spawn::spawn`",
+            file.path
+        ));
+    }
+    Ok(starts)
 }
 
 /// A support helper file's own tests, and the test binaries compiling
