@@ -54,6 +54,6 @@ See [Switching model](../prompt-cache.md#switching-model) and [slash commands](.
 
 Run `fiber resume <id>` or `fiber continue` from any folder in the same repository or one of its worktrees. Fiber treats those folders as one project and keeps each session in its recorded workspace, so starting from another folder does not move the session.
 
-If a session's workspace is gone and cannot be restored, Fiber opens it read-only. Choose Fork to continue and pick another workspace.
+If a session's workspace is gone and cannot be restored, Fiber opens it read-only. Choose Fork to continue and pick another workspace. A session whose plain directory or repository is gone is opened from Home, because `fiber resume <id>` looks only in the current project.
 
 See [Projects](../state.md#projects) and [The session list](../tui.md#the-session-list) for project scope and the Fork to continue picker.

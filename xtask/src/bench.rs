@@ -79,8 +79,8 @@ pub(crate) struct Stored {
     pub(crate) text: Result<String, String>,
 }
 
-/// Lowers only numeric ceilings whose exact release-commit report proves
-/// they are more than twice their measured value. Missing or mismatched
+/// Lowers measured ceilings using the exact release-commit report, rounded
+/// up and bounded by recorded class ceilings. Missing or mismatched
 /// evidence returns the input document unchanged.
 pub(crate) fn release_lower(
     commit: &str,
