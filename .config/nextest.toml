@@ -89,5 +89,13 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 filter = 'package(main) & test(=resume_bind_timeout::bind_timeout_refusal_is_shown_on_screen)'
 slow-timeout = { period = "30s", terminate-after = 9 }
 
+# docs/testing.md, "Waits and timeouts": the long paging search holds four
+# whole operations (open, page to the top, two searches of the whole log),
+# so its one deadline is 80 s; it takes about 11 s unloaded, so 2×80 + 11
+# rounds to 9 periods (270 s).
+[[profile.default.overrides]]
+filter = 'package(tui) & test(=event_loop::loop_tests::a_long_search_answers_every_fetch_each_settle_queues)'
+slow-timeout = { period = "30s", terminate-after = 9 }
+
 [profile.default.junit]
 path = "junit.xml"

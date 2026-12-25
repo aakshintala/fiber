@@ -1372,12 +1372,22 @@ fn the_paging_jig_opens_the_ended_turns_and_appends_the_running_one() {
 /// operation.
 #[track_caller]
 fn paged(events: &str, width: u16, height: u16, clock: Arc<dyn Clock>) -> Result<String, String> {
+    paged_within(fakes::WHOLE_SUBSYSTEM_WITHIN, events, width, height, clock)
+}
+
+/// [`paged`] with a deadline of `within`, for a run of several operations.
+#[track_caller]
+fn paged_within(
+    within: Duration,
+    events: &str,
+    width: u16,
+    height: u16,
+    clock: Arc<dyn Clock>,
+) -> Result<String, String> {
     let events = events.to_owned();
-    fakes::within(
-        "the paging jig",
-        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
-        move || crate::measure_paging(&events, width, height, clock),
-    )
+    fakes::within("the paging jig", Deadline::after(within), move || {
+        crate::measure_paging(&events, width, height, clock)
+    })
 }
 
 /// `lines` as the paging jig reads them, one envelope per line.
@@ -3101,8 +3111,16 @@ fn a_long_search_answers_every_fetch_each_settle_queues() {
     // fetches. Every settle queues its own fetch past what its line
     // returns; the search drains those too, or an orphaned fetch blocks
     // the wire and the scan never completes.
-    let report = paged(&many_groups(), 80, 10, fakes::clock::FakeClock::new())
-        .unwrap_or_else(|error| panic!("{error}"));
+    // The one call holds four whole operations: opening the log, paging to
+    // the top, and two searches of the whole log.
+    let report = paged_within(
+        4 * fakes::WHOLE_SUBSYSTEM_WITHIN,
+        &many_groups(),
+        80,
+        10,
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     assert!(report.contains("pages: 80\n"), "{report}");
     assert!(
         report.contains("search of the whole log with no match: 0.00 ms, 0 matches\n"),
