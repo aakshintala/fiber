@@ -23,6 +23,14 @@ from eval_protocol import (  # noqa: E402
     ToolResult,
 )
 
+
+def shell(call, output):
+    return ToolResult(call, output, code_mode=False)
+
+
+def script(call, output):
+    return ToolResult(call, output, code_mode=True)
+
 OPENAI_KEY = "sk-fake-openai-0123456789"
 ANTHROPIC_KEY = "sk-fake-anthropic-9876543210"
 KEYS = {"OPENAI_API_KEY": OPENAI_KEY, "ANTHROPIC_API_KEY": ANTHROPIC_KEY}
@@ -51,7 +59,7 @@ class FakeSession:
         self.sent.append(text)
         if self.turns:
             self.outputs.extend(
-                ToolResult(CHECK_COMMAND, o) if isinstance(o, str) else o
+                shell(CHECK_COMMAND, o) if isinstance(o, str) else o
                 for o in self.turns.pop(0)
             )
 
@@ -304,22 +312,22 @@ class KeepGoingTests(KitCase):
         )
 
     def test_the_line_quoted_inside_other_text_is_no_result(self):
-        result = ToolResult(CHECK_COMMAND, f'echo "{PASS_LINE}"')
+        result = shell(CHECK_COMMAND, f'echo "{PASS_LINE}"')
         self.assertFalse(eval_protocol.check_passed([result]))
 
     def test_a_line_printed_by_another_command_is_no_result(self):
         for call in (f"echo '{PASS_LINE}'", "cat notes.txt", f"cat {CHECK_COMMAND}",
                      f"{CHECK_COMMAND}-old", ""):
-            other = ToolResult(call, PASS_LINE)
+            other = shell(call, PASS_LINE)
             self.assertEqual(self.turns([other]), (3, "3", "no"), call)
 
     def test_another_commands_line_does_not_hide_the_checks_result(self):
         self.assertEqual(
-            self.turns([PASS_LINE, ToolResult("cat notes.txt", FAIL_LINE)]),
+            self.turns([PASS_LINE, shell("cat notes.txt", FAIL_LINE)]),
             (0, "0", "yes"),
         )
         self.assertEqual(
-            self.turns([FAIL_LINE, ToolResult("cat notes.txt", PASS_LINE)]),
+            self.turns([FAIL_LINE, shell("cat notes.txt", PASS_LINE)]),
             (3, "3", "no"),
         )
 
@@ -329,11 +337,44 @@ class KeepGoingTests(KitCase):
             f"cd /app && {CHECK_COMMAND} 2>&1 | tail -5",
             f"RUST_LOG=off timeout 600 ./{CHECK_COMMAND}",
             f"bash /app/{CHECK_COMMAND}; echo done",
-            f'const r = await tools.bash({{command: "{CHECK_COMMAND}"}});\ntext(r);',
+            f"timeout -k 5 600s {CHECK_COMMAND}",
+            f'bash -lc "cd /app && {CHECK_COMMAND}"',
+            f'out="$({CHECK_COMMAND})"; echo "$out"',
+            f"# don't stop\n{CHECK_COMMAND} >log 2>&1",
+            f"cat <<'EOF' >n\nit's\nEOF\n{CHECK_COMMAND}",
+            f"if {CHECK_COMMAND}; then echo ok; fi",
         ):
-            self.assertTrue(
-                eval_protocol.check_passed([ToolResult(call, PASS_LINE)]), call
-            )
+            result = shell(call, PASS_LINE)
+            self.assertTrue(eval_protocol.check_passed([result]), call)
+
+    def test_the_check_named_but_not_run_is_no_result(self):
+        for call in (
+            f"printf '{CHECK_COMMAND}'; printf '{PASS_LINE}'",
+            f'grep "{CHECK_COMMAND}" notes.txt',
+            f'echo "; {CHECK_COMMAND}"',
+            f"ls # {CHECK_COMMAND}",
+            f"cat <<EOF\n{CHECK_COMMAND}\nEOF",
+            f"cat > {CHECK_COMMAND}",
+        ):
+            result = shell(call, PASS_LINE)
+            self.assertFalse(eval_protocol.check_passed([result]), call)
+
+    def test_a_code_mode_script_counts_when_a_string_in_it_runs_the_check(self):
+        run = 'const r = await tools.bash({command: %s});\ntext(r);'
+        for call in (
+            run % f'"{CHECK_COMMAND}"',
+            run % f"'cd /app\\n{CHECK_COMMAND} 2>&1'",
+            "// don't skip\n" + run % f"`{CHECK_COMMAND}`",
+        ):
+            result = script(call, PASS_LINE)
+            self.assertTrue(eval_protocol.check_passed([result]), call)
+        for call in (
+            run % f"\"printf '{CHECK_COMMAND}'\"",
+            run % f"'grep \"{CHECK_COMMAND}\" notes.txt'",
+            f"// {CHECK_COMMAND}\ntext(1);",
+        ):
+            result = script(call, PASS_LINE)
+            self.assertFalse(eval_protocol.check_passed([result]), call)
 
 
 class ResultsTests(KitCase):

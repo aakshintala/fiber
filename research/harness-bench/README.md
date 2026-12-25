@@ -19,7 +19,7 @@ No harness or task is wired into the kit yet, so the command refuses to start, a
 
 - `--harnesses` takes a comma-separated list; without it every wired harness runs. `--runs` defaults to 3; a summary line with fewer than 3 finished runs is marked too few to compare.
 - The providers are one table in `eval_kit.py`: `codex` (subscription login), `openai` (`OPENAI_API_KEY`) and `anthropic` (`ANTHROPIC_API_KEY`). A cell gets only its provider's key and may reach only its provider's API host. An argument that holds a key's value is refused.
-- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a tool call that ran `eval-check`, directly or in a code mode script.
+- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a call that runs `eval-check`: a shell command where it is a command, not an argument or quoted text, or a code mode script with a quoted string that runs it by the same rule.
 - `--out` holds one file per finished cell and `results.md`. A rerun skips finished cells and retries failed ones.
 
 ### Adding a provider
