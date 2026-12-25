@@ -7,6 +7,14 @@ use super::session_views::Open;
 use crate::context_view::Compaction;
 use crate::ext::ValueInput;
 
+/// The `/context` view's slot.
+pub(crate) const CONTEXT: &str = "view:context";
+
+/// Whether the open session view is `/context`.
+pub(crate) fn context_open(app: &App) -> bool {
+    matches!(app.session_views.open, Some(Open::Context(_)))
+}
+
 /// The slot and source-value table for the currently open session view.
 pub(crate) fn input(app: &App, flat: bool) -> Option<(&'static str, ValueInput)> {
     let open = app.session_views.open.as_ref()?;
@@ -38,7 +46,7 @@ pub(crate) fn input(app: &App, flat: bool) -> Option<(&'static str, ValueInput)>
             if let Some(sized) = context_sized(app) {
                 insert(&mut value, "sized", sized);
             }
-            ("view:context", value)
+            (CONTEXT, value)
         }
         Open::Status(_) => ("view:status", status_value(app)),
         Open::Files(_) => ("view:diff", diff_value(app)),

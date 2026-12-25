@@ -1052,6 +1052,65 @@ fn enter_on_the_largest_result_closes_context_and_shows_its_call() {
 }
 
 #[test]
+fn a_tool_result_header_below_a_wrapped_result_opens_its_call() {
+    let mut app = attached(100, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    let turn = "t_context_result";
+    app.on_line(turn_started(turn));
+    for (action, text) in [
+        ("a_wrapped", "word ".repeat(60)),
+        ("a_below", "short".to_owned()),
+    ] {
+        app.on_line(session_line_in_turn(
+            SESSION,
+            "tool_call_requested",
+            turn,
+            json!({"name": "read", "arguments": {"path": action}}),
+            Some(action),
+        ));
+        app.on_line(session_line_in_turn(
+            SESSION,
+            "tool_call_completed",
+            turn,
+            json!({"status": "completed", "content": [{"type": "text", "text": text}]}),
+            Some(action),
+        ));
+    }
+    open_context(&mut app);
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Enter, now());
+    assert_eq!(app.session_view_screen(100).unwrap().title, "Tool results");
+
+    app.on_key(Key::Down, now());
+    let frame = app.session_view_screen(100).unwrap();
+    let selected = frame.list.selected();
+    let header = frame.rows[selected]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(header.contains("a_below"), "{header:?}");
+    // The first result wraps onto several rows above the second header.
+    assert!(selected > 2, "{selected}");
+    let (shown, targets) = screen(&app, 100, 24);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(ViewSpot::Row(selected))),
+        "{shown}"
+    );
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+
+    assert!(!app.session_view_open());
+    let call = TargetId::Line(crate::app::Target::Call(crate::turn::target_id("a_below")));
+    let (shown, targets) = screen(&app, 100, 24);
+    assert!(targets.iter().any(|target| target.id == call), "{shown}");
+}
+
+#[test]
 fn context_selection_moves_only_over_actionable_categories() {
     let mut app = attached(100, 40);
     app.on_line(context_preamble());

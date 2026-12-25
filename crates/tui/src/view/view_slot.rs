@@ -34,8 +34,7 @@ pub(crate) fn lines(
     input: &ValueInput,
     width: u16,
 ) -> Option<std::sync::Arc<Vec<FittedLine>>> {
-    let builtin = frame_rows(frame);
-    bound.view_lines(slot, input, width, &builtin)
+    bound.view_lines(slot, width, || Some((input.clone(), frame_rows(frame))))
 }
 
 /// The first body-text column after the view's selection inset and gutter.
