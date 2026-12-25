@@ -138,6 +138,8 @@ pub(crate) struct Fold {
     turn_seen: bool,
     workspace: String,
     project: String,
+    /// The project's identity path, when the loop was told it.
+    project_path: Option<String>,
     parent: Option<SessionId>,
     supervised: bool,
     model: String,
@@ -222,6 +224,7 @@ impl Fold {
             first_prompt: None,
             turn_seen: false,
             project,
+            project_path: None,
             workspace,
             parent: None,
             supervised: false,
@@ -247,6 +250,7 @@ impl Fold {
                 named: false,
                 workspace: String::new(),
                 project: String::new(),
+                project_path: None,
                 parent: None,
                 supervised: false,
                 model: String::new(),
@@ -776,6 +780,7 @@ impl Fold {
             name: name.cloned().unwrap_or_default(),
             workspace: self.workspace.clone(),
             project: self.project.clone(),
+            project_path: self.project_path.clone(),
             parent: self.parent.clone(),
             supervised: self.supervised,
             model: self.model.clone(),
@@ -1091,6 +1096,7 @@ pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
         Box::new(move || clients_of(&weak)),
     );
     fold.git_child = git_child;
+    fold.project_path = looped.project_path.clone();
     start(&looped.log, fold)
 }
 

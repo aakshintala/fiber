@@ -615,6 +615,24 @@ fn parse_exec(value: &Value, index: usize) -> Result<crate::ExecEntry, String> {
         .get("reply")
         .and_then(Value::as_object)
         .ok_or_else(|| format!("{prefix}.reply: expected an object"))?;
+    if let Some(error) = reply.get("error") {
+        // `host.exec` raises instead of returning: the program never ran.
+        only(reply, &["error"], &format!("{prefix}.reply"))?;
+        let error = error
+            .as_object()
+            .ok_or_else(|| format!("{prefix}.reply.error: expected an object"))?;
+        only(
+            error,
+            &["code", "message"],
+            &format!("{prefix}.reply.error"),
+        )?;
+        let code = error_code(error, "code", &format!("{prefix}.reply.error"))?;
+        let message = string(error, "message", &format!("{prefix}.reply.error"))?;
+        return Ok(crate::ExecEntry {
+            request: Value::Object(request.clone()),
+            reply: Err((code, message)),
+        });
+    }
     only(
         reply,
         &["code", "signal", "stdout", "stderr", "hang"],

@@ -2060,7 +2060,9 @@ The terminal shows Fiber's message as it is and never rewrites it
 Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
-right-aligned. Clicking a notice shows the whole text in an overlay.
+right-aligned. A long path in a notice is cut from the left, then within its
+last component if it must be, so the rest stays whole when it fits. Clicking a
+notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
@@ -2245,6 +2247,27 @@ session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
 with a notice. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
+
+`fiber resume <id>` and `fiber continue` hold a message for the session they
+name, from the first frame until its open is accepted or refused. Enter there
+never starts a session.
+
+- Once the open is accepted and the session's log is read, so whether a turn
+  runs is known, the held message goes to that session as Enter would send it
+  then: `prompt` when idle, `steer` during a turn.
+- A second message, a `!` or `!!` command, an amended queued message and a
+  slash command for the session stay in the box, and the notice says the
+  session is still opening. So does a slash command Fiber does not know yet,
+  since the session's own commands are known only once it opens.
+- If the open is refused, the connection drops, the session opens read only or
+  closes first, or the person leaves for home or another session, the held
+  message is sent nowhere and goes back in the box by the rule above. After a
+  dropped connection the session opens again, and Enter holds again.
+- Text typed and not entered stays in the box when the session opens, or when
+  its open is refused.
+
+`fiber` and `fiber resume` with no id name no session, so Enter there starts
+one.
 
 ### Moving workspace
 

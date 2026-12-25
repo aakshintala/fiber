@@ -12,7 +12,7 @@ use std::path::Path;
 use contract::{Seq, SessionId};
 use serde_json::json;
 
-use super::{Context, continuation_overrides, point_dir};
+use super::{Context, continuation_overrides, inherited_worktree, point_dir};
 
 fn started(id: &str, workspace: &str, parent: Option<(&str, u64, &str)>) -> String {
     let mut payload = json!({
@@ -351,4 +351,28 @@ fn point_dir_keeps_the_physical_parent_directory_after_a_project_move() {
         point_dir(child_dir.as_path(), &context.sessions, &point),
         parent_dir
     );
+}
+
+#[test]
+fn a_continuation_inherits_the_worktree_only_when_it_runs_in_it() {
+    let root = fakes::TempDir::new("main-rewind-inherited-worktree");
+    let real = root.path().canonicalize().unwrap();
+    let path = real.join("wt");
+    fs::create_dir_all(path.join("src")).unwrap();
+    fs::create_dir_all(real.join("other")).unwrap();
+    std::os::unix::fs::symlink(&path, real.join("link")).unwrap();
+    let recorded = |path: &Path| contract::shapes::Worktree {
+        path: path.to_string_lossy().into_owned(),
+        branch: "b".to_owned(),
+        repository: None,
+    };
+    let inherits = |path: &Path, workspace: &Path| {
+        inherited_worktree(Some(recorded(path)), workspace).is_some()
+    };
+
+    assert!(inherits(&path, &path));
+    assert!(inherits(&path, &path.join("src")));
+    assert!(inherits(&real.join("link"), &path));
+    assert!(!inherits(&path, &real.join("other")));
+    assert!(!inherits(&real.join("gone"), &real.join("other")));
 }

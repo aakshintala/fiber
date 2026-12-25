@@ -74,7 +74,11 @@ impl Hub {
         });
         let sentinel = self.line(deadline, "status");
         self.reply(&sentinel, json!(null));
-        assert!(deadline.recv_or_fail(&rx, "sentinel answer").is_ok());
+        assert!(
+            Deadline::start()
+                .recv_or_fail(&rx, "sentinel answer")
+                .is_ok()
+        );
     }
     fn line(&self, deadline: &Deadline, command: &str) -> Value {
         let line = deadline.recv_or_fail(&self.lines, command);
@@ -140,28 +144,30 @@ fn malformed_device_answers_fail_without_sending_a_later_command() {
         json!({"url":7,"code":"code"}),
         json!({"url":"url","code":7}),
     ] {
-        let d = Deadline::start();
         let hub = Hub::new();
         let (login, _shown) = hub.login();
         let result = run(&login);
-        let start = hub.line(&d, "device_login");
+        let start = hub.line(&Deadline::start(), "device_login");
         hub.reply(&start, answer);
-        let error = d.recv_or_fail(&result, "malformed start").unwrap_err();
+        let error = Deadline::start()
+            .recv_or_fail(&result, "malformed start")
+            .unwrap_err();
         assert_eq!(error.code, ErrorCode::IoFailed);
         assert!(error.message.contains("device_login"));
         assert!(hub.lines.try_recv().is_err());
     }
-    let d = Deadline::start();
     let hub = Hub::new();
     let (login, shown) = hub.login();
     let result = run(&login);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.reply(&start, json!({"url":"url","code":"code"}));
-    d.recv_or_fail(&shown, "code");
-    let finish = hub.line(&d, "device_login_result");
+    let after_start = Deadline::start();
+    after_start.recv_or_fail(&shown, "code");
+    let finish = hub.line(&after_start, "device_login_result");
     hub.reply(&finish, json!({"path":7}));
     assert!(
-        d.recv_or_fail(&result, "malformed stored path")
+        Deadline::start()
+            .recv_or_fail(&result, "malformed stored path")
             .unwrap_err()
             .message
             .contains("device_login_result")
@@ -170,25 +176,27 @@ fn malformed_device_answers_fail_without_sending_a_later_command() {
 
 #[test]
 fn login_shows_device_code_and_stores_the_hubs_path() {
-    let d = Deadline::start();
     let hub = Hub::new();
     let (login, shown) = hub.login();
     let result = run(&login);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     assert_eq!(start["args"], json!({"name":"acme"}));
     hub.reply(
         &start,
         json!({"url":"https://example.test/device","code":"ABCD"}),
     );
+    let after_start = Deadline::start();
     assert_eq!(
-        d.recv_or_fail(&shown, "device code"),
+        after_start.recv_or_fail(&shown, "device code"),
         ("https://example.test/device".into(), "ABCD".into())
     );
-    let finish = hub.line(&d, "device_login_result");
+    let finish = hub.line(&after_start, "device_login_result");
     assert_eq!(finish["args"], json!({}));
     hub.reply(&finish, json!({"path":"credentials/acme/default"}));
     assert_eq!(
-        d.recv_or_fail(&result, "stored login").unwrap(),
+        Deadline::start()
+            .recv_or_fail(&result, "stored login")
+            .unwrap(),
         Stored {
             path: "credentials/acme/default".into(),
             replaced: false
@@ -198,12 +206,12 @@ fn login_shows_device_code_and_stores_the_hubs_path() {
 
 #[test]
 fn rejected_start_and_cancel_before_run_write_no_result() {
-    let d = Deadline::start();
     let hub = Hub::new();
     let (login, _) = hub.login();
-    d.recv_or_fail(&cancel(&login), "early cancel");
+    Deadline::start().recv_or_fail(&cancel(&login), "early cancel");
     assert_eq!(
-        d.recv_or_fail(&run(&login), "cancelled run")
+        Deadline::start()
+            .recv_or_fail(&run(&login), "cancelled run")
             .unwrap_err()
             .code,
         ErrorCode::Cancelled
@@ -211,14 +219,16 @@ fn rejected_start_and_cancel_before_run_write_no_result() {
     assert!(hub.lines.try_recv().is_err());
     let (login, _) = hub.login();
     let result = run(&login);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.route(
         &start,
         "command_rejected",
         json!({"code":"authentication_failed","message":"refused"}),
     );
     assert_eq!(
-        d.recv_or_fail(&result, "refused login").unwrap_err(),
+        Deadline::start()
+            .recv_or_fail(&result, "refused login")
+            .unwrap_err(),
         ConfigureError {
             code: ErrorCode::AuthenticationFailed,
             message: "refused".into()
@@ -229,17 +239,17 @@ fn rejected_start_and_cancel_before_run_write_no_result() {
 
 #[test]
 fn cancellation_waits_for_its_answer_without_holding_login_state() {
-    let d = Deadline::start();
     let hub = Hub::new();
     let (login, shown) = hub.login();
     let result = run(&login);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.reply(&start, json!({"url":"url","code":"code"}));
-    d.recv_or_fail(&shown, "shown");
-    let finish = hub.line(&d, "device_login_result");
+    let after_start = Deadline::start();
+    after_start.recv_or_fail(&shown, "shown");
+    let finish = hub.line(&after_start, "device_login_result");
     let cancelled = cancel(&login);
-    let command = hub.line(&d, "device_login_cancel");
-    released(&login, &d);
+    let command = hub.line(&Deadline::start(), "device_login_cancel");
+    released(&login, &Deadline::start());
     no_answer(&cancelled);
     hub.route(
         &finish,
@@ -247,9 +257,11 @@ fn cancellation_waits_for_its_answer_without_holding_login_state() {
         json!({"code":"cancelled","message":"cancelled"}),
     );
     hub.reply(&command, json!(null));
-    d.recv_or_fail(&cancelled, "cancel answer");
+    let after_cancel_reply = Deadline::start();
+    after_cancel_reply.recv_or_fail(&cancelled, "cancel answer");
     assert_eq!(
-        d.recv_or_fail(&result, "cancelled result")
+        after_cancel_reply
+            .recv_or_fail(&result, "cancelled result")
             .unwrap_err()
             .code,
         ErrorCode::Cancelled
@@ -259,21 +271,21 @@ fn cancellation_waits_for_its_answer_without_holding_login_state() {
 #[test]
 fn detached_start_retries_outside_l1_and_can_be_cancelled_there() {
     for cancelled in [false, true] {
-        let d = Deadline::start();
         let mut hub = Hub::new();
         let (login, shown) = hub.login();
         let (paused, release) = hold(&login.pause_before_start);
         let result = run(&login);
-        d.recv_or_fail(&paused, "start under L1");
+        Deadline::start().recv_or_fail(&paused, "start under L1");
         hub.router.detach();
         release.send(()).unwrap();
-        waiting(&hub.router, &d);
+        waiting(&hub.router, &Deadline::start());
         assert!(login.l1_free());
         assert!(hub.lines.try_recv().is_err());
         if cancelled {
-            d.recv_or_fail(&cancel(&login), "cancel detached start");
+            Deadline::start().recv_or_fail(&cancel(&login), "cancel detached start");
             assert_eq!(
-                d.recv_or_fail(&result, "cancelled link wait")
+                Deadline::start()
+                    .recv_or_fail(&result, "cancelled link wait")
                     .unwrap_err()
                     .code,
                 ErrorCode::Cancelled
@@ -284,19 +296,23 @@ fn detached_start_retries_outside_l1_and_can_be_cancelled_there() {
                 let lines = Hub::attach(&router);
                 tx.send(lines).unwrap();
             });
-            let _lines = d.recv_or_fail(&rx, "attach after cancellation");
+            let _lines = Deadline::start().recv_or_fail(&rx, "attach after cancellation");
         } else {
             hub.lines = Hub::attach(&hub.router);
-            let start = hub.line(&d, "device_login");
+            let start = hub.line(&Deadline::start(), "device_login");
             hub.reply(&start, json!({"url":"url","code":"code"}));
+            let after_start = Deadline::start();
             assert_eq!(
-                d.recv_or_fail(&shown, "retry device code"),
+                after_start.recv_or_fail(&shown, "retry device code"),
                 ("url".into(), "code".into())
             );
-            let finish = hub.line(&d, "device_login_result");
+            let finish = hub.line(&after_start, "device_login_result");
             hub.reply(&finish, json!({"path":"stored"}));
             assert_eq!(
-                d.recv_or_fail(&result, "retry stored").unwrap().path,
+                Deadline::start()
+                    .recv_or_fail(&result, "retry stored")
+                    .unwrap()
+                    .path,
                 "stored"
             );
         }
@@ -306,7 +322,6 @@ fn detached_start_retries_outside_l1_and_can_be_cancelled_there() {
 #[test]
 fn cancel_serializes_with_start_and_result_writes() {
     for at_result in [false, true] {
-        let d = Deadline::start();
         let hub = Hub::new();
         let (login, shown) = hub.login();
         let pause = if at_result {
@@ -317,33 +332,40 @@ fn cancel_serializes_with_start_and_result_writes() {
         let (paused, release) = hold(pause);
         let result = run(&login);
         if at_result {
-            let start = hub.line(&d, "device_login");
+            let start = hub.line(&Deadline::start(), "device_login");
             hub.reply(&start, json!({"url":"url","code":"code"}));
-            d.recv_or_fail(&shown, "shown before result pause");
+            let after_start = Deadline::start();
+            after_start.recv_or_fail(&shown, "shown before result pause");
+            after_start.recv_or_fail(&paused, "write under L1");
+        } else {
+            Deadline::start().recv_or_fail(&paused, "write under L1");
         }
-        d.recv_or_fail(&paused, "write under L1");
         let cancelled = cancel(&login);
         no_answer(&cancelled);
         release.send(()).unwrap();
         let first = hub.line(
-            &d,
+            &Deadline::start(),
             if at_result {
                 "device_login_result"
             } else {
                 "device_login"
             },
         );
-        let command = hub.line(&d, "device_login_cancel");
-        released(&login, &d);
+        let command = hub.line(&Deadline::start(), "device_login_cancel");
+        released(&login, &Deadline::start());
         hub.route(
             &first,
             "command_rejected",
             json!({"code":"cancelled","message":"cancelled"}),
         );
         hub.reply(&command, json!(null));
-        d.recv_or_fail(&cancelled, "serialized cancel");
+        let after_cancel_reply = Deadline::start();
+        after_cancel_reply.recv_or_fail(&cancelled, "serialized cancel");
         assert_eq!(
-            d.recv_or_fail(&result, "serialized run").unwrap_err().code,
+            after_cancel_reply
+                .recv_or_fail(&result, "serialized run")
+                .unwrap_err()
+                .code,
             ErrorCode::Cancelled
         );
     }
@@ -351,95 +373,104 @@ fn cancel_serializes_with_start_and_result_writes() {
 
 #[test]
 fn cancelling_a_before_b_starts_prevents_as_result_from_reaching_b() {
-    let d = Deadline::start();
     let hub = Hub::new();
     let (a, shown) = hub.login();
     let (paused, release) = hold(&a.pause_before_result);
     let a_result = run(&a);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.reply(&start, json!({"url":"a","code":"A"}));
-    d.recv_or_fail(&shown, "A code");
-    d.recv_or_fail(&paused, "A before result");
+    let after_start = Deadline::start();
+    after_start.recv_or_fail(&shown, "A code");
+    after_start.recv_or_fail(&paused, "A before result");
     let cancelled = cancel(&a);
-    let command = hub.line(&d, "device_login_cancel");
+    let command = hub.line(&Deadline::start(), "device_login_cancel");
     hub.reply(&command, json!(null));
-    d.recv_or_fail(&cancelled, "A cancelled");
+    let after_cancel_reply = Deadline::start();
+    after_cancel_reply.recv_or_fail(&cancelled, "A cancelled");
     let (b, shown) = hub.login();
     let b_result = run(&b);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.reply(&start, json!({"url":"b","code":"B"}));
-    d.recv_or_fail(&shown, "B code");
+    Deadline::start().recv_or_fail(&shown, "B code");
     release.send(()).unwrap();
     assert_eq!(
-        d.recv_or_fail(&a_result, "A cannot send result")
+        Deadline::start()
+            .recv_or_fail(&a_result, "A cannot send result")
             .unwrap_err()
             .code,
         ErrorCode::Cancelled
     );
-    let finish = hub.line(&d, "device_login_result");
+    let finish = hub.line(&Deadline::start(), "device_login_result");
     hub.reply(&finish, json!({"path":"B stored"}));
     assert_eq!(
-        d.recv_or_fail(&b_result, "B stored").unwrap().path,
+        Deadline::start()
+            .recv_or_fail(&b_result, "B stored")
+            .unwrap()
+            .path,
         "B stored"
     );
-    hub.barrier(&d);
+    hub.barrier(&Deadline::start());
 }
 
 #[test]
 fn reconnect_before_result_never_writes_to_the_new_connection() {
-    let d = Deadline::start();
     let mut hub = Hub::new();
     let (login, shown) = hub.login();
     let (paused, release) = hold(&login.pause_before_result);
     let result = run(&login);
-    let start = hub.line(&d, "device_login");
+    let start = hub.line(&Deadline::start(), "device_login");
     hub.reply(&start, json!({"url":"url","code":"code"}));
-    d.recv_or_fail(&shown, "shown");
-    d.recv_or_fail(&paused, "before reconnect");
+    let after_start = Deadline::start();
+    after_start.recv_or_fail(&shown, "shown");
+    after_start.recv_or_fail(&paused, "before reconnect");
     hub.router.detach();
     hub.lines = Hub::attach(&hub.router);
     release.send(()).unwrap();
     assert_eq!(
-        d.recv_or_fail(&result, "connection changed")
+        Deadline::start()
+            .recv_or_fail(&result, "connection changed")
             .unwrap_err()
             .message,
         "connection changed"
     );
     assert_eq!(hub.router.registered(), 0);
-    hub.barrier(&d);
-    d.recv_or_fail(&cancel(&login), "cancel older epoch");
-    hub.barrier(&d);
+    hub.barrier(&Deadline::start());
+    Deadline::start().recv_or_fail(&cancel(&login), "cancel older epoch");
+    hub.barrier(&Deadline::start());
 }
 
 #[test]
 fn lost_start_and_lost_result_end_run_and_cancel_without_retry() {
     for during_result in [false, true] {
-        let d = Deadline::start();
         let hub = Hub::new();
         let (login, shown) = hub.login();
         let result = run(&login);
-        let start = hub.line(&d, "device_login");
+        let start = hub.line(&Deadline::start(), "device_login");
         if during_result {
             hub.reply(&start, json!({"url":"url","code":"code"}));
-            d.recv_or_fail(&shown, "shown");
-            hub.line(&d, "device_login_result");
+            let after_start = Deadline::start();
+            after_start.recv_or_fail(&shown, "shown");
+            hub.line(&after_start, "device_login_result");
             let cancelled = cancel(&login);
-            hub.line(&d, "device_login_cancel");
+            hub.line(&Deadline::start(), "device_login_cancel");
             hub.router.detach();
-            d.recv_or_fail(&cancelled, "lost cancel");
+            Deadline::start().recv_or_fail(&cancelled, "lost cancel");
         } else {
             hub.router.detach();
         }
         assert_eq!(
-            d.recv_or_fail(&result, "lost login").unwrap_err().message,
+            Deadline::start()
+                .recv_or_fail(&result, "lost login")
+                .unwrap_err()
+                .message,
             "connection lost"
         );
-        d.recv_or_fail(&cancel(&login), "detached cancel");
+        Deadline::start().recv_or_fail(&cancel(&login), "detached cancel");
         let reconnected = Hub {
             router: Arc::clone(&hub.router),
             lines: Hub::attach(&hub.router),
         };
-        d.recv_or_fail(&cancel(&login), "reattached cancelled login");
-        reconnected.barrier(&d);
+        Deadline::start().recv_or_fail(&cancel(&login), "reattached cancelled login");
+        reconnected.barrier(&Deadline::start());
     }
 }
