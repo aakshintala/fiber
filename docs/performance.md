@@ -66,7 +66,7 @@ a 20-thousand-token one fit the same ceiling.
 | Session, idle, headless | 14,336 KiB peak RSS | Linux x86_64 | picked | — | — | — | — | — |
 | Terminal, idle | 20,088 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Session, busy or resumed | 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
-| Keeper, one running job | 13,760 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
+| Keeper, one running job | 2,952 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Keeper, one running job, private dirty | 2,568 KiB `Private_Dirty` | Linux x86_64 | measured | — | — | — | — | — |
 | `web_fetch` converting a 10 MiB HTML page, the download cap | within the busy session's 46,720 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Idle CPU, session and terminal | zero context switches in the idle window, on every thread | Linux x86_64 | exact | — | — | — | — | — |
@@ -76,20 +76,20 @@ a 20-thousand-token one fit the same ceiling.
 | Session start, the internal session command to its first line, no hub | 20 ms | Linux x86_64 | picked | 16 ms | 12 ms | 13 ms | 55 % | 9 % |
 | Terminal to its first frame, new session | 50 ms | Linux x86_64 | picked | 7 ms | 8 ms | 11 ms | 18 % | 8 % |
 | Terminal to its first frame, attaching | 50 ms | Linux x86_64 | picked | 50 ms | 50 ms | 50 ms | 18 % | 21 % |
-| Terminal attaching, to the end of the opening pass | 841 ms (1 MiB); 5,570 ms (10 MiB) | Linux x86_64 | measured | — | — | — | — | — |
+| Terminal attaching, to the end of the opening pass | 240 ms (1 MiB); 2,492 ms (10 MiB) | Linux x86_64 | measured | — | — | — | — | — |
 | Terminal attaching, fold per MiB of session log | 138 ms per MiB | Linux x86_64 | measured | — | — | 138 ms | — | 69 % |
 | Terminal, attaching a 10 MiB session | 45,512 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | Session, memory kept after the busy turn | 16,176 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
 | Session, memory kept after 10 busy turns, each followed by its compaction | the memory kept after the first, plus 1 MiB RssAnon | Linux x86_64 | picked | — | — | — | — | — |
-| Terminal, memory kept after attaching a 10 MiB session | 12,048 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
+| Terminal, memory kept after attaching a 10 MiB session | 8,968 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
 | Listing 1,000 sessions in one project, warm cache | 50 ms | Linux x86_64 | picked | 50 ms | 34 ms | — | 82 % | 74 % |
 | `session_list`, waiting for every running session's status | 2 s for the whole call, up to 1,000 running sessions | Linux x86_64 | picked | 1 ms | 1 ms | 72 ms | 0 % | 0 % |
 | Sandbox setup for one confined shell call | 3 ms | Linux x86_64 | measured | — | — | — | — | — |
 | `paging` jig, its session at scale 1 and 160 by 48 | 17,592 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
-| `paging` jig, open pass and first frame | 1,347 ms | Linux x86_64 | measured | 725 ms | 828 ms | 1049 ms | 11 % | 4 % |
+| `paging` jig, open pass and first frame | 1,049 ms | Linux x86_64 | measured | 725 ms | 828 ms | 1049 ms | 11 % | 4 % |
 | `paging` jig, slowest frame that loaded pages | 7 ms | Linux x86_64 | measured | 7 ms | 5 ms | 7 ms | 16 % | 4 % |
 | `paging` jig, slowest jump frame | 11 ms | Linux x86_64 | measured | 9 ms | 9 ms | 11 ms | 11 % | 5 % |
-| `paging` jig, slowest re-count at a new width | 123 ms | Linux x86_64 | measured | 67 ms | 77 ms | 106 ms | 16 % | 8 % |
+| `paging` jig, slowest re-count at a new width | 106 ms | Linux x86_64 | measured | 67 ms | 77 ms | 106 ms | 16 % | 8 % |
 | `paging` jig, slowest append frame | 3 ms | Linux x86_64 | measured | 3 ms | 4 ms | 3 ms | 56 % | 32 % |
 | `paging` jig at scale 16, slowest re-count at a new width | 24 times the same run's scale-1 re-count | Linux x86_64 | picked | — | — | — | — | — |
 | `paging` jig at scale 16, a search of the whole session with no match | 24 times the same run's scale-1 search | Linux x86_64 | picked | — | — | — | — | — |
@@ -103,9 +103,8 @@ query, so they can answer for a previously queued model switch. Label
 enumeration is on demand; no picker or additional reader thread runs in a
 headless session.
 
-The keeper's 13,760 KiB peak-RSS ceiling was set to twice the five-run
-median of 6,880 KiB on the pull request that added the benchmark
-(run 42137584416, which failed elsewhere with its benchmark job green).
+The keeper's 2,952 KiB peak-RSS ceiling is twice the five-run median of
+1,476 KiB from 1.1's release run (run 51555593006).
 
 The release-size change measured stripped x86_64 musl binaries from the
 base commit and this change with five runs each. Median keeper peak RSS fell
@@ -443,9 +442,14 @@ fails the fixture once; `—` disables only this relative comparison. Without
 a usable comparable base, only the absolute bound can fail the fixture.
 A benchmark's own self-check failing is a failed run, not a slow sample.
 
-At each release, every ceiling more than twice its measured value drops to
-measured times two. Ceilings never rise at release; only a pull request
-raises one. The measured value is the backstop's run at the release commit
+At each release, only the Ceiling of a row whose Basis is `measured` may drop,
+to twice its measured value rounded up to the next whole number of the cell's
+unit (KiB, ms), and no lower than the row's largest numeric class cell, the
+middle class included; `—` does not count. It changes only if the result is
+below the current value. `picked`, `exact` and other rows stay, a release never
+changes a class cell, and a `within ...` ceiling still follows its source row.
+Ceilings never rise at release; only a pull request raises one. The measured
+value is the backstop's run at the release commit
 (`docs/ci.md`, 'The backstop on `main`'); with no such run, no ceiling drops.
 
 Comparisons with other tools, and the owner's usage, behind this area's rules: [research/reference-comparisons/README.md](../research/reference-comparisons/README.md#from-docsperformancemd).

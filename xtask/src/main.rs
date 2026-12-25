@@ -59,8 +59,8 @@
 //!   gated timing row breaches on a pull request; `--head-extra` and
 //!   `--base-extra` judge again with the remeasure run's samples merged in
 //! - `release-lower --commit SHA --doc FILE [--report FILE] --output FILE`:
-//!   lowers only numeric budget ceilings more than twice the measured value
-//!   in the exact release-commit backstop report; `--report` reads its commit
+//!   lowers measured budget ceilings under the rounding and class-floor rule
+//!   using the exact release-commit backstop report; `--report` reads its commit
 //!   from a sibling `commit` file. Missing or mismatched evidence writes the
 //!   document unchanged (`docs/performance.md`, "When a budget is exceeded")
 //! - `nightly-pair ...`: the nightly release decisions
