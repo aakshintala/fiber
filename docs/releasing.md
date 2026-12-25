@@ -42,6 +42,20 @@ schedule.
 A release is one pull request that changes the version in `Cargo.toml` and
 adds that version's section to `CHANGELOG.md`. Merging it releases it.
 
+Fiber's role gives the go for a minor or patch release, and the chief ratifies
+it. The owner gives the go for a major version.
+
+A release ticket gets a merge hold as soon as it is filed, before it starts:
+`yard ticket hold <ticket> --merge-only --why "waiting for the release go"`.
+Its jobs, checks and reviews still run. Fiber's role clears the hold with
+`yard ticket hold <ticket> --merge-only --clear`, only after the go is given,
+because yard merges a passing ticket by itself and that merge publishes the
+release.
+
+The go/no-go for a stable release requires a passing install smoke on the
+nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
+preflight enforces it.
+
 The release pull request still sets the version and `CHANGELOG.md` section.
 It also names the source with a full commit SHA in
 `[package.metadata.release] commit` in `crates/main/Cargo.toml`. The selected
@@ -64,15 +78,6 @@ A code fix already on a published nightly can use this ordinary release flow.
 Keep regular merges open. Select the nightly's commit in a new release pull
 request once its smoke passes.
 
-The named-commit workflow follows Fiber 1.1, which uses the current process.
-Merge this workflow change only after 1.1 is published. It is the first v1.2
-release change, ahead of the queued QA bug fixes.
-
-After this workflow change merges, a rehearsal must pass before the next
-release. It counts only when its summary proves the rehearsal targeted a
-commit behind `main`. Because this pull request changes `release.yml`, at
-least one more commit must merge before the qualifying rehearsal.
-
 On every push to `main`, stable preflight checks the release merge's package
 version and named source. If the version is stable and its `v<version>` tag is
 absent, the release workflow builds and tests the named source with the merge's
@@ -80,7 +85,7 @@ release version. It publishes the merge's changelog section and points the tag
 at the named commit. A failure before publication leaves no tag or Release,
 so the next push retries the same named commit. A code fix merged later is not
 in that retry; release it with a new pull request that names a later commit
-after its nightly build and smoke pass.
+after its nightly build and smoke pass. Nobody creates a version tag by hand.
 
 A workflow fix needs a different retry path. Do not retry the old named
 commit after changing a workflow: its workflow tree no longer matches the
