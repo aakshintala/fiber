@@ -522,6 +522,49 @@ class HarborAgentTests(Case):
         self.assertNotIn(OPENAI_KEY, (self.root / "logs" / "session.jsonl").read_text())
         self.assert_no_key_in_a_command(box)
 
+    def test_the_fiber_agent_drives_fiber_and_removes_the_login(self):
+        log = [
+            preamble(1, "shell", "codemode"),
+            usage(2, "g1", (10, 3, 5)),
+            event("tool_call_requested", 3, "a1", name="shell",
+                  arguments={"command": "eval-check"}),
+            event("tool_call_completed", 4, "a1",
+                  content=[{"type": "text", "text": f"{FAIL_LINE} {SECRET}"}]),
+        ]
+        box = FakeBox(turns=[fiber_turn(n, log) for n in (1, 2, 3, 4)])
+        env = fiber_tree(self.root)
+        outcome = self.root / "outcome.json"
+        agent = eval_harbor.FiberEvalAgent(
+            tool_setup="all-tools",
+            provider="codex",
+            outcome_output=str(outcome),
+            logs_output=str(self.root / "logs"),
+        )
+        agent.model_name = "codex/m1"
+
+        async def trial():
+            await agent.setup(box)
+            await agent.run("do it", box, None)
+
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(
+            io.StringIO()
+        ):
+            asyncio.run(trial())
+        written = json.loads(outcome.read_text())
+        self.assertEqual(written["drive"]["keep_going_turns"], 3)
+        self.assertFalse(written["drive"]["ended_done"])
+        self.assertEqual(written["declared_tools"], ["codemode", "shell"])
+        self.assertEqual(written["requests"], 1)
+        self.assertEqual(box.prompts, ["do it"] + ["Keep going."] * 3)
+        asks = [c for c in box.commands if "fiber ask" in c]
+        self.assertIn("ask --model codex/m1 --resume s_1 - <", asks[-1])
+        self.assertIn("/home/agent/.fiber", box.dirs)
+        self.assertTrue(box.commands[-1].startswith("rm -rf /tmp/eval/secret.env"))
+        self.assertIn('"$HOME/.fiber/credentials"', box.commands[-1])
+        logged = (self.root / "logs" / "turn-1.events.jsonl").read_text()
+        self.assertNotIn(SECRET, logged)
+        self.assert_no_key_in_a_command(box)
+
 
 class FakeHarbor:
     """Stands in for `harbor run`: writes what a trial would leave."""
@@ -571,8 +614,10 @@ class HostTests(Case):
         self.assertIsNotNone(eval_harbor.PiEvalAgent)
 
     def test_hidden_tests_decide_the_pass_and_a_broken_trial_raises(self):
-        run = eval_fiber.FiberHarness(run=FakeHarbor(reward=0)).run_cell(self.spec())
+        failing = FakeHarbor(reward=0)
+        run = eval_fiber.FiberHarness(run=failing).run_cell(self.spec())
         self.assertFalse(asyncio.run(run).passed)
+        self.assertIn("eval_harbor:FiberEvalAgent", failing.command)
         for harbor in (FakeHarbor(code=1),
                        FakeHarbor(exception={"exception_type": "Timeout"})):
             shutil.rmtree(self.root / "work", ignore_errors=True)
