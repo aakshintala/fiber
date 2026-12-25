@@ -215,6 +215,21 @@ the CPU count and the one-minute load, read the way `scripts/check` reads
 them (above), and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
+
+The `loaded-runs.yml` workflow (`docs/ci.md`, "Manually dispatched
+workflows") is how the 30 loaded runs are made. Shared build hosts are not
+loaded for them. Start it on a runner whose platform compiles the file's
+flaky tests:
+
+```sh
+gh workflow run loaded-runs.yml --ref main -f ref=<branch> -f package=<package> \
+  -f binary=<target> -f module=<module> -f runner=ubuntu-24.04
+```
+
+Leave `module` out to run the whole binary. `runner` is `ubuntu-24.04` (the
+default), `ubuntu-24.04-arm` or `macos-26`. The ref must hold `cargo xtask
+loaded-runs`, so a branch without it merges `main` first. The job summary holds
+the table the pull request links.
 A pull request that only adds failure context to a flaky file's tests, such as
 a log tail in a panic message, is not that pull request: it closes nothing, names
 no cause, changes no wait, timeout, retry, fixture or test step, and so needs no
