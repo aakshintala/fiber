@@ -385,9 +385,9 @@ fn a_token_wider_than_the_row_wraps_and_the_cursor_steps_over_it() {
     draft.paste(&lines(11));
     assert_eq!(
         draft.rows(12),
-        vec!["› [Pasted te", "  xt #1 · 11", "   lines]"]
+        vec!["› [Pasted ", "  text #1 · ", "  11 lines]"]
     );
-    assert_eq!(draft.cursor(12), (2, 9));
+    assert_eq!(draft.cursor(12), (2, 11));
     draft.left();
     assert_eq!(draft.cursor(12), (0, 2));
 }
@@ -997,4 +997,20 @@ fn selected_rects_skip_a_row_the_selection_does_not_cover() {
     draft.select_at(1);
     draft.select_to(2);
     assert!(draft.selected_rects(5).is_empty());
+}
+
+#[test]
+fn rows_wrap_at_words_keeping_every_space() {
+    let draft = typed("ab cdef gh");
+    assert_eq!(draft.rows(8), vec!["› ab ", "  cdef ", "  gh"]);
+    assert_eq!(draft.cursor(8), (2, 4));
+    // A space that does not fit starts the next row, never dropped.
+    let draft = typed("abcdef gh");
+    assert_eq!(draft.rows(8), vec!["› abcdef", "   gh"]);
+}
+
+#[test]
+fn a_word_wider_than_the_row_is_split_at_its_edge() {
+    let draft = typed("a bcdefgh i");
+    assert_eq!(draft.rows(6), vec!["› a bc", "  defg", "  h i"]);
 }

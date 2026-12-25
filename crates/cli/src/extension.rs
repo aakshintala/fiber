@@ -285,8 +285,27 @@ fn update_from_channel(
         debug: writer,
         clock,
     };
-    let (selected, _) =
-        crate::update::release_version(fiber_version, running_commit, channel, bases, &observe)?;
+    let selected = match crate::update::release_version(
+        fiber_version,
+        running_commit,
+        channel,
+        bases,
+        &observe,
+    ) {
+        Ok((selected, _)) => selected,
+        Err(CliError::Extensions(extensions::Error::StableNoRelease))
+            if matches!(
+                extensions::version_key(fiber_version),
+                Ok((_, extensions::VersionStage::Candidate(_)))
+            ) =>
+        {
+            crate::update::SelectedRelease {
+                version: fiber_version.trim_start_matches('v').to_owned(),
+                commit: running_commit.map(str::to_owned),
+            }
+        }
+        Err(error) => return Err(error),
+    };
     let crate::update::SelectedRelease { version, commit } = selected;
     let staged = extensions::stage_extensions_update_observed_with_commit(
         home,
@@ -307,7 +326,7 @@ fn update_from_channel(
         writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
     let summaries = summaries(staged.plan());
-    if !approve::install_approved(&summaries, terminal, input, err)? {
+    if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         writeln!(err, "fiber: nothing was installed.").unwrap_or(());
         return Ok(1);
     }
@@ -758,7 +777,9 @@ fn commit_plan(
     err: &mut dyn Write,
 ) -> Result<Option<Vec<String>>, CliError> {
     let summaries = summaries(&plan);
-    if !approve::install_approved(&summaries, terminal, input, err)? {
+    // A plan with nothing in it, an update that leaves a candidate as it
+    // is, has nothing to approve.
+    if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         return Ok(None);
     }
     if let Some(scope) = scope {
