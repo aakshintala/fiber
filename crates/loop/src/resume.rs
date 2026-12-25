@@ -1044,6 +1044,7 @@ impl Loop {
         if let Some(effects) = effects
             && let Some(why) = crate::permission::credential_why(
                 &effects.declared,
+                &effects.deny_paths,
                 &self.workspace,
                 &self.credentials,
                 &self.credential_files,

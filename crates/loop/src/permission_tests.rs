@@ -24,6 +24,7 @@ fn declared(effects: Vec<Effect>, paths: Option<Vec<&str>>) -> DeclaredEffects {
 
 fn call(effects: Vec<Effect>, paths: Option<Vec<&str>>, subject: Option<&str>) -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: declared(effects, paths),
         subject: subject.map(str::to_owned),
         prefix: None,
@@ -665,6 +666,7 @@ fn credential_paths_match_inside_the_directory_and_fail_closed() {
     std::fs::write(&secret, "s3cret").unwrap();
     let deny = |paths: Option<Vec<String>>| {
         let effects = Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -733,7 +735,7 @@ fn a_path_that_contains_the_credentials_touches_them() {
     let (root, workspace, home, credentials) = dirs();
     let why = |path: &str| {
         let declared = declared(vec![Effect::Reads], Some(vec![path]));
-        credential_why(&declared, &workspace, &credentials, &[])
+        credential_why(&declared, &[], &workspace, &credentials, &[])
     };
     let spelled = |path: &std::path::Path| path.display().to_string();
     // Fiber home, the root, and the workspace's parent spelled `..`: a
@@ -770,7 +772,7 @@ fn a_path_touching_a_configured_credential_file_is_refused() {
     let files = [key.canonicalize().unwrap()];
     let why = |path: &str, files: &[PathBuf]| {
         let declared = declared(vec![Effect::Reads], Some(vec![path]));
-        credential_why(&declared, &workspace, &credentials, files)
+        credential_why(&declared, &[], &workspace, &credentials, files)
     };
     let spelled = |path: &std::path::Path| path.display().to_string();
     let file = Some("The call touches a configured credential file.".to_owned());
