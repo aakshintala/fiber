@@ -23,6 +23,7 @@ released version and its own commit. A build with no git history, such as a
 source tarball or a mutation-testing copy, prints `fiber <version>`.
 
 Stable releases are versioned by PR, starting at `1.0.0`, and follow SemVer.
+Their cadence and QA gate are in "Cutting a release" below.
 
 A nightly pre-release is built from main once a day, only when main changed
 since the last nightly. Before the first release, a tree at `0.0.0` produces
@@ -33,9 +34,6 @@ minor version as a pre-release: a tree at `1.0.0` produces
 their patch-plus-one nightly version. On one base version, two nightly tags
 sort by their `YYYYMMDD` identifier, so the later date sorts higher under
 SemVer.
-
-A stable release is cut when there is something worth installing, never on a
-schedule.
 
 ## Cutting a release
 
@@ -54,7 +52,23 @@ release.
 
 The go/no-go for a stable release requires a passing install smoke on the
 nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
-preflight enforces it.
+preflight enforces it. It also requires hands-on QA, as follows:
+
+- In the weekly phase, stable releases are weekly, only when that week's scoped
+  pass is complete and finds no major. A week with a major is skipped, not
+  rushed. Each release also needs a complete release pass on its named commit.
+- After four consecutive weekly scoped passes that are complete and find no
+  major, the daily phase begins: any nightly that passes a scoped pass on what
+  changed may be promoted, as often as daily. The scoped pass replaces the
+  release pass as the only hands-on QA pass required.
+- An incomplete pass is not clean: it permits no release and does not count
+  toward the four. A major or an incomplete week resets the count.
+- An open major blocks release until its fix is in the named commit and the
+  failing steps pass there.
+
+`docs/agents/release-qa.md` defines the passes, their coverage and a major.
+The go and release pull request above remain required; promotion is not
+automatic.
 
 The release pull request still sets the version and `CHANGELOG.md` section.
 It also names the source with a full commit SHA in
