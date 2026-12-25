@@ -7532,6 +7532,25 @@ fn release_lower_uses_fixture_medians_and_converts_seconds_back_to_seconds() {
     );
 }
 
+// `docs/performance.md`, "Budgets": a picked ceiling was chosen, not measured,
+// so a release leaves it and its recorded class cells as they are.
+#[test]
+fn release_lower_leaves_a_picked_wait_limit_and_its_class_cells_alone() {
+    const SESSION_LIST: &str = "| `session_list`, waiting for every running session";
+    let row = |document: &str| {
+        document
+            .lines()
+            .find(|line| line.starts_with(SESSION_LIST))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(row(DOC).contains("| picked |"), "{}", row(DOC));
+
+    let lowered = lower_release_doc("release-sha", DOC, Some("release-sha"), Some(&head()));
+
+    assert_eq!(row(&lowered.0), row(DOC));
+}
+
 #[test]
 fn release_lower_rejects_a_numeric_ceiling_that_overflows() {
     let overflowing = format!("{} KiB peak RSS", "9".repeat(400));
