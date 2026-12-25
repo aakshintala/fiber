@@ -2472,16 +2472,13 @@ pub(crate) fn send(
     kind: HubEventKind,
     payload: Map<String, Value>,
 ) -> bool {
+    // `response_written` reads only these ids. They are taken here, so the
+    // payload, a whole listing at its largest, moves into the line uncopied.
     let mut accounting = Map::new();
-    let key = match kind {
-        HubEventKind::StreamClosed => Some("session_id"),
-        HubEventKind::CommandAccepted | HubEventKind::CommandRejected => Some("command_id"),
-        _ => None,
-    };
-    if let Some(key) = key
-        && let Some(Value::String(id)) = payload.get(key)
-    {
-        accounting.insert(key.to_owned(), Value::String(id.clone()));
+    for key in ["command_id", "session_id"] {
+        if let Some(Value::String(id)) = payload.get(key) {
+            accounting.insert(key.to_owned(), Value::String(id.clone()));
+        }
     }
     let bytes = line(hub, kind.clone(), payload);
     let mut guard = lock(writer);
