@@ -77,6 +77,7 @@ fn multi_select() -> OneQuestion {
 /// The title for a one-question panel from `main`, nothing else waiting.
 fn title() -> Title {
     Title {
+        request: crate::approvals::RequestKey::default(),
         session: "main".to_owned(),
         place: None,
         questions: None,

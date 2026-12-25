@@ -273,14 +273,14 @@ pub(super) fn draw(
             ),
         };
         targets.push(Target {
-            id: TargetId::Form(spot.spot),
+            id: TargetId::Form(panel.request, spot.spot),
             rect,
         });
     }
     for spot in &panel.approval_spots {
         for rect in approval_target_rects(panel, spot, &layout, area) {
             targets.push(Target {
-                id: TargetId::Approval(spot.choice),
+                id: TargetId::Approval(panel.request, spot.choice),
                 rect,
             });
         }

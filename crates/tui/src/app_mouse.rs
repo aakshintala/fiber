@@ -156,6 +156,14 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn on_click_inner(&mut self, target: TargetId) -> Effect {
+        // A click on a request the panel no longer shows, or has only just
+        // moved on to, changes nothing (`docs/tui.md`, "Approvals and
+        // questions").
+        if let TargetId::Form(request, _) | TargetId::Approval(request, _) = target
+            && !self.queue.takes_click(request)
+        {
+            return Effect::None;
+        }
         // A click drops the rail's focus, except the ✕ that dismisses:
         // the dismiss keeps the focus until its hub answer arrives.
         if !matches!(target, TargetId::Rail(Spot::Dismiss(_))) {
@@ -234,8 +242,8 @@ impl App {
                 self.keyboard.select_keymap_tab(at);
                 Effect::None
             }
-            TargetId::Form(spot) => self.form_click(spot),
-            TargetId::Approval(choice) => self.approval_click(choice),
+            TargetId::Form(_, spot) => self.form_click(spot),
+            TargetId::Approval(_, choice) => self.approval_click(choice),
             TargetId::View(crate::swapped::Spot::Esc) => self.route_key(Key::Esc, None),
             TargetId::View(spot) if self.keys_screen_open() => self.keys_screen_click(spot),
             TargetId::View(spot) if self.model_picker_open() => self.model_picker_click(spot),
