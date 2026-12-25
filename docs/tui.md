@@ -3763,8 +3763,8 @@ the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
 itself is a separate client of the hub, not a TUI extension. Notices, the
 approval panel, the question form, the offer of what a repository ships and
-Fiber's own swapped views have no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
-"Approving what a repository ships").
+Fiber's own swapped views have no slot: Fiber always draws them itself
+("Notices", "Approvals and questions", "Approving what a repository ships").
 
 ### The slots
 Built-in Buffer views are not built yet; they are deferred to part 6b-3.

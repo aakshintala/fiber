@@ -1594,6 +1594,11 @@ the slot, and `animate` is present only on a slot that animates
 (`docs/tui.md`, "Animation"). A missing `timeout` fails at registration, as a
 missing callback `timeout` does ("How an extension runs").
 
+A `view:<name>` slot adds an extension's own swapped view. Built-in view
+names are refused at load with one notice naming the slot; Fiber always
+draws those views itself. Refusing the terminal script does not stop its
+package's session half from loading. Every `overlay:<name>` remains usable.
+
 `on_key` and `on_click` are optional, each `{ timeout, run }` with its own
 timeout. `on_key` acts on the focused slot. `on_click` acts on slots whose
 spans carry `click` ids. `on_key` receives

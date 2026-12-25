@@ -913,11 +913,11 @@ pub(crate) fn select_frame_with_view(
         .skip(frame.list.top())
         .take(shown)
     {
-        let x = crate::view::view_slot::body_text_x(frame, area);
+        let x = crate::view::extension_view::body_text_x(frame, area);
         let text = if let Some(line) = replacement.and_then(|lines| lines.get(at)) {
-            crate::view::view_slot::selection_text(
+            crate::view::extension_view::selection_text(
                 line,
-                crate::view::view_slot::body_width(frame, area),
+                crate::view::extension_view::body_width(frame, area),
             )
         } else {
             let mut text = String::new();
@@ -928,7 +928,7 @@ pub(crate) fn select_frame_with_view(
         };
         let cut = crate::format::cut(
             &text,
-            usize::from(crate::view::view_slot::body_width(frame, area)),
+            usize::from(crate::view::extension_view::body_width(frame, area)),
         );
         noted.push(crate::app::SpanRow {
             y,
@@ -1206,7 +1206,7 @@ pub(crate) fn render_with_view(
         }
         let line = Rect::new(body_x, y, body_width, 1);
         targets.push(Target {
-            id: crate::view::view_slot::row_target(at),
+            id: crate::view::extension_view::row_target(at),
             rect: line,
         });
         let gutter = frame.list.is_gutter();
@@ -1228,7 +1228,7 @@ pub(crate) fn render_with_view(
         if let Some((lines, cache)) = view
             && let Some(replacement) = lines.get(at)
         {
-            crate::view::view_slot::paint_line(
+            crate::view::extension_view::paint_line(
                 cache,
                 replacement,
                 Rect::new(x, y, body_right.saturating_sub(x), 1),
@@ -1444,7 +1444,7 @@ fn render_split_body(
         if let Some((lines, cache)) = view
             && let Some(replacement) = lines.get(at)
         {
-            crate::view::view_slot::paint_line(
+            crate::view::extension_view::paint_line(
                 cache,
                 replacement,
                 Rect::new(x, y, left_right.saturating_sub(x), 1),
