@@ -2462,3 +2462,62 @@ fn archive_extension_update_named_third_party_keeps_the_git_path() {
         .unwrap();
     assert_eq!(item.version, "v1.1.0");
 }
+
+#[test]
+fn update_of_a_candidate_with_nothing_newer_asks_nothing_and_succeeds() {
+    let setup = Setup::new();
+    let source = setup.source(
+        "aaa",
+        &manifest(NAME_A),
+        &[provider("p", &["http://127.0.0.1:1/v1"])],
+    );
+    for args in [
+        vec!["init", "--quiet"],
+        vec!["add", "."],
+        vec!["commit", "--quiet", "-m", "release"],
+        vec!["tag", "v1.0.0"],
+    ] {
+        fakes::git::git(&source, &args);
+    }
+    let origin = Origin::new("git", move |_| format!("file://{}", source.display()));
+    let mut unread = Unread;
+    let (err, got) = run_install(
+        &setup.home(),
+        Request::Install(NAME_A.into()),
+        &origin,
+        false,
+        &mut unread,
+    );
+    assert_eq!(got.unwrap(), 0, "{err}");
+    let installed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    assert_eq!(installed.installed.len(), 1);
+    // The install as a candidate binary would have left it: newer than the
+    // repository's only tag.
+    let record = config::extensions_dir(&setup.home())
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(".fiber.json"))
+        .find(|file| file.is_file())
+        .unwrap();
+    let text = fs::read_to_string(&record).unwrap();
+    fs::write(&record, text.replace("v1.0.0", "v1.2.0-rc.1")).unwrap();
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut err = Vec::new();
+    let got = super::update_named_git(
+        &setup.home(),
+        NAME_A,
+        "1.2.0-rc.1",
+        &origin,
+        &*clock,
+        Io {
+            terminal: true,
+            input: &mut Unread,
+            err: &mut err,
+        },
+    );
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(got.unwrap(), 0, "{err}");
+    assert_eq!(err, "");
+    assert!(fs::read_to_string(&record).unwrap().contains("v1.2.0-rc.1"));
+}

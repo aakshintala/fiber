@@ -758,7 +758,9 @@ fn commit_plan(
     err: &mut dyn Write,
 ) -> Result<Option<Vec<String>>, CliError> {
     let summaries = summaries(&plan);
-    if !approve::install_approved(&summaries, terminal, input, err)? {
+    // A plan with nothing in it, an update that leaves a candidate as it
+    // is, has nothing to approve.
+    if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         return Ok(None);
     }
     if let Some(scope) = scope {

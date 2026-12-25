@@ -24,28 +24,69 @@ pub fn nightly_parts(text: &str) -> Result<([u64; 3], String), Error> {
     Ok((version(base).map_err(|_| bad())?, date.to_owned()))
 }
 
-/// Whether `have` meets the `need` minimum, nightly-aware: a version
-/// parses as a stable triple, a nightly tag as its base and date; a
-/// nightly sorts below the stable release on its base, and two nightlies
-/// on one base order by date. Anything else is [`Error::BadVersion`].
+/// Whether `have` meets the `need` minimum: a version parses as a stable
+/// triple, a nightly tag as its base and date, a candidate as its base and
+/// number (`docs/extensions.md`, "Versions"). `need` is a manifest's own
+/// statement, so a candidate is refused there. Anything else is
+/// [`Error::BadVersion`].
 pub(crate) fn at_least(need: &str, have: &str) -> Result<bool, Error> {
-    Ok(version_key(need)? <= version_key(have)?)
+    Ok(declared_key(need)? <= version_key(have)?)
 }
 
-/// A version or minimum as an orderable key: the base triple, whether
-/// the release is a stable one (stable sorts above a nightly on the same
-/// base), and the nightly date, which orders two nightlies on one base.
-/// Shared by the resolver's ordering and the record validation, so a
-/// record accepts exactly the floors the resolver can order.
-pub type VersionKey = ([u64; 3], bool, String);
+/// Where a release stands among those on one base, lowest first: nightlies
+/// by date, then candidates by number, then the stable release.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VersionStage {
+    /// A nightly, with its eight-digit date.
+    Nightly(String),
+    /// A candidate, `-rc.<n>`, with its number.
+    Candidate(u64),
+    /// The stable release.
+    Stable,
+}
 
-/// A release version as an orderable key: a nightly-form version keeps
-/// its date, anything else parses as a stable triple.
-pub fn version_key(text: &str) -> Result<VersionKey, Error> {
-    match nightly_parts(text) {
-        Ok((base, date)) => Ok((base, false, date)),
-        Err(_) => version(text).map(|base| (base, true, String::new())),
+/// A version or minimum as an orderable key: the base triple, then where
+/// the release stands on that base. Shared by the resolver's ordering and
+/// the record validation, so a record accepts exactly the floors the
+/// resolver can order.
+pub type VersionKey = ([u64; 3], VersionStage);
+
+/// A candidate's base version and number: `v1.2.0-rc.10` is
+/// `([1, 2, 0], 10)`. The base is a full triple and the number is ASCII
+/// digits that fit a `u64`; anything else is no candidate.
+fn candidate_parts(text: &str) -> Option<([u64; 3], u64)> {
+    let (base, number) = text.rsplit_once("-rc.")?;
+    if !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    Some((version(base).ok()?, number.parse().ok()?))
+}
+
+/// Whether `text` is a candidate version.
+pub(crate) fn is_candidate(text: &str) -> bool {
+    candidate_parts(text).is_some()
+}
+
+/// The version of a running or installed release as an orderable key: a
+/// nightly-form version keeps its date and a candidate its number,
+/// anything else parses as a stable triple.
+pub fn version_key(text: &str) -> Result<VersionKey, Error> {
+    if let Some((base, number)) = candidate_parts(text) {
+        return Ok((base, VersionStage::Candidate(number)));
+    }
+    match nightly_parts(text) {
+        Ok((base, date)) => Ok((base, VersionStage::Nightly(date))),
+        Err(_) => version(text).map(|base| (base, VersionStage::Stable)),
+    }
+}
+
+/// [`version_key`] for a version a manifest states, such as the Fiber
+/// version it needs: the same forms, but never a candidate.
+pub(crate) fn declared_key(text: &str) -> Result<VersionKey, Error> {
+    if is_candidate(text) {
+        return Err(Error::BadVersion { text: text.into() });
+    }
+    version_key(text)
 }
 
 /// A minimum as an orderable key: a correctly shaped nightly form
@@ -55,9 +96,34 @@ pub fn version_key(text: &str) -> Result<VersionKey, Error> {
 /// record floor counts exactly when it orders here.
 pub fn minimum(text: &str) -> Result<VersionKey, Error> {
     if let Ok((base, date)) = nightly_parts(text) {
-        return Ok((base, false, date));
+        return Ok((base, VersionStage::Nightly(date)));
     }
-    parse(text, 1).map(|base| (base, true, String::new()))
+    parse(text, 1).map(|base| (base, VersionStage::Stable))
+}
+
+/// One minimum on an extension, by where it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Want {
+    /// A manifest dependency or a record's floor: never a candidate.
+    Declared(String),
+    /// A version already installed or being installed: may be a candidate.
+    Installed(String),
+}
+
+impl Want {
+    fn text(&self) -> &str {
+        match self {
+            Self::Declared(text) | Self::Installed(text) => text,
+        }
+    }
+
+    fn key(&self) -> Result<VersionKey, Error> {
+        match self {
+            Self::Declared(text) => minimum(text),
+            Self::Installed(text) if is_candidate(text) => version_key(text),
+            Self::Installed(text) => minimum(text),
+        }
+    }
 }
 
 fn parse(text: &str, least: usize) -> Result<[u64; 3], Error> {
@@ -94,20 +160,23 @@ pub(crate) fn newest(tags: &[String]) -> Option<String> {
     versions(tags).last().map(|(_, t)| (*t).clone())
 }
 
-/// The candidate tags, lowest first; equal keys by tag text. A pre-release
-/// tag counts only when some minimum on that extension is itself a
-/// pre-release: a nightly-shaped tag joins the set only then, and sorts
-/// below the stable release on its base. Anything that is no version at
-/// all stays out for every floor.
-fn candidates<'t>(
-    wants: &BTreeMap<String, String>,
+/// The tags a minimum can select, lowest first; equal keys by tag text. A
+/// nightly tag counts only when some minimum on that extension is itself a
+/// nightly, and sorts below the stable release on its base. A candidate tag
+/// never counts, nor anything that is no version at all.
+fn selectable<'t>(
+    wants: &BTreeMap<String, Want>,
     tags: &'t [String],
 ) -> Vec<(VersionKey, &'t String)> {
-    let nightly_floor = wants.values().any(|min| nightly_parts(min).is_ok());
+    let nightly_floor = wants.values().any(|min| nightly_parts(min.text()).is_ok());
     let mut found: Vec<_> = tags
         .iter()
         .filter_map(|tag| version_key(tag).ok().map(|key| (key, tag)))
-        .filter(|((_, stable, _), _)| *stable || nightly_floor)
+        .filter(|((_, stage), _)| match stage {
+            VersionStage::Stable => true,
+            VersionStage::Nightly(_) => nightly_floor,
+            VersionStage::Candidate(_) => false,
+        })
         .collect();
     found.sort();
     found
@@ -126,18 +195,19 @@ fn conflict_side(requirer: &str, minimum: &str) -> ConflictSide {
     }
 }
 
-/// The highest minimum in `wants` (requirer to minimum), as the same
-/// orderable key [`minimum`] returns. Minimums of two major versions
+/// The highest minimum in `wants` (requirer to minimum), as an orderable
+/// key. Minimums of two major versions
 /// stop with both named.
-fn floor(name: &str, wants: &BTreeMap<String, String>) -> Result<VersionKey, Error> {
-    // The empty floor sorts below every valid minimum: a nightly
-    // (`false`) sorts below a stable (`true`) on the same base, and the
-    // empty date sorts below any eight-digit one, so the first minimum
+fn floor(name: &str, wants: &BTreeMap<String, Want>) -> Result<VersionKey, Error> {
+    // The empty floor sorts below every valid minimum: a nightly sorts
+    // below every other release on the same base, and the empty date
+    // sorts below any eight-digit one, so the first minimum
     // always wins the `max` below, including `0.0.0-nightly.YYYYMMDD`.
-    let mut floor = ([0; 3], false, String::new());
-    let mut first: Option<(&String, &String, u64)> = None;
-    for (requirer, min) in wants {
-        let v = minimum(min)?;
+    let mut floor = ([0; 3], VersionStage::Nightly(String::new()));
+    let mut first: Option<(&String, &str, u64)> = None;
+    for (requirer, want) in wants {
+        let v = want.key()?;
+        let min = want.text();
         match first {
             Some((a, a_min, major)) if major != v.0[0] => {
                 return Err(Error::MajorConflict {
@@ -159,11 +229,7 @@ fn floor(name: &str, wants: &BTreeMap<String, String>) -> Result<VersionKey, Err
 /// correctly shaped nightly form orders below the stable release on
 /// its base, exactly as the minima do. A `have` that is no version at
 /// all stays a miss, so the update restages it.
-pub(crate) fn meets(
-    name: &str,
-    have: &str,
-    wants: &BTreeMap<String, String>,
-) -> Result<bool, Error> {
+pub(crate) fn meets(name: &str, have: &str, wants: &BTreeMap<String, Want>) -> Result<bool, Error> {
     let floor = floor(name, wants)?;
     let Ok(have) = version_key(have) else {
         return Ok(false);
@@ -177,22 +243,27 @@ pub(crate) fn meets(
 pub(crate) fn root_meets(
     name: &str,
     have: &str,
-    wants: &BTreeMap<String, String>,
+    wants: &BTreeMap<String, Want>,
 ) -> Result<(), Error> {
     let mut all = wants.clone();
-    all.insert("this request".into(), have.into());
+    all.insert("this request".into(), Want::Installed(have.into()));
     floor(name, &all)?;
     if meets(name, have, wants)? {
         return Ok(());
     }
-    Err(Error::NoVersion {
+    Err(no_version(name, wants))
+}
+
+/// No tag, or the version at hand, meets the highest minimum in `wants`.
+fn no_version(name: &str, wants: &BTreeMap<String, Want>) -> Error {
+    Error::NoVersion {
         name: name.into(),
         needs: wants
             .values()
-            .max_by_key(|m| minimum(m).ok())
-            .cloned()
+            .max_by_key(|m| m.key().ok())
+            .map(|m| m.text().to_owned())
             .unwrap_or_default(),
-    })
+    }
 }
 
 /// The newest tag within the major version every minimum in `wants`
@@ -202,48 +273,50 @@ pub(crate) fn root_meets(
 /// an ordinary dependency.
 pub(crate) fn newest_within(
     name: &str,
-    wants: &BTreeMap<String, String>,
+    wants: &BTreeMap<String, Want>,
     tags: &[String],
 ) -> Result<String, Error> {
     if wants.is_empty() {
         return newest(tags).ok_or_else(|| Error::NoTag { name: name.into() });
     }
     let floor = floor(name, wants)?;
-    candidates(wants, tags)
+    selectable(wants, tags)
         .into_iter()
         .rev()
         .find(|(key, _)| *key >= floor && key.0[0] == floor.0[0])
         .map(|(_, t)| t.clone())
-        .ok_or_else(|| Error::NoVersion {
-            name: name.into(),
-            needs: wants
-                .values()
-                .max_by_key(|m| minimum(m).ok())
-                .cloned()
-                .unwrap_or_default(),
-        })
+        .ok_or_else(|| no_version(name, wants))
 }
 
 /// The lowest tag at or above every minimum in `wants`; the newest tag is
 /// not taken unless a minimum asks for it.
 pub(crate) fn pick(
     name: &str,
-    wants: &BTreeMap<String, String>,
+    wants: &BTreeMap<String, Want>,
     tags: &[String],
 ) -> Result<String, Error> {
     let floor = floor(name, wants)?;
-    candidates(wants, tags)
+    selectable(wants, tags)
         .into_iter()
         .find(|(key, _)| *key >= floor && key.0[0] == floor.0[0])
         .map(|(_, t)| t.clone())
-        .ok_or_else(|| Error::NoVersion {
-            name: name.into(),
-            needs: wants
-                .values()
-                .max_by_key(|m| minimum(m).ok())
-                .cloned()
-                .unwrap_or_default(),
-        })
+        .ok_or_else(|| no_version(name, wants))
+}
+
+/// The tag an update may move an extension installed at `have` to, given
+/// what its tag search `found`. No tag search picks a candidate, so for an
+/// installed candidate the search can find nothing, or only something no
+/// newer: then it stays as it is (`None`). Every other result, and every
+/// result for any other installed version, passes through.
+pub(crate) fn moves_to(have: &str, found: Result<String, Error>) -> Result<Option<String>, Error> {
+    if !is_candidate(have) {
+        return found.map(Some);
+    }
+    match found {
+        Ok(tag) => Ok((version_key(&tag)? > version_key(have)?).then_some(tag)),
+        Err(Error::NoTag { .. } | Error::NoVersion { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
