@@ -3209,6 +3209,7 @@ impl contract::tool::Tool for SendRewind {
         _: &Map<String, Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Reads],
                 reversible: true,

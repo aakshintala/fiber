@@ -74,6 +74,22 @@ fn a_missing_keeper_binary_is_named_in_the_start_error() {
 }
 
 #[test]
+fn a_session_host_reports_fiber_home_as_its_added_env() {
+    let root = fakes::TempDir::new("fiber-keeper-added-env");
+    let home = root.path().join("home");
+    let host = Host::session(
+        root.path().join("fiber"),
+        home.clone(),
+        SessionId("s_0123456789abcdef".to_owned()),
+        FakeClock::new(),
+    );
+    assert_eq!(
+        host.added_env(),
+        vec![("FIBER_HOME".to_owned(), home.into_os_string())]
+    );
+}
+
+#[test]
 fn the_start_probe_names_a_missing_keeper() {
     let root = fakes::TempDir::new("fiber-keeper-probe-missing");
     let fiber = root.path().join("fiber");
