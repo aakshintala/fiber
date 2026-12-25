@@ -461,7 +461,7 @@ impl Loop {
                     .values()
                     .map(|(_, _, definition)| definition.clone())
                     .collect();
-                Preamble::logged(&built, registry_definitions)
+                Preamble::logged(&built, registry_definitions, &session.prompt.modes)
             });
         let workspace = PathBuf::from(&session.permissions.workspace);
         let workspace = workspace.canonicalize().unwrap_or(workspace);

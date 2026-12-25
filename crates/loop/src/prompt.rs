@@ -692,3 +692,7 @@ pub(crate) fn definitions_notice(
 #[cfg(test)]
 #[path = "prompt_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tool_modes_tests.rs"]
+mod tool_modes_tests;

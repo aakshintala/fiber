@@ -250,7 +250,7 @@ impl Loop {
             rewound
                 .log
                 .append(&Event::PreambleBuilt(built.clone()), None, None)?;
-            rewound.preamble = Some(Preamble::logged(&built, tools));
+            rewound.preamble = Some(Preamble::logged(&built, tools, &rewound.prompt.modes));
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
             // request renders logged searches as text. With one and a
@@ -445,16 +445,22 @@ impl Preamble {
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
-    /// executing calls only: one the logged build does not name is off.
+    /// executing calls only. One the logged build does not name is off
+    /// when it is a built-in's name or `modes` switches it off, so a fork
+    /// has its parent's tools (`docs/tools.md`, "Which tools the model
+    /// sees").
     pub(crate) fn logged(
         built: &contract::events::PreambleBuilt,
         tools: Vec<ToolDefinition>,
+        modes: &crate::ToolModes,
     ) -> Self {
         let declared: std::collections::BTreeSet<&str> =
             built.tools.iter().map(|tool| tool.name.as_str()).collect();
-        let (tools, left_out): (Vec<_>, Vec<_>) = tools
-            .into_iter()
-            .partition(|tool| declared.contains(tool.name.as_str()));
+        let (left_out, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(|tool| {
+            let name = tool.name.as_str();
+            !declared.contains(name)
+                && (contract::tool::BUILT_IN_TOOLS.contains(&name) || !modes.on(name))
+        });
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,
