@@ -2287,6 +2287,7 @@ An approval request is a panel at the bottom that replaces the input box
 - `/approvals` reopens the waiting queue at the first request. It is the key
   path for reopening a request put aside and for moving to the next.
 - The mouse wheel over the panel's rows does nothing.
+- A click on a choice answers with that choice, as Enter does.
 
 The panel is a slab with ▄ and ▀ edges, every row starting with a ▌ stripe
 and a space: the `approval` tint and an `attention` stripe for a standing
@@ -3737,8 +3738,10 @@ Rust, and an extension may replace it or add slots of its own. The machinery
 around the slots stays the terminal's: paging, scrolling, selection, search and
 the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
-itself is a separate client of the hub, not a TUI extension. Notices have no
-slot: Fiber always draws them itself ("Notices").
+itself is a separate client of the hub, not a TUI extension. Notices, the
+approval panel, the question form and the offer of what a repository ships have
+no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
+"Approving what a repository ships").
 
 ### The slots
 Built-in Buffer views are not built yet; they are deferred to part 6b-3.
@@ -3766,9 +3769,6 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `status_rows` | The input box's status line |
 | `view:<name>` | A swapped view, built in or one an extension adds |
 | `overlay:<name>` | An overlay an extension adds, drawn over the conversation |
-| `approval` | The approval panel, draw-only |
-| `question_form` | The question form, draw-only |
-| `repository_offer` | The offer of what a repository ships, draw-only |
 
 A slot receives what its built-in renderer receives. Most of it comes from the
 event stream, except whether the row is open, which the person's clicks and
@@ -4235,91 +4235,6 @@ the elapsed text. Optional keys are absent when they do not apply, never `null`.
 | `question` | The optional question text, with `question_import` and `question_scroll` |
 | `placeholder` | Whether the input box shows its placeholder |
 | `flat` | Whether the screen reader drops every style |
-
-The three draw-only slots decide how an approval, a question form or a
-repository's offer looks, never what it sends. An extension may restyle and
-reorder their choices. It cannot add, remove or relabel one, and its key
-handler never sees their keys. The choices, their keys and the `reply` they
-send stay the terminal's, so an extension never approves a tool call
-(`docs/extensions.md`, "Host calls").
-
-Each draw-only input also carries `flat`; width is a separate renderer argument.
-Optional fields are absent when they do not apply. The `choices` field lists
-each built-in target's id and exact label. A replacement can change its style
-and position, but not its id or label.
-
-**`approval`** draws one approval panel.
-
-| Field | What it holds |
-|---|---|
-| `position`, `total` | This approval's one-based place and the number waiting |
-| `session` | The asking session's name, or its id when it has no name |
-| `irreversible` | Whether the call is irreversible |
-| `call` | When present, its `tool` and `argument`, and the ordered `changed_by` list of extension names; the list is empty when no extension rewrote the call |
-| `facts` | The exact facts line: declared effects, paths and why the call needs approval |
-| `choices` | The available choices in order, each with `id` and exact target `label`; `once` and `deny` always appear, while `session` and `project` appear only when a rule can be remembered |
-| `focus` | The focused choice id, never a row number |
-| `field` | The one-based line of the feedback row when its text cursor is visible |
-| `flat` | Whether the screen reader drops every style |
-
-The `deny` label includes the feedback prompt when empty, or the typed feedback.
-
-**`question_form`** draws a question form.
-
-| Field | What it holds |
-|---|---|
-| `session` | The asking session's name, or its id when it has no name |
-| `place` | When more than one request waits, its one-based `position` and the `total` waiting |
-| `question_count` | The number of questions, not counting Submit |
-| `tabs` | Each question's `header` and `answered` flag, followed by Submit |
-| `question` | The shown question's `text` and whether it accepts several choices (`multi_select`); absent on Submit |
-| `options` | The shown question's options in order, each with its `label`, optional `description` and `chosen` mark; absent on Submit |
-| `words` | The shown question's answer `text` and text-cursor `cursor`; an empty answer draws the built-in prompt |
-| `next` | The row text, `Next →` or `Review →`, on a multi-choice question; absent otherwise |
-| `answers` | On Submit, each question's `header` and `answer` in order; each `answer` has `choices` with chosen labels, a `skipped` flag and `words` for a free-text answer |
-| `note` | On Submit, the note's `text` and text-cursor `cursor` |
-| `choices` | Each built-in target's `id` and exact target `label`, including tabs, options, words, next or review, note, Submit and Chat about this |
-| `focus` | The focused choice id, never a row number |
-| `field` | The one-based line of the words row when its text cursor is active |
-| `flat` | Whether the screen reader drops every style |
-
-**`repository_offer`** draws an open offer of repository code.
-
-| Field | What it holds |
-|---|---|
-| `items` | The offered items in order, each with `kind` (`extension`, `hook` or `mcp_server`), `name`, `summary`, `files`, and optional `version` and `diff` |
-| `decisions` | One decision per item, in the same order: `approve`, `skip` or `never` |
-| `cursor` | The one-based item under the cursor, or `send` when the Send row is under it |
-| `choices` | Each built-in target's `id` and exact target `label`, including item decisions, item headers, `send` and `close` (shown as ✕) |
-| `focus` | The focused choice id, never a row number |
-| `flat` | Whether the screen reader drops every style |
-
-Choice ids are fixed. Each target is exactly one span whose `click` value is
-its id and whose text is its label. Every target must appear once. No other
-span can use a choice id. A click runs the terminal's choice handler, never an
-`on_click` handler; a click on any approval choice answers with that choice,
-just as Enter does. The terminal puts each target where its span draws.
-
-For `approval`, the ids are `once`, `session`, `project` and `deny`. For
-`question_form`, they are `tab:<n>`, `option:<n>`, `words`, `next`, `note`,
-`send` and `chat`. For `repository_offer`, they are
-`choice:<item>:<decision>`, `item:<item>`, `send` and `close`. In all three
-slots, each `<n>` and `<item>` counts from 1 as drawn. A form's Submit tab is
-`tab:<question_count + 1>`. An offer decision uses the `OfferDecision` variant
-in snake case: `approve`, `skip` or `never`. The form's `next` id applies to
-either the `Next →` or `Review →` row.
-
-A replacement returns as many lines as `builtin(input, width)`, in any order.
-A different line count is the wrong shape. The panel's height, edges, alert
-tint and ✕ stay built in. The terminal does not map targets by row number; it
-places each target where its span draws. `repository_offer` scrolls its lines
-with the built-in scroll offset, as a view does. The offset is not an input
-field.
-
-The approval's feedback and the form's words row are open edit fields. The
-terminal draws the built-in line at the input's `field` line, counted from 1,
-with its caret, in place of the replacement's line. All other lines come from
-the replacement.
 
 A TUI extension also binds keys to its own commands or to built-in actions, and
 adds slash commands, which join the one list ("Slash commands"). A theme stays
