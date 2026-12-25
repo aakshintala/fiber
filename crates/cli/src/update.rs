@@ -124,9 +124,9 @@ pub fn update(
 }
 
 /// The target tag as an orderable key plus the bare version staging
-/// uses: [`extensions::version_key`] orders a stable tag as a triple
-/// and a nightly tag by its base and date.
-type TargetKey = (([u64; 3], bool, String), String);
+/// uses: [`extensions::version_key`] orders a tag by its base, then
+/// nightly, candidate or stable.
+type TargetKey = (extensions::VersionKey, String);
 fn target_key(tag: &str) -> Result<TargetKey, extensions::Error> {
     let key = extensions::version_key(tag)?;
     let bare = tag.strip_prefix('v').unwrap_or(tag);
