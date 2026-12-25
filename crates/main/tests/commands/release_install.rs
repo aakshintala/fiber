@@ -76,7 +76,7 @@ fn serve() -> fakes::ProviderServer {
         json!({
             "name": format!("github.com/aakshintala/fiber/{kind}/{short}"),
             "version": VERSION,
-            "fiber": VERSION,
+            "fiber": "0.0.0",
             "api": 1,
         })
         .to_string()
