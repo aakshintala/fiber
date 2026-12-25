@@ -914,5 +914,10 @@ fn open_ledger_sends_ctrl_o_once_when_an_earlier_frame_arrives_after_the_key() {
     let (grid, _gutter) = open_ledger(&mut run, from);
     assert!(ledger_open(&grid), "the ledger is open");
     run.write(b"q");
-    assert_eq!(played.join().unwrap(), 1, "Ctrl+O presses");
+    let presses = support::bounded(
+        support::Deadline::start(),
+        "the played TUI to read q and count the Ctrl+O presses",
+        move || played.join().unwrap(),
+    );
+    assert_eq!(presses, 1, "Ctrl+O presses");
 }
