@@ -35,6 +35,7 @@ mod hub_stream_closed;
 mod hub_version;
 mod keeper;
 mod keeper_version;
+mod shared_runner;
 mod shutdown;
 mod socket;
 mod stop_cross_version;

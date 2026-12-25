@@ -10,20 +10,16 @@
 )]
 
 use crate::support::{
-    Deadline, KillGroup, Setup, SystemClock, complete_lines, group_has_live_members, run_to_exit,
-    spawn_watched, wait_for_path_gone, write_json,
+    KillGroup, Setup, SystemClock, complete_lines, group_has_live_members, live_event as event,
+    reap, run_to_exit, spawn_watched, stdout_lines as stdout, wait_for_path_gone, write_json,
 };
 use contract::clock::Clock;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::Child;
-use std::sync::mpsc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 fn older_binary(value: Option<&OsStr>) -> Result<PathBuf, String> {
@@ -105,41 +101,6 @@ fn seed(setup: &Setup, older: &Path) -> String {
     );
     let lines = complete_lines(&String::from_utf8(output.stdout).unwrap());
     lines[0]["session_id"].as_str().unwrap().to_owned()
-}
-
-fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
-    let out = child.stdout.take().unwrap();
-    let (send, lines) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(out).lines() {
-            if send.send(line.unwrap()).is_err() {
-                break;
-            }
-        }
-    });
-    lines
-}
-
-fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) {
-    let wait = deadline.start_wait();
-    loop {
-        let text = wait.recv_or_fail(lines, kind);
-        let line: Value = serde_json::from_str(&text).unwrap();
-        if line["kind"] == kind {
-            return;
-        }
-    }
-}
-
-fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
-    let (send, result) = mpsc::channel();
-    thread::spawn(move || {
-        drop(send.send(child.wait()));
-    });
-    deadline
-        .start_wait()
-        .recv_or_fail(&result, "older session exit")
-        .unwrap()
 }
 
 /// A caught panic's message: a wait panics with a formatted string, so

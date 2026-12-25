@@ -25,8 +25,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fakes::Watchdog;
 use serde_json::{Value, json};
 use support::{
-    Deadline, KillGroup, Setup, Socket, Subscribed, complete_lines, recv_answer, run_to_exit,
-    session_dir, spawn_watched, subscribe_direct, until_after, write_json,
+    Deadline, KillGroup, Setup, Socket, Subscribed, complete_lines, live_event as event, reap,
+    recv_answer, run_to_exit, session_dir, spawn_watched, stdout_lines as stdout, subscribe_direct,
+    until_after, write_json,
 };
 
 fn script(setup: &Setup, name: &str, steps: Value) {
@@ -437,38 +438,6 @@ fn run(setup: &Setup, args: &[&str]) -> std::process::Output {
         command,
     )
 }
-fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
-    let out = child.stdout.take().unwrap();
-    let (send, lines) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(out).lines() {
-            if send.send(line.unwrap()).is_err() {
-                break;
-            }
-        }
-    });
-    lines
-}
-fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Value {
-    let wait = deadline.start_wait();
-    loop {
-        let text = wait
-            .recv(lines)
-            .unwrap_or_else(|error| panic!("waiting for live stdout {kind}: {error}"));
-        let line: Value = serde_json::from_str(&text).unwrap();
-        if line["kind"] == kind {
-            return line;
-        }
-    }
-}
-fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
-    let (send, result) = mpsc::channel();
-    thread::spawn(move || match send.send(child.wait()) {
-        Ok(()) | Err(_) => {}
-    });
-    deadline.start_wait().recv(&result).unwrap().unwrap()
-}
-
 /// A crashed session whose keeper holds one background job: the seeded id,
 /// both fifos, the `echo $$` / `cat` command and the two-call script the
 /// keeper-bound tests share.

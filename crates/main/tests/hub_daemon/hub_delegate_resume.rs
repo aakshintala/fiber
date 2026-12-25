@@ -20,11 +20,9 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 
 use fakes::{ProviderServer, Request, Watchdog};
 use serde_json::{Value, json};
@@ -35,7 +33,7 @@ struct Running {
     child: Option<Child>,
     _watchdog: Watchdog,
     lines: mpsc::Receiver<Value>,
-    stderr: mpsc::Receiver<String>,
+    stderr: mpsc::Receiver<(String, Option<std::io::Error>)>,
     deadline: support::Deadline,
 }
 
@@ -53,29 +51,11 @@ impl Running {
         let mut command = setup.fiber(args);
         command.current_dir(dir);
         command.stdin(stdin);
-        let mut child = command.spawn().unwrap();
+        let (mut child, watchdog) = support::spawn_watched(&mut command);
         let stdin = child.stdin.take();
-        let watchdog = Watchdog::group(child.id());
-        let stdout = child.stdout.take().unwrap();
-        let stderr_pipe = child.stderr.take().unwrap();
-        let (err_tx, stderr) = mpsc::channel();
-        thread::spawn(move || {
-            let mut text = String::new();
-            match std::io::Read::read_to_string(&mut BufReader::new(stderr_pipe), &mut text) {
-                Ok(_) | Err(_) => {}
-            }
-            match err_tx.send(text) {
-                Ok(()) | Err(mpsc::SendError(_)) => {}
-            }
-        });
-        let (tx, lines) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                match tx.send(serde_json::from_str(&line.unwrap()).unwrap()) {
-                    Ok(()) => {}
-                    Err(mpsc::SendError(_)) => break,
-                }
-            }
+        let stderr = support::text_channel(child.stderr.take().unwrap());
+        let lines = support::line_channel(child.stdout.take().unwrap(), |line| {
+            serde_json::from_str(&line).unwrap()
         });
         (
             Self {
@@ -89,6 +69,14 @@ impl Running {
         )
     }
 
+    /// The stderr text, once the pipe has ended.
+    fn stderr_so_far(&self) -> String {
+        self.stderr
+            .try_recv()
+            .map(|(text, _)| text)
+            .unwrap_or_default()
+    }
+
     /// Stdout lines until one completes `done`.
     #[track_caller]
     fn wait_line(&mut self, what: &str, mut done: impl FnMut(&Value) -> bool) -> Vec<Value> {
@@ -98,7 +86,7 @@ impl Running {
             if left.is_zero() {
                 panic!(
                     "waited until the deadline for {what}; got {got:?}; stderr: {}",
-                    self.stderr.try_recv().unwrap_or_default()
+                    self.stderr_so_far()
                 )
             }
             match self.deadline.recv(&self.lines) {
@@ -112,13 +100,13 @@ impl Running {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     panic!(
                         "waited {left:?} with no line for {what}; got {got:?}; stderr: {}",
-                        self.stderr.try_recv().unwrap_or_default()
+                        self.stderr_so_far()
                     )
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     panic!(
                         "stdout ended before {what}; got {got:?}; stderr: {}",
-                        self.stderr.try_recv().unwrap_or_default()
+                        self.stderr_so_far()
                     )
                 }
             }
@@ -129,8 +117,7 @@ impl Running {
     #[track_caller]
     fn wait_exit(mut self) {
         let mut child = self.child.take().unwrap();
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait()).unwrap());
+        let finished = support::reaping(move || child.wait());
         match self.deadline.recv(&finished) {
             Ok(status) => assert_eq!(status.unwrap().code(), Some(0)),
             Err(_) => panic!("waited until the deadline for the session to exit"),

@@ -13,10 +13,9 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read as _, Write as _};
-use std::os::unix::process::CommandExt;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc;
 use std::thread;
 
@@ -53,51 +52,13 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn start(&self, args: &[&str], stdin: Stdio) -> Fiber {
-        let mut command = Command::new(crate::support::fiber_release_binary());
-        command
-            .args(args)
-            .current_dir(self.workspace())
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", self.root.path())
-            .env("FIBER_HOME", self.home())
-            .env("FIBER_TEST_FAKE_KEY", "sk-test")
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
-        let mut child = command.spawn().unwrap();
+        let mut command = self.fiber(args);
+        command.current_dir(self.workspace()).stdin(stdin);
+        let (mut child, watchdog) = support::spawn_watched(&mut command);
         let group = child.id();
         let guard = KillGroup(group);
-        let watchdog = Watchdog::group(group);
-        let stdout = child.stdout.take().unwrap();
-        let mut stderr = child.stderr.take().unwrap();
-        let (tx, lines) = mpsc::channel();
-        thread::spawn(move || {
-            // Each line as written, its newline kept.
-            let mut reader = BufReader::new(stdout);
-            loop {
-                let mut line = Vec::new();
-                match reader.read_until(b'\n', &mut line) {
-                    Ok(0) | Err(_) => return,
-                    Ok(_) => {}
-                }
-                if tx.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        let (err_tx, stderr_text) = mpsc::channel();
-        thread::spawn(move || {
-            let mut text = String::new();
-            match stderr.read_to_string(&mut text) {
-                Ok(_) | Err(_) => {}
-            }
-            match err_tx.send(text) {
-                Ok(()) | Err(_) => {}
-            }
-        });
+        let lines = support::raw_line_channel(child.stdout.take().unwrap());
+        let stderr_text = support::text_channel(child.stderr.take().unwrap());
         Fiber {
             stdin: child.stdin.take(),
             child,
@@ -216,7 +177,7 @@ struct Fiber {
     seen: Vec<Value>,
     /// The same lines as written, newlines kept.
     raw: Vec<Vec<u8>>,
-    stderr: mpsc::Receiver<String>,
+    stderr: mpsc::Receiver<(String, Option<std::io::Error>)>,
     deadline: Deadline,
 }
 
@@ -268,25 +229,13 @@ impl Fiber {
             deadline,
         } = self;
         drop(stdin);
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait()).unwrap());
-        let status = match deadline.recv(&finished) {
-            Ok(status) => status.unwrap(),
-            Err(_) => support::expired(deadline, group, &finished, "fiber to exit"),
-        };
+        let status =
+            support::exit_within(deadline, group, "fiber to exit", move || child.wait()).unwrap();
         // The pipe's end comes once the process is gone.
-        loop {
-            match deadline.recv(&lines) {
-                Ok(line) => {
-                    seen.push(serde_json::from_slice(&line).unwrap());
-                    raw.push(line);
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    panic!("waited until the deadline for the rest of stdout")
-                }
-            }
-        }
+        support::rest_of_stdout(deadline, &lines, |line| {
+            seen.push(serde_json::from_slice(&line).unwrap());
+            raw.push(line);
+        });
         assert!(
             !fakes::group_alive(group),
             "fiber left a process in its group"
@@ -305,15 +254,7 @@ impl Fiber {
                 .into_iter()
                 .filter(|line| !is_status_line(line))
                 .collect(),
-            stderr: match deadline.recv(&stderr) {
-                Ok(text) => text,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    panic!("waited until the deadline for the session's stderr")
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    panic!("the stderr reader ended without its text")
-                }
-            },
+            stderr: support::whole_stderr(deadline, &stderr),
         }
     }
 }

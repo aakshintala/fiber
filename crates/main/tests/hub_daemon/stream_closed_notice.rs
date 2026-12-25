@@ -15,12 +15,10 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::FileExt;
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
+use std::sync::{Arc, Mutex};
 
-use fakes::{ProviderServer, Watchdog};
+use fakes::ProviderServer;
 use serde_json::Value;
 use support::pty::{COLS, Grid, HOME_TITLE, ROWS, Run};
 use support::*;
@@ -31,74 +29,6 @@ const PROMPT: &str = "say zebraflight alpha";
 /// The composer's send after the close: `quetzal` names the draft, so
 /// its return to the box is one occurrence after the rejection.
 const FOLLOWUP: &str = "quetzal followup";
-
-#[track_caller]
-fn start(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = setup.fiber(args);
-    command.current_dir(setup.workspace());
-    let mut child = command.spawn().unwrap();
-    let group = child.id();
-    let watchdog = Watchdog::group(group);
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stderr_text = Arc::new(Mutex::new(String::new()));
-    let stderr_copy = Arc::clone(&stderr_text);
-    thread::spawn(move || {
-        let mut reader = BufReader::new(stderr);
-        let mut buf = String::new();
-        match std::io::Read::read_to_string(&mut reader, &mut buf) {
-            Ok(_) | Err(_) => {}
-        }
-        *stderr_copy.lock().unwrap() = buf;
-    });
-    let (tx, stdout_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match tx.send(line.unwrap()) {
-                Ok(()) => {}
-                Err(mpsc::SendError(_)) => break,
-            }
-        }
-    });
-    Running {
-        child,
-        watchdog,
-        group,
-        stdout: stdout_rx,
-        stderr: stderr_text,
-        deadline: setup.deadline,
-    }
-}
-
-#[track_caller]
-fn finish(running: Running) {
-    let Running {
-        mut child,
-        watchdog,
-        group,
-        stdout,
-        stderr,
-        deadline,
-    } = running;
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait()).unwrap());
-    let status = match deadline.recv(&finished) {
-        Ok(status) => status.unwrap(),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            expired(deadline, group, &finished, "fiber to exit")
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("fiber's wait thread ended before fiber exited")
-        }
-    };
-    assert!(status.success(), "stderr: {}", stderr.lock().unwrap());
-    assert!(
-        !fakes::group_alive(group),
-        "fiber left a process in its group"
-    );
-    drop(stdout);
-    watchdog.stand_down(deadline.cleanup_phase());
-}
 
 /// The session id of a started `fiber ask`: its first stdout line.
 #[track_caller]
@@ -151,7 +81,7 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     server.hold();
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let running = start(&setup, &["ask", PROMPT]);
+    let running = start_streaming(&setup, &["ask", PROMPT]);
     let id = session_of(&running, "the session_started");
     assert!(
         server.await_requests(1, setup.deadline),
@@ -409,7 +339,7 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
         "{settled:?}"
     );
     drop(observer);
-    finish(running);
+    finish_streaming(running);
     // The session has exited, so nothing is live: quitting restores
     // the primary screen with no resume line (`docs/tui.md`, "On exit").
     let __pty_mark_9 = run.write(b"\x03\x03\r");

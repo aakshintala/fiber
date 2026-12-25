@@ -13,15 +13,12 @@ use super::keeper::{kill_marker_file, wait_for_refuse_only_socket};
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::process::Child;
-use std::sync::mpsc;
-use std::thread;
 
 use fakes::Watchdog;
 use serde_json::{Value, json};
 use support::{
-    Deadline, KillGroup, Setup, complete_lines, run_to_exit, session_dir, spawn_watched, write_json,
+    KillGroup, Setup, complete_lines, live_event as event, reap, run_to_exit, session_dir,
+    spawn_watched, stdout_lines as stdout, write_json,
 };
 
 fn script(setup: &Setup, name: &str, steps: Value) {
@@ -45,38 +42,6 @@ fn run(setup: &Setup, args: &[&str]) -> std::process::Output {
         command,
     )
 }
-fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
-    let out = child.stdout.take().unwrap();
-    let (send, lines) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(out).lines() {
-            if send.send(line.unwrap()).is_err() {
-                break;
-            }
-        }
-    });
-    lines
-}
-fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Value {
-    let wait = deadline.start_wait();
-    loop {
-        let text = wait
-            .recv(lines)
-            .unwrap_or_else(|error| panic!("waiting for live stdout {kind}: {error}"));
-        let line: Value = serde_json::from_str(&text).unwrap();
-        if line["kind"] == kind {
-            return line;
-        }
-    }
-}
-fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
-    let (send, result) = mpsc::channel();
-    thread::spawn(move || match send.send(child.wait()) {
-        Ok(()) | Err(_) => {}
-    });
-    deadline.start_wait().recv(&result).unwrap().unwrap()
-}
-
 /// Rewrites the latest complete `fiber_started` line's `schema_version`
 /// to `contract::SCHEMA_VERSION + 1` with one equal-length `replacen`,
 /// so the log is itself a mixed-version history `[v1, v2]` with the

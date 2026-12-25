@@ -18,9 +18,8 @@ use crate::support;
 use std::fs;
 use std::io::{BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -80,20 +79,8 @@ impl Setup {
     /// One `fiber` invocation with `args` in the workspace: the environment
     /// every test runs under.
     fn fiber_in_workspace(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(crate::support::fiber_release_binary());
-        command
-            .args(args)
-            .current_dir(self.workspace())
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", self.root.path())
-            .env("FIBER_HOME", self.home())
-            .env("FIBER_TEST_FAKE_KEY", "sk-test")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+        let mut command = self.fiber(args);
+        command.current_dir(self.workspace());
         command
     }
 
@@ -101,20 +88,13 @@ impl Setup {
     /// [`Deadline`]: its exit code and stdout lines.
     #[track_caller]
     fn run(&self, args: &[&str]) -> (Option<i32>, Vec<Value>) {
-        let child = self.fiber_in_workspace(args).spawn().unwrap();
+        let (child, watchdog) = support::spawn_watched(&mut self.fiber_in_workspace(args));
         let group = child.id();
-        let watchdog = Watchdog::group(group);
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait_with_output()).unwrap());
-        let output = match self.deadline.recv(&finished) {
-            Ok(output) => output.unwrap(),
-            Err(_) => support::expired(
-                self.deadline,
-                group,
-                &finished,
-                &format!("`fiber {}` to exit", args.join(" ")),
-            ),
-        };
+        let what = format!("`fiber {}` to exit", args.join(" "));
+        let output = support::exit_within(self.deadline, group, &what, move || {
+            child.wait_with_output()
+        })
+        .unwrap();
         assert!(
             !fakes::group_alive(group),
             "`fiber {}` left a process in its group behind",
@@ -184,25 +164,8 @@ fn fresh_session_with_workspace_identity(setup: &Setup, server: &ProviderServer)
     let mut command = setup.fiber_in_workspace(&["ask", "one"]);
     let (mut child, watchdog) = support::spawn_watched(&mut command);
     let group = child.id();
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let (err_tx, err_rx) = mpsc::channel();
-    thread::spawn(move || {
-        let mut reader = std::io::BufReader::new(stderr);
-        let mut text = String::new();
-        if let Err(error) = std::io::Read::read_to_string(&mut reader, &mut text) {
-            text.push_str(&format!("failed to read child stderr: {error}"));
-        }
-        err_tx.send(text).expect("stderr reader has a receiver");
-    });
-    let (line_tx, lines) = mpsc::channel();
-    thread::spawn(move || {
-        for line in std::io::BufRead::lines(std::io::BufReader::new(stdout)) {
-            if line_tx.send(line.unwrap()).is_err() {
-                break;
-            }
-        }
-    });
+    let err_rx = support::text_channel(child.stderr.take().unwrap());
+    let lines = support::stdout_lines(&mut child);
     let mut id = None;
     let identified = loop {
         let line = setup
@@ -226,21 +189,22 @@ fn fresh_session_with_workspace_identity(setup: &Setup, server: &ProviderServer)
         "the first prompt reached the held provider"
     );
     server.release();
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait()).unwrap());
-    let status = match setup.deadline.recv(&finished) {
-        Ok(status) => status.unwrap(),
-        Err(_) => support::expired(setup.deadline, group, &finished, "the fresh ask to exit"),
-    };
+    let status = support::exit_within(setup.deadline, group, "the fresh ask to exit", move || {
+        child.wait()
+    })
+    .unwrap();
     assert!(
         !fakes::group_alive(group),
         "the fresh ask left a process in its group behind"
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
-    let stderr = setup
+    let (mut stderr, error) = setup
         .deadline
         .recv(&err_rx)
         .expect("waited for stderr to close");
+    if let Some(error) = error {
+        stderr.push_str(&format!("failed to read child stderr: {error}"));
+    }
     assert_eq!(status.code(), Some(0), "stderr: {stderr}");
     assert_eq!(
         identified["payload"]["root_commits"],
@@ -390,14 +354,14 @@ impl Hub {
     /// holds `workspace` on its command line.
     fn spawn_command(deadline: Deadline, serve: &mut Command, workspace: String) -> Self {
         let sessions = Watchdog::matching(&workspace);
-        let mut child = serve.spawn().unwrap();
+        let (mut child, watchdog) = support::spawn_watched(serve);
         let group = child.id();
         let _ = child.stdout.take();
         let _ = child.stderr.take();
         Self {
             child: Some(child),
             group,
-            watchdog: Some(Watchdog::group(group)),
+            watchdog: Some(watchdog),
             sessions: Some(sessions),
             workspace,
             deadline,
@@ -410,17 +374,12 @@ impl Hub {
     fn finish(mut self) {
         fakes::kill_group(self.group, "KILL").unwrap();
         if let Some(mut child) = self.child.take() {
-            let (done, finished) = mpsc::channel();
-            thread::spawn(move || done.send(child.wait().is_ok()).unwrap_or(()));
-            match self.deadline.recv(&finished) {
-                Ok(_) => {}
-                Err(_) => support::expired(
-                    self.deadline,
-                    self.group,
-                    &finished,
-                    "the killed hub to exit",
-                ),
-            }
+            support::exit_within(
+                self.deadline,
+                self.group,
+                "the killed hub to exit",
+                move || child.wait().is_ok(),
+            );
         }
         fakes::try_matching_exits(&self.workspace, self.deadline).unwrap_or_else(|err| {
             panic!("waited until the deadline for every session to exit: {err}")

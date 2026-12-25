@@ -16,83 +16,13 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::FileExt;
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fakes::{ProviderServer, Watchdog};
+use fakes::ProviderServer;
 use serde_json::Value;
 use support::*;
-
-#[track_caller]
-fn start(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = setup.fiber(args);
-    command.current_dir(setup.workspace());
-    let mut child = command.spawn().unwrap();
-    let group = child.id();
-    let watchdog = Watchdog::group(group);
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stderr_text = Arc::new(Mutex::new(String::new()));
-    let stderr_copy = Arc::clone(&stderr_text);
-    thread::spawn(move || {
-        let mut reader = BufReader::new(stderr);
-        let mut buf = String::new();
-        match std::io::Read::read_to_string(&mut reader, &mut buf) {
-            Ok(_) | Err(_) => {}
-        }
-        *stderr_copy.lock().unwrap() = buf;
-    });
-    let (tx, stdout_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match tx.send(line.unwrap()) {
-                Ok(()) => {}
-                Err(mpsc::SendError(_)) => break,
-            }
-        }
-    });
-    Running {
-        child,
-        watchdog,
-        group,
-        stdout: stdout_rx,
-        stderr: stderr_text,
-        deadline: setup.deadline,
-    }
-}
-
-#[track_caller]
-fn finish(running: Running) {
-    let Running {
-        mut child,
-        watchdog,
-        group,
-        stdout,
-        stderr,
-        deadline,
-    } = running;
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait()).unwrap());
-    let status = match deadline.recv(&finished) {
-        Ok(status) => status.unwrap(),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            expired(deadline, group, &finished, "fiber to exit")
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("fiber's wait thread ended before fiber exited")
-        }
-    };
-    assert!(status.success(), "stderr: {}", stderr.lock().unwrap());
-    assert!(
-        !fakes::group_alive(group),
-        "fiber left a process in its group"
-    );
-    drop(stdout);
-    watchdog.stand_down(deadline.cleanup_phase());
-}
 
 /// The session id of a started `fiber ask`: its first stdout line.
 #[track_caller]
@@ -117,13 +47,13 @@ fn a_hub_subscriber_gets_every_line_before_an_unreadable_one_then_stream_closed(
     // deadline: the default cap would answer 500 while A still waits,
     // and its retries would stream through the open relay mid-test.
     server.hold_from(1, Duration::from_secs(300));
-    let running_b = start(&setup, &["ask", "hi"]);
+    let running_b = start_streaming(&setup, &["ask", "hi"]);
     let id_b = session_of(&running_b, "B's session_started");
     assert!(
         server.await_requests(1, setup.deadline),
         "the held response was requested"
     );
-    let running_a = start(&setup, &["ask", "hi"]);
+    let running_a = start_streaming(&setup, &["ask", "hi"]);
     let id_a = session_of(&running_a, "A's session_started");
     assert!(
         server.await_requests(2, setup.deadline),
@@ -297,8 +227,8 @@ fn a_hub_subscriber_gets_every_line_before_an_unreadable_one_then_stream_closed(
     );
 
     server.release();
-    finish(running_a);
-    finish(running_b);
+    finish_streaming(running_a);
+    finish_streaming(running_b);
     drop(client);
     hub.lock()
         .unwrap()

@@ -14,83 +14,13 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 
-use fakes::{ProviderServer, Watchdog};
+use fakes::ProviderServer;
 use serde_json::Value;
 use support::*;
-
-#[track_caller]
-fn start(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = setup.fiber(args);
-    command.current_dir(setup.workspace());
-    let mut child = command.spawn().unwrap();
-    let group = child.id();
-    let watchdog = Watchdog::group(group);
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stderr_text = Arc::new(Mutex::new(String::new()));
-    let stderr_copy = Arc::clone(&stderr_text);
-    thread::spawn(move || {
-        let mut reader = BufReader::new(stderr);
-        let mut buf = String::new();
-        match std::io::Read::read_to_string(&mut reader, &mut buf) {
-            Ok(_) | Err(_) => {}
-        }
-        *stderr_copy.lock().unwrap() = buf;
-    });
-    let (tx, stdout_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match tx.send(line.unwrap()) {
-                Ok(()) => {}
-                Err(mpsc::SendError(_)) => break,
-            }
-        }
-    });
-    Running {
-        child,
-        watchdog,
-        group,
-        stdout: stdout_rx,
-        stderr: stderr_text,
-        deadline: setup.deadline,
-    }
-}
-
-#[track_caller]
-fn finish(running: Running) {
-    let Running {
-        mut child,
-        watchdog,
-        group,
-        stdout,
-        stderr,
-        deadline,
-    } = running;
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait()).unwrap());
-    let status = match deadline.recv(&finished) {
-        Ok(status) => status.unwrap(),
-        Err(mpsc::RecvTimeoutError::Timeout) => {
-            expired(deadline, group, &finished, "fiber to exit")
-        }
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            panic!("fiber's wait thread ended before fiber exited")
-        }
-    };
-    assert!(status.success(), "stderr: {}", stderr.lock().unwrap());
-    assert!(
-        !fakes::group_alive(group),
-        "fiber left a process in its group"
-    );
-    drop(stdout);
-    watchdog.stand_down(deadline.cleanup_phase());
-}
 
 /// Connects a raw socket to `path`, on a thread bounded by the deadline.
 #[track_caller]
@@ -123,7 +53,7 @@ fn a_full_subscriber_gets_every_line_before_an_unreadable_one_then_end_of_file()
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     server.hold();
-    let running = start(&setup, &["ask", "hi"]);
+    let running = start_streaming(&setup, &["ask", "hi"]);
     let started: Value = serde_json::from_str(
         &setup
             .deadline
@@ -298,7 +228,7 @@ fn a_full_subscriber_gets_every_line_before_an_unreadable_one_then_end_of_file()
             break;
         }
     }
-    finish(running);
+    finish_streaming(running);
     let durable: Vec<u8> = observed
         .iter()
         .filter(|line| {

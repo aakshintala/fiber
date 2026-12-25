@@ -11,26 +11,24 @@
 use crate::support;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
 
 use fakes::{Client, ProviderServer};
 use serde_json::{Value, json};
 use support::hold::Hold;
-use support::{Deadline, KillGroup, Setup, answered, complete_lines, first_line, hello};
+use support::{
+    Deadline, Guarded, Setup, answered, complete_lines, finish_guarded as finish, first_line,
+    hello, start_guarded,
+};
 
-/// `fiber session --id <id> --workspace <workspace>`, drained as `start` drains it.
+/// `fiber session --id <id> --workspace <workspace>`, started as `start` starts.
 #[track_caller]
-fn start_session(setup: &Setup, id: &str) -> Running {
+fn start_session(setup: &Setup, id: &str) -> Guarded {
     let workspace = setup.workspace();
     let workspace = workspace.to_str().unwrap();
-    start_with(setup, &["session", "--id", id, "--workspace", workspace])
+    start_guarded(setup, &["session", "--id", id, "--workspace", workspace])
 }
 
 /// Every user text of an openai-responses request body, in order: a plain
@@ -69,63 +67,6 @@ impl Setup {
             root,
             hub_slots: std::sync::Mutex::new(Vec::new()),
         }
-    }
-}
-
-fn spawn_watchdog_script(command: &mut Command) -> (Child, Watchdog) {
-    let child = command.process_group(0).spawn().unwrap();
-    let group = child.id();
-    let guard = KillGroup(group);
-    let group_arg = group.to_string();
-    let mut shell = Command::new("sh");
-    shell
-        .args(["-c", fakes::WATCHDOG_SCRIPT, "watchdog", group_arg.as_str()])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let mut spawned = shell.spawn().unwrap();
-    std::mem::forget(guard);
-    let stdin = spawned.stdin.take().unwrap();
-    (
-        child,
-        Watchdog {
-            stdin: Some(stdin),
-            child: Some(spawned),
-        },
-    )
-}
-
-struct Watchdog {
-    stdin: Option<std::process::ChildStdin>,
-    child: Option<Child>,
-}
-
-impl Watchdog {
-    /// Tells the watchdog to exit without signalling, and reaps it within
-    /// `within`.
-    #[track_caller]
-    fn stand_down(mut self, within: Duration) {
-        if let Some(mut stdin) = self.stdin.take() {
-            match writeln!(stdin) {
-                Ok(()) | Err(_) => {}
-            }
-        }
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait()).unwrap());
-        assert!(
-            Deadline::after(within).recv(&finished).is_ok(),
-            "waited until the deadline for the watchdog to exit"
-        );
-    }
-}
-
-impl Drop for Watchdog {
-    fn drop(&mut self) {
-        drop(self.stdin.take());
     }
 }
 
@@ -182,100 +123,9 @@ fn durable(lines: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// `fiber ask` with its stdout kept drained and its stderr kept for a failure.
-struct Running {
-    child: Child,
-    watchdog: Watchdog,
-    group: u32,
-    guard: KillGroup,
-    stdout: mpsc::Receiver<String>,
-    stderr: Arc<Mutex<String>>,
-    deadline: Deadline,
-}
-
 #[track_caller]
-fn start(setup: &Setup) -> Running {
-    start_with(setup, &["ask", "hi"])
-}
-
-/// `fiber` with `args`, its stdout kept drained and its stderr kept for a
-/// failure.
-#[track_caller]
-fn start_with(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = Command::new(crate::support::fiber_release_binary());
-    command
-        .args(args)
-        .current_dir(setup.workspace())
-        .env_clear()
-        .envs(fakes::child_env())
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("HOME", setup.root.path())
-        .env("FIBER_HOME", setup.home())
-        .env("FIBER_TEST_FAKE_KEY", "sk-test")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let (mut child, watchdog) = spawn_watchdog_script(&mut command);
-    let group = child.id();
-    let guard = KillGroup(group);
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let stderr_text = Arc::new(Mutex::new(String::new()));
-    let stderr_copy = Arc::clone(&stderr_text);
-    thread::spawn(move || {
-        let mut reader = BufReader::new(stderr);
-        let mut buf = String::new();
-        match std::io::Read::read_to_string(&mut reader, &mut buf) {
-            Ok(_) | Err(_) => {}
-        }
-        *stderr_copy.lock().unwrap() = buf;
-    });
-    let (tx, stdout_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match tx.send(line.unwrap()) {
-                Ok(()) => {}
-                Err(mpsc::SendError(_)) => break,
-            }
-        }
-    });
-    Running {
-        child,
-        watchdog,
-        group,
-        guard,
-        stdout: stdout_rx,
-        stderr: stderr_text,
-        deadline: setup.deadline,
-    }
-}
-
-#[track_caller]
-fn finish(running: Running) {
-    let Running {
-        mut child,
-        watchdog,
-        group,
-        guard,
-        stdout,
-        stderr,
-        deadline,
-    } = running;
-    let (done, finished) = mpsc::channel();
-    thread::spawn(move || done.send(child.wait()).unwrap());
-    let status = match deadline.recv(&finished) {
-        Ok(status) => status.unwrap(),
-        Err(_) => support::expired(deadline, group, &finished, "fiber to exit"),
-    };
-    assert!(status.success(), "stderr: {}", stderr.lock().unwrap());
-    assert!(
-        !fakes::group_alive(group),
-        "fiber left a process in its group"
-    );
-    // The group is empty. Skip the drop, which would kill it again.
-    std::mem::forget(guard);
-    drop(stdout);
-    watchdog.stand_down(deadline.cleanup());
+fn start(setup: &Setup) -> Guarded {
+    start_guarded(setup, &["ask", "hi"])
 }
 
 #[test]

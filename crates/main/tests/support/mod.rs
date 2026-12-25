@@ -1519,6 +1519,261 @@ pub(crate) struct Running {
     pub(crate) deadline: Deadline,
 }
 
+/// Sends each line of `pipe`, mapped by `map`, on a thread until the pipe or
+/// the receiver closes. A read or `map` that panics ends the channel.
+pub(crate) fn line_channel<T: Send + 'static>(
+    pipe: impl io::Read + Send + 'static,
+    map: impl Fn(String) -> T + Send + 'static,
+) -> mpsc::Receiver<T> {
+    let (tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in io::BufReader::new(pipe).lines() {
+            if tx.send(map(line.unwrap())).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+/// [`line_channel`] over `child`'s piped stdout.
+pub(crate) fn stdout_lines(child: &mut Child) -> mpsc::Receiver<String> {
+    line_channel(child.stdout.take().unwrap(), |line| line)
+}
+
+/// Sends each line of `pipe` as written, its newline kept, until the pipe
+/// ends, a read fails or the receiver closes.
+pub(crate) fn raw_line_channel(pipe: impl io::Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = io::BufReader::new(pipe);
+        loop {
+            let mut line = Vec::new();
+            match reader.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            if tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    lines
+}
+
+/// Reads `pipe` to its end on a thread, then sends its text once, with the
+/// read error if there was one.
+pub(crate) fn text_channel(
+    mut pipe: impl io::Read + Send + 'static,
+) -> mpsc::Receiver<(String, Option<io::Error>)> {
+    let (tx, text) = mpsc::channel();
+    thread::spawn(move || {
+        let mut read = String::new();
+        let error = pipe.read_to_string(&mut read).err();
+        match tx.send((read, error)) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    text
+}
+
+/// Runs the blocking wait `reap` on a thread and sends what it returns.
+pub(crate) fn reaping<T: Send + 'static>(
+    reap: impl FnOnce() -> T + Send + 'static,
+) -> mpsc::Receiver<T> {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || match done.send(reap()) {
+        Ok(()) | Err(_) => {}
+    });
+    finished
+}
+
+/// Waits under `deadline` for `reap`, the wait on a child of `group`. A
+/// timeout or a lost wait thread goes through [`expired`], naming `what`.
+#[track_caller]
+pub(crate) fn exit_within<T: Send + 'static>(
+    deadline: Deadline,
+    group: u32,
+    what: &str,
+    reap: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let finished = reaping(reap);
+    match deadline.recv(&finished) {
+        Ok(reaped) => reaped,
+        Err(_) => expired(deadline, group, &finished, what),
+    }
+}
+
+/// Waits for `child` to exit, within one fresh wait of `deadline`.
+#[track_caller]
+pub(crate) fn reap(mut child: Child, deadline: Deadline) -> ExitStatus {
+    let finished = reaping(move || child.wait());
+    deadline
+        .start_wait()
+        .recv_or_fail(&finished, "the process to exit")
+        .unwrap()
+}
+
+/// The next stdout line of `kind`, within one fresh wait of `deadline`.
+#[track_caller]
+pub(crate) fn live_event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Value {
+    let wait = deadline.start_wait();
+    loop {
+        let text = wait
+            .recv(lines)
+            .unwrap_or_else(|error| panic!("waiting for live stdout {kind}: {error}"));
+        let line: Value = serde_json::from_str(&text).unwrap();
+        if line["kind"] == kind {
+            return line;
+        }
+    }
+}
+
+/// Hands `each` the lines left in `lines` until its pipe ends.
+#[track_caller]
+pub(crate) fn rest_of_stdout<T>(
+    deadline: Deadline,
+    lines: &mpsc::Receiver<T>,
+    mut each: impl FnMut(T),
+) {
+    loop {
+        match deadline.recv(lines) {
+            Ok(line) => each(line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                panic!("waited until the deadline for the rest of stdout")
+            }
+        }
+    }
+}
+
+/// The whole stderr a [`text_channel`] sends once its pipe ends.
+#[track_caller]
+pub(crate) fn whole_stderr(
+    deadline: Deadline,
+    stderr: &mpsc::Receiver<(String, Option<io::Error>)>,
+) -> String {
+    match deadline.recv(stderr) {
+        Ok((text, _)) => text,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("waited until the deadline for the session's stderr")
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("the stderr reader ended without its text")
+        }
+    }
+}
+
+/// `fiber` with `args` in the workspace, in a watched group, its stdout
+/// drained line by line and its stderr kept for a failure.
+#[track_caller]
+pub(crate) fn start_streaming(setup: &Setup, args: &[&str]) -> Running {
+    let mut command = setup.fiber(args);
+    command.current_dir(setup.workspace());
+    let (mut child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let stdout = stdout_lines(&mut child);
+    let mut pipe = child.stderr.take().unwrap();
+    let stderr = Arc::new(Mutex::new(String::new()));
+    let stderr_copy = Arc::clone(&stderr);
+    thread::spawn(move || {
+        let mut text = String::new();
+        match io::Read::read_to_string(&mut pipe, &mut text) {
+            Ok(_) | Err(_) => {}
+        }
+        *stderr_copy.lock().unwrap() = text;
+    });
+    Running {
+        child,
+        watchdog,
+        group,
+        stdout,
+        stderr,
+        deadline: setup.deadline,
+    }
+}
+
+/// Waits for a [`start_streaming`] process to exit 0 with its group empty.
+#[track_caller]
+pub(crate) fn finish_streaming(running: Running) {
+    let Running {
+        mut child,
+        watchdog,
+        group,
+        stdout,
+        stderr,
+        deadline,
+    } = running;
+    let finished = reaping(move || child.wait());
+    let status = match deadline.recv(&finished) {
+        Ok(status) => status.unwrap(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            expired(deadline, group, &finished, "fiber to exit")
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("fiber's wait thread ended before fiber exited")
+        }
+    };
+    assert_clean_exit(status, &stderr, group);
+    drop(stdout);
+    watchdog.stand_down(deadline.cleanup_phase());
+}
+
+#[track_caller]
+fn assert_clean_exit(status: ExitStatus, stderr: &Mutex<String>, group: u32) {
+    assert!(status.success(), "stderr: {}", stderr.lock().unwrap());
+    assert!(
+        !fakes::group_alive(group),
+        "fiber left a process in its group"
+    );
+}
+
+/// A [`Running`] whose group a second guard kills until it is seen empty.
+pub(crate) struct Guarded {
+    running: Running,
+    guard: KillGroup,
+}
+
+impl std::ops::Deref for Guarded {
+    type Target = Running;
+
+    fn deref(&self) -> &Running {
+        &self.running
+    }
+}
+
+/// [`start_streaming`] with that second guard.
+#[track_caller]
+pub(crate) fn start_guarded(setup: &Setup, args: &[&str]) -> Guarded {
+    let running = start_streaming(setup, args);
+    let guard = KillGroup(running.group);
+    Guarded { running, guard }
+}
+
+/// [`finish_streaming`] for a [`Guarded`], killing the group on a lost wait
+/// thread as on a timeout.
+#[track_caller]
+pub(crate) fn finish_guarded(guarded: Guarded) {
+    let Guarded {
+        running:
+            Running {
+                mut child,
+                watchdog,
+                group,
+                stdout,
+                stderr,
+                deadline,
+            },
+        guard,
+    } = guarded;
+    let status = exit_within(deadline, group, "fiber to exit", move || child.wait()).unwrap();
+    assert_clean_exit(status, &stderr, group);
+    // The group is empty. Skip the drop, which would kill it again.
+    std::mem::forget(guard);
+    drop(stdout);
+    watchdog.stand_down(deadline.cleanup_phase());
+}
+
 /// A client on the hub's socket or a session's. Every read and write takes
 /// what remains of the test's [`Deadline`]: expiry panics naming what was
 /// awaited, while the far end closing the socket ends [`until_close`] and
