@@ -53,27 +53,44 @@ because yard merges a passing ticket by itself and that merge publishes the
 release.
 
 The go/no-go for a stable release requires a passing install smoke on the
-nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
-enforces it: the person merging the release pull request checks the smoke's
-result on that nightly's run first.
+nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
+preflight enforces it.
 
-On every push to `main`, stable preflight checks the head package version. If
-it is stable and its `v<version>` tag is absent, the release workflow:
+The release pull request still sets the version and `CHANGELOG.md` section.
+It also names the source with a full commit SHA in
+`[package.metadata.release] commit` in `crates/main/Cargo.toml`. The selected
+commit supplies the binaries, tests, docs archive, extensions archive and
+benchmarks. The release tag points at that commit, and `fiber --version`
+reports it. The changelog section describes changes through the selected
+commit only.
 
-1. builds the three artifacts from that commit
-2. runs the release gate in `docs/ci.md`, "Releases", against those exact
-   artifacts
-3. signs and notarizes the macOS build after the gate passes; the publish
-   job uploads that signed artifact
-4. creates the tag `v<version>`
-5. publishes a GitHub Release whose notes are that version's `CHANGELOG.md`
-   section
+Stable preflight requires a published nightly built from the selected commit,
+with a successful latest install-smoke attempt. It also requires the selected
+SHA to exist, to be an ancestor of the release merge, and to have the same
+`.github/workflows/` tree as that merge. The workflow checks these conditions
+before any stable build (`docs/ci.md`, "Releases").
 
-No step creates a tag before every earlier step has passed, so a failed
-release leaves no tag behind. The next push to `main` releases that version
-again, because its tag still doesn't exist; push the fix for the failure, or
-re-run the failed run when nothing in the repository caused it. Nobody
-creates a version tag by hand.
+Do not merge a pull request that changes `.github/workflows/` between choosing
+the release commit and publishing. That change would make the selected commit
+ineligible and could leave the release unable to publish.
+
+A code fix already on a published nightly can use this ordinary release flow.
+Keep regular merges open. Select the nightly's commit in a new release pull
+request once its smoke passes.
+
+On every push to `main`, stable preflight checks the release merge's package
+version and named source. If the version is stable and its `v<version>` tag is
+absent, the release workflow builds and tests the named source with the merge's
+release version. It publishes the merge's changelog section and points the tag
+at the named commit. A failure before publication leaves no tag or Release,
+so the next push retries the same named commit. A code fix merged later is not
+in that retry; release it with a new pull request that names a later commit
+after its nightly build and smoke pass. Nobody creates a version tag by hand.
+
+A workflow fix needs a different retry path. Do not retry the old named
+commit after changing a workflow: its workflow tree no longer matches the
+release merge. Name a later commit that contains the fix after that commit has
+a published nightly build and a successful smoke.
 
 After a stable release, the release workflow reads the Linux x86_64
 benchmark report from its own run and writes a patch that lowers the ceilings
