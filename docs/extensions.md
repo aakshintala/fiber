@@ -1596,8 +1596,7 @@ missing callback `timeout` does ("How an extension runs").
 
 `on_key` and `on_click` are optional, each `{ timeout, run }` with its own
 timeout. `on_key` acts on the focused slot. `on_click` acts on slots whose
-spans carry `click` ids. A replaced built-in view keeps terminal key handling,
-so its `on_key` declaration is skipped with one notice. `on_key` receives
+spans carry `click` ids. `on_key` receives
 `session_id` and one of three inputs: `{ key = "ctrl+o" }` for a named key in
 the canonical grammar of `keys`, `{ text = "a" }` for typed text, or
 `{ paste = "…" }` for one bracketed paste containing the whole text.

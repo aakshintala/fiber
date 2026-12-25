@@ -3762,8 +3762,8 @@ around the slots stays the terminal's: paging, scrolling, selection, search and
 the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
 itself is a separate client of the hub, not a TUI extension. Notices, the
-approval panel, the question form and the offer of what a repository ships have
-no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
+approval panel, the question form, the offer of what a repository ships and
+Fiber's own swapped views have no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
 "Approving what a repository ships").
 
 ### The slots
@@ -3790,7 +3790,7 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `input_box` | The input box |
 | `input_status` | The input box status row |
 | `status_rows` | The input box's status line |
-| `view:<name>` | A swapped view, built in or one an extension adds |
+| `view:<name>` | A swapped view an extension adds; a built-in view's name is refused |
 | `overlay:<name>` | An overlay an extension adds, drawn over the conversation |
 
 A slot receives what its built-in renderer receives. Most of it comes from the
@@ -3821,179 +3821,6 @@ on screen. Width is a separate argument. An animated slot also receives
 Opening a surface takes focus. Opening the same active slot again replaces its
 value without reopening it or moving focus. The active slot's own `on_key` or
 `on_click` can close it with `{ close = true }`.
-
-**Built-in swapped views**
-
-Each built-in swapped view has a `view:<name>` slot. It receives source values and may call `builtin(input, width)` to decorate the built-in body rows. A replacement must return the same number of lines in the same order as those rows. The frame chrome, below text, footer, whole-row targets and terminal selection stay built in. Search, paging, scrolling and panel scrolling stay terminal-owned. When a renderer calls `builtin`, those rows join its cache key; a replacement-only renderer is cached by its projected input and width. Countdown text can change in Rust without adding a clock to the input.
-
-`/theme` opens the theme choices inside the settings view and uses `view:theme`. `/settings` uses `view:settings`, including when the view changes mode. The slot name stays the one chosen by the command that opened the view. `/keys` uses `view:keys`; the key-map overlay does not use a view slot.
-
-**`view:settings`** draws `/settings`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Setting rows with their key, source value, layer, tab, label, description, control and write scope; screen rows with their label, description, tab and command |
-| `view` | The active source state: selected tab, field key and layer, choice key and names, page values, saved panel cards, or file-browser path and entries |
-
-**`view:theme`** draws `/theme` and its theme choices.
-
-| Field | What it holds |
-|---|---|
-| `rows` | The same source setting and screen rows as `view:settings` |
-| `view` | The active source state, including choice names and the current theme when choices are open |
-
-**`view:tools`** draws `/tools`.
-
-| Field | What it holds |
-|---|---|
-| `tools` | Tool source rows returned by the configure seam |
-| `switches` | Per-tool project and everywhere enabled and disabled names, grouped by extension or MCP server |
-| `unlisted` | Extension or MCP tools without a matching switch row |
-
-**`view:skills`** draws `/skills`.
-
-| Field | What it holds |
-|---|---|
-| `skills` | Skill source rows returned by the configure seam |
-| `disabled` | Project and everywhere disabled skill names |
-| `text` | The selected skill's source text, name and path, when available |
-
-**`view:rules`** draws `/rules`.
-
-| Field | What it holds |
-|---|---|
-| `global`, `project` | Each rule file and its source rows, including line, text and rule fields; an `added` timestamp remains epoch milliseconds |
-
-**`view:mcp`** draws `/mcp`.
-
-| Field | What it holds |
-|---|---|
-| `servers` | MCP server source rows returned by the configure seam |
-| `waiting` | Server names waiting for login |
-
-**`view:credential`** draws `/credentials`.
-
-| Field | What it holds |
-|---|---|
-| `credentials` | Sorted credential labels used to draw the rows; an unanswered request has an empty list |
-| `current` | The current credential label, only when the source answer includes one |
-
-**`view:doctor`** draws `/doctor`.
-
-| Field | What it holds |
-|---|---|
-| `version` | The report's Fiber version |
-| `ready` | Whether the report says a session can start |
-
-**`view:keys`** draws `/keys`.
-
-| Field | What it holds |
-|---|---|
-| `bindings` | Each action id, its effective key strokes and description |
-
-**`view:usage`** draws `/usage`.
-
-| Field | What it holds |
-|---|---|
-| `spend` | Usage records in source order, each with its source `line` and optional `turn` id |
-| `turns` | Turn ids in order |
-| `delegates` | Delegate `session` ids and labels |
-| `jobs` | Job ids and descriptions |
-| `budget` | The attached budget, when one is known |
-
-**`view:quota`** draws `/quota`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | The quota answer rows, ordered by provider and credential |
-| `notice_at` | The percent-used threshold for a low-quota notice |
-| `fetching` | Whether the quota answer is being fetched |
-
-**`view:context`** draws `/context`.
-
-| Field | What it holds |
-|---|---|
-| `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
-| `system_prompt` | The exact prompt sent in the latest preamble, when present |
-| `tool_definitions` | The latest preamble's raw `tools` records, in source order, including `name`, `registered_by`, `deferred` and `definition` |
-| `largest` | The five largest results, ordered by size with arrival order for ties, each with its tool, call summary, optional action id and text-byte count |
-| `results_history` | Every result since the latest completed compaction, in arrival order, with its tool, summary, optional action id, raw content parts and text-byte count |
-| `names`, `summaries` | Pending tool names and call summaries by action id; an absent call leaves its result without an action target |
-| `forked` | Whether the session was forked |
-| `rate` | `input_bytes` and `input_tokens` when known |
-| `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |
-
-**`view:status`** draws `/status`.
-
-| Field | What it holds |
-|---|---|
-| `session` | The attached session id, when available |
-| `status` | The source fields drawn: `name`, `workspace`, `model`, `calls`, `clients`, and `spend`, with `thinking`, `git.branch`, `context`, and `turns` when present |
-| `credential` | The known label, or `none` when the status is known to have no label |
-| `hub` | The remote hub name; absent on a local terminal |
-| `version` | The launched Fiber version, possibly empty |
-
-**`view:diff`** draws the Changed files view.
-
-| Field | What it holds |
-|---|---|
-| `changes` | The changed files from the panel, in source form |
-| `no_diff` | Paths known to have no diff |
-| `chosen` | When a file is open, its path and diff state (`reading`, `lines` with `lines` and optional `cut`, `empty` or `failed` with its message) |
-| `figures` | The answered numstat `raw` text and line counts, with `tracking` classes and counts when available |
-| `root`, `viewed` | The local workspace root and viewed workspace when known |
-
-**`view:release_notes`** draws `/release-notes`.
-
-| Field | What it holds |
-|---|---|
-| `changelog` | The embedded changelog source |
-| `version` | The launched Fiber version |
-
-**`view:running_delegates`** draws the running-delegates view.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Each running delegate's `started` (`job_id`, session id and model), description, optional `started_at`, and optional `status` with its `model`, `thinking`, calls, spend and context |
-
-**`view:jobs`** draws the running-jobs view.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Running job ids and descriptions, with source start times when available |
-
-**`view:delegates`** draws `/delegates`, including running and finished delegates.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Running and finished delegate source rows. A finished row has its outcome and optional `figures` (`calls`, `started_at`, `ended_at`) and `cost` (`billed` when known, `subscription`) |
-
-**`view:call`** draws a tool call's whole view.
-
-| Field | What it holds |
-|---|---|
-| `name`, `arguments`, `status` | The call's ledger-row source fields |
-| `changed_by`, `recipient`, `answer` | Present when the call carried these values |
-| `exit`, `duration_ms`, `lines`, `changes`, `error` | The call's source result fields; inapplicable result fields are absent, and `error.code` is absent when unknown |
-| `output` | The full source output, not the visible page |
-
-Search query, match movement, paging and scroll position are not input fields.
-
-**`view:rewind`** draws `/rewind`.
-
-| Field | What it holds |
-|---|---|
-| `turns` | Folded turn prompts and their step boundaries, in source order |
-| `jobs` | The jobs stopped by the rewind |
-| `expanded` | The turn whose boundaries are open, when one is open |
-| `send` | The summary checkbox, whether refusal choices show, and the action (`ready`, `disabled`, `sending` or `refusal` with its message) |
-| `error` | The fold error, when present |
-
-**`view:hooks`** draws `/hooks`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Hook rows returned by the source query |
 
 A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
 
