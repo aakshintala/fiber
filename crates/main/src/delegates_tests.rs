@@ -243,6 +243,8 @@ fn rig_loaded(
                     r#"{"name": "fake", "credential": {"env": "FIBER_TEST_FAKE_KEY"}, "models": [
             {"id": "m", "protocol": "openai-responses", "base_url": "http://127.0.0.1:9/v1",
              "context_window": 1000, "thinking_levels": ["low", "high"], "thinking_default": "low"},
+            {"id": "colon:ultra", "protocol": "openai-responses", "base_url": "http://127.0.0.1:9/v1",
+             "context_window": 1000},
             {"id": "plain", "protocol": "openai-responses", "base_url": "http://127.0.0.1:9/v1",
              "context_window": 1000}
         ]}"#,
@@ -366,6 +368,34 @@ fn a_suffix_that_is_no_level_name_names_the_models_levels() {
     assert!(
         reason.contains("`ultra`") && reason.contains("takes `low`, `high`"),
         "{reason}"
+    );
+}
+
+/// Unsupported unknown suffixes retain the model's own refusal and role context.
+#[test]
+fn unknown_suffixes_on_models_and_roles() {
+    let (root, providers, _) = stored_rig(json!({"scout": "fiber:fake/m:ultra"}), &["work"]);
+    let config = load(
+        &root.path().join("home"),
+        &root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=default".to_owned()],
+    );
+    let resolve = resolver(&providers, &config, "fake/m");
+    for reference in ["fiber:fake/m:ultra", "fake/m:ultra", "scout"] {
+        let reason = (resolve.lookup)(reference).unwrap_err();
+        assert!(
+            reason.contains("`ultra`") && reason.contains("takes `low`, `high`"),
+            "{reason}"
+        );
+    }
+    let reason = (resolve.lookup)("fiber:fake/plain:ultra").unwrap_err();
+    assert!(reason.contains("takes no thinking level"), "{reason}");
+    let reason = (resolve.lookup)("fiber:fake/missing:ultra").unwrap_err();
+    assert!(reason.contains("Unknown delegate model"), "{reason}");
+    assert_eq!(
+        (resolve.lookup)("fiber:fake/colon:ultra").unwrap(),
+        "fake/colon:ultra"
     );
 }
 
@@ -602,6 +632,10 @@ fn a_bare_reference_on_a_switched_off_provider_is_refused() {
         "Unknown delegate model \"fake/m\"."
     );
     assert_eq!(
+        (resolve.lookup)("fake/m:ultra").unwrap_err(),
+        "Unknown delegate model \"fake/m:ultra\"."
+    );
+    assert_eq!(
         resolve.catalogue.as_ref(),
         "Session model: fiber:fake/m\nRoles: none\nReferences: none"
     );
@@ -754,7 +788,7 @@ fn the_catalogue_lists_roles_then_references_sorted() {
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!(
         resolve.catalogue.as_ref(),
-        "Session model: fiber:fake/m\nRoles:\nbare: fiber:fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (2):\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
+        "Session model: fiber:fake/m\nRoles:\nbare: fiber:fake/plain\ndeep: fiber:fake/m:high\nfast: fiber:fake/plain\ngone: claude:opus (unavailable)\nReferences:\nfake (3):\nfiber:fake/colon:ultra\nfiber:fake/m (thinking: low, high)\nfiber:fake/plain"
     );
 }
 

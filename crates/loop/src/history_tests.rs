@@ -3393,6 +3393,19 @@ fn restored_block_consecutive_raise_counts() {
 }
 
 #[test]
+fn restored_mixed_block_attribution_keeps_no_reviewer() {
+    let folded = fold_own(
+        "mixed-blocks",
+        &[
+            denied_by(DecidedBy::Reviewer),
+            denied_by(DecidedBy::NoReviewer),
+        ],
+    );
+    assert_eq!(folded.session_blocks, 2);
+    assert!(folded.no_reviewer_blocks);
+}
+
+#[test]
 fn restored_block_consecutive_denials_fold_run() {
     // `docs/permissions.md`, "What happens on a block": 3 consecutive blocks.
     let folded = fold_own(

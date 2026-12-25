@@ -790,6 +790,20 @@ fn resolve_reference(
         return Ok(format!("scripted/{script}"));
     }
     let Some(resolved) = providers.delegate_model(reference) else {
+        if let Some((base, suffix)) = reference.rsplit_once(':')
+            && !suffix.is_empty()
+            && let Some(model) = providers.delegate_model(base)
+            && model.thinking.is_none()
+            && providers
+                .switched_on(config)
+                .any(|name| name == model.provider.name)
+        {
+            return Err(format!(
+                "The thinking level `{suffix}` is not one model `{}` takes: it {}.",
+                model.reference(),
+                extensions::takes(model.model),
+            ));
+        }
         return Err(unknown_model(reference));
     };
     if !providers
