@@ -1003,19 +1003,13 @@ fn bounded_list_result(
     }
 }
 
+/// A fake Git program running `script`: the body runs through `/bin/sh`
+/// behind a checked-in file, so the test executes nothing it wrote
+/// (`docs/testing.md`, "Waits and timeouts").
 fn fake_program(dir: &Path, name: &str, script: &str) -> String {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{script}"))
-        .unwrap_or_else(|error| panic!("write fake Git: {error}"));
-    let mut permissions = std::fs::metadata(&path)
-        .unwrap_or_else(|error| panic!("fake Git metadata: {error}"))
-        .permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(&path, permissions)
-        .unwrap_or_else(|error| panic!("make fake Git executable: {error}"));
-    path.to_string_lossy().into_owned()
+    fakes::script(dir, name, script)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[test]

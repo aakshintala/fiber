@@ -151,13 +151,14 @@ fn attach_bounded_reader_stops_at_the_queue_cap() {
     // One receive releases one unit: hand-out 66 follows, and 67 does
     // not — the 64/65/66 edges. The release is the loop's receive of
     // a hub line, explicit here with no loop running.
-    let released = Deadline::after(DEADLINE);
-    let first = match released.recv(&rx) {
+    let queued = Deadline::after(DEADLINE);
+    let first = match queued.recv(&rx) {
         Ok(input @ crate::Input::Hub(_)) => input,
         Ok(_) => panic!("the first queued input is a hub line"),
         Err(err) => panic!("waited {DEADLINE:?} for the first queued line: {err}"),
     };
     hub.credits().received(&first);
+    let released = Deadline::after(DEADLINE);
     match released.recv(&hand_rx) {
         Ok(got) => assert_eq!(got, 66, "one receive releases one line"),
         Err(err) => panic!("waited {DEADLINE:?} for hand-out 66: {err}"),
@@ -2646,8 +2647,9 @@ fn attach_stash_peak_at_the_ten_mib_fixture() {
         // Hold chunk 1; drain hand-outs to the plateau of 129. One
         // deadline for the drain.
         Deadline::after(DEADLINE).recv_or_fail(&reached, "the loop to hold chunk 1");
+        let held = Deadline::after(DEADLINE);
         for want in 66..=129usize {
-            match plateau.recv(&hand_rx) {
+            match held.recv(&hand_rx) {
                 Ok(got) => assert_eq!(got, want, "hand-outs arrive in order"),
                 Err(err) => panic!("waited {DEADLINE:?} for hand-out {want}: {err}"),
             }
@@ -3023,10 +3025,11 @@ fn the_raise_is_written_after_the_frame_draws() {
         serde_json::from_value(answer).unwrap_or_else(|err| panic!("an answer: {err}"));
     tx.send(Input::Hub(Line::Session(answer)))
         .unwrap_or_else(|err| panic!("answer: {err}"));
-    let flushed = wait.recv_or_fail(&events, "the parked frame");
+    let parked = Deadline::after(DEADLINE);
+    let flushed = parked.recv_or_fail(&events, "the parked frame");
     assert!(flushed.starts_with("frame\n"), "{flushed:?}");
     assert_eq!(
-        wait.recv_or_fail(&events, "the parked flush"),
+        parked.recv_or_fail(&events, "the parked flush"),
         "frame-enter"
     );
     // The raise is not on the socket yet: it goes out after `draw`
@@ -3468,15 +3471,18 @@ fn tail_open_prepared(
         (lp.step(commands, &rx)).expect("event loop result succeeds"),
         None
     );
+    // The step on `commands` sent the raise: what the hub does with it is
+    // a new wait.
+    let raised = Deadline::after(DEADLINE);
     if want_full && !want_drop {
-        wait.recv_or_fail(&full_seen, "the hub to read the raise");
+        raised.recv_or_fail(&full_seen, "the hub to read the raise");
     }
     if want_drop {
-        wait.recv_or_fail(&hub_done, "the hub to drop the stream");
-        wait.recv_or_fail(&reader_done, "the reader to reach EOF");
+        raised.recv_or_fail(&hub_done, "the hub to drop the stream");
+        raised.recv_or_fail(&reader_done, "the reader to reach EOF");
     } else if !replay && !manual {
-        wait.recv_or_fail(&hub_done, "the hub to hang up");
-        wait.recv_or_fail(&reader_done, "the reader to reach EOF");
+        raised.recv_or_fail(&hub_done, "the hub to hang up");
+        raised.recv_or_fail(&reader_done, "the reader to reach EOF");
     }
     TailOpen {
         lp,
@@ -3585,11 +3591,16 @@ fn startup_loader_completes_before_the_first_draw_observes_its_result() {
         wait.recv_or_fail(&trace, "load completion"),
         "load completed"
     );
+    let observed = Deadline::after(DEADLINE);
     assert_eq!(
-        wait.recv_or_fail(&trace, "first draw observation"),
+        observed.recv_or_fail(&trace, "first draw observation"),
         "first draw"
     );
-    assert!(wait.recv_or_fail(&finished, "terminal cleanup").is_err());
+    assert!(
+        observed
+            .recv_or_fail(&finished, "terminal cleanup")
+            .is_err()
+    );
 }
 
 #[test]
