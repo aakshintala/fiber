@@ -20,9 +20,9 @@ use serde_json::Value;
 use support::hello_item_done as hello;
 use support::*;
 
-/// Runs one `fiber ask` in `launch` and gives its `status.project_path` and
-/// workspace from `recent.jsonl`.
-fn recorded(setup: &Setup, launch: &Path, flags: &[&str]) -> (PathBuf, String) {
+/// Runs one `fiber ask` in `launch` and gives its `status.project_path`,
+/// absent or not, and workspace from `recent.jsonl`.
+fn recorded(setup: &Setup, launch: &Path, flags: &[&str]) -> (Option<PathBuf>, String) {
     let mut args = vec!["ask"];
     args.extend_from_slice(flags);
     args.push("hi");
@@ -42,7 +42,7 @@ fn recorded(setup: &Setup, launch: &Path, flags: &[&str]) -> (PathBuf, String) {
         .find(|row: &Value| row["session_id"] == id)
         .expect("the session's recent row");
     (
-        PathBuf::from(row["status"]["project_path"].as_str().unwrap()),
+        row["status"]["project_path"].as_str().map(PathBuf::from),
         row["workspace"].as_str().unwrap().to_owned(),
     )
 }
@@ -65,7 +65,7 @@ fn a_session_records_its_projects_identity_path() {
 
     let outside = root.join("plain");
     fs::create_dir_all(&outside).unwrap();
-    assert_eq!(recorded(&setup, &outside, &[]).0, outside);
+    assert_eq!(recorded(&setup, &outside, &[]).0, Some(outside));
 
     let app = root.join("app");
     fs::create_dir_all(&app).unwrap();
@@ -73,7 +73,7 @@ fn a_session_records_its_projects_identity_path() {
 
     // A worktree Fiber makes.
     let (path, made) = recorded(&setup, &app, &["--worktree"]);
-    assert_eq!(path, app.join(".git"));
+    assert_eq!(path, Some(app.join(".git")));
     assert!(made.contains("/worktrees/s_"), "{made}");
 
     // A worktree made with `git worktree add`.
@@ -82,7 +82,7 @@ fn a_session_records_its_projects_identity_path() {
         &app,
         &["worktree", "add", "-b", "linked", linked.to_str().unwrap()],
     );
-    assert_eq!(recorded(&setup, &linked, &[]).0, app.join(".git"));
+    assert_eq!(recorded(&setup, &linked, &[]).0, Some(app.join(".git")));
 
     // A linked worktree of a bare repository.
     let bare = root.join("app.git");
@@ -101,5 +101,26 @@ fn a_session_records_its_projects_identity_path() {
             of_bare.to_str().unwrap(),
         ],
     );
-    assert_eq!(recorded(&setup, &of_bare, &[]).0, bare);
+    assert_eq!(recorded(&setup, &of_bare, &[]).0, Some(bare));
+}
+
+/// Outside git, a directory named `.git` is not sent as an identity path: the
+/// workspace names it, as `.git` and not its parent. The home is fresh, since
+/// a session there does not start once the home holds project state.
+#[test]
+fn a_directory_named_dot_git_outside_git_sends_no_identity_path() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let workspace = setup.workspace();
+    fs::create_dir_all(&workspace).unwrap();
+    let unversioned = workspace
+        .canonicalize()
+        .unwrap()
+        .join("example")
+        .join(".git");
+    fs::create_dir_all(&unversioned).unwrap();
+    let (path, recorded_workspace) = recorded(&setup, &unversioned, &[]);
+    assert_eq!(path, None);
+    assert_eq!(Path::new(&recorded_workspace), unversioned);
 }

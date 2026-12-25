@@ -122,16 +122,19 @@ pub fn project_of(
     Ok((sessions, key))
 }
 
-/// [`project_of`] with the resolved identity path first, for a caller that
-/// records it.
+/// [`project_of`] with the identity path to record first. That path is
+/// `None` outside git when its last component is `.git`, which would read as
+/// git's shared directory and name the project after its parent
+/// (`docs/state.md`, "Projects").
 pub fn identified_project_of(
     home: &Path,
     workspace: &Path,
-) -> Result<(PathBuf, PathBuf, ::config::ProjectKey), CliError> {
-    let identity = worktree::project(workspace);
-    let sessions = log::sessions_dir(home, &identity);
-    let key = project_key_for_identity(&identity)?;
-    Ok((identity, sessions, key))
+) -> Result<(Option<PathBuf>, PathBuf, ::config::ProjectKey), CliError> {
+    let project = worktree::resolve_project(workspace);
+    let sessions = log::sessions_dir(home, &project.path);
+    let key = project_key_for_identity(&project.path)?;
+    let named = project.in_repository || !project.path.ends_with(".git");
+    Ok((named.then_some(project.path), sessions, key))
 }
 
 fn failed(code: ErrorCode, e: impl Display) -> Failure {

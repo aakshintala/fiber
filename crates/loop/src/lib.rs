@@ -946,10 +946,10 @@ impl Loop {
     }
 
     /// Names the project's identity path (`docs/state.md`, "Projects") on
-    /// every `session_status`.
+    /// every `session_status`; `None` leaves it out.
     #[must_use]
-    pub fn project_path(mut self, path: &std::path::Path) -> Self {
-        self.project_path = Some(path.to_string_lossy().into_owned());
+    pub fn project_path(mut self, path: Option<&std::path::Path>) -> Self {
+        self.project_path = path.map(|path| path.to_string_lossy().into_owned());
         self
     }
 

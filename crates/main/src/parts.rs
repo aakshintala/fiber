@@ -31,8 +31,9 @@ pub(crate) struct Parts {
     pub(crate) sessions: PathBuf,
     pub(crate) workspace: PathBuf,
     pub(crate) project: config::ProjectKey,
-    /// The project's identity path (`docs/state.md`, "Projects").
-    pub(crate) project_path: PathBuf,
+    /// The project's identity path, when it can name the project
+    /// ([`::cli::identified_project_of`]).
+    pub(crate) project_path: Option<PathBuf>,
     pub(crate) provider: Arc<dyn Provider>,
     /// Builds the session's observed model calls; `None` calls the
     /// provider directly.

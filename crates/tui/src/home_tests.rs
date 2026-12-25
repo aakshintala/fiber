@@ -1530,7 +1530,11 @@ fn headers(rows: Vec<Row>) -> Vec<String> {
 fn a_project_is_named_by_its_identity_path() {
     // `docs/state.md`, "Projects": only a final `.git` component is dropped.
     for (workspace, path, name) in [
-        ("/h/projects/p/worktrees/s_a", "/work/app/.git", "app"),
+        (
+            "/h/projects/p/worktrees/s_000000000000000a",
+            "/work/app/.git",
+            "app",
+        ),
         ("/work/app-wt", "/work/app/.git", "app"),
         ("/work/app/src", "/work/app/.git", "app"),
         ("/work/of-bare", "/work/app.git", "app.git"),
@@ -1553,7 +1557,12 @@ fn two_repositories_with_one_name_gain_parent_directories() {
 
 #[test]
 fn one_row_with_the_identity_path_names_its_whole_section() {
-    let old = named_row("s_a", "p", "/h/projects/p/worktrees/s_a", None);
+    let old = named_row(
+        "s_a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
     let new = named_row("s_b", "p", "/work/app/src", Some("/work/app/.git"));
     for rows in [vec![old.clone(), new.clone()], vec![new, old]] {
         assert_eq!(headers(rows), ["app"]);
@@ -1562,11 +1571,30 @@ fn one_row_with_the_identity_path_names_its_whole_section() {
 
 #[test]
 fn without_the_identity_path_a_workspace_outside_fibers_worktrees_is_preferred() {
-    let made = named_row("s_a", "p", "/h/projects/p/worktrees/s_a", None);
+    let made = named_row(
+        "s_a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
     let plain = named_row("s_b", "p", "/work/app", None);
     for rows in [vec![made.clone(), plain.clone()], vec![plain, made.clone()]] {
         assert_eq!(headers(rows), ["app"]);
     }
     // Only worktree sessions: the directory's name stays.
-    assert_eq!(headers(vec![made]), ["s_a"]);
+    assert_eq!(headers(vec![made]), ["s_000000000000000a"]);
+}
+
+#[test]
+fn a_persons_worktree_under_a_fiber_like_path_is_not_taken_for_fibers() {
+    let made = named_row(
+        "s_a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
+    let theirs = named_row("s_b", "p", "/h/projects/p/worktrees/mine", None);
+    for rows in [vec![made.clone(), theirs.clone()], vec![theirs, made]] {
+        assert_eq!(headers(rows), ["mine"]);
+    }
 }

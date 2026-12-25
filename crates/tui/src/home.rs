@@ -39,14 +39,22 @@ pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &
         .or_else(|| {
             workspaces
                 .clone()
-                .find(|row| {
-                    let made = format!("/projects/{}/worktrees/", row.project);
-                    !row.workspace.contains(&made)
-                })
+                .find(|row| !in_fiber_worktree(row))
                 .or_else(|| workspaces.next())
                 .map(|row| row.workspace.as_str())
         })
         .unwrap_or_default()
+}
+
+/// Whether the row's workspace is in a worktree Fiber made:
+/// `projects/<key>/worktrees/<session id>` (`docs/state.md`). The terminal
+/// does not know a remote hub's Fiber home, so it reads the path's shape.
+fn in_fiber_worktree(row: &Row) -> bool {
+    let made = format!("/projects/{}/worktrees/", row.project);
+    row.workspace.split_once(&made).is_some_and(|(_, rest)| {
+        let directory = rest.split('/').next().unwrap_or(rest);
+        SessionId::parse(directory).is_ok()
+    })
 }
 
 /// The basename followed by parent components from nearest to farthest.
