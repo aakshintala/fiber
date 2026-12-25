@@ -1065,9 +1065,10 @@ fn hold_the_spawn() -> HeldSpawn {
     }
 }
 
-/// A silent server that ends at end of input, started under `timeout`, with
-/// its start held before the process is started. `marker` rides along as
-/// argv[0] for the caller's watchdog.
+/// A silent server that never reads its input, so only a kill ends it: end
+/// of input, which the reap's wait sends, does not. Started under `timeout`,
+/// with its start held before the process is started. `marker` is its argv[0]
+/// for the caller's watchdog.
 fn starting_held(
     setup: &Setup,
     marker: &str,
@@ -1081,7 +1082,7 @@ fn starting_held(
         "/bin/bash",
         &[
             "-c".to_owned(),
-            "while read -r _; do :; done".to_owned(),
+            "exec -a \"$0\" /bin/sleep 300".to_owned(),
             marker.to_owned(),
         ],
         &setup.clock(),
