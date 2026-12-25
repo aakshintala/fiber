@@ -313,7 +313,10 @@ pub(crate) fn moves_to(have: &str, found: Result<String, Error>) -> Result<Optio
         return found.map(Some);
     }
     match found {
-        Ok(tag) => Ok((version_key(&tag)? > version_key(have)?).then_some(tag)),
+        Ok(tag) => Ok(version_key(&tag)?
+            .cmp(&version_key(have)?)
+            .is_gt()
+            .then_some(tag)),
         Err(Error::NoTag { .. } | Error::NoVersion { .. }) => Ok(None),
         Err(error) => Err(error),
     }

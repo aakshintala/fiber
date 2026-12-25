@@ -450,17 +450,13 @@ pub fn plan<'c>(
             };
             match &have.provenance {
                 Provenance::Path(path) => ctx.add_path(&mut plan, path, Some(&name))?,
-                Provenance::Git { .. } if is_candidate(&have.version) => {
+                Provenance::Git { .. } => {
                     let (repo, _) = split(&name)?;
                     let tags = ctx.origin.tags(repo, ctx.clock)?;
                     let found = newest(&tags).ok_or_else(|| Error::NoTag { name: name.clone() });
                     if let Some(tag) = moves_to(&have.version, found)? {
                         ctx.add_git(&mut plan, &name, Some(tag), true, None, false)?;
                     }
-                    name
-                }
-                Provenance::Git { .. } => {
-                    ctx.add_git(&mut plan, &name, None, true, None, false)?;
                     name
                 }
             }

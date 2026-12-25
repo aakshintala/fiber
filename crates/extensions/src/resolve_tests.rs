@@ -20,6 +20,13 @@ fn wants(list: &[(&str, &str)]) -> BTreeMap<String, Want> {
 const ALL: &[&str] = &["v1.0.0", "v1.2.0", "v1.4.0", "v1.9.0", "v2.0.0", "v2.3.0"];
 
 #[test]
+fn installed_short_version_remains_a_minimum() {
+    let installed =
+        BTreeMap::from([("your install".to_owned(), Want::Installed("1.2".to_owned()))]);
+    assert!(meets("a", "v1.2.0", &installed).unwrap());
+}
+
+#[test]
 fn the_lowest_version_meeting_every_minimum_wins() {
     let w = wants(&[("openrouter", "1.2"), ("databricks", "1.4")]);
     assert_eq!(pick("h", &w, &tags(ALL)).unwrap(), "v1.4.0");
