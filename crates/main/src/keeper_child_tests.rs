@@ -961,11 +961,12 @@ fn keeper_start_output_and_exit_are_ordered_and_shutdown_does_not_take_a_log() {
     });
     let mut writer = client.try_clone().expect("writer");
     let (lines, read) = mpsc::channel();
-    std::thread::spawn(move || {
+    let reader = std::thread::spawn(move || {
         for line in BufReader::new(client).lines() {
             let Ok(line) = line else { break };
             let parsed: FromKeeper = serde_json::from_str(&line).expect("keeper line");
-            if lines.send(parsed).is_err() {
+            let exited = matches!(parsed, FromKeeper::Exit { .. });
+            if lines.send(parsed).is_err() || exited {
                 break;
             }
         }
@@ -1011,12 +1012,11 @@ fn keeper_start_output_and_exit_are_ordered_and_shutdown_does_not_take_a_log() {
         }
     }
     assert_eq!(output, b"output");
+    reader.join().expect("reader");
     writer
         .write_all(b"{\"shutdown\":true}\n")
         .expect("shutdown");
-    writer
-        .shutdown(std::net::Shutdown::Write)
-        .expect("control eof");
+    drop(writer);
     lifeline.write_all(b"").expect("lifeline open");
     drop(lifeline);
     assert!(
@@ -1027,11 +1027,40 @@ fn keeper_start_output_and_exit_are_ordered_and_shutdown_does_not_take_a_log() {
     assert!(!home.path().join("run").exists());
 }
 
+#[derive(Clone)]
+struct ControlWriter(Arc<std::sync::Mutex<Option<UnixStream>>>);
+
+impl ControlWriter {
+    fn try_clone(&self) -> std::io::Result<Self> {
+        Ok(self.clone())
+    }
+}
+
+impl std::io::Write for ControlWriter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .expect("control lock")
+            .as_mut()
+            .expect("control open")
+            .write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0
+            .lock()
+            .expect("control lock")
+            .as_mut()
+            .expect("control open")
+            .flush()
+    }
+}
+
 struct Keeper {
     home: Arc<fakes::TempDir>,
     sessions: std::path::PathBuf,
     id: SessionId,
-    writer: UnixStream,
+    writer: ControlWriter,
     lifeline: Option<std::io::PipeWriter>,
     read: mpsc::Receiver<FromKeeper>,
     result: mpsc::Receiver<std::io::Result<()>>,
@@ -1065,9 +1094,10 @@ fn serve_keeper_with(
     }
     let (life, lifeline) = std::io::pipe().expect("lifeline");
     let (client, control) = UnixStream::pair().expect("control");
+    // Keep responses observable after the test closes its control connection.
+    let (reader, output) = UnixStream::pair().expect("responses");
     let (lines, read) = mpsc::channel();
     std::thread::spawn({
-        let reader = client.try_clone().expect("reader");
         move || {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
@@ -1085,7 +1115,7 @@ fn serve_keeper_with(
         home.path().to_path_buf(),
         id.clone(),
         keeper_clock,
-        control.try_clone().expect("out"),
+        output,
         done,
         hooks,
     );
@@ -1100,7 +1130,7 @@ fn serve_keeper_with(
             home,
             sessions,
             id,
-            writer: client,
+            writer: ControlWriter(Arc::new(std::sync::Mutex::new(Some(client)))),
             lifeline: Some(lifeline),
             read,
             result,
@@ -1278,10 +1308,10 @@ fn adopt_with(
 }
 
 fn crash(keeper: &mut Keeper) {
-    keeper
-        .writer
-        .shutdown(std::net::Shutdown::Write)
-        .expect("control eof");
+    // Close the control connection, as a real crash does. A write-side
+    // shutdown can miss the peer's read wake-up on macOS. All fixture writer
+    // handles share this descriptor, so none can keep it alive.
+    drop(keeper.writer.0.lock().expect("control lock").take());
     drop(keeper.lifeline.take());
 }
 
