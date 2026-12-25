@@ -391,8 +391,7 @@ the message lists. A limit in the message, such as "stop after CI is green",
 ends the work at that point. It does not un-name the steps before it, and the
 steps after it are still not asked. A call is judged by its effect, not its
 spelling, so a named step run through a wrapper with the message's flags is
-that step. An instruction on how to run a step is a method, not a limit,
-unless the person forbade the other way. A retry of a named step after an unclear result, such as a timeout
+that step. A retry of a named step after an unclear result, such as a timeout
 or an unreadable reply, is judged as that step. A retry after a block is not:
 the block stands. A report sent to the destination the person's message names
 for reports goes to a named destination. A reply with no human message after it is not

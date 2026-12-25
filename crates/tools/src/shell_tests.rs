@@ -2909,6 +2909,15 @@ fn review_note_marks_the_guard_override() {
         "python3.12 -W ignore -m pip install --break-system-packages x",
         "uv pip install --break-system-packages x",
         "uv --quiet pip install --break-system-packages x",
+        "uv --directory /tmp pip install --break-system-packages pytest",
+        "uv --project /tmp pip install --break-system-packages x",
+        "uv --color never --cache-dir=/tmp/c pip install --break-system-packages x",
+        "sudo -u root pip install --break-system-packages x",
+        "sudo -Eu root A=b pip install --break-system-packages x",
+        "sudo --user=root -- pip install --break-system-packages x",
+        "xargs -n 1 pip install --break-system-packages",
+        "nice -n 5 timeout -s KILL 60 pip install --break-system-packages x",
+        "exec -a name pip install --break-system-packages x",
         "sudo pip install --break-system-packages x",
         "timeout 60 nice pip install --break-system-packages x",
         "env -u HOME pip install --break-system-packages x",
@@ -2936,6 +2945,13 @@ fn review_note_ignores_the_flag_outside_pip() {
         "uv run tool --break-system-packages",
         "sudo echo --break-system-packages",
         "echo pip install --break-system-packages",
+        "sudo echo pip install --break-system-packages",
+        "sudo -u pip echo --break-system-packages",
+        "timeout 5 echo pip install --break-system-packages",
+        "xargs echo pip install --break-system-packages",
+        "env A=b printf pip --break-system-packages",
+        "command -v pip install --break-system-packages",
+        "uv --directory pip run tool --break-system-packages",
         "pip install --break-system-packages-not x",
     ] {
         assert_eq!(guard_line(command), None, "{command}");
@@ -3006,10 +3022,29 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
     );
     let quoted = "echo 'a; pip install --break-system-packages x'";
     assert_eq!(guard_line(&padded(quoted, limit)), None);
-    assert_eq!(
-        guard_line(&padded(quoted, limit + 1)),
-        guard_says(&[GUARD_FLAG])
-    );
+    assert_eq!(guard_line(&padded(quoted, limit + 1)), None);
+    for unmarked in [
+        "echo \"a && pip install --break-system-packages x\"",
+        "echo ok # ; pip install --break-system-packages x",
+        "cat <<EOF\npip install --break-system-packages x\nEOF\ntrue",
+        "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
+    ] {
+        assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
+    }
+    for marked in [
+        "# don't\npip install --break-system-packages x # won't",
+        "cat <<EOF > f\nit's\nEOF\npip install --break-system-packages x; echo 'ok'",
+        "echo $'it\\'s'; pip install --break-system-packages x",
+        "cat <<< 'a'; pip install --break-system-packages x",
+        "echo $((1<<2))\npip install --break-system-packages x",
+        "pip install \\\n --break-system-packages x",
+    ] {
+        assert_eq!(
+            guard_line(&padded(marked, limit + 1)),
+            guard_says(&[GUARD_FLAG]),
+            "{marked}"
+        );
+    }
 }
 
 #[test]

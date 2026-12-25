@@ -10,9 +10,102 @@ const FLAG: &str = "--break-system-packages";
 const PIP_VARIABLE: &str = "PIP_BREAK_SYSTEM_PACKAGES";
 const UV_VARIABLE: &str = "UV_BREAK_SYSTEM_PACKAGES";
 
-/// Programs that run a later word of their command line as a program.
-const WRAPPERS: [&str; 9] = [
-    "sudo", "env", "command", "exec", "nohup", "nice", "time", "timeout", "xargs",
+/// A program that runs one of its operands as a program.
+struct Wrapper {
+    name: &'static str,
+    /// Short and long options whose value is the next word.
+    short: &'static str,
+    long: &'static [&'static str],
+    /// Operands of its own before the program.
+    operands: usize,
+    /// Whether `NAME=value` words come before the program.
+    assigns: bool,
+}
+
+impl Wrapper {
+    const fn new(name: &'static str, short: &'static str, long: &'static [&'static str]) -> Self {
+        Self {
+            name,
+            short,
+            long,
+            operands: 0,
+            assigns: false,
+        }
+    }
+
+    /// Whether the option `word` takes the word after it.
+    fn takes_next(&self, word: &str) -> bool {
+        if let Some(long) = word.strip_prefix("--") {
+            return self.long.contains(&long);
+        }
+        // In a cluster such as `-Eu`, the first letter with a value takes the
+        // rest of the word, or the next word when it is last.
+        let letters = word.strip_prefix('-').unwrap_or_default();
+        letters
+            .find(|letter| self.short.contains(letter))
+            .is_some_and(|at| at.saturating_add(1) == letters.len())
+    }
+}
+
+const WRAPPERS: [Wrapper; 9] = [
+    Wrapper {
+        assigns: true,
+        ..Wrapper::new(
+            "sudo",
+            "ugpCDhRrtTU",
+            &[
+                "user",
+                "group",
+                "prompt",
+                "close-from",
+                "chdir",
+                "host",
+                "chroot",
+                "role",
+                "type",
+                "command-timeout",
+                "other-user",
+            ],
+        )
+    },
+    Wrapper {
+        assigns: true,
+        ..Wrapper::new("env", "uCSP", &["unset", "chdir", "split-string"])
+    },
+    Wrapper::new("command", "", &[]),
+    Wrapper::new("exec", "a", &[]),
+    Wrapper::new("nohup", "", &[]),
+    Wrapper::new("nice", "n", &["adjustment"]),
+    Wrapper::new("time", "of", &["output", "format"]),
+    Wrapper {
+        operands: 1,
+        ..Wrapper::new("timeout", "sk", &["signal", "kill-after"])
+    },
+    Wrapper::new(
+        "xargs",
+        "aEILnPsd",
+        &[
+            "arg-file",
+            "delimiter",
+            "max-args",
+            "max-procs",
+            "max-chars",
+            "process-slot-var",
+        ],
+    ),
+];
+
+/// uv's global options whose value is the next word.
+const UV_VALUE_OPTIONS: [&str; 9] = [
+    "--allow-insecure-host",
+    "--trusted-host",
+    "--cache-dir",
+    "--color",
+    "--config-file",
+    "--directory",
+    "--project",
+    "--python-preference",
+    "--preview-features",
 ];
 
 /// Which override markers a command holds.
@@ -146,63 +239,187 @@ fn remove_quotes(raw: &str) -> String {
     cooked
 }
 
-/// The scan for a command with no usable tree: cut at newlines and the
-/// operators, then at blanks. It ignores quoting across words.
+/// The scan for a command with no usable tree.
 fn scan_text(command: &str, markers: &mut Markers) {
-    for segment in command.split(['\n', ';', '&', '|']) {
-        let words: Vec<&str> = segment
-            .split_whitespace()
-            .map(|word| word.trim_matches(['\'', '"']))
-            .collect();
-        let mut rest = words.as_slice();
+    for segment in segments(command) {
+        let mut rest = segment.as_slice();
         let mut exported = false;
         while let Some((word, tail)) = rest.split_first() {
             if let Some((name, value)) = word.split_once('=') {
-                assignment(name, value.trim_matches(['\'', '"']), markers);
-            } else if *word == "export" {
+                assignment(name, value, markers);
+            } else if word == "export" {
                 exported = true;
             } else if !exported {
                 break;
             }
             rest = tail;
         }
-        let words: Vec<String> = rest.iter().map(|word| (*word).to_owned()).collect();
-        scan_words(&words, markers);
+        scan_words(rest, markers);
     }
 }
 
-/// Mark what one command's words show: the flag after a pip program, and the
-/// variables `env` sets.
-fn scan_words(words: &[String], markers: &mut Markers) {
-    let Some(first) = words.first() else {
-        return;
+/// The words of each command in `command`, after quote removal: cut at
+/// newlines and the operators outside quotes, without comments and heredoc
+/// bodies. A quote that never closes is dropped.
+fn segments(command: &str) -> Vec<Vec<String>> {
+    let mut done = Vec::new();
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut heredocs = Vec::new();
+    let mut chars = command.chars();
+    while let Some(ch) = chars.next() {
+        let rest = chars.as_str();
+        match ch {
+            '\n' | ';' | '&' | '|' => {
+                words.extend(word.take());
+                done.push(std::mem::take(&mut words));
+                if ch == '\n' {
+                    chars = skip_heredocs(rest, &mut heredocs).chars();
+                }
+            }
+            _ if ch.is_whitespace() => words.extend(word.take()),
+            '#' if word.is_none() => {
+                let end = rest.find('\n').unwrap_or(rest.len());
+                chars = rest.get(end..).unwrap_or_default().chars();
+            }
+            '\'' | '"' => {
+                let word = word.get_or_insert_default();
+                // `$'...'` takes backslash escapes, a plain `'...'` none.
+                let escapes = ch == '"' || word.ends_with('$');
+                if let Some((inside, tail)) = quoted(rest, ch, escapes) {
+                    word.push_str(&inside);
+                    chars = tail.chars();
+                }
+            }
+            '\\' => {
+                if let Some(next) = chars.next()
+                    && next != '\n'
+                {
+                    word.get_or_insert_default().push(next);
+                }
+            }
+            '<' if rest.starts_with('<') => {
+                words.extend(word.take());
+                let tail = match rest.strip_prefix("<<") {
+                    // A here-string: its word is read like any other.
+                    Some(tail) => tail,
+                    None => heredoc(rest.get(1..).unwrap_or_default(), &mut heredocs),
+                };
+                chars = tail.chars();
+            }
+            _ => word.get_or_insert_default().push(ch),
+        }
+    }
+    words.extend(word);
+    done.push(words);
+    done
+}
+
+/// The text up to the closing `quote` and what follows it, if it closes.
+fn quoted(text: &str, quote: char, escapes: bool) -> Option<(String, &str)> {
+    let mut inside = String::new();
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        if ch == quote {
+            return Some((inside, chars.as_str()));
+        }
+        if ch == '\\' && escapes {
+            inside.extend(chars.next());
+        } else {
+            inside.push(ch);
+        }
+    }
+    None
+}
+
+/// Note the heredoc whose operator precedes `text`, and give what follows
+/// its delimiter. The flag says whether `<<-` strips leading tabs.
+fn heredoc<'a>(text: &'a str, heredocs: &mut Vec<(String, bool)>) -> &'a str {
+    let (tabs, text) = match text.strip_prefix('-') {
+        Some(text) => (true, text),
+        None => (false, text),
     };
-    let wrapped = WRAPPERS.contains(&basename(first));
-    let reach = if wrapped { words.len() } else { 1 };
-    if let Some(start) = (0..reach).find(|&at| runs_pip(words.get(at..).unwrap_or_default()))
-        && words.iter().skip(start).any(|word| word == FLAG)
-    {
+    let text = text.trim_start_matches([' ', '\t']);
+    let end = text
+        .find(|ch: char| ch.is_whitespace() || ";&|<>()".contains(ch))
+        .unwrap_or(text.len());
+    let (delimiter, rest) = text.split_at_checked(end).unwrap_or((text, ""));
+    let delimiter = remove_quotes(delimiter);
+    if !delimiter.is_empty() {
+        heredocs.push((delimiter, tabs));
+    }
+    rest
+}
+
+/// What follows the bodies of the pending heredocs. A body whose delimiter
+/// never comes is not skipped.
+fn skip_heredocs<'a>(mut text: &'a str, heredocs: &mut Vec<(String, bool)>) -> &'a str {
+    for (delimiter, tabs) in heredocs.drain(..) {
+        let mut after = text;
+        while !after.is_empty() {
+            let (line, tail) = after.split_once('\n').unwrap_or((after, ""));
+            let line = if tabs {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            after = tail;
+            if line == delimiter {
+                text = after;
+                break;
+            }
+        }
+    }
+    text
+}
+
+/// Mark what one command's words show: the flag passed to a pip program, and
+/// the variables `env` sets.
+fn scan_words(words: &[String], markers: &mut Markers) {
+    let program = program(words, markers);
+    if runs_pip(program) && program.iter().any(|word| word == FLAG) {
         markers.flag = true;
     }
-    if let Some(env) = words
-        .iter()
-        .take(reach)
-        .position(|word| basename(word) == "env")
-    {
-        env_assignments(words.iter().skip(env.saturating_add(1)), markers);
-    }
 }
 
-/// The `NAME=value` operands of `env`, up to the program it runs.
-fn env_assignments<'a>(mut words: impl Iterator<Item = &'a String>, markers: &mut Markers) {
-    while let Some(word) = words.next() {
-        if matches!(word.as_str(), "-u" | "-C" | "--unset" | "--chdir") {
-            words.next();
-        } else if let Some((name, value)) = word.split_once('=') {
-            assignment(name, value, markers);
-        } else if !word.starts_with('-') {
-            return;
+/// The words from the program a command runs, past any wrappers, marking the
+/// variables `env` sets on the way. Empty when nothing is run.
+fn program<'a>(mut words: &'a [String], markers: &mut Markers) -> &'a [String] {
+    loop {
+        let Some((first, mut rest)) = words.split_first() else {
+            return words;
+        };
+        let name = basename(first);
+        let Some(wrapper) = WRAPPERS.iter().find(|wrapper| wrapper.name == name) else {
+            return words;
+        };
+        let mut operands = wrapper.operands;
+        let mut options = true;
+        while let Some((word, mut tail)) = rest.split_first() {
+            if options && word == "--" {
+                options = false;
+            } else if options && word.starts_with('-') {
+                // `command -v` and `-V` only say what a name is.
+                if name == "command" && word.contains(['v', 'V']) {
+                    return &[];
+                }
+                if wrapper.takes_next(word) {
+                    tail = tail.get(1..).unwrap_or_default();
+                }
+            } else if wrapper.assigns
+                && let Some((variable, value)) = word.split_once('=')
+            {
+                if name == "env" {
+                    assignment(variable, value, markers);
+                }
+            } else if operands > 0 {
+                operands = operands.saturating_sub(1);
+            } else {
+                break;
+            }
+            rest = tail;
         }
+        words = rest;
     }
 }
 
@@ -229,11 +446,21 @@ fn runs_pip(words: &[String]) -> bool {
     if versioned(program, "python") {
         return python_runs_pip(arguments);
     }
-    program == "uv"
-        && arguments
-            .iter()
-            .find(|word| !word.starts_with('-'))
-            .is_some_and(|word| word == "pip")
+    program == "uv" && uv_subcommand(arguments) == Some("pip")
+}
+
+/// The first word after uv's global options and their values.
+fn uv_subcommand(arguments: &[String]) -> Option<&str> {
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        if !word.starts_with('-') {
+            return Some(word);
+        }
+        if UV_VALUE_OPTIONS.contains(&word.as_str()) {
+            words.next();
+        }
+    }
+    None
 }
 
 /// Whether python's own options, before any script, name the `pip` module.
