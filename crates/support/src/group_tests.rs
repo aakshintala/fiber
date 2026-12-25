@@ -331,7 +331,7 @@ fn unlisting_by_serial_survives_an_id_reuse() {
 }
 
 #[test]
-fn spawn_takes_no_lock_across_fork_and_exec() {
+fn spawn_takes_no_list_lock_across_fork_and_exec() {
     let (output, child_output) = std::io::pipe().expect("a pipe for child readiness");
     let (child_input, release) = std::io::pipe().expect("a pipe to hold the child open");
     let mut cmd = Command::new("/bin/sh");
@@ -341,7 +341,7 @@ fn spawn_takes_no_lock_across_fork_and_exec() {
         .stdout(Stdio::from(child_output))
         .stderr(Stdio::null())
         .process_group(0);
-    // The list stays locked: a spawn that locked across fork and exec
+    // The list stays locked: a spawn that took it across fork and exec
     // could never start its child past this point.
     let guard = live();
     let (listed, result) = mpsc::channel();

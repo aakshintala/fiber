@@ -187,9 +187,8 @@ fn run_sampler_command(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .process_group(0);
-    let mut child = command
-        .spawn()
-        .map_err(|error| sampler_start_failure(tool, &error))?;
+    let mut child =
+        crate::spawn::spawn(command).map_err(|error| sampler_start_failure(tool, &error))?;
     let group = child.id();
     if !register_sampler_group(state, group) {
         let cleanup = kill_and_reap(&mut child, group);

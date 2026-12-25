@@ -227,12 +227,14 @@ pub fn git_available() -> bool {
         #[cfg(not(test))]
         {
             git_probe_succeeded(|| {
-                Command::new("/usr/bin/xcode-select")
-                    .arg("-p")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
+                crate::spawn::spawn(
+                    Command::new("/usr/bin/xcode-select")
+                        .arg("-p")
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null()),
+                )
+                .and_then(|mut child| child.wait())
             })
         }
     }
@@ -280,11 +282,12 @@ pub fn output(command: &mut Command) -> io::Result<Output> {
 fn output_with_probe(command: &mut Command, probe: impl FnOnce() -> bool) -> io::Result<Output> {
     require_git(probe)?;
     let (files, stdout, stderr) = OutputFiles::create()?;
-    let status = command
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .spawn()?
-        .wait()?;
+    let status = crate::spawn::spawn(
+        command
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr)),
+    )?
+    .wait()?;
     files.collect(status)
 }
 
@@ -307,10 +310,11 @@ fn output_bounded_with_probe(
     require_git(probe)?;
     let (files, stdout, stderr) = OutputFiles::create()?;
     command.process_group(0);
-    let mut child = command
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .spawn()?;
+    let mut child = crate::spawn::spawn(
+        command
+            .stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr)),
+    )?;
     let started = clock.now();
     let mut first_poll = true;
     let status = loop {

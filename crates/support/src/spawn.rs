@@ -18,6 +18,7 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 ///
 /// When the program cannot start.
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _one_at_a_time = crate::lock(&SPAWNING);
     command.spawn()
 }
 
