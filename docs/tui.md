@@ -2820,7 +2820,7 @@ through the `input_status` slot ("Extension seams").
 | Recall an earlier prompt from the project of the session on screen | `recall_prompt` | ↑ in an empty box | |
 | Move focus from an empty input box into the rail | `focus_rail` | ← in an empty box | |
 | Search those prompts | `search_prompts` | Ctrl+R | |
-| Move by word | `move_word` | ⌥← ⌥→, Ctrl+← Ctrl+→, ⌥B ⌥F | |
+| Move by word | `move_word` | ⌥← ⌥→, Ctrl+← Ctrl+→ | |
 | Delete a word | `delete_word` | ⌥Backspace, Ctrl+Backspace, Ctrl+W | |
 | Delete to the start of the line | `delete_to_line_start` | Ctrl+U | |
 | Start or end of the line | `line_start_end` | Ctrl+A Ctrl+E; ⌘← ⌘→ where the terminal passes them | |
@@ -2848,6 +2848,9 @@ through the `input_status` slot ("Extension seams").
 | Show every model in the model picker, or only the scoped ones | `show_all` | Tab | click "[show all]" |
 | Refresh every model list in the model picker | `refresh_lists` | Ctrl+R | click "⟳ refresh all" |
 | Open the key map | `key_map` | F1 | `/?` or `/help` |
+
+The input box also moves by word with ⌥B and ⌥F; these alternatives are not
+listed in the key map's row.
 
 Every key bound to `delete_session` acts as Delete does. A rebound character key
 stops on home's list and types on a focused rail. `[]` unbinds it. Every key
