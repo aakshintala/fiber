@@ -651,13 +651,18 @@ fn stop_kitty_joins_the_writer() {
     )
     .expect("the writer starts");
     lp.kitty_writer = Some(writer);
-    lp.stop_kitty();
-    assert!(lp.kitty_writer.is_none(), "the writer is taken down");
-    // The join closed the tty: EOF, not a leaked thread.
-    let read = std::fs::File::from(std::os::fd::OwnedFd::from(pipe_read));
-    let mut rest = Vec::new();
-    std::io::Read::read_to_end(&mut &read, &mut rest)
-        .unwrap_or_else(|err| panic!("tty eof: {err}"));
+    // The join and the read to the end both block: one wait for both.
+    let (stopped, rest) =
+        fakes::within("the writer to stop", Deadline::after(DEADLINE), move || {
+            lp.stop_kitty();
+            // The join closed the tty: EOF, not a leaked thread.
+            let read = std::fs::File::from(std::os::fd::OwnedFd::from(pipe_read));
+            let mut rest = Vec::new();
+            std::io::Read::read_to_end(&mut &read, &mut rest)
+                .unwrap_or_else(|err| panic!("tty eof: {err}"));
+            (lp.kitty_writer.is_none(), rest)
+        });
+    assert!(stopped, "the writer is taken down");
     assert!(rest.is_empty());
 }
 
@@ -704,15 +709,19 @@ fn pause_kitty_retains_handover_ids() {
         .as_ref()
         .expect("writer installed")
         .set_sent_hook(sent);
-    std::thread::scope(|scope| {
-        let pausing = scope.spawn(|| lp.pause_kitty());
-        match Deadline::after(DEADLINE).recv(&sent_rx) {
-            Ok(()) => {}
-            Err(err) => panic!("waited {DEADLINE:?} for the handover send: {err}"),
-        }
-        gate.release();
-        pausing.join().expect("pause joined");
-    });
+    // The pause blocks with no bound of its own, so its thread is never
+    // joined: its result arrives under a deadline.
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("loop-pause".to_owned())
+        .spawn(move || {
+            lp.pause_kitty();
+            done.send(lp).unwrap_or(());
+        })
+        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    Deadline::after(DEADLINE).recv_or_fail(&sent_rx, "the handover send");
+    gate.release();
+    let mut lp = Deadline::after(DEADLINE).recv_or_fail(&finished, "the pause to return");
     assert_eq!(lp.handover_retained, vec![5]);
     lp.stop_kitty();
     drop(read);
@@ -750,17 +759,10 @@ fn pause_kitty_while_resume_pends_skips_a_second_handover() {
     lp.pending_resume = true;
     lp.handover_retained = vec![5];
     // The second pause returns at once without sending: without the early
-    // return it would block here until the Deadline instead.
-    let (done, finished) = mpsc::channel();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            lp.pause_kitty();
-            done.send(()).unwrap_or(());
-        });
-        match Deadline::after(DEADLINE).recv(&finished) {
-            Ok(()) => {}
-            Err(err) => panic!("waited {DEADLINE:?} for the second pause: {err}"),
-        }
+    // return it would block until the Deadline fails the test.
+    let mut lp = fakes::within("the second pause", Deadline::after(DEADLINE), move || {
+        lp.pause_kitty();
+        lp
     });
     assert_eq!(lp.handover_retained, vec![5]);
     assert!(!lp.kitty_failed.load(Ordering::SeqCst));
