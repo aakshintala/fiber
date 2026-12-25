@@ -333,7 +333,8 @@ What is recorded:
   `omitted`, `unlisted`, `invalid` or `unfilled_placeholder`. Without a
   matching notice it is `unmatched_load`, `unmatched_lua_add`,
   `unmatched_catalog_apply` or `unmatched_placeholder_fill`, for the stage.
-  Reasons never contain notice text.
+  Reasons never contain notice text. At `load`, omitted ids appear only when
+  a load notice names them, so a provider without a credential lists none.
 - **Failures with no session to hold them:** a startup error such as
   `config_invalid`, a signal that arrives before `fiber_started`, a shutdown
   that reaches its kill point (`docs/invocation.md`, "Shutdown"), and a background

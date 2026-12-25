@@ -24,6 +24,14 @@ If a server needs OAuth, run `fiber mcp login <server>`. Fiber opens the server'
 
 See [MCP server commands](../invocation.md#commands-and-flags) and [MCP authentication](../mcp.md) for the full rules.
 
+## Fixed tokens and custom headers
+
+Fiber has no setting for a fixed bearer token or custom header on a URL server. If the server supports OAuth, use `fiber mcp login <server>` instead.
+
+Otherwise, run a bridge: a program that speaks MCP over stdio to Fiber and sends the token to the remote server itself. Fiber does not supply a bridge. Add one as a stdio server, for example `fiber mcp add <name> --secret API_TOKEN -- <bridge command> <url>`. The bridge must read the token from that environment variable; the variable's name is the bridge's choice. Do not put the token in the URL, in `-e`, or in the command's arguments: those are stored as plain text in the configuration.
+
+See [MCP server commands](../invocation.md#commands-and-flags) and [MCP server configuration](../mcp.md#configuration) for the full rules.
+
 ## Remove a server
 
 Run `fiber mcp remove <name>` to remove a server's declaration. Run `fiber mcp list` to check the declared servers and their layers.

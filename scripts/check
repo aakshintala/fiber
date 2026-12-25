@@ -288,8 +288,9 @@ if [ "$scope" != platform ]; then
       echo "== cargo fmt --check"
       cargo fmt --check "${package_args[@]}"
     fi
-    echo "== signal sites, compiled-in list, image and tui isolation, crate edges, preserve-order"
+    echo "== signal and spawn sites, compiled-in list, image and tui isolation, crate edges, preserve-order"
     cargo xtask signal-sites
+    cargo xtask spawn-sites
     cargo xtask support-tests
     cargo xtask compiled-in
     cargo xtask image-isolation

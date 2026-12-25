@@ -1009,6 +1009,8 @@ install still running.
   empty list does nothing. A session-only choice adds no extra row.
 - **The usage view,** `/usage`: aligned tables group the session's `usage`
   (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
+  Unlike `/context`, which estimates its category breakdown, `/usage` sums
+  recorded usage across requests; it is not the size of the current context.
   The top row reads "Usage" bold and "/usage" dim. The first body row carries
   the session total on the right: "session total" dim, counts bold, and cost.
   Each section has a bold `accent` heading: "By turn", "By model" and, only
@@ -2364,8 +2366,8 @@ A review that offers a rule shows the remembering choices:
   <names>", dim, naming the extensions that took attribution; a rewrite no
   extension took attribution for draws no mark. The summary is the arguments
   that will run, not the ones the model sent.
-- A request raised again keeps what the person typed, and shows the
-  arguments of the latest raise.
+- Resuming a session raises its waiting approval again. A request raised again
+  keeps what the person typed, and shows the arguments of the latest raise.
 - Then one dim facts line: the call's declared effects joined by ", ",
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
@@ -2726,7 +2728,9 @@ event order. `fiber_started` never changes it.
 Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
-of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
+of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). After compaction,
+its size and share are `— · —` until the next qualifying request reports
+usage. Segments on each side are
 joined by a dim "  │  ", as in the status line ("The narrow layout"), and
 the two sides keep at least two columns between them. The row says nothing
 about compaction: the compaction point is in the Session status card and the
@@ -2845,6 +2849,9 @@ through the `input_status` slot ("Extension seams").
 | Refresh every model list in the model picker | `refresh_lists` | Ctrl+R | click "⟳ refresh all" |
 | Open the key map | `key_map` | F1 | `/?` or `/help` |
 
+The input box also moves by word with ⌥B and ⌥F; these alternatives are not
+listed in the key map's row.
+
 Every key bound to `delete_session` acts as Delete does. A rebound character key
 stops on home's list and types on a focused rail. `[]` unbinds it. Every key
 bound to `archive_session` acts as Backspace does on home's rows, and nowhere
@@ -2857,7 +2864,7 @@ so it does not redraw the screen as it does in some terminal programs.
 
 The key map docks at the bottom, full width, in the overlay frame ("Look",
 "Overlays"). Its title is "Key map" with a ✕, then two dim lines: "Every
-binding by area, with its other paths." and the counts ("40 actions, 28 with
+binding by area, with its other paths." and the counts (for example, "41 actions, 29 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
 dim; ← and → move between them. When the tabs are wider than the overlay, the
@@ -3059,13 +3066,17 @@ each `extensions_loaded`, which an offer's approval writes with no `reloaded`
 fills the list from the answer to the latest one it sent; until that answer
 arrives, the list holds the commands above only. A skill, prompt template or MCP server's prompt named like a built-in or TUI command above is left out. An extension's command named like one, which the `commands` answer marks with `extension`, takes its row instead, with its own description and hint, and runs in its place; it loads only when its manifest names that command in `replaces` (`docs/extensions.md`, "What a package holds"). An extension's command named like an alias takes that name the same way: its own row shows, and the built-in row drops the alias. An extension's command named like a built-in's name takes that row's aliases with it: they run the extension's command and show on its row. An extension's commands run
 with the `command` driver command (`docs/extensions.md`, "Commands and
-screens").
+screens"). Session extension commands run only inside a session; TUI extension
+commands can also run on home without a session.
 
 An unrecognised `/name` is refused: the terminal keeps the text in the
 input box and shows the notice `Unknown command /<name>. Type / for the
 list.` A first word with another `/` in it, such as `/usr/bin/env`, is a
 path and is sent as a message. On home, the same rule applies against
-the built-in and TUI commands.
+the built-in and TUI commands. When the session rejects a sent command, the
+terminal shows its notice and returns the command's draft if the input box is
+still empty; it does not overwrite text already typed there. Not every notice
+keeps the draft: for example, `/name` with no session clears it.
 
 `/add-dir <path>` adds a folder to the session's boundary: it sends
 `add_directory` with the path (`docs/invocation.md`, "Driver commands").
@@ -3164,7 +3175,10 @@ widening it. Esc goes back to the provider list.
 
 ### Feedback report
 
-A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+A successful `/feedback` writes `fiber-feedback-<time>.md` in its current
+directory (the workspace or terminal launch directory described in the
+command's row above; see also `docs/user/reporting.md`, "Where it goes"). It
+opens a shared-frame overlay titled `Feedback`. A
 second success refreshes the overlay with the latest result. It stacks above
 Notice and below Picker and ConfigView, and can remain open with ConfigView,
 Picker or Notice. The first line is

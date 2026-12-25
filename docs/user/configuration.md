@@ -1,6 +1,6 @@
 # Configuration
 
-Set a default model, choose a reviewer model, or save settings for one project. Run `fiber config get` to see the value Fiber uses.
+Set a default model, choose a reviewer model, or save settings for one project. Run `fiber config get <key>` to see the value Fiber uses.
 
 ## Choose a model for new sessions
 
