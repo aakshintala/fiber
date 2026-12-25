@@ -2595,3 +2595,89 @@ fn a_scan_counts_only_confirmed_keepers_never_answer_excluded() {
     assert_silent(&mut sub, "the rescan");
     stop_within(&feed);
 }
+
+#[test]
+fn a_close_for_a_session_followed_on_the_same_run_opens_no_second_follower() {
+    let temp = Temp::new();
+    let (feed, _clock) = new_feed(&temp.dir);
+    let id = id(1);
+    let (_session, _) = running(&temp, &id, "idle");
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(feed.followers(), 1);
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(feed.followers(), 1, "the follower of this run is kept");
+    stop_within(&feed);
+}
+
+/// A run that resumes and is followed while the earlier follower writes its
+/// crashed row is left alone by that follower: it stays tracked and gets
+/// its own `session_left`, once.
+#[test]
+fn a_follower_replaced_while_its_crashed_row_is_written_leaves_the_new_one() {
+    let temp = Temp::new();
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let feed = Arc::new(Feed::new(&temp.dir, timed));
+    let id = temp.session(1, "p", "fiber_started");
+    let (earlier, line) = running(&temp, &id, "idle");
+    let mut sub = Sub::new(&feed);
+    assert_keepers_empty(&mut sub);
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(sub.raw("the earlier status"), line);
+
+    // The next wall read is the crashed row's, between the follower's two
+    // checks of whether it was replaced.
+    let again = status_line(&id, &status("again", "/w", "idle", None));
+    let (resumed_tx, resumed_rx) = mpsc::channel();
+    let mut resume = Some({
+        let (feed, id, again, dir) = (
+            Arc::clone(&feed),
+            id.clone(),
+            again.clone(),
+            temp.dir.clone(),
+        );
+        move || {
+            // The link keeps the earlier socket's inode in use, so the new
+            // bind is told apart from it.
+            let socket = dir.join("run").join(&id);
+            fs::hard_link(&socket, dir.join("earlier-socket")).unwrap();
+            fs::remove_file(&socket).unwrap();
+            let resumed = FakeSession::bind(&dir, &id);
+            resumed.say(&again);
+            let followed = feed.follow_before_close(&id);
+            resumed_tx.send((resumed, followed)).unwrap_or(());
+        }
+    });
+    *lock(&clock.on_wall) = Some(Box::new(move |wall| {
+        if let Some(resume) = resume.take() {
+            resume();
+        }
+        wall()
+    }));
+    earlier.kill();
+    let (resumed, followed) = Deadline::after(DEADLINE)
+        .recv(&resumed_rx)
+        .expect("the crashed row is written");
+    assert!(followed, "the new run is followed");
+    let ending = Arc::clone(&feed);
+    await_true("the earlier follower to end", move || {
+        ending.followers_ended() == 1
+    });
+    assert!(lock(&feed.state).tracked.contains_key(&id));
+    assert_eq!(sub.raw("the resumed status"), again);
+
+    resumed.close();
+    sub.left(&id, "crashed");
+    let ending = Arc::clone(&feed);
+    await_true("every follower to end", move || {
+        ending.followers_ended() == 2
+    });
+    // The queue is ordered, so a second `session_left` would arrive before
+    // another session's line.
+    let marker = crate::testkit::id(2);
+    let (_marker, marked) = running(&temp, &marker, "idle");
+    assert!(feed.follow_before_close(&marker));
+    assert_eq!(sub.raw("the marker's status"), marked);
+    stop_within(&feed);
+}
