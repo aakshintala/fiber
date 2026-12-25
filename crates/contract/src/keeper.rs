@@ -37,6 +37,8 @@ pub trait CommandHost: Send + Sync {
     fn start(&self, spec: Spawn, events: SyncSender<HostEvent>) -> Result<Started, HostError>;
     /// The environment sets this host adds to every process it starts,
     /// beyond those in [`Spawn::env`].
+    // The default is an empty list either way: `vec![]` changes no behaviour a consumer sees.
+    #[cfg_attr(false, mutants::skip)]
     fn added_env(&self) -> Vec<(String, std::ffi::OsString)> {
         Vec::new()
     }
