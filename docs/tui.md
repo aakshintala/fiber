@@ -2366,8 +2366,8 @@ A review that offers a rule shows the remembering choices:
   <names>", dim, naming the extensions that took attribution; a rewrite no
   extension took attribution for draws no mark. The summary is the arguments
   that will run, not the ones the model sent.
-- A request raised again keeps what the person typed, and shows the
-  arguments of the latest raise.
+- Resuming a session raises its waiting approval again. A request raised again
+  keeps what the person typed, and shows the arguments of the latest raise.
 - Then one dim facts line: the call's declared effects joined by ", ",
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
@@ -3066,13 +3066,17 @@ each `extensions_loaded`, which an offer's approval writes with no `reloaded`
 fills the list from the answer to the latest one it sent; until that answer
 arrives, the list holds the commands above only. A skill, prompt template or MCP server's prompt named like a built-in or TUI command above is left out. An extension's command named like one, which the `commands` answer marks with `extension`, takes its row instead, with its own description and hint, and runs in its place; it loads only when its manifest names that command in `replaces` (`docs/extensions.md`, "What a package holds"). An extension's command named like an alias takes that name the same way: its own row shows, and the built-in row drops the alias. An extension's command named like a built-in's name takes that row's aliases with it: they run the extension's command and show on its row. An extension's commands run
 with the `command` driver command (`docs/extensions.md`, "Commands and
-screens").
+screens"). Session extension commands run only inside a session; TUI extension
+commands can also run on home without a session.
 
 An unrecognised `/name` is refused: the terminal keeps the text in the
 input box and shows the notice `Unknown command /<name>. Type / for the
 list.` A first word with another `/` in it, such as `/usr/bin/env`, is a
 path and is sent as a message. On home, the same rule applies against
-the built-in and TUI commands.
+the built-in and TUI commands. When the session rejects a sent command, the
+terminal shows its notice and returns the command's draft if the input box is
+still empty; it does not overwrite text already typed there. Not every notice
+keeps the draft: for example, `/name` with no session clears it.
 
 `/add-dir <path>` adds a folder to the session's boundary: it sends
 `add_directory` with the path (`docs/invocation.md`, "Driver commands").
@@ -3171,7 +3175,10 @@ widening it. Esc goes back to the provider list.
 
 ### Feedback report
 
-A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+A successful `/feedback` writes `fiber-feedback-<time>.md` in its current
+directory (the workspace or terminal launch directory described in the
+command's row above; see also `docs/user/reporting.md`, "Where it goes"). It
+opens a shared-frame overlay titled `Feedback`. A
 second success refreshes the overlay with the latest result. It stacks above
 Notice and below Picker and ConfigView, and can remain open with ConfigView,
 Picker or Notice. The first line is
