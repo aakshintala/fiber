@@ -1,0 +1,73 @@
+#!/bin/bash
+set -euo pipefail
+python3 - <<'PY'
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from http.server import HTTPServer
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("fixture", "scripts/nightly-update-fixture.py")
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp) / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "first")
+    first = git("rev-parse", "HEAD")
+    git("tag", "v1-nightly.1")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "second")
+    second = git("rev-parse", "HEAD")
+    git("tag", "v1-nightly.2")
+    tags = ["v1-nightly.1", "v1-nightly.2"]
+    commits = fixture.clone_tags(str(repo / ".git"), tags)
+    assert commits == dict(zip(tags, [first, second]))
+    server = HTTPServer(("127.0.0.1", 0), fixture.handler(commits))
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1})
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(base + "/releases?per_page=100") as response:
+            releases = json.load(response)
+        assert {r["tag_name"] for r in releases} == set(tags) and len(releases) == 2
+        for tag, commit in commits.items():
+            with opener.open(base + "/commits/" + tag) as response:
+                assert json.load(response) == {"sha": commit}
+            path = f"/releases/download/{tag}/fiber.tar.gz?download=1"
+            try:
+                opener.open(base + path)
+                raise AssertionError("expected redirect")
+            except urllib.error.HTTPError as error:
+                assert error.code == 302
+                assert error.headers["Location"] == "https://github.com/aakshintala/fiber" + path
+        for path in ["/other", "/commits/missing", "/releases/download/missing/file"]:
+            try:
+                opener.open(base + path)
+                raise AssertionError("expected 404")
+            except urllib.error.HTTPError as error:
+                assert error.code == 404
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+    marker = pathlib.Path(tmp) / "ran"
+    git("tag", "extra")
+    result = subprocess.run(["python3", "scripts/nightly-update-fixture.py", "--repo", str(repo / ".git"),
+                             "--tag", tags[0], "--tag", tags[1], "--", "touch", str(marker)], capture_output=True, text=True)
+    assert result.returncode != 0 and "do not match" in result.stderr and not marker.exists()
+    print("nightly-update-fixture: two-tag list, commits, redirects, 404s and invalid clone pass")
+PY
