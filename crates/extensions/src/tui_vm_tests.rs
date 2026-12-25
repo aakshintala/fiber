@@ -402,6 +402,16 @@ fn the_notice_slot_is_refused_as_an_unknown_name() {
 }
 
 #[test]
+fn the_panel_slots_are_refused_as_unknown_names() {
+    for slot in ["approval", "question_form", "repository_offer"] {
+        let message = refused(&format!(
+            "fiber.slot('{slot}', {{ timeout = 100, render = function() end }})"
+        ));
+        assert!(message.contains(slot), "{message}");
+    }
+}
+
+#[test]
 fn a_prefixed_slot_needs_a_suffix() {
     for prefix in SLOT_PREFIXES {
         let bare = refused(&format!(

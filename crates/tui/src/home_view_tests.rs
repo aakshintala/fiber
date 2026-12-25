@@ -989,7 +989,7 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
             })
             .collect();
         if drawn {
-            assert_eq!(at, vec![(5, 3)], "height {height}");
+            assert_eq!(at, vec![(5, 2)], "height {height}");
             assert_eq!(buf[at[0]].symbol(), " ");
         } else {
             assert!(at.is_empty(), "height {height}: {at:?}");
@@ -999,16 +999,16 @@ fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
 
 #[test]
 fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
-    // Six draft rows in a six-row home: the box clamps to the area's
+    // A two-row box in a two-row home: the box clamps to the area's
     // top, so the caret's row lands exactly on the area's bottom edge.
     // The cursor draws nothing there, without panicking (`docs/tui.md`,
     // "The input box").
-    let mut app = home(80, 6);
+    let mut app = home(80, 2);
     type_draft(&mut app, "a\nb\nc\nd\ne\nf");
-    let area = Rect::new(0, 0, 80, 6);
+    let area = Rect::new(0, 0, 80, 2);
     let mut buf = Buffer::empty(area);
     home_only(&app, area, &mut buf);
-    let cursors: Vec<(u16, u16)> = (0..6)
+    let cursors: Vec<(u16, u16)> = (0..2)
         .flat_map(|y| (0..80).map(move |x| (x, y)))
         .filter(|(x, y)| {
             buf[(*x, *y)]
@@ -4195,7 +4195,9 @@ fn the_paste_token_has_an_exact_target() {
         .filter(|target| matches!(target.id, crate::mouse::TargetId::Token(_)))
         .map(|target| target.rect)
         .collect();
-    assert_eq!(tokens, vec![Rect::new(2, 19, 28, 1)]);
+    assert_eq!(tokens, vec![Rect::new(4, 19, 28, 1)]);
+    assert_eq!(buf[(4, 19)].symbol(), "[");
+    assert_eq!(buf[(31, 19)].symbol(), "]");
 }
 
 #[test]
@@ -6457,4 +6459,98 @@ fn in_multiplexer_reads_tmux_and_sty_only() {
     assert!(with("STY"));
     assert!(!with("TERM"));
     assert!(!crate::app::in_multiplexer(&|_| false));
+}
+
+#[test]
+fn the_home_box_grows_to_a_third_of_the_screen() {
+    let mut app = home(80, 48);
+    type_draft(&mut app, &"x\n".repeat(30));
+    let area = Rect::new(0, 0, 80, 48);
+    let mut buf = Buffer::empty(area);
+    home_only(&app, area, &mut buf);
+    let rows = (0..48).filter(|y| buf[(4, *y)].symbol() == "x").count();
+    // Sixteen draft rows, the last the empty one under the cursor.
+    assert_eq!(rows, 15);
+}
+
+#[test]
+fn a_long_chip_row_is_cut_at_a_word() {
+    for width in [80, 100] {
+        let app = home(width, 24);
+        let area = Rect::new(0, 0, width, 24);
+        let mut buf = Buffer::empty(area);
+        home_only(&app, area, &mut buf);
+        let text = crate::view::text(&buf);
+        let row = text
+            .lines()
+            .find(|row| row.contains("[w]"))
+            .unwrap_or_else(|| panic!("chip row: {text}"))
+            .trim_end();
+        assert!(
+            row.ends_with("Enter starts a session") || row.ends_with('…'),
+            "{row}"
+        );
+        assert!(!row.contains("sessi…"), "{row}");
+    }
+}
+
+#[test]
+fn a_chip_row_that_does_not_fit_ends_in_an_ellipsis_at_every_width() {
+    // Every width, so a chip filling the box exactly and one leaving
+    // only the gap before the next are both among them.
+    for width in 30..=110 {
+        let app = home(width, 24);
+        let area = Rect::new(0, 0, width, 24);
+        let mut buf = Buffer::empty(area);
+        home_only(&app, area, &mut buf);
+        let text = crate::view::text(&buf);
+        let row = text
+            .lines()
+            .find(|row| row.contains("[w]"))
+            .unwrap_or_else(|| panic!("chip row at {width}: {text}"))
+            .trim_end();
+        assert!(
+            row.ends_with("Enter starts a session") || row.ends_with('…'),
+            "width {width}: {row}"
+        );
+    }
+}
+
+#[test]
+fn a_chip_with_room_for_only_itself_is_followed_by_an_ellipsis() {
+    let chips = ["[workspace]", "[model]"].map(|text| crate::home::Chip {
+        spot: None,
+        dim: false,
+        text: text.to_owned(),
+        session_mark: false,
+    });
+    let first = super::width(&chips[0].text);
+    // Room for the gap and a cell after it: the chip whole, then "…".
+    assert_eq!(super::chip_texts(&chips, first + 3), ["[workspace]", "…"]);
+    // No cell after the gap: the "…" joins the chip.
+    assert_eq!(super::chip_texts(&chips, first + 2), ["[workspace]…"]);
+}
+
+#[test]
+fn a_session_marked_model_chip_cut_before_its_mark_draws_no_mark() {
+    let mut app = home(80, 24);
+    choose_session_model(&mut app);
+    let mut cut_before_mark = false;
+    for width in 8..=40 {
+        app.set_size(width, 24);
+        let area = Rect::new(0, 0, width, 24);
+        let mut buf = Buffer::empty(area);
+        home_only(&app, area, &mut buf);
+        let text = crate::view::text(&buf);
+        let Some(row) = text.lines().find(|row| row.contains("[w]")) else {
+            continue;
+        };
+        let row = row.trim_end();
+        cut_before_mark |= row.ends_with("[…");
+        assert!(
+            !row.contains("…ⓢ") && !row.ends_with("[ⓢ"),
+            "width {width}: {row}"
+        );
+    }
+    assert!(cut_before_mark, "a width cuts the chip before its mark");
 }
