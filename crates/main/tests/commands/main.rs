@@ -29,6 +29,7 @@ mod feedback;
 mod import;
 mod install_script;
 mod name_session;
+mod project_path;
 mod prune;
 mod pwd;
 mod release_install;
