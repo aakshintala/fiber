@@ -2930,6 +2930,9 @@ fn review_note_marks_the_guard_override() {
         "echo $(pip install --break-system-packages x)",
         "pip install x 2>&1 --break-system-packages",
         "cd /tmp && pip install x >log --break-system-packages",
+        "sudo -E pip install --break-system-packages x",
+        "env -v pip install --break-system-packages x",
+        r"pip install --break\-system-packages x",
     ] {
         assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
     }
@@ -2953,6 +2956,10 @@ fn review_note_ignores_the_flag_outside_pip() {
         "command -v pip install --break-system-packages",
         "uv --directory pip run tool --break-system-packages",
         "pip install --break-system-packages-not x",
+        "pip install x && echo hi >log --break-system-packages",
+        "pip install \"--break'-system-packages\" x",
+        r"pip install '--break\-system-packages' x",
+        "pip3.x install --break-system-packages x",
     ] {
         assert_eq!(guard_line(command), None, "{command}");
     }
@@ -3020,6 +3027,13 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         guard_line(&padded("pip install --break-system-packages x", limit + 1)),
         guard_says(&[GUARD_FLAG])
     );
+    // Only the parsed tree looks inside a substitution.
+    let substitution = "echo $(pip install --break-system-packages x)";
+    assert_eq!(
+        guard_line(&padded(substitution, limit)),
+        guard_says(&[GUARD_FLAG])
+    );
+    assert_eq!(guard_line(&padded(substitution, limit + 1)), None);
     let quoted = "echo 'a; pip install --break-system-packages x'";
     assert_eq!(guard_line(&padded(quoted, limit)), None);
     assert_eq!(guard_line(&padded(quoted, limit + 1)), None);
@@ -3028,6 +3042,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         "echo ok # ; pip install --break-system-packages x",
         "cat <<EOF\npip install --break-system-packages x\nEOF\ntrue",
         "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
+        r"pip install '--break\-system-packages' x",
+        r#"pip install "a\" --break-system-packages""#,
     ] {
         assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
     }
@@ -3038,6 +3054,10 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         "cat <<< 'a'; pip install --break-system-packages x",
         "echo $((1<<2))\npip install --break-system-packages x",
         "pip install \\\n --break-system-packages x",
+        "pip install x#y --break-system-packages",
+        r"pip install \--break-system-packages x",
+        "cat < in.txt\npip install --break-system-packages x\nin.txt\ntrue",
+        r#""pip3" install --break-system-packages x"#,
     ] {
         assert_eq!(
             guard_line(&padded(marked, limit + 1)),
