@@ -1006,6 +1006,77 @@ fn a_repeated_parent_link_resolves_and_stays_unreadable() {
     );
 }
 
+/// Git before 2.50, as Linux distributions build it, reads /dev/urandom to
+/// name its temporary files, so a confined call reads that device.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_confined_read_of_urandom_succeeds() {
+    use super::super::command::MovePolicy;
+
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let settings = workspace_settings(&dir.path().join("fiber-home"));
+    let command = "head -c 1 /dev/urandom >/dev/null";
+    let clock = fakes::clock::FakeClock::new();
+    let cancel = fakes::CancelToken::new();
+    let ran = {
+        #[cfg(target_os = "linux")]
+        {
+            execute_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &workspace,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                &settings,
+                &workspace,
+                None,
+            )
+            .expect("confined command starts")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let prepared = super::prepare(&settings, &workspace, None).expect("profile builds");
+            execute_confined_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &workspace,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                support::group::alive,
+                Path::new("ps"),
+                &prepared.profile,
+                &prepared.bindings,
+            )
+            .expect("confined command starts")
+        }
+    };
+    let super::super::command::Ran::Finished(finished, _) = ran else {
+        panic!("the foreground command finishes");
+    };
+    let super::super::command::Kept::Whole(bytes) = finished.output else {
+        panic!("a silent command keeps output whole");
+    };
+    assert!(
+        finished.status.is_some_and(|status| status.success()),
+        "a confined read of /dev/urandom succeeds: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+}
+
 /// Git opens /dev/null read-write on the commit path, so the Linux profile
 /// grants exactly the device literal with read and write only: a confined
 /// commit succeeds, /dev/null stays usable both ways, and no sibling
