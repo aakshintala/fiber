@@ -5,6 +5,11 @@
 # and prints a filter plus one package, and nextest exits
 # BUG_RED_NEXTEST_STATUS (a test failed by default).
 set -euo pipefail
+if [ "${1-}" = build ]; then
+  mkdir -p "$CARGO_TARGET_DIR/debug"
+  cp "$BUG_RED_FIBER_STUB" "$CARGO_TARGET_DIR/debug/fiber"
+  exit "${BUG_RED_BUILD_STATUS:-0}"
+fi
 if [ "${1-}" = xtask ] && [ "${2-}" = docs-only ]; then
   if [ "${BUG_RED_DOCS_ONLY-}" = true ]; then
     exit 0
@@ -25,7 +30,7 @@ if [ "${1-}" = xtask ] && [ "${2-}" = bug-filter ]; then
     joined=""
     for f in "$@"; do
       case "$f" in
-        */tests/*|tests/*)
+        */tests/*.rs|tests/*.rs)
           if [ "$f" = tests/a.rs ] && [ ! -f "$f" ]; then
             continue
           fi

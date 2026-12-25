@@ -321,7 +321,8 @@ up the complete open and closed issues, asks
 fetches only those endpoints, and runs
 `cargo xtask flake-report --tested-commit` to decide one JSON-lines action
 per unique title, probing ancestry itself only for each selected
-latest fix. It then runs `cargo xtask flake-classify`, which reads the
+latest fix, and passes main's head as `--main-ref` to check a fix taken
+from a comment. It then runs `cargo xtask flake-classify`, which reads the
 runner lists and the two file lists git diffs from the merge base, and
 writes one classification line per unique title: a stale base, a
 file the pull request owns, or the issue lookup. It uploads one combined
@@ -556,7 +557,16 @@ On Linux x86_64 alone:
   the pull request adds or changes must pass at its head on both platforms.
   The two red-test legs report nextest's status class, or `script-failed`
   when a red-commit script self-test fails before nextest. A passing self-test
-  falls through to nextest, whose status remains authoritative. The `bug_red`
+  falls through to nextest, whose status remains authoritative. Added or
+  changed JSON cases under `providers/*/tests/` and `extensions/*/tests/`
+  run in their packages with `fiber` built from the red tree, isolated from
+  untouched cases. A refused case, failed package install or provider data check
+  that prevents cases from running is not proof. Each case step has a 60-second
+  deadline; a case child or isolated package run that exceeds it counts as a
+  failure. Case results use the same numeric statuses as
+  nextest: 100 for a failing changed case, 0 for passing cases, 4 when none
+  ran, and 101 for a build failure. A build failure wins over a test failure.
+  The `bug_red`
   collector job is in the verdict's `needs`, so the proof gates the
   merge through the `CI` check; `CI` stays the only required check
   (`docs/workflow.md`, "The pull request"). A pull request whose every

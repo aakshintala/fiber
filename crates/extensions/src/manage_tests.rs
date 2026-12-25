@@ -545,3 +545,76 @@ fn archive_extension_update_all_records_new_floors_for_unrequested_members() {
     assert_eq!(requested["requested"], true);
     assert_eq!(requested["floor"], "v1.5.0");
 }
+
+/// Updates the archive members of `fixture` to `release`, committing, and
+/// returns the names staged.
+fn update_from_archive(
+    fixture: &ArchiveFixture,
+    release: &str,
+    members: &[ArchiveMember],
+    name: Option<&str>,
+) -> Vec<String> {
+    let clock = fakes::clock::FakeClock::new();
+    let plan = plan_extension_update(
+        &fixture.home,
+        release,
+        &fixture.origin(),
+        clock.as_ref(),
+        ArchiveUpdate {
+            members,
+            release_version: release,
+            release_commit: RELEASE_COMMIT,
+            name,
+        },
+    )
+    .unwrap();
+    plan.commit().unwrap()
+}
+
+#[test]
+fn archive_extension_update_all_to_a_candidate_keeps_the_floor_it_had() {
+    let fixture = ArchiveFixture::new();
+    fixture.install("muse", MUSE, "v1.1.0", false, Some("v1.0.0"), json!({}));
+    fixture.install(
+        "needs-muse",
+        NEEDS_MUSE,
+        "v1.1.0",
+        true,
+        None,
+        dependencies(&[(MUSE, "1.0")]),
+    );
+    let members = [
+        fixture.member("muse", MUSE, "1.2.0-rc.1", json!({}), "new muse"),
+        fixture.member(
+            "needs-muse",
+            NEEDS_MUSE,
+            "1.2.0-rc.1",
+            dependencies(&[(MUSE, "1.0")]),
+            "new dependent",
+        ),
+    ];
+    assert_eq!(
+        update_from_archive(&fixture, "1.2.0-rc.1", &members, None).len(),
+        2
+    );
+    assert_eq!(fixture.record("muse")["version"], "1.2.0-rc.1");
+    assert_eq!(fixture.record("muse")["floor"], "v1.0.0");
+    assert_eq!(fixture.record("needs-muse").get("floor"), None);
+}
+
+#[test]
+fn an_archive_update_never_moves_an_installed_candidate_to_an_older_release() {
+    let fixture = ArchiveFixture::new();
+    fixture.install("muse", MUSE, "1.2.0-rc.1", true, None, json!({}));
+    let members = [fixture.member("muse", MUSE, "1.1.0", json!({}), "old muse")];
+    for name in [Some(MUSE), None] {
+        assert!(update_from_archive(&fixture, "1.1.0", &members, name).is_empty());
+        assert_eq!(fixture.record("muse")["version"], "1.2.0-rc.1", "{name:?}");
+    }
+    let members = [fixture.member("muse", MUSE, "1.2.0", json!({}), "new muse")];
+    assert_eq!(
+        update_from_archive(&fixture, "1.2.0", &members, None),
+        [MUSE]
+    );
+    assert_eq!(fixture.record("muse")["version"], "1.2.0");
+}

@@ -11,7 +11,8 @@
 //! turns the complete data plus one ancestry answer per selected fix
 //! into one JSON-lines action per unique title. The CLI probes ancestry
 //! itself with `git merge-base --is-ancestor` for only the latest
-//! closed event's non-null commit; tests pass a fake probe.
+//! closed event or its bot resolution comment, and first checks that a
+//! comment's commit is on main; tests pass fake probes.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -54,6 +55,7 @@ pub(crate) enum Source {
     Open,
     Closed,
     Events,
+    Comments,
     Ancestry,
 }
 
@@ -63,6 +65,7 @@ impl Source {
             Source::Open => "open",
             Source::Closed => "closed",
             Source::Events => "events",
+            Source::Comments => "comments",
             Source::Ancestry => "ancestry",
         }
     }
@@ -135,23 +138,35 @@ pub(crate) fn event_requests(input: &Value) -> Result<Vec<IssueNumber>, String> 
 /// (`docs/testing/running.md`, "Flaky tests"). `is_ancestor` answers
 /// whether a fix commit is an ancestor of the tested commit, `None`
 /// when the object is missing or Git errors: unknown, never a match.
+/// `is_on_main` answers the same of main's head, and is asked only of a
+/// commit taken from a comment: anything but `Some(true)` is unknown.
 pub(crate) fn decide_with(
     input: &Value,
     is_ancestor: &dyn Fn(&str) -> Option<bool>,
+    is_on_main: &dyn Fn(&str) -> Option<bool>,
 ) -> Result<Vec<Decision>, String> {
     let root = object(input, "input")?;
     let flakes = titles(root)?;
     let open = lookup(field(root, "input", "open")?, "open")?;
     let closed = lookup(field(root, "input", "closed")?, "closed")?;
     let events = object(field(root, "input", "events")?, "events")?;
+    let comments = root.get("comments").and_then(Value::as_object);
     let mut cache: HashMap<String, Option<bool>> = HashMap::new();
     let mut out = Vec::new();
     for title in &flakes {
-        out.extend(title_decision(title, &open, &closed, events, &mut |fix| {
-            *cache
-                .entry(fix.to_owned())
-                .or_insert_with(|| is_ancestor(fix))
-        })?);
+        out.extend(title_decision(
+            title,
+            &open,
+            &closed,
+            events,
+            comments,
+            &mut |fix| {
+                *cache
+                    .entry(fix.to_owned())
+                    .or_insert_with(|| is_ancestor(fix))
+            },
+            is_on_main,
+        )?);
     }
     Ok(out)
 }
@@ -169,7 +184,7 @@ struct Lookup {
 }
 
 struct Event {
-    is_closed: bool,
+    kind: String,
     id: EventId,
     commit_id: Option<String>,
     created_at: String,
@@ -198,11 +213,11 @@ fn select_closed<'a>(closed: &'a Lookup, title: &str) -> Option<&'a Issue> {
 }
 
 /// The latest `closed` event: the greatest `created_at`, then the
-/// greater event id. Only its commit can affect the decision.
+/// greater event id. Its commit takes precedence over resolution comments.
 fn latest_closed(events: &[Event]) -> Option<&Event> {
     events
         .iter()
-        .filter(|event| event.is_closed)
+        .filter(|event| event.kind == "closed")
         .max_by(|a, b| (&a.created_at, a.id.0).cmp(&(&b.created_at, b.id.0)))
 }
 
@@ -211,7 +226,9 @@ fn title_decision(
     open: &Lookup,
     closed: &Lookup,
     events: &Map<String, Value>,
+    comments: Option<&Map<String, Value>>,
     is_ancestor: &mut dyn FnMut(&str) -> Option<bool>,
+    is_on_main: &dyn Fn(&str) -> Option<bool>,
 ) -> Result<Option<Decision>, String> {
     if !open.ok {
         return Ok(Some(write(
@@ -265,13 +282,54 @@ fn title_decision(
             Some(Source::Events),
         )));
     };
-    let Some(fix) = latest.commit_id.as_deref() else {
-        return Ok(Some(write(
-            title,
-            Some(selected.number),
-            Action::Reopen,
-            None,
-        )));
+    let comment_fix;
+    let fix = if let Some(fix) = latest.commit_id.as_deref() {
+        fix
+    } else {
+        let latest_reopen = lookup
+            .1
+            .iter()
+            .filter(|event| event.kind == "reopened")
+            .map(|event| event.created_at.as_str())
+            .max();
+        let Some(found) = comments.and_then(|comments| comments.get(&key)) else {
+            return Ok(Some(write(
+                title,
+                Some(selected.number),
+                Action::Unknown,
+                Some(Source::Comments),
+            )));
+        };
+        match resolution_fix(found, latest_reopen) {
+            Ok(Some(fix)) => {
+                if is_on_main(&fix) != Some(true) {
+                    return Ok(Some(write(
+                        title,
+                        Some(selected.number),
+                        Action::Unknown,
+                        Some(Source::Ancestry),
+                    )));
+                }
+                comment_fix = fix;
+                &comment_fix
+            }
+            Ok(None) => {
+                return Ok(Some(write(
+                    title,
+                    Some(selected.number),
+                    Action::Reopen,
+                    None,
+                )));
+            }
+            Err(()) => {
+                return Ok(Some(write(
+                    title,
+                    Some(selected.number),
+                    Action::Unknown,
+                    Some(Source::Comments),
+                )));
+            }
+        }
     };
     match is_ancestor(fix) {
         Some(true) => Ok(Some(write(
@@ -293,6 +351,63 @@ fn title_decision(
             Some(Source::Ancestry),
         ))),
     }
+}
+
+// A complete listing is required even when no resolution comment exists.
+fn resolution_fix(input: &Value, latest_reopen: Option<&str>) -> Result<Option<String>, ()> {
+    let root = input.as_object().ok_or(())?;
+    if root.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(());
+    }
+    let comments = root.get("comments").and_then(Value::as_array).ok_or(())?;
+    let mut newest: Option<(&str, u64, String)> = None;
+    for comment in comments {
+        let comment = comment.as_object().ok_or(())?;
+        // Another account's comment counts for nothing, whatever it lacks:
+        // a deleted account's login is null.
+        let login = comment
+            .get("user")
+            .and_then(Value::as_object)
+            .and_then(|user| user.get("login"))
+            .and_then(Value::as_str);
+        if login != Some("switchyard-agents[bot]") {
+            continue;
+        }
+        let at = comment
+            .get("created_at")
+            .and_then(Value::as_str)
+            .ok_or(())?;
+        let id = comment.get("id").and_then(Value::as_u64).ok_or(())?;
+        let body = comment.get("body").and_then(Value::as_str).ok_or(())?;
+        if latest_reopen.is_some_and(|reopen| at < reopen) {
+            continue;
+        }
+        for line in body.lines() {
+            let Some(rest) = line.strip_prefix("Resolved by #") else {
+                continue;
+            };
+            let Some((number, sha)) = rest.split_once(", merged as ") else {
+                continue;
+            };
+            let Some(sha) = sha.strip_suffix('.') else {
+                continue;
+            };
+            if number.is_empty()
+                || !number.bytes().all(|b| b.is_ascii_digit())
+                || sha.len() != 40
+                || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                continue;
+            }
+            if newest
+                .as_ref()
+                .is_none_or(|(time, old_id, _)| (at, id) > (*time, *old_id))
+            {
+                newest = Some((at, id, sha.to_owned()));
+            }
+        }
+    }
+    Ok(newest.map(|(_, _, sha)| sha))
 }
 
 fn write(
@@ -338,7 +453,7 @@ fn event_lookup(input: &Value, key: &str) -> Result<(bool, Vec<Event>), String> 
     for item in listed {
         let event = object(item, "events")?;
         out.push(Event {
-            is_closed: text(event, "events", "event")? == "closed",
+            kind: text(event, "events", "event")?.to_owned(),
             id: EventId(id(field(event, "events", "id")?, "id")?),
             commit_id: match event.get("commit_id") {
                 None | Some(Value::Null) => None,

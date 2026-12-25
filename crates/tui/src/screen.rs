@@ -109,6 +109,9 @@ impl<B: Backend> Screen<B> {
         mut render: impl FnMut(&App, Rect, &mut Buffer, Option<(u16, u16)>) -> Vec<Target>,
     ) -> Result<(), B::Error> {
         let mut cells = themed(self.area);
+        // A removed row hands the selection on before the frame, so the
+        // list scrolls to it.
+        app.reselect_after_removal();
         self.targets = render(app, self.area, &mut cells, pointer);
         while app.drawn(&self.targets) {
             cells = themed(self.area);

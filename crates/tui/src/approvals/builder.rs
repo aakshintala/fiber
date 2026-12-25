@@ -177,7 +177,6 @@ impl Builder {
             alert: false,
             spots: self.spots,
             approval_spots: Vec::new(),
-            draw_slot: None,
             cursor: self.cursor,
             caret: self.caret,
         }

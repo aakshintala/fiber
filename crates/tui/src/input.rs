@@ -812,18 +812,21 @@ impl Draft {
         }
     }
 
-    /// Wraps the pieces at `width`. Every position needs a free column: a
-    /// piece, or the cursor before a line break or at the end, that does
-    /// not fit starts a new row. A wide character never splits.
+    /// Wraps the pieces at `width`, at words: a word that does not fit
+    /// after what the row holds starts the next row, and one wider than a
+    /// row is split at the row's edge. Every position needs a free column:
+    /// a piece, or the cursor before a line break or at the end, that does
+    /// not fit starts a new row. A wide character never splits, and no
+    /// character is dropped.
     fn layout(&self, width: u16) -> Layout {
         let inner = usize::from(width)
             .saturating_sub(PROMPT.chars().count())
             .max(1);
+        let glyphs = self.glyphs();
         let mut rows = vec![PROMPT.to_owned()];
         let mut at = Vec::with_capacity(self.pieces.len().saturating_add(1));
         let mut tokens: Vec<TokenSpan> = Vec::new();
         let mut col = 0usize;
-        let mut image = 0usize;
         // Starts a new row when `need` columns do not fit after `col`.
         let wrap = |rows: &mut Vec<String>, col: &mut usize, need: usize| {
             if *col > 0 && col.saturating_add(need) > inner {
@@ -838,58 +841,49 @@ impl Draft {
                 u16::try_from(col).unwrap_or(u16::MAX),
             )
         };
-        for piece in &self.pieces {
-            match piece {
-                Piece::Char('\n') => {
-                    wrap(&mut rows, &mut col, 1);
-                    at.push(place(&rows, col));
-                    rows.push(INDENT.to_owned());
-                    col = 0;
+        let mut in_word = false;
+        for (index, glyph) in glyphs.iter().enumerate() {
+            if glyph.ch == '\n' {
+                wrap(&mut rows, &mut col, 1);
+                at.push(place(&rows, col));
+                rows.push(INDENT.to_owned());
+                col = 0;
+                in_word = false;
+                continue;
+            }
+            let w = crate::text::char_width(glyph.ch);
+            if glyph.ch == ' ' {
+                in_word = false;
+            } else if !in_word {
+                in_word = true;
+                let word = glyphs
+                    .iter()
+                    .skip(index)
+                    .take_while(|next| !matches!(next.ch, ' ' | '\n'))
+                    .fold(0usize, |sum, next| {
+                        sum.saturating_add(crate::text::char_width(next.ch))
+                    });
+                if word <= inner {
+                    wrap(&mut rows, &mut col, word);
                 }
-                Piece::Char(ch) => {
-                    let ch = if *ch == '\t' { ' ' } else { *ch };
-                    let w = crate::text::char_width(ch);
-                    wrap(&mut rows, &mut col, w);
-                    at.push(place(&rows, col));
-                    push(&mut rows, ch);
-                    col = col.saturating_add(w);
-                }
-                Piece::Paste { number, label, .. } => {
-                    for (index, ch) in label.chars().enumerate() {
-                        let w = crate::text::char_width(ch);
-                        wrap(&mut rows, &mut col, w);
-                        let (row, start) = place(&rows, col);
-                        if index == 0 {
-                            at.push((row, start));
-                        }
-                        push(&mut rows, ch);
-                        col = col.saturating_add(w);
-                        let end = place(&rows, col).1;
-                        match tokens.last_mut() {
-                            Some(span) if index > 0 && span.row == row => span.end = end,
-                            _ => tokens.push(TokenSpan {
-                                number: *number,
-                                row,
-                                start,
-                                end,
-                            }),
-                        }
-                    }
-                }
-                // An image draws as its positional label, with no click
-                // target: `token_spans` leaves it out.
-                Piece::Image { .. } => {
-                    image = image.saturating_add(1);
-                    for (index, ch) in image_label(image).chars().enumerate() {
-                        let w = crate::text::char_width(ch);
-                        wrap(&mut rows, &mut col, w);
-                        let (row, start) = place(&rows, col);
-                        if index == 0 {
-                            at.push((row, start));
-                        }
-                        push(&mut rows, ch);
-                        col = col.saturating_add(w);
-                    }
+            }
+            wrap(&mut rows, &mut col, w);
+            let (row, start) = place(&rows, col);
+            if glyph.first {
+                at.push((row, start));
+            }
+            push(&mut rows, glyph.ch);
+            col = col.saturating_add(w);
+            if let Some(number) = glyph.token {
+                let end = place(&rows, col).1;
+                match tokens.last_mut() {
+                    Some(span) if !glyph.first && span.row == row => span.end = end,
+                    _ => tokens.push(TokenSpan {
+                        number,
+                        row,
+                        start,
+                        end,
+                    }),
                 }
             }
         }
@@ -897,6 +891,46 @@ impl Draft {
         at.push(place(&rows, col));
         Layout { rows, at, tokens }
     }
+
+    /// The characters the draft shows, in order: a tab as a space, a
+    /// paste as its label and an image as its positional label. An image
+    /// carries no token number, so it has no click target.
+    fn glyphs(&self) -> Vec<Glyph> {
+        let mut out = Vec::with_capacity(self.pieces.len());
+        let mut image = 0usize;
+        for piece in &self.pieces {
+            let (text, token) = match piece {
+                Piece::Char(ch) => {
+                    out.push(Glyph {
+                        ch: if *ch == '\t' { ' ' } else { *ch },
+                        first: true,
+                        token: None,
+                    });
+                    continue;
+                }
+                Piece::Paste { number, label, .. } => (label.clone(), Some(*number)),
+                Piece::Image { .. } => {
+                    image = image.saturating_add(1);
+                    (image_label(image), None)
+                }
+            };
+            out.extend(text.chars().enumerate().map(|(index, ch)| Glyph {
+                ch,
+                first: index == 0,
+                token,
+            }));
+        }
+        out
+    }
+}
+
+/// One character the draft shows.
+struct Glyph {
+    ch: char,
+    /// It starts its piece, so the cursor can stand before it.
+    first: bool,
+    /// The number of the paste token it belongs to.
+    token: Option<usize>,
 }
 
 impl Piece {

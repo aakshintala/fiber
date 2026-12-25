@@ -130,6 +130,7 @@ the code and the list disagree.
 | `main` | `crates/main/src/alloc_stats.rs` | the counting allocator implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System` |
 | `diag` | `crates/diag/src/alloc_stats_tests.rs` | the test-only counting mirror implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System`; the test calls it explicitly, never installing it |
 | `fakes` | `crates/fakes/examples/process-extension.rs` | the SIGTERM marker handler registers with `signal-hook` and writes its file with async-signal-safe `libc` calls |
+| `main` | `crates/main/tests/support/mod.rs` | the test-only Linux child spawn grants its parent ptrace access before exec when timeout stacks are enabled |
 | `main` | `crates/main/tests/support/mod.rs` | the test-only hub-log wait registers its `kqueue` vnode watch and parks for a hub.log write on macOS; the vnode fd is the watch's own open file and each event buffer is stack-owned |
 
 `unsafe` inside dependencies is `docs/dependencies.md`'s.

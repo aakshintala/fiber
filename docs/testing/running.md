@@ -120,11 +120,16 @@ developer machine.
 ### Timeout stack traces
 
 Set `FIBER_DEADLINE_BACKTRACE=1` on the test process to collect a stack when
-`Deadline::recv_or_fail` times out. The setting is read only after a timeout.
-Unset it, or set any other value, to keep today's panic text unchanged.
+`Deadline::recv_or_fail` times out: it samples the test process. A timeout
+reported through `Diag::report` samples its Fiber child when given a pid;
+without a pid it adds no stack. `report_closed` never samples. The setting is
+read only after a timeout, except on Linux, where test spawns read it before
+exec to grant the test parent ptrace access to the child. Unset it, or set
+any other value, to keep today's panic text unchanged.
 
-On Linux, Fiber uses `gdb` to attach to the test process and grants it ptrace
-access before the attach. On macOS, Fiber uses `/usr/bin/sample` for one
+On Linux, Fiber uses `gdb` to attach: the test process grants it ptrace
+access for self-sampling; for a child, the pre-exec grant to the parent allows
+its debugger to attach. On macOS, Fiber uses `/usr/bin/sample` for one
 second. Fiber does not install either tool. Other targets report that no
 sampler is configured.
 
@@ -189,8 +194,15 @@ is open, the report looks for a closed one. A failure on a commit that
 contains that issue's fix reopens it, with the sighting as a comment, and
 puts `needs-triage` back on it: the fix did not hold, so its root cause was
 wrong. The fix is the most recent `closed` event's `commit_id`: the commit
-that closed the issue. An issue whose latest close has a null `commit_id`
-closed without a pull request or commit, and reopens on any failure. Where
+that closed the issue. When that commit is null, the fix is the commit in
+the newest `Resolved by #<n>, merged as <40-hex sha>.` line in a comment
+by `switchyard-agents[bot]` since the latest `reopened` event. Without such
+a comment the issue reopens on any failure. An unreadable comments listing
+makes the action unknown, so the report writes nothing. A comment's commit
+counts as the fix only when it is on main. When CI's checkout lacks it, when
+it is not an ancestor of main's head, or when main's head can't be read, the
+action is unknown, and the job summary says so. This is checked before the
+commit the failure ran on. Where
 a file has several closed issues, the most recently closed is the one: the
 greatest close time wins, and on a tie the higher issue number. Where the
 issue has several `closed` events, the latest wins the same way: the

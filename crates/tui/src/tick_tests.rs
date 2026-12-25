@@ -297,7 +297,10 @@ fn dropping_a_tick_thread_ends_its_thread() {
     let mut tick = TickThread::idle();
     tick.start(shared, tx)
         .unwrap_or_else(|err| panic!("tick start: {err}"));
-    drop(tick);
+    // The drop joins the thread, so it runs under a deadline.
+    fakes::within("the drop to return", Deadline::after(DEADLINE), move || {
+        drop(tick);
+    });
     // The thread's return drops its only sender, closing the channel: a
     // timeout instead would pass a thread that never ends.
     assert!(matches!(
@@ -338,7 +341,9 @@ fn a_started_thread_sends_what_its_ticker_arms() {
     clock.advance_when_parked(Some(at), None, TICK, &Deadline::after(DEADLINE));
     assert!(matches!(tick(&rx, &Deadline::after(DEADLINE)), Input::Tick));
     thread.ack();
-    thread.stop();
+    fakes::within("the stop to return", Deadline::after(DEADLINE), move || {
+        thread.stop();
+    });
 }
 
 /// Stopping a thread that never started only quits its ticker.

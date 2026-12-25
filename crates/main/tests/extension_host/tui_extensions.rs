@@ -188,6 +188,21 @@ fn session_gate_event_keeps_builtin_and_names_both_versions_once() {
 }
 #[test]
 fn a_notice_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("notice");
+}
+#[test]
+fn an_approval_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("approval");
+}
+#[test]
+fn a_question_form_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("question_form");
+}
+#[test]
+fn a_repository_offer_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("repository_offer");
+}
+fn removed_slot_refuses_the_script_and_the_session_half_still_loads(slot: &str) {
     let setup = Setup::new();
     configure(&setup, None);
     write_json(
@@ -197,7 +212,7 @@ fn a_notice_slot_refuses_the_script_and_the_session_half_still_loads() {
     let dir = fixture_dir(
         &setup,
         "gate",
-        "fiber.slot('notice', {timeout=100, render=function() return {} end})",
+        &format!("fiber.slot('{slot}', {{timeout=100, render=function() return {{}} end}})"),
         None,
     );
     std::fs::write(

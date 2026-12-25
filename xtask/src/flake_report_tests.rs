@@ -20,7 +20,7 @@ const FIX: &str = "4444444444444444444444444444444444444444";
 /// The decisions as parsed JSON objects, in output order.
 fn run(input: &Value, ancestry: &[(&str, bool)]) -> Vec<Value> {
     let known: HashMap<&str, bool> = ancestry.iter().copied().collect();
-    decide_with(input, &|fix| known.get(fix).copied())
+    decide_with(input, &|fix| known.get(fix).copied(), &|_| Some(true))
         .expect("the fixture is valid")
         .iter()
         .map(|decision| {
@@ -57,6 +57,7 @@ fn base() -> Value {
         "open": {"ok": true, "issues": []},
         "closed": {"ok": true, "issues": []},
         "events": {},
+        "comments": {},
     })
 }
 
@@ -74,6 +75,7 @@ fn with_closed(input: &mut Value, issues: Vec<Value>) {
 
 fn with_events(input: &mut Value, number: u64, events: Vec<Value>) {
     input["events"][number.to_string()] = json!({"ok": true, "events": events});
+    input["comments"][number.to_string()] = json!({"ok": true, "comments": []});
 }
 
 #[test]
@@ -275,10 +277,14 @@ fn only_the_latest_fix_is_probed() {
     // The probe sees only the latest fix: an answer for the older commit
     // alone decides nothing.
     let probed: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
-    let out = decide_with(&input, &|fix| {
-        probed.borrow_mut().push(fix.to_owned());
-        (fix == FIX).then_some(true)
-    })
+    let out = decide_with(
+        &input,
+        &|fix| {
+            probed.borrow_mut().push(fix.to_owned());
+            (fix == FIX).then_some(true)
+        },
+        &|_| None,
+    )
     .expect("the fixture is valid");
     assert_eq!(probed.borrow().as_slice(), [FIX]);
     assert_eq!(out.len(), 1);
@@ -405,13 +411,13 @@ fn pull_requests_never_match() {
 #[test]
 fn malformed_input_is_an_error() {
     let probe = |_: &str| None;
-    assert!(decide_with(&json!({}), &probe).is_err());
+    assert!(decide_with(&json!({}), &probe, &probe).is_err());
     let mut input = base();
     input["flakes"] = json!({});
-    assert!(decide_with(&input, &probe).is_err());
+    assert!(decide_with(&input, &probe, &probe).is_err());
     let mut input = base();
     input["open"] = json!({"ok": "yes", "issues": []});
-    assert!(decide_with(&input, &probe).is_err());
+    assert!(decide_with(&input, &probe, &probe).is_err());
     assert!(event_requests(&json!({})).is_err());
 }
 
@@ -1252,4 +1258,195 @@ fn flake_titles_dedupes_files_in_first_seen_order() {
         ]
     );
     assert!(std::fs::remove_dir_all(&dir).is_ok());
+}
+
+#[test]
+fn null_commit_close_takes_the_fix_from_the_bot_resolution_comment() {
+    let mut input = base();
+    with_closed(
+        &mut input,
+        vec![closed_issue(9, TITLE, "2026-10-24T11:00:00Z")],
+    );
+    with_events(
+        &mut input,
+        9,
+        vec![closed_event(1, None, "2026-10-24T11:00:00Z")],
+    );
+    input["comments"]["9"] = json!({"ok": true, "comments": [{
+        "id": 1,
+        "user": {"login": "switchyard-agents[bot]"},
+        "body": format!("<!-- yard:resolution t-1 -->\n\nResolved by #8, merged as {FIX}."),
+        "created_at": "2026-10-24T11:00:00Z",
+    }]});
+    let out = run(&input, &[(FIX, false)]);
+    assert_eq!(out.len(), 1);
+    assert_eq!(action(&out[0]), "stale");
+}
+
+fn null_close_with_comment(login: &str, at: &str, body: &str) -> Value {
+    let mut input = base();
+    with_closed(
+        &mut input,
+        vec![closed_issue(9, TITLE, "2026-10-24T11:00:00Z")],
+    );
+    with_events(
+        &mut input,
+        9,
+        vec![closed_event(3, None, "2026-10-24T11:00:00Z")],
+    );
+    input["comments"]["9"] = json!({"ok": true, "comments": [{
+        "id": 1, "user": {"login": login}, "body": body, "created_at": at
+    }]});
+    input
+}
+
+#[test]
+fn null_close_with_bot_fix_reopens_when_fix_is_present() {
+    let input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    assert_eq!(action(&run(&input, &[(FIX, true)])[0]), "reopen");
+}
+
+#[test]
+fn resolution_before_latest_reopen_is_ignored() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T09:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    input["events"]["9"]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"event": "reopened", "id": 2, "created_at": "2026-10-24T10:00:00Z"}));
+    assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "reopen");
+}
+
+#[test]
+fn other_accounts_resolution_is_ignored() {
+    let input = null_close_with_comment(
+        "someone",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "reopen");
+}
+
+#[test]
+fn unreadable_comments_are_unknown() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    input["comments"]["9"]["ok"] = json!(false);
+    let out = run(&input, &[]);
+    assert_eq!(action(&out[0]), "unknown");
+    assert_eq!(source(&out[0]), Some("comments"));
+}
+
+#[test]
+fn newest_valid_bot_resolution_wins() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T09:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    let newer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    input["comments"]["9"]["comments"].as_array_mut().unwrap().push(json!({"id": 2, "user": {"login": "switchyard-agents[bot]"}, "body": format!("Resolved by #9, merged as {newer}."), "created_at": "2026-10-24T10:00:00Z"}));
+    assert_eq!(
+        action(&run(&input, &[(FIX, true), (newer, false)])[0]),
+        "stale"
+    );
+}
+
+#[test]
+fn bot_comment_without_a_well_formed_resolution_line_reopens() {
+    // The probe says FIX is absent, so a line wrongly accepted answers
+    // stale or unknown, never reopen.
+    for body in [
+        "Closed: the fix is merged.".to_owned(),
+        format!("Fixed in {FIX}."),
+        format!("Resolved by #8 in {FIX}."),
+        format!("Resolved by #, merged as {FIX}."),
+        format!("Resolved by #8a, merged as {FIX}."),
+        format!("Resolved by #8, merged as {}.", &FIX[1..]),
+        format!("Resolved by #8, merged as {FIX}4."),
+        format!("Resolved by #8, merged as {}g.", &FIX[1..]),
+        format!("Resolved by #8, merged as {FIX}"),
+    ] {
+        let input =
+            null_close_with_comment("switchyard-agents[bot]", "2026-10-24T11:00:00Z", &body);
+        assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "reopen", "{body}");
+    }
+}
+
+#[test]
+fn resolution_at_the_latest_reopen_time_counts() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T10:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    input["events"]["9"]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"event": "reopened", "id": 2, "created_at": "2026-10-24T10:00:00Z"}));
+    assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "stale");
+}
+
+#[test]
+fn equal_time_resolutions_take_the_higher_comment_id() {
+    let other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let comment = |id: u64, sha: &str| {
+        json!({"id": id, "user": {"login": "switchyard-agents[bot]"},
+            "body": format!("Resolved by #8, merged as {sha}."),
+            "created_at": "2026-10-24T11:00:00Z"})
+    };
+    // The listing's order decides nothing.
+    for comments in [
+        [comment(1, other), comment(2, FIX)],
+        [comment(2, FIX), comment(1, other)],
+    ] {
+        let mut input = null_close_with_comment("someone", "2026-10-24T11:00:00Z", "");
+        input["comments"]["9"]["comments"] = json!(comments);
+        let out = run(&input, &[(FIX, false), (other, true)]);
+        assert_eq!(action(&out[0]), "stale");
+    }
+}
+
+#[test]
+fn the_first_resolution_line_of_a_comment_wins() {
+    let other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}.\nResolved by #9, merged as {other}."),
+    );
+    let out = run(&input, &[(FIX, false), (other, true)]);
+    assert_eq!(action(&out[0]), "stale");
+}
+
+#[test]
+fn another_accounts_incomplete_comment_is_skipped() {
+    // A deleted account arrives as a null login.
+    for other in [
+        json!({"id": 2, "user": {"login": null}, "body": "gone", "created_at": "2026-10-24T11:00:00Z"}),
+        json!({"id": 2, "user": null, "body": null}),
+        json!({"id": 2, "user": {"login": "someone"}, "body": null}),
+    ] {
+        let mut input = null_close_with_comment(
+            "switchyard-agents[bot]",
+            "2026-10-24T11:00:00Z",
+            &format!("Resolved by #8, merged as {FIX}."),
+        );
+        input["comments"]["9"]["comments"]
+            .as_array_mut()
+            .unwrap()
+            .push(other.clone());
+        let out = run(&input, &[(FIX, false)]);
+        assert_eq!(action(&out[0]), "stale", "{other}");
+    }
 }
