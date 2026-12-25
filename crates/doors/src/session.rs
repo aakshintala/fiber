@@ -104,6 +104,9 @@ pub(crate) struct Gate {
     /// What the `tools` command answers with; a `model` switch changes it
     /// through [`Session::declarer`].
     pub(crate) tools: Mutex<Vec<ToolInfo>>,
+    /// The `tools` answer's `built_in_off`, set through
+    /// [`Session::built_in_off_setter`].
+    pub(crate) built_in_off: AtomicBool,
     /// The bytes-to-tokens rate the `tools` answer converts sizes with:
     /// seeded from the events the log replayed, then folded from each event
     /// the log offers before its `append` returns.
@@ -610,6 +613,17 @@ impl Session {
     pub fn images(&self, images: Arc<dyn contract::images::Images>) {
         let stored = self.gate.images.set(images);
         debug_assert!(stored.is_ok(), "images is wired once");
+    }
+
+    /// Sets whether a built-in tool is switched off, which the `tools`
+    /// answer says. It holds the gate weakly.
+    pub fn built_in_off_setter(&self) -> Arc<dyn Fn(bool) + Send + Sync> {
+        let gate = Arc::downgrade(&self.gate);
+        Arc::new(move |off| {
+            if let Some(gate) = gate.upgrade() {
+                gate.built_in_off.store(off, Ordering::Release);
+            }
+        })
     }
 
     /// What changes one entry of the `tools` answer when a `model` switch
@@ -1217,6 +1231,7 @@ fn open_in(
         session_id,
         hub_pid: Mutex::new(recorded_hub_pid(home)),
         tools: Mutex::new(tools),
+        built_in_off: AtomicBool::new(false),
         rate,
         _feed: feed,
         commands: Mutex::new(Vec::new()),

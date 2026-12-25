@@ -1290,6 +1290,9 @@ pub(crate) fn assemble_session(
         ),
         _ => unreachable!("one session tool startup path is selected"),
     };
+    // The `tools` answer lists only tools that are on, from the first ask.
+    let mut infos = infos;
+    infos.retain(|info| prompt_inputs.modes.on(&info.name));
     let delegates = Arc::new(delegates);
     let permissions = ask_permissions(
         &home,
@@ -1376,6 +1379,7 @@ pub(crate) fn assemble_session(
             return Err(Failure::from(error));
         }
     };
+    session.built_in_off_setter()(prompt_inputs.modes.any_built_in_off());
     let _keeper_completions = keeper.observe(&log);
     if let Some(query) = signals.lifeline_query() {
         session.lifeline_query(query);
@@ -1531,7 +1535,8 @@ pub(crate) fn assemble_session(
                 let declare = session.declarer();
                 // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
                 for info in &infos {
-                    declare(&info.name, Some(info.clone()));
+                    let on = prompt_inputs.modes.on(&info.name);
+                    declare(&info.name, on.then(|| info.clone()));
                 }
                 diag.attach(&id);
                 let hosted_stands = crate::switch::hosted_stands(&tools);

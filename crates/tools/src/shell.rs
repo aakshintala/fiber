@@ -14,7 +14,7 @@ use contract::emit::Emit;
 use contract::jobs::{JobIdentity, JobRecord, Jobs, Opened, Opening, Stop};
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, Effect, Failure, Process};
-use contract::tool::{Ask, Bound, Cancel, Effects, Output, Tool};
+use contract::tool::{Ask, Bound, Cancel, Effects, Output, Tool, leave_out};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -605,11 +605,6 @@ impl Tool for Shell {
         Ok(effects)
     }
 
-    /// Runs the call with the exact prepared `effects`: the decision
-    /// `tool_call_started` declared. A declared-confined call either
-    /// applies the sandbox or fails before its command; a reload in between
-    /// never makes it run unconfined, and there is no unconfined retry. A
-    /// declared-not-confined call never applies a newly enabled policy.
     fn run_with_effects(
         &self,
         arguments: &Map<String, Value>,
@@ -618,38 +613,9 @@ impl Tool for Shell {
         emit: &dyn Emit,
         ask: &dyn Ask,
     ) -> Output {
-        let _ = ask;
-        if !effects.declared.confined {
-            // Declared unconfined: force the policy off, so a reload that
-            // turned the sandbox on after the decision cannot confine it.
-            let off = sandbox::Settings {
-                enabled: false,
-                allow_write: Vec::new(),
-                deny_read: Vec::new(),
-                fiber_home: PathBuf::new(),
-            };
-            return self.run_inner(arguments, &off, cancel, emit, Some(effects));
-        }
-        // Declared confined: the frozen settings either still apply, or the
-        // call fails here, before any spawn.
-        let settings = self.selected();
-        if let Err(unavailable) = sandbox::check_available(&settings, &self.workspace) {
-            let cause = unavailable.to_string();
-            return match parse(
-                arguments,
-                &self.workspace,
-                self.max_timeout_ms,
-                self.no_timeout,
-            ) {
-                Ok(parsed) => {
-                    let mut output = errored(ShellError::SandboxApply { cause });
-                    output.details = Some(details(&parsed.command, None));
-                    output
-                }
-                Err(error) => errored(error),
-            };
-        }
-        self.run_inner(arguments, &settings, cancel, emit, Some(effects))
+        let mut output = self.confined_run(arguments, effects, cancel, emit);
+        without_off_tools(&mut output, ask);
+        output
     }
 
     fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, emit: &dyn Emit) -> Output {
@@ -725,6 +691,51 @@ impl Tool for Shell {
 }
 
 impl Shell {
+    /// Runs the call with the exact prepared `effects`: the decision
+    /// `tool_call_started` declared. A declared-confined call either
+    /// applies the sandbox or fails before its command; a reload in between
+    /// never makes it run unconfined, and there is no unconfined retry. A
+    /// declared-not-confined call never applies a newly enabled policy.
+    fn confined_run(
+        &self,
+        arguments: &Map<String, Value>,
+        effects: &Effects,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+    ) -> Output {
+        if !effects.declared.confined {
+            // Declared unconfined: force the policy off, so a reload that
+            // turned the sandbox on after the decision cannot confine it.
+            let off = sandbox::Settings {
+                enabled: false,
+                allow_write: Vec::new(),
+                deny_read: Vec::new(),
+                fiber_home: PathBuf::new(),
+            };
+            return self.run_inner(arguments, &off, cancel, emit, Some(effects));
+        }
+        // Declared confined: the frozen settings either still apply, or the
+        // call fails here, before any spawn.
+        let settings = self.selected();
+        if let Err(unavailable) = sandbox::check_available(&settings, &self.workspace) {
+            let cause = unavailable.to_string();
+            return match parse(
+                arguments,
+                &self.workspace,
+                self.max_timeout_ms,
+                self.no_timeout,
+            ) {
+                Ok(parsed) => {
+                    let mut output = errored(ShellError::SandboxApply { cause });
+                    output.details = Some(details(&parsed.command, None));
+                    output
+                }
+                Err(error) => errored(error),
+            };
+        }
+        self.run_inner(arguments, &settings, cancel, emit, Some(effects))
+    }
+
     /// Runs the call under `settings`, shared by direct and loop calls. The
     /// settings are a frozen snapshot: `check_available` inside spawn sees
     /// the same value this call was decided on, never a newer reload.
@@ -1672,6 +1683,38 @@ pub(crate) fn timeout_line(timeout_ms: u64, has_pipe: bool) -> String {
 /// What a moved job's receipt and kill notice add when the job kept its
 /// timeout: how to keep a long-running process instead (`docs/tools.md`,
 /// "Moving to the background").
+/// Takes the clauses telling the model to use a tool that is off out of a
+/// job's receipt and of the bare-wait refusal (`docs/tools.md`, "Which tools
+/// the model sees"). The shell's definition and guidelines keep their bytes.
+fn without_off_tools(output: &mut Output, ask: &dyn Ask) {
+    let (jobs, read) = (!ask.is_off("jobs"), !ask.is_off("read"));
+    let started = output.jobs.iter().find_map(|record| match record {
+        JobRecord::Started(started) => Some(started.job_id.0.clone()),
+        JobRecord::DelegateStarted(_)
+        | JobRecord::DelegateFinished(_)
+        | JobRecord::Completed(_) => None,
+    });
+    if !jobs && !read {
+        leave_out(output, " Read it with `read`; `jobs wait` waits for it.");
+    }
+    if !jobs {
+        if let Some(id) = &started {
+            leave_out(output, &format!(" Stop it with `jobs stop {id}`."));
+        }
+        leave_out(
+            output,
+            " Type into it with `jobs write`; `jobs wait` waits for it.",
+        );
+        if started.is_some() {
+            leave_out(output, "; `jobs wait` waits for it");
+        }
+        leave_out(output, ", then wait for it with `jobs wait`");
+    }
+    if !read && started.is_some() {
+        leave_out(output, "Read it with `read`; ");
+    }
+}
+
 pub(crate) const MOVED_JOB_HINT: &str = "To keep a long-running process such as a server, start it with `run_in_background` and no timeout, or with `detach`.";
 
 /// What a monitor stopped at its deadline says (`docs/tools.md`,

@@ -74,7 +74,13 @@ pub(crate) fn collect(inputs: &PromptInputs, workspace: &Path) -> Collected {
         read_dir_file(dir, &mut files, &mut notices, &mut pre_stats);
     }
     let found = skills::discover(inputs, chain.first().unwrap_or(&workspace));
-    let listed = skills::listing(&found.skills, &inputs.skills_disabled);
+    // With `skill` off the model is given no listing, so there is none to
+    // size either.
+    let listed = if inputs.modes.on("skill") {
+        skills::listing(&found.skills, &inputs.skills_disabled)
+    } else {
+        Vec::new()
+    };
     let mut sections = Vec::new();
     for (name, paths, budget) in &inputs.extension_sections {
         let mut files = Vec::new();

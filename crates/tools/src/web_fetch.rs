@@ -18,7 +18,7 @@ use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::provider::ToolDefinition;
 use contract::shapes::Effect;
-use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
+use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, leave_out};
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -117,6 +117,16 @@ impl WebFetch {
     }
 }
 
+/// Whether `output` is the receipt of a page saved to an artifact, whose
+/// last words name `read`.
+fn saved_receipt(output: &Output) -> bool {
+    matches!(
+        output.content.first(),
+        Some(contract::shapes::ContentPart::Text { text })
+            if text.ends_with(" Read it with `read`.\n") && text.contains("\n\nSaved to ")
+    )
+}
+
 impl Tool for WebFetch {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
@@ -160,6 +170,24 @@ impl Tool for WebFetch {
                 Some(target::prefix(&uri)),
             )
         })
+    }
+
+    /// Runs the call, leaving out of a saved page's receipt the clause that
+    /// names `read` when it is off.
+    fn run_asking(
+        &self,
+        arguments: &Map<String, Value>,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+        ask: &dyn Ask,
+    ) -> Output {
+        let mut output = self.run(arguments, cancel, emit);
+        // Only the saved page's receipt names `read`: a page's own text is
+        // never cut.
+        if ask.is_off("read") && saved_receipt(&output) {
+            leave_out(&mut output, " Read it with `read`.");
+        }
+        output
     }
 
     fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, _emit: &dyn Emit) -> Output {

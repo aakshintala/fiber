@@ -1390,10 +1390,13 @@ impl App {
                     if let Some(accepted) = super::read!(envelope, CommandAccepted) {
                         match &mut self.config_views.open {
                             Some(Open::Tools(tools)) => {
-                                if let Some(CommandResult::Tools { tools: answered }) =
-                                    accepted.result
+                                if let Some(CommandResult::Tools {
+                                    tools: answered,
+                                    built_in_off,
+                                }) = accepted.result
                                 {
-                                    tools.answered(&accepted.command_id.0, &answered, &ctx);
+                                    let id = &accepted.command_id.0;
+                                    tools.answered(id, &answered, built_in_off, &ctx);
                                 }
                             }
                             Some(Open::Skills(skills)) => {

@@ -468,7 +468,9 @@ impl Loop {
                             0,
                         ));
                         let stream = Arc::new(
-                            Stream::new(Arc::clone(&wake), id.clone(), answerable).with_inner(slot),
+                            Stream::new(Arc::clone(&wake), id.clone(), answerable)
+                                .with_inner(slot)
+                                .with_off(self.off_names()),
                         );
                         // The call's turn, read back when a record the call
                         // queued is written, whichever taker writes it.

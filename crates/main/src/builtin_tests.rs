@@ -1340,10 +1340,10 @@ fn tool_search_factory_builds_the_search_naming_its_sources() {
     );
 }
 
-/// The rows adapter publishes only the search row's declares, and every
-/// row's state move.
+/// The rows adapter publishes built-ins' rows, every removal and every
+/// state move; another source's row keeps what its registration gave it.
 #[test]
-fn tool_rows_forwards_only_the_search_declares_and_every_state() {
+fn tool_rows_forwards_built_in_rows_every_removal_and_every_state() {
     let declared = Arc::new(std::sync::Mutex::new(Vec::new()));
     let moved = Arc::new(std::sync::Mutex::new(Vec::new()));
     let store = Arc::clone(&declared);
@@ -1370,15 +1370,27 @@ fn tool_rows_forwards_only_the_search_declares_and_every_state() {
         bytes: 1,
         tokens: None,
     };
-    (rows.declare)("mcp__fx__echo", Some(info()));
+    let server = contract::events::ToolInfo {
+        name: "mcp__fx__echo".to_owned(),
+        source: contract::events::ToolSource::Mcp {
+            server: "fx".to_owned(),
+            tool: "echo".to_owned(),
+        },
+        ..info()
+    };
+    (rows.declare)("mcp__fx__echo", Some(server));
     assert!(declared.lock().unwrap().is_empty());
     (rows.declare)("tool_search", Some(info()));
+    (rows.declare)("read", Some(info()));
     (rows.declare)("tool_search", None);
+    (rows.declare)("mcp__fx__echo", None);
     assert_eq!(
         *declared.lock().unwrap(),
         [
             ("tool_search".to_owned(), true),
-            ("tool_search".to_owned(), false)
+            ("read".to_owned(), true),
+            ("tool_search".to_owned(), false),
+            ("mcp__fx__echo".to_owned(), false)
         ]
     );
     (rows.state)("mcp__fx__echo", contract::events::ToolState::Loaded);

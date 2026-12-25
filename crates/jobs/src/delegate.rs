@@ -12,7 +12,7 @@ use contract::events::{DelegateStarted, JobStarted};
 use contract::jobs::JobRecord;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Point};
-use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
+use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, leave_out};
 use contract::{ActionId, JobId, SessionId};
 use rustix::process::Signal;
 use serde_json::{Map, Value, json};
@@ -360,6 +360,18 @@ impl Tool for DelegateSpawn {
         requires_person_approval(self.wiring.reviewer_enabled, arguments)
     }
 
+    fn run_asking(
+        &self,
+        arguments: &Map<String, Value>,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+        ask: &dyn Ask,
+    ) -> Output {
+        let mut output = self.run(arguments, cancel, emit);
+        without_off_tools(&mut output, ask);
+        output
+    }
+
     fn run(
         &self,
         arguments: &Map<String, Value>,
@@ -370,6 +382,23 @@ impl Tool for DelegateSpawn {
             Ok(start) => receipt(start),
             Err(error) => error.output(false),
         }
+    }
+}
+
+/// Takes the clauses telling the model to use a tool that is off out of a
+/// delegate start's refusal (`docs/tools.md`, "Which tools the model sees").
+pub(crate) fn without_off_tools(output: &mut Output, ask: &dyn Ask) {
+    if output.error.is_none() {
+        return;
+    }
+    if ask.is_off("jobs") {
+        leave_out(
+            output,
+            "; wait for one with `jobs wait` or stop one with `jobs stop`, then try again",
+        );
+    }
+    if ask.is_off("delegate_models") {
+        leave_out(output, "\nCall delegate_models for every reference.");
     }
 }
 

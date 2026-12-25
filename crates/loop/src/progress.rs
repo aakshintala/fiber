@@ -3,6 +3,7 @@
 //! stream wires each running call to the loop thread, which writes every
 //! `tool_call_delta`, and the shared wake is what that wait sleeps on.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -210,6 +211,8 @@ struct StreamInner {
 /// call returns, and takes the returned output, each under one lock. Its
 /// [`Ask`] raises the call's interaction for the loop thread to write.
 pub(crate) struct Stream {
+    /// The registered names the preamble leaves out.
+    off: BTreeSet<String>,
     inner: Mutex<StreamInner>,
     wake: Arc<SharedWake>,
     /// The call's `action_id`.
@@ -237,7 +240,14 @@ impl Stream {
             asking: AskSlot::default(),
             answerable,
             inner_calls: None,
+            off: BTreeSet::new(),
         }
+    }
+
+    /// The names its [`Ask::is_off`] reports.
+    pub(crate) fn with_off(mut self, off: BTreeSet<String>) -> Self {
+        self.off = off;
+        self
     }
 
     pub(crate) fn with_inner(mut self, slot: Arc<InnerSlot>) -> Self {
@@ -318,6 +328,10 @@ impl Ask for Stream {
 
     fn answerable(&self) -> bool {
         self.answerable
+    }
+
+    fn is_off(&self, name: &str) -> bool {
+        self.off.contains(name)
     }
 
     fn ask(&self, asking: Asking) -> Answered {

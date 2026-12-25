@@ -1082,3 +1082,34 @@ fn a_resume_fold_baselines_listed_skills_but_not_a_new_template() {
     assert!(checked.changed.is_none());
     assert!(checked.commands_changed);
 }
+
+#[test]
+fn with_skill_off_the_model_is_told_of_no_skill_and_the_name_still_resolves() {
+    let tree = Tree::new();
+    let place = tree.top().join(".agents/skills");
+    let first = skill(&place, "a", "a", "d");
+    let mut off = tree.inputs();
+    off.modes.tools.insert("skill".to_owned(), false);
+    let collected = crate::opening::collect(&off, &tree.top());
+    assert!(collected.message.skills.is_empty());
+    let opening = crate::opening::render(&collected.message);
+    assert!(!opening.contains("# Skills"), "{opening}");
+    let set = SkillSet::new(off.clone(), &tree.top());
+    set.opened(
+        collected.found,
+        Vec::new(),
+        &collected.message.skills,
+        &collected.notices,
+    );
+    assert_eq!(set.command("a"), Some(first));
+    let second = skill(&place, "b", "b", "d");
+    assert!(set.check().changed.is_none());
+    assert_eq!(set.command("b"), Some(second));
+    std::fs::remove_dir_all(place.join("b")).unwrap();
+    assert!(set.reload_check().changed.is_none());
+    // Turned on again, the model is given every skill.
+    set.reloaded(tree.inputs());
+    let changed = set.check().changed;
+    assert_eq!(added_names(&changed), ["a"]);
+    assert!(set.check().changed.is_none());
+}

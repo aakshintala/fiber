@@ -393,10 +393,11 @@ pub(crate) fn tool_search_factory() -> r#loop::ToolSearchFactory {
 
 /// Publishes the loop's `/tools` rows through the session's declarer and
 /// state setter (`docs/tools.md`, "Seeing the tools"): `declare` reaches
-/// the declarer for the search tool the loop adds and removes and for the
-/// shell tool whose description the sandbox toggle refreshes, so republished
-/// shell rows reach `/tools`; every other tool keeps the source its own
-/// registration gave it; `state` reaches the setter for every name,
+/// the declarer for every removal, for each built-in's row, for the search
+/// tool the loop adds and removes and for the shell tool whose description
+/// the sandbox toggle refreshes, so republished shell rows reach `/tools`;
+/// every other tool keeps the source its own registration gave it; `state`
+/// reaches the setter for every name,
 /// correcting each row at each build.
 #[allow(
     clippy::type_complexity,
@@ -413,7 +414,15 @@ pub(crate) fn tool_rows(
         .name;
     r#loop::ToolRows {
         declare: Arc::new(move |name: &str, info: Option<ToolInfo>| {
-            if name == contract::provider::TOOL_SEARCH || name == shell_name {
+            // A removal reaches every name, so a tool switched off leaves
+            // the answer; a row that returns is a built-in's, whose source
+            // is the same from here as from its registration.
+            if info
+                .as_ref()
+                .is_none_or(|info| info.source == ToolSource::Builtin)
+                || name == contract::provider::TOOL_SEARCH
+                || name == shell_name
+            {
                 declare(name, info);
             }
         }),

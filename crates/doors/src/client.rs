@@ -451,7 +451,18 @@ fn dispatch_with_attribution(
                     info
                 })
                 .collect();
-            accept(conn, id, Some(CommandResult::Tools { tools }));
+            let built_in_off = conn
+                .gate
+                .built_in_off
+                .load(std::sync::atomic::Ordering::Acquire);
+            accept(
+                conn,
+                id,
+                Some(CommandResult::Tools {
+                    tools,
+                    built_in_off,
+                }),
+            );
         }
         Command::Commands => {
             let commands = conn.gate.commands();

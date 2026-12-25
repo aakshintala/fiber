@@ -116,6 +116,8 @@ pub(crate) struct Tools {
     awaiting: Option<String>,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
+    /// The answer says a built-in tool is switched off.
+    built_in_off: bool,
     /// Every group's lists, re-read after each switch.
     switches: Vec<ToolSwitches>,
     /// Off rows shown so far: kept until the view closes, so switching one
@@ -141,6 +143,7 @@ impl Tools {
         let mut tools = Self {
             awaiting: Some(id),
             infos: Vec::new(),
+            built_in_off: false,
             switches,
             unlisted: Vec::new(),
             rows: Vec::new(),
@@ -280,11 +283,18 @@ impl Tools {
 
     /// The answer to the sent command: any other answer, and an answer to
     /// an older id, is ignored.
-    pub(crate) fn answered(&mut self, id: &str, tools: &[ToolInfo], ctx: &Ctx<'_>) {
+    pub(crate) fn answered(
+        &mut self,
+        id: &str,
+        tools: &[ToolInfo],
+        built_in_off: bool,
+        ctx: &Ctx<'_>,
+    ) {
         if self.awaiting.as_deref() != Some(id) {
             return;
         }
         self.infos = tools.to_vec();
+        self.built_in_off = built_in_off;
         self.awaiting = None;
         self.rebuild(ctx);
     }
@@ -435,8 +445,12 @@ impl Tools {
                 None => "a change rebuilds the cache on reload".to_owned(),
             }
         } else {
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-                .to_owned()
+            let rest = "Tools from MCP servers and extensions get switches here.";
+            if self.built_in_off {
+                rest.to_owned()
+            } else {
+                format!("Built-in tools are always on. {rest}")
+            }
         };
         below.push(advice);
         // With no row that takes a switch there is nothing to focus.

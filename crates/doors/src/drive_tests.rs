@@ -135,7 +135,7 @@ fn drive_tools_answers_with_its_result() {
                 .recv(&outcome)
                 .expect("the drive is answered")
             {
-                Ok(Some(CommandResult::Tools { tools })) => {
+                Ok(Some(CommandResult::Tools { tools, .. })) => {
                     assert_eq!(tools.len(), 1);
                     assert_eq!(tools[0].name, "read");
                 }

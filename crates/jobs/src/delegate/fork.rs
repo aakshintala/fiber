@@ -104,7 +104,9 @@ impl Tool for DelegateFork {
         _emit: &dyn Emit,
         ask: &dyn Ask,
     ) -> Output {
-        self.run_inner(arguments, Some(ask.action()))
+        let mut output = self.run_inner(arguments, Some(ask.action()));
+        super::without_off_tools(&mut output, ask);
+        output
     }
 }
 

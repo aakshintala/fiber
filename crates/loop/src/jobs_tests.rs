@@ -50,7 +50,7 @@ use fakes::{Scripted, ScriptedProvider, StubJobs};
 use log::{Log, Watcher};
 use serde_json::{Map, Value, json};
 
-use super::{OrphanEnd, line_text, notice_text};
+use super::{OrphanEnd, PendingReason, line_text, notice_text, pending_text};
 use crate::{Loop, Model};
 
 /// Reads `watcher` on its own thread with blocking `recv` until `done`
@@ -7771,4 +7771,27 @@ fn two_claims_of_one_delegate_finish_write_the_file_once() {
         std::fs::read(final_file(session.path())).unwrap(),
         RAW.as_bytes()
     );
+}
+
+#[test]
+fn the_pending_notices_leave_out_the_tools_that_are_off() {
+    let ids = [JobId("j_1".to_owned())];
+    let off = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let pending = |names: &[&str]| pending_text(&ids, PendingReason::Ending, &off(names));
+    let check = |names: &[&str]| pending_text(&ids, PendingReason::Unattended, &off(names));
+    assert_eq!(
+        pending(&["jobs"]),
+        "Fiber: this session is about to end, and these background jobs are still running: j_1. A job doing the work you were asked to do will be waited for; don't stop it. A process meant to outlive the session must be started with `shell` and `detach: true`. The rest will be waited for, and each one's end wakes you with its result."
+    );
+    assert_eq!(
+        pending(&["jobs", "shell"]),
+        "Fiber: this session is about to end, and these background jobs are still running: j_1. A job doing the work you were asked to do will be waited for; don't stop it. The rest will be waited for, and each one's end wakes you with its result."
+    );
+    assert!(pending(&["shell"]).contains("`jobs stop` only jobs"));
+    assert!(!pending(&["shell"]).contains("detach"));
+    assert_eq!(
+        check(&["jobs"]),
+        "Fiber: no one has prompted this session for a while, and these background jobs are still running: j_1. Read each job's output file."
+    );
+    assert!(check(&[]).contains("stop with `jobs stop` any that look hung"));
 }

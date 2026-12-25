@@ -727,3 +727,24 @@ fn a_seeded_hash_permits_a_replace_but_changed_bytes_fail_changed() {
     );
     assert_eq!(fs::read(dir.path().join("b.txt")).unwrap(), b"outside\n");
 }
+
+#[test]
+fn a_stale_refusal_leaves_out_read_it_first_when_read_is_off() {
+    let dir = TempDir::new("fiber-write-read-off");
+    fs::write(dir.path().join("a.txt"), "old\n").unwrap();
+    let files = Files::new(dir.path().to_path_buf());
+    let refused = |off| {
+        files.write().run_asking(
+            &fakes::tool_args(json!({"path": "a.txt", "content": "new\n"})),
+            &CancelToken::new(),
+            &Recorder::default(),
+            &crate::test_off::Off(off),
+        )
+    };
+    let on = refused(&[]);
+    assert!(fakes::text_of(&on).ends_with("in this context. Read it first.\n"));
+    let off = refused(&["read"]);
+    assert_eq!(code(&off), Some(ErrorCode::StaleFile));
+    assert!(fakes::text_of(&off).ends_with("in this context.\n"));
+    assert!(off.error.unwrap().message.ends_with("in this context."));
+}

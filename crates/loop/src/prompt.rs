@@ -42,21 +42,30 @@ pub struct ToolModes {
 impl ToolModes {
     /// Whether the tool named `name` is on: its own mode wins, else
     /// `tools_default` for a built-in's name, whoever holds it, else on.
-    pub(crate) fn on(&self, name: &str) -> bool {
+    pub fn on(&self, name: &str) -> bool {
         self.tools.get(name).copied().unwrap_or_else(|| {
             !(self.default_off && contract::tool::BUILT_IN_TOOLS.contains(&name))
         })
     }
 
-    /// The registered names that are off.
+    /// Whether any of Fiber's built-in tools is off.
+    pub fn any_built_in_off(&self) -> bool {
+        contract::tool::BUILT_IN_TOOLS
+            .iter()
+            .any(|name| !self.on(name))
+    }
+
+    /// The built-in and registered names that are off.
     pub(crate) fn off(
         &self,
         tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
     ) -> std::collections::BTreeSet<String> {
-        tools
-            .keys()
+        contract::tool::BUILT_IN_TOOLS
+            .iter()
+            .copied()
+            .chain(tools.keys().map(String::as_str))
             .filter(|name| !self.on(name))
-            .cloned()
+            .map(str::to_owned)
             .collect()
     }
 
@@ -336,6 +345,15 @@ fn append_line(section: &mut String, line: &str) {
     }
 }
 
+/// The unattended line, without its last sentence when `ask_user` is off.
+pub(crate) fn unattended_line(ask_user: bool) -> &'static str {
+    let line = message("unattended");
+    match line.split_once(" Ask with `ask_user`") {
+        Some((kept, _)) if !ask_user => kept,
+        Some(_) | None => line,
+    }
+}
+
 /// The system prompt (`docs/system-prompt.md`, "The system prompt", R1
 /// with R4, R5, P2 and P3). `tools` is `(name, guidelines, deferred)` in
 /// any order; a deferred tool's guidelines are left out and the rest go
@@ -390,7 +408,7 @@ pub(crate) fn system_prompt(
         append_line(&mut third, &line);
     }
     if unattended {
-        let line = message("unattended").to_owned();
+        let line = unattended_line(inputs.modes.on("ask_user")).to_owned();
         append_line(&mut third, &line);
     }
     if let Some(addendum) = inputs.addendum.as_deref().and_then(present) {

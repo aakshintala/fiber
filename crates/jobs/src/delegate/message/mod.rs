@@ -181,7 +181,9 @@ impl Tool for DelegateMessage {
     ) -> Output {
         // Only the call's own action: the turn comes from the loop, which
         // writes the queued start under it. Nothing is ever asked.
-        self.body(arguments, Some(ask.action()), cancel, emit)
+        let mut output = self.body(arguments, Some(ask.action()), cancel, emit);
+        super::without_off_tools(&mut output, ask);
+        output
     }
 }
 

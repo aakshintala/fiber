@@ -186,6 +186,7 @@ pub(crate) struct State {
     /// offer skipped.
     pub(crate) repository: Arc<std::sync::Mutex<crate::session_extensions::RepositoryScope>>,
     pub(crate) declare: doors::Declare,
+    pub(crate) built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
     pub(crate) replace: Arc<dyn Fn(doors::Replacement) + Send + Sync>,
     /// Syncs the skill set's runnable-set baseline to the installed
     /// command rows: the next turn-start check measures against what the
@@ -396,6 +397,7 @@ impl State {
             late,
             repository,
             declare: session.declarer(),
+            built_in_off: session.built_in_off_setter(),
             replace: session.reloader(),
             commands_sync,
             drive: session.driver(),
@@ -1173,9 +1175,11 @@ impl State {
                     (shared.declare)(&name, None);
                 }
             }
+            let modes = crate::settings::tool_modes(&next.config);
+            (shared.built_in_off)(modes.any_built_in_off());
             for info in infos {
                 let name = info.name.clone();
-                (shared.declare)(&name, Some(info));
+                (shared.declare)(&name, modes.on(&name).then_some(info));
             }
             shared.servers.set_resources_declared(declares_resources);
             publish();

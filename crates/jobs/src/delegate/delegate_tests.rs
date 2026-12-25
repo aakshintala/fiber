@@ -1973,3 +1973,55 @@ pub(crate) mod test_rig {
         Watchdog::group(pid)
     }
 }
+
+/// Reports `.0` off.
+struct Off(&'static [&'static str]);
+
+impl contract::tool::Ask for Off {
+    fn action(&self) -> contract::ActionId {
+        contract::ActionId("a_1".to_owned())
+    }
+
+    fn answerable(&self) -> bool {
+        false
+    }
+
+    fn ask(&self, _: contract::tool::Asking) -> contract::tool::Answered {
+        contract::tool::Answered::NoAnswer
+    }
+
+    fn is_off(&self, name: &str) -> bool {
+        self.0.contains(&name)
+    }
+}
+
+#[test]
+fn a_refusal_names_only_the_tools_that_are_on() {
+    let rig = rig();
+    let spawned = tool(&rig);
+    let mut args = arguments("fiber:fake/m");
+    args.remove("model");
+    let refused = |off| {
+        let output = spawned.run_asking(
+            &args,
+            &fakes::CancelToken::new(),
+            &Recorder::default(),
+            &Off(off),
+        );
+        output.error.expect("no model is refused").message
+    };
+    assert_eq!(
+        refused(&[]),
+        format!("Give model: a role or a full reference.\n{ROLES_LINE}\n{POINTER_LINE}")
+    );
+    assert_eq!(
+        refused(&["delegate_models"]),
+        format!("Give model: a role or a full reference.\n{ROLES_LINE}")
+    );
+    let mut full = crate::error::JobsError::DelegatesFull.output(false);
+    crate::delegate::without_off_tools(&mut full, &Off(&["jobs"]));
+    assert_eq!(
+        full.error.expect("still an error").message,
+        "This session already runs 10 delegates, the most it can run at once, so nothing was started."
+    );
+}

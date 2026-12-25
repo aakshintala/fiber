@@ -254,6 +254,7 @@ impl Fixture {
                 }
             }),
             replace: Arc::new(move |replacement| seen.lock().unwrap().push(replacement)),
+            built_in_off: Arc::new(|_| {}),
             commands_sync: Arc::new(move |rows| {
                 *synced.lock().unwrap() = rows.clone();
             }),
@@ -2426,6 +2427,7 @@ fn assemble(base: &State, started: mcp::Started) -> State {
         repository: Arc::clone(&base.repository),
         declare: Arc::clone(&base.declare),
         replace: Arc::clone(&base.replace),
+        built_in_off: Arc::clone(&base.built_in_off),
         commands_sync: Arc::clone(&base.commands_sync),
         drive: Arc::clone(&base.drive),
         model: Arc::clone(&base.model),

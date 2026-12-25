@@ -9,7 +9,7 @@ use contract::emit::Emit;
 use contract::events::FileChange;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, Effect};
-use contract::tool::{Cancel, Effects, EffectsError, Output, Tool};
+use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, leave_out};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use similar::{ChangeTag, TextDiff};
@@ -72,6 +72,22 @@ impl Tool for Write {
         let resolved = resolve(self.shared.workspace(), &args.path).map_err(effects_error)?;
         self.shared.note_judged(&args.path, &resolved);
         Ok(declare(Effect::Writes, reversible(&resolved), &resolved))
+    }
+
+    /// Runs the call, leaving "Read it first." out of a stale refusal when
+    /// `read` is off.
+    fn run_asking(
+        &self,
+        arguments: &Map<String, Value>,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+        ask: &dyn Ask,
+    ) -> Output {
+        let mut output = self.run(arguments, cancel, emit);
+        if ask.is_off("read") && output.error.is_some() {
+            leave_out(&mut output, " Read it first.");
+        }
+        output
     }
 
     fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, _emit: &dyn Emit) -> Output {

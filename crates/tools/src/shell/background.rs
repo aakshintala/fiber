@@ -993,3 +993,7 @@ fn opened_file_is_rejected(metadata: &std::fs::Metadata, opened: &std::fs::Metad
 #[cfg(test)]
 #[path = "background_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "off_tools_tests.rs"]
+mod off_tools_tests;

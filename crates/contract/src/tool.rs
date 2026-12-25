@@ -42,6 +42,18 @@ pub const BUILT_IN_TOOLS: &[&str] = &[
     "write",
 ];
 
+/// Takes `clause`, an instruction to use a tool that is off, out of the
+/// first text part and the error of `output`. Only the first occurrence
+/// goes: Fiber's own words come before any output it quotes.
+pub fn leave_out(output: &mut Output, clause: &str) {
+    if let Some(ContentPart::Text { text }) = output.content.first_mut() {
+        *text = text.replacen(clause, "", 1);
+    }
+    if let Some(error) = output.error.as_mut() {
+        error.message = error.message.replacen(clause, "", 1);
+    }
+}
+
 /// What a tool may ask of the signal that cancels its call
 /// (`docs/tools.md`, "Cancellation"). The trait lives in
 /// [`support::cancel`](support::cancel) and is re-exported here
@@ -85,6 +97,14 @@ pub trait Ask: Send + Sync {
     /// The runner for this call's inner calls; `None` where none can be made.
     fn inner_calls(&self) -> Option<Arc<dyn InnerCalls>> {
         None
+    }
+
+    /// Whether the tool named `name` is switched off, so the model was not
+    /// given it (`docs/tools.md`, "Which tools the model sees"): a line a
+    /// tool writes for the model then leaves out the clause telling it to
+    /// use that tool.
+    fn is_off(&self, _name: &str) -> bool {
+        false
     }
 }
 

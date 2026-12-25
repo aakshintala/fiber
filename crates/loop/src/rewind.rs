@@ -309,6 +309,7 @@ pub fn fork_task(
     depth: u32,
     prompt: &str,
     fork_workspace: &str,
+    ask_user: bool,
 ) -> String {
     let notice = if fork_workspace.is_empty() {
         String::new()
@@ -322,7 +323,7 @@ pub fn fork_task(
             ("depth", &depth.to_string()),
             ("workspace", ""),
             ("fork_workspace", &notice),
-            ("unattended", message("unattended")),
+            ("unattended", crate::prompt::unattended_line(ask_user)),
             ("prompt", prompt),
         ],
     )
@@ -464,7 +465,16 @@ impl Preamble {
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,
-            off: left_out.into_iter().map(|tool| tool.name).collect(),
+            off: left_out
+                .into_iter()
+                .map(|tool| tool.name)
+                .chain(
+                    contract::tool::BUILT_IN_TOOLS
+                        .iter()
+                        .filter(|name| !declared.contains(**name))
+                        .map(|name| (*name).to_owned()),
+                )
+                .collect(),
             deferred: Some(
                 built
                     .tools

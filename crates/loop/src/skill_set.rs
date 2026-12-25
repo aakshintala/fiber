@@ -67,6 +67,9 @@ struct Inner {
     /// Whether any opening message has been folded into this set: the
     /// first opening forces a command-row refresh from its exact snapshot.
     opening_seen: bool,
+    /// A check ran with `skill` off, so `listed` holds skills the model was
+    /// not told of.
+    untold: bool,
     /// What the model was last given, per name: the opening listing, then
     /// each `added` (`docs/system-prompt.md`, "Recording"). A lazy read
     /// never touches it, so the turn after a resume still announces what
@@ -110,6 +113,7 @@ impl SkillSet {
             top,
             known: None,
             opening_seen: false,
+            untold: false,
             listed: BTreeMap::new(),
             commands: None,
             noticed: BTreeSet::new(),
@@ -175,6 +179,7 @@ impl SkillSet {
             .iter()
             .map(|entry| (entry.name.clone(), entry.clone()))
             .collect();
+        inner.untold = false;
         // The caller refreshes the answer from these same winners when
         // they differ from the construction site's seed.
         inner.commands = Some(runnable);
@@ -288,6 +293,16 @@ impl SkillSet {
             if !current.contains_key(name) {
                 removed.push(name.clone());
             }
+        }
+        // With `skill` off the model is told of no change. Once it is on
+        // again the model is given every listed skill, since it was told
+        // of none meanwhile.
+        if !inputs.modes.on("skill") {
+            added.clear();
+            removed.clear();
+            inner.untold = true;
+        } else if std::mem::take(&mut inner.untold) {
+            added = current.values().cloned().collect();
         }
         // Written only when `added` or `removed` is non-empty.
         let changed = if added.is_empty() && removed.is_empty() {

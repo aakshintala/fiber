@@ -403,6 +403,15 @@ impl Loop {
         )
     }
 
+    /// The names that are off: what a running tool is told it may not send
+    /// the model to.
+    pub(crate) fn off_names(&self) -> std::collections::BTreeSet<String> {
+        self.preamble.as_ref().map_or_else(
+            || self.prompt.modes.off(&self.tools),
+            |preamble| preamble.off.clone(),
+        )
+    }
+
     /// The registered tool a call may run: none when `name` is off.
     fn callable(&self, name: &str) -> Option<&crate::calls::Registered> {
         self.tools.get(name).filter(|_| !self.is_off(name))

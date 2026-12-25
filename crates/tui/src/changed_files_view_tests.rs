@@ -1124,7 +1124,10 @@ fn a_missing_or_non_shell_answer_cannot_be_read() {
         Diff::Failed("The diff could not be read.".to_owned())
     );
     assert_eq!(
-        answer(Some(&CommandResult::Tools { tools: Vec::new() })),
+        answer(Some(&CommandResult::Tools {
+            tools: Vec::new(),
+            built_in_off: false,
+        })),
         Diff::Failed("The diff could not be read.".to_owned())
     );
 }

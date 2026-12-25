@@ -187,6 +187,13 @@ impl Resumed {
         self.exit.clone()
     }
 
+    /// Whether the latest build declared a tool named `name`.
+    pub fn declares(&self, name: &str) -> bool {
+        self.preamble
+            .as_ref()
+            .is_some_and(|built| built.tools.iter().any(|tool| tool.name == name))
+    }
+
     /// Every folded `directory_added` path, in log order: what a delegate
     /// launch inherits from the parent's full history fold, and what a
     /// fresh spawn child seeds its loop from (`docs/events.md`,

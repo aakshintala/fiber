@@ -1105,3 +1105,17 @@ fn build_leaves_hosted_tools_out_of_the_catalogue() {
         ["echo"]
     );
 }
+
+#[test]
+fn the_unattended_line_leaves_out_ask_user_when_it_is_off() {
+    let mut inputs = empty_inputs();
+    let on = system_prompt(&inputs, "m", true, &[]);
+    inputs.modes.tools.insert("ask_user".to_owned(), false);
+    let off = system_prompt(&inputs, "m", true, &[]);
+    assert!(
+        on.contains("in your final reply. Ask with `ask_user`"),
+        "{on}"
+    );
+    assert!(off.ends_with("in your final reply."), "{off}");
+    assert!(!off.contains("ask_user"), "{off}");
+}

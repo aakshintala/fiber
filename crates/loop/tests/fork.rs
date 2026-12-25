@@ -53,6 +53,7 @@ fn task() -> String {
         1,
         "check it",
         "",
+        true,
     )
 }
 
@@ -726,6 +727,7 @@ fn an_isolated_forks_workspace_notice_follows_start_context_without_changing_the
         1,
         "check it",
         &notice,
+        true,
     );
     let _b = turn(b.hooks(hooks), &tx, &task);
     let parent = &session.provider.requests()[2];
