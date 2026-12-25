@@ -60,14 +60,13 @@ fn configure() -> HubCommand {
 
 #[test]
 fn routes_each_answer_once_and_forgets_it() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();
     router.attach(client);
     let lines = read(hub);
     for kind in [HubEventKind::CommandAccepted, HubEventKind::CommandRejected] {
         let pending = router.send(configure()).unwrap();
-        let line = deadline.recv_or_fail(&lines, "request");
+        let line = Deadline::start().recv_or_fail(&lines, "request");
         assert_eq!(line["command"], "configure");
         assert_eq!(line["args"], json!({"operation":"settings"}));
         assert_eq!(router.registered(), 1);
@@ -76,7 +75,7 @@ fn routes_each_answer_once_and_forgets_it() {
         assert!(!router.route(&response));
         assert_eq!(router.registered(), 0);
         assert_eq!(
-            deadline
+            Deadline::start()
                 .recv_or_fail(&wait(pending), "answer")
                 .unwrap()
                 .kind(),
@@ -105,7 +104,6 @@ fn global_cache_accepts_only_the_current_attached_connection() {
 
 #[test]
 fn epochs_reject_a_result_on_another_connection() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();
     router.attach(client);
@@ -116,11 +114,11 @@ fn epochs_reject_a_result_on_another_connection() {
         }))
         .unwrap();
     assert_eq!(pending.epoch(), 1);
-    deadline.recv_or_fail(&lines, "start");
+    Deadline::start().recv_or_fail(&lines, "start");
     let result = wait(pending);
     router.detach();
     assert_eq!(
-        deadline.recv_or_fail(&result, "lost answer"),
+        Deadline::start().recv_or_fail(&result, "lost answer"),
         Err(AskError::Lost)
     );
     let (client, hub) = UnixStream::pair().unwrap();
@@ -142,19 +140,22 @@ fn epochs_reject_a_result_on_another_connection() {
         )
         .unwrap();
     assert_eq!(pending.epoch(), 2);
-    let line = deadline.recv_or_fail(&lines, "new result");
+    let line = Deadline::start().recv_or_fail(&lines, "new result");
     assert_eq!(
         line["args"],
         json!({"workspace": "/w", "text": "current epoch"})
     );
     assert!(router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
-    assert!(deadline.recv_or_fail(&wait(pending), "new answer").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&wait(pending), "new answer")
+            .is_ok()
+    );
     router.detach();
 }
 
 #[test]
 fn detached_send_and_loop_ask_return_without_registering() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (tx, rx) = mpsc::channel();
     let worker = Arc::clone(&router);
@@ -167,7 +168,7 @@ fn detached_send_and_loop_ask_return_without_registering() {
         tx.send((sent, asked)).unwrap();
     });
     assert_eq!(
-        deadline.recv_or_fail(&rx, "detached calls"),
+        Deadline::start().recv_or_fail(&rx, "detached calls"),
         (Some(AskError::Detached), Some(AskError::Detached))
     );
     assert_eq!(router.registered(), 0);
@@ -312,7 +313,6 @@ fn loop_ask_rejects_a_reply_routed_exactly_at_its_deadline() {
 
 #[test]
 fn detach_under_an_outer_lock_returns_before_retrying_outside_it() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();
     router.attach(client);
@@ -332,22 +332,26 @@ fn detach_under_an_outer_lock_returns_before_retrying_outside_it() {
         worker.wait_link(&Cancel::default()).unwrap();
         done.send(worker.send(configure()).unwrap().wait()).unwrap();
     });
-    deadline.recv_or_fail(&acquired, "outer lock acquired");
+    Deadline::start().recv_or_fail(&acquired, "outer lock acquired");
     router.detach();
     release.send(()).unwrap();
     assert_eq!(
-        deadline.recv_or_fail(&sent_rx, "detached send under outer lock"),
+        Deadline::start().recv_or_fail(&sent_rx, "detached send under outer lock"),
         Some(AskError::Detached)
     );
     assert_eq!(router.registered(), 0);
     assert!(old_lines.try_recv().is_err());
-    await_link(&router, &deadline);
+    await_link(&router, &Deadline::start());
     let (client, hub) = UnixStream::pair().unwrap();
     let lines = read(hub);
     router.attach(client);
-    let line = deadline.recv_or_fail(&lines, "retry outside outer lock");
+    let line = Deadline::start().recv_or_fail(&lines, "retry outside outer lock");
     assert!(router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
-    assert!(deadline.recv_or_fail(&finished, "retried answer").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&finished, "retried answer")
+            .is_ok()
+    );
     router.detach();
 }
 
@@ -363,7 +367,6 @@ fn await_link(router: &Router, deadline: &Deadline) {
 
 #[test]
 fn detached_worker_waits_for_attach_and_can_be_cancelled() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let cancel = Cancel::default();
     let (tx, rx) = mpsc::channel();
@@ -373,11 +376,11 @@ fn detached_worker_waits_for_attach_and_can_be_cancelled() {
         tx.send(worker.ask(configure(), Caller::Worker(&token)))
             .unwrap();
     });
-    await_link(&router, &deadline);
+    await_link(&router, &Deadline::start());
     cancel.set();
     router.wake();
     assert_eq!(
-        deadline.recv_or_fail(&rx, "cancelled link wait"),
+        Deadline::start().recv_or_fail(&rx, "cancelled link wait"),
         Err(AskError::Cancelled)
     );
     let (client, hub) = UnixStream::pair().unwrap();
@@ -389,9 +392,9 @@ fn detached_worker_waits_for_attach_and_can_be_cancelled() {
         tx.send(worker.ask(configure(), Caller::Worker(&Cancel::default())))
             .unwrap();
     });
-    let line = deadline.recv_or_fail(&lines, "worker request");
+    let line = Deadline::start().recv_or_fail(&lines, "worker request");
     router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"));
-    assert!(deadline.recv_or_fail(&rx, "worker answer").is_ok());
+    assert!(Deadline::start().recv_or_fail(&rx, "worker answer").is_ok());
     router.detach();
 }
 
@@ -407,18 +410,19 @@ fn failed_write_removes_registration_and_detach_ends_all_waits() {
     let (client, hub) = UnixStream::pair().unwrap();
     router.attach(client);
     let lines = read(hub);
-    let deadline = Deadline::start();
     let first = wait(router.send(HubCommand::Status(NoArgs {})).unwrap());
     let second = wait(router.send(HubCommand::Refresh(NoArgs {})).unwrap());
-    deadline.recv_or_fail(&lines, "first request");
-    deadline.recv_or_fail(&lines, "second request");
+    let stream_deadline = Deadline::start();
+    stream_deadline.recv_or_fail(&lines, "first request");
+    stream_deadline.recv_or_fail(&lines, "second request");
     router.detach();
+    let detach_deadline = Deadline::start();
     assert_eq!(
-        deadline.recv_or_fail(&first, "first lost wait"),
+        detach_deadline.recv_or_fail(&first, "first lost wait"),
         Err(AskError::Lost)
     );
     assert_eq!(
-        deadline.recv_or_fail(&second, "second lost wait"),
+        detach_deadline.recv_or_fail(&second, "second lost wait"),
         Err(AskError::Lost)
     );
     assert_eq!(router.registered(), 0);
@@ -426,7 +430,6 @@ fn failed_write_removes_registration_and_detach_ends_all_waits() {
 
 #[test]
 fn worker_rechecks_after_a_link_wait_and_detach() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (arrived, at_pause) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -437,27 +440,30 @@ fn worker_rechecks_after_a_link_wait_and_detach() {
         tx.send(worker.ask(configure(), Caller::Worker(&Cancel::default())))
             .unwrap();
     });
-    await_link(&router, &deadline);
+    await_link(&router, &Deadline::start());
     let (client, hub) = UnixStream::pair().unwrap();
     let old_lines = read(hub);
     router.attach(client);
-    deadline.recv_or_fail(&at_pause, "worker after link wait");
+    Deadline::start().recv_or_fail(&at_pause, "worker after link wait");
     router.detach();
     release.send(()).unwrap();
-    await_link(&router, &deadline);
+    await_link(&router, &Deadline::start());
     assert!(old_lines.try_recv().is_err());
     let (client, hub) = UnixStream::pair().unwrap();
     let lines = read(hub);
     router.attach(client);
-    let line = deadline.recv_or_fail(&lines, "request on replacement link");
+    let line = Deadline::start().recv_or_fail(&lines, "request on replacement link");
     router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"));
-    assert!(deadline.recv_or_fail(&rx, "replacement answer").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&rx, "replacement answer")
+            .is_ok()
+    );
     router.detach();
 }
 
 #[test]
 fn mapped_answers_use_the_feed_without_credits() {
-    let deadline = Deadline::start();
     let router = Router::new();
     let (tx, rx) = mpsc::channel();
     router.set_feed(tx, crate::link::Credits::new(0));
@@ -479,10 +485,10 @@ fn mapped_answers_use_the_feed_without_credits() {
             }),
         )
         .unwrap();
-    let line = deadline.recv_or_fail(&lines, "mapped request");
+    let line = Deadline::start().recv_or_fail(&lines, "mapped request");
     router.route(&answer(line["id"].as_str().unwrap(), "command_accepted"));
     assert!(
-        matches!(deadline.recv_or_fail(&rx, "mapped input"), Input::Files { generation: 7, result: Ok(rows) } if rows == ["src/"])
+        matches!(Deadline::start().recv_or_fail(&rx, "mapped input"), Input::Files { generation: 7, result: Ok(rows) } if rows == ["src/"])
     );
     router
         .ask_into(
@@ -494,7 +500,7 @@ fn mapped_answers_use_the_feed_without_credits() {
             Box::new(|_| None),
         )
         .unwrap();
-    let line = deadline.recv_or_fail(&lines, "ignored request");
+    let line = Deadline::start().recv_or_fail(&lines, "ignored request");
     router.route(&answer(line["id"].as_str().unwrap(), "command_rejected"));
     assert!(rx.try_recv().is_err());
     router.detach();
