@@ -909,6 +909,53 @@ fn a_left_with_an_unknown_how_changes_nothing() {
     assert_eq!(rows(&app), ["✓  fix the parser"]);
 }
 
+/// A resumed session folds its log, so its first status can carry the
+/// same `since` as the one it held when it crashed. That status, written
+/// later, still means the session is live (`docs/tui.md`, "The rail").
+#[test]
+fn a_resumed_crashed_session_is_live_before_its_next_turn() {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    assert_eq!(rows(&app), ["✗  fix the parser"]);
+    let mut resumed = crate::app::testkit::status_with_state("s_aaaaaaaaaaaaaaaa", "idle");
+    resumed.ts = 1;
+    app.on_line(Line::Session(resumed));
+    assert_eq!(rows(&app), ["✓  fix the parser"]);
+}
+
+/// The `full` subscription's copy of a status written before the crash can
+/// arrive after the hub's `session_left`: the session is still dead.
+#[test]
+fn a_late_copy_of_a_status_leaves_the_crashed_session_crashed() {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(rows(&app), ["✗  fix the parser"]);
+}
+
+/// A resume the hub refuses sends no status, so the row stays crashed.
+#[test]
+fn a_crashed_session_whose_resume_fails_stays_crashed() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    let lines = open_first(&mut app);
+    assert_eq!(lines[0]["command"], "subscribe");
+    let id = lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("summary id"));
+    app.on_line(hub_refused(id, "io_failed", "the session could not start"));
+    assert_eq!(
+        rows(&app),
+        ["✗  fix the parser  the session could not start"]
+    );
+}
+
 /// A live row whose latest status accepted `close` stays on home as a
 /// CLOSING row with no ⌥N, while other live rows keep their start order
 /// and numbers (`docs/tui.md`, "The session list").
