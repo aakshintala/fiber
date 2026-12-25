@@ -822,12 +822,18 @@ the release merge. The selected commit's `.github/workflows/` tree must also
 match the release merge's tree. This avoids building a release that GitHub's
 release API cannot publish without wider workflow permissions.
 
-The selected commit must have a published nightly built from it. Its install
-smoke must have a successful latest attempt. Preflight checks the workflow
-token first, then falls back to the public API. A failed, cancelled, skipped
-or running attempt, missing evidence, or evidence still unreadable after a
-few retries fails with a message naming that status. A successful rerun clears
-an earlier failed attempt. The check adds no workflow permissions.
+The selected commit must have a published nightly or candidate built from it.
+For each published build, preflight reads the install smoke in the latest
+attempt of the run that published it. A nightly's run starts at its own commit,
+so preflight finds it by that commit. A candidate's run starts from `main`, so
+preflight follows the run link on the candidate's release page and requires a
+`release.yml` dispatch from `main` in this repository whose
+`Candidate publish` job succeeded. When there is more than one build, the smoke
+that started last decides. Preflight checks the workflow token first, then
+falls back to the public API. A failed, cancelled, skipped or running smoke,
+missing evidence, a smoke with no start time, or evidence still unreadable
+after a few retries fails with a message naming which. A successful rerun
+clears an earlier failed attempt. The check adds no workflow permissions.
 
 A failed tag listing, malformed or pre-release version, a version decrease,
 or a missing `CHANGELOG.md` section also fails before a release builds. If the
@@ -887,6 +893,33 @@ not resolved.
 
 Only `main` can run a rehearsal: the `release` environment deploys only from
 `main`.
+
+### Candidate runs
+
+A dispatch with `candidate_commit` and `candidate_version` builds a release
+candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
+job runs. `candidate-preflight` validates the inputs and picks the number.
+`candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
+commit, stamp the candidate version and run what the nightly's build, assets
+and release gate run. `macos-sign` signs after the gate. `Candidate publish`
+creates the draft pre-release, uploads and publishes; only it holds
+`contents: write`. A failed or cancelled publish deletes only the draft whose
+page links that run attempt.
+
+`Candidate install smoke` then installs the published candidate with
+`scripts/install-candidate` in the nightly smoke's clean container and runs the
+nightly smoke's four checks ("The nightly install smoke"), after one that
+`fiber --version` names the candidate version and the commit's first seven
+characters. Its last step writes the candidate, its full commit and the result
+to the run summary, whatever the outcome. A failure fails the run and leaves
+the pre-release published.
+
+A candidate runs no journey suite, update check, benchmarks or site deploy,
+and files no issue: a candidate failure is not a red nightly.
+
+Candidate runs have their own concurrency group (`release-candidate`), with
+`cancel-in-progress: false` and `queue: max`, so they run one at a time and may
+overlap a nightly.
 
 A nightly runs in its own concurrency group (`release-nightly`) and no
 longer shares the backstop pushes' group (`ci-main`). A nightly may overlap
@@ -984,7 +1017,7 @@ A manually dispatched run fails red and reports nothing, like any other manual
 nightly failure: manual runs are for experiments. A failed smoke is a red
 nightly. The stable release is
 protected apart from CI: its go/no-go requires a passing smoke on the nightly
-it is cut from (`docs/releasing.md`, "Cutting a release").
+or candidate it is cut from (`docs/releasing.md`, "Cutting a release").
 
 The checks are a shell script with its own self-test,
 `scripts/test-nightly-install-smoke`, which `scripts/check` runs
@@ -1093,7 +1126,7 @@ computes it (`cargo xtask plan`). A job that builds the workspace is bounded at
 twice its cold-cache duration, since a pull request's first run after a cache
 eviction or a `Cargo.lock` change builds cold. The median behind each bound is a comment beside its
 `timeout-minutes` line. A job that gains work past its bound has the bound
-raised in its workflow. The release gates (`release-gate` and `nightly-gate`)
+raised in its workflow. The release gates (`release-gate`, `nightly-gate` and `candidate-gate`)
 bound macOS at 56 minutes because a macOS cold build plus the full suite
 measures 24-26 minutes (runs 39679547149/39660697905), twice that per the
 cold-cache rule, plus 6 minutes for a Part 1 binary cache miss as in the test job; Linux is 33, because the Linux gate measures 17-20 minutes (runs 40487347149/40677917738/40865045602, the last cancelled by the earlier bound of 20), bounded at 30, plus 3 for the Part 1 cache miss.

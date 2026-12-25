@@ -1984,6 +1984,12 @@ An update leaves an installed candidate as it is when no tag it allows is newer,
 and updating everything keeps the floor the extension had instead of recording a
 candidate.
 
+A release's own archives are checked against the base version of a nightly or
+candidate, on a fresh install and on an update, so a bundled extension that
+needs `1.2.0` installs with `1.2.0-rc.1`. The record keeps the version that was
+installed. An extension a person installs, or one a repository declares, is
+checked against the running version as it is.
+
 Fiber records the exact commit it installed and loads only that. Nothing is
 signed. The fetch runs over TLS or SSH, and a binary is checked against the
 sha256 in its manifest. Fiber downloads only the binary for the platform it is
