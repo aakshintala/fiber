@@ -128,7 +128,9 @@ those.
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
   so new code needs tests in its own crate; binary-level tests in `main` do
-  not cover another crate.
+  not cover another crate. Before it pushes, a lane names the test that catches
+  each function and comparison its diff changes, and writes the missing ones
+  ("Proving a test bites" in `docs/testing/mutants.md`).
 - A pull request for a `bug` ticket lays out its red commit as "The pull
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never

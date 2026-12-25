@@ -18,8 +18,10 @@ Before it pushes, a lane names the test that catches each function and
 comparison its diff changes, and writes the missing ones. For each function the
 diff adds or changes, there is a test in that same crate that fails if the
 function returned a default value or did nothing. For each comparison it
-changes, there is one that fails if the comparison were flipped. The lane checks
-this by reading its own diff: mutation testing runs in CI only
+changes, there is one that fails if the comparison were flipped. Code marked
+`mutants::skip` with a written reason, and code not compiled on Linux, needs no
+test named for it under this rule, for its functions or its comparisons. The
+lane checks this by reading its own diff: mutation testing runs in CI only
 (`docs/workflow.md`, "The gate").
 
 After the push, the lane confirms this against CI's list. Selection writes the
@@ -34,9 +36,8 @@ list in a browser).
 A function is extracted and tested alone only where a surviving mutant would
 signal the wrong process or lose data, such as the `kill(-1)` refusal
 (`docs/testing/running.md`, "Running tests"). Elsewhere a mutant that changes no behaviour a consumer
-sees takes an exemption in the code, with a written reason, not a test that pins
-it. An exemption takes mutants out of CI's run only: the function still has the
-tests the rule above names. The exemption goes on a function, since an exemption on a
+sees takes an exemption in the code, with a written reason, instead of a test
+that pins it. The exemption goes on a function, since an exemption on a
 statement or block is not reliably honoured. It is written
 `#[cfg_attr(false, mutants::skip)]`, with the reason in a comment above it:
 cargo-mutants silently ignores the attribute when it carries a `reason`
