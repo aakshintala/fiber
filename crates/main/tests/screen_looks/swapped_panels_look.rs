@@ -845,7 +845,7 @@ fn the_changed_files_untracked_row_reads_added_with_its_line_count() {
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
     let (mut run, turn_mark) = turned(&setup);
     let grid = run.wait_screen(turn_mark, "the changed files card", |grid| {
-        panel_item_at(grid, "new.txt").is_some()
+        panel_item_at(grid, "new.txt").is_some_and(|(_, y)| col_at_or(grid, y + 1, "+4").is_some())
     });
     // The card keeps Fiber's own edit sums: three added lines from the
     // write and one changed line from the edit.
@@ -897,7 +897,7 @@ fn the_repeatedly_edited_tracked_file_row_matches_numstat() {
     config(&setup, json!({"reviewer": {"model": "scripted/r.json"}}));
     let (mut run, turn_mark) = turned(&setup);
     let grid = run.wait_screen(turn_mark, "the changed files card", |grid| {
-        panel_item_at(grid, "f.txt").is_some()
+        panel_item_at(grid, "f.txt").is_some_and(|(_, y)| col_at_or(grid, y + 1, "+3").is_some())
     });
     // The card keeps Fiber's own edit sums: each of the three edits
     // adds and removes one line.
