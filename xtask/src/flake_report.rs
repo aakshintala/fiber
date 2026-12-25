@@ -363,19 +363,23 @@ fn resolution_fix(input: &Value, latest_reopen: Option<&str>) -> Result<Option<S
     let mut newest: Option<(&str, u64, String)> = None;
     for comment in comments {
         let comment = comment.as_object().ok_or(())?;
+        // Another account's comment counts for nothing, whatever it lacks:
+        // a deleted account's login is null.
         let login = comment
             .get("user")
             .and_then(Value::as_object)
             .and_then(|user| user.get("login"))
-            .and_then(Value::as_str)
-            .ok_or(())?;
+            .and_then(Value::as_str);
+        if login != Some("switchyard-agents[bot]") {
+            continue;
+        }
         let at = comment
             .get("created_at")
             .and_then(Value::as_str)
             .ok_or(())?;
         let id = comment.get("id").and_then(Value::as_u64).ok_or(())?;
         let body = comment.get("body").and_then(Value::as_str).ok_or(())?;
-        if login != "switchyard-agents[bot]" || latest_reopen.is_some_and(|reopen| at < reopen) {
+        if latest_reopen.is_some_and(|reopen| at < reopen) {
             continue;
         }
         for line in body.lines() {
