@@ -56,7 +56,7 @@ impl Hub {
         expected["operation"] = json!(operation);
         assert_eq!(line["args"], expected);
         self.reply(&line, answer);
-        deadline.recv_or_fail(&rx, "seam answer")
+        Deadline::start().recv_or_fail(&rx, "seam answer")
     }
     fn reply(&self, line: &Value, result: Value) {
         let response=serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":result}})).unwrap();
@@ -153,6 +153,7 @@ fn hooks_remote_waits_for_a_worker_link_and_uses_only_the_hub() {
             }
         });
         hub.router.attach(client);
+        let deadline = Deadline::start();
         hub.lines = lines;
         let line = deadline.recv_or_fail(&hub.lines, "hooks operation after attach");
         assert_eq!(line["command"], "configure");
@@ -168,6 +169,7 @@ fn hooks_remote_waits_for_a_worker_link_and_uses_only_the_hub() {
         };
         assert_eq!(line["args"], args);
         hub.reply(&line, answer);
+        let deadline = Deadline::start();
         assert_eq!(
             deadline.recv_or_fail(&rx, "hooks worker answer"),
             Ok(expected)
@@ -205,6 +207,7 @@ fn hooks_remote_preserves_rejections_and_inflight_connection_loss() {
                     message: "connection lost".into(),
                 }
             };
+            let deadline = Deadline::start();
             assert_eq!(deadline.recv_or_fail(&rx, "hooks rejection"), Err(expected));
         }
     }
@@ -336,7 +339,7 @@ fn provider_install_preserves_rejection_code_and_message() {
         json!({"operation":"install_provider","workspace":"/remote/ws","provider":"openai"})
     );
     hub.reject(&line, "fetch_failed", "source unavailable");
-    let error = deadline
+    let error = Deadline::start()
         .recv_or_fail(&rx, "provider install rejection")
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::FetchFailed);
@@ -389,7 +392,7 @@ fn import_pending_without_a_pending_answer_stays_down() {
             Err((code, message)) => hub.reject(&line, code, message),
             Ok(answer) => hub.reply(&line, answer),
         }
-        assert!(!deadline.recv_or_fail(&rx, "seam answer"));
+        assert!(!Deadline::start().recv_or_fail(&rx, "seam answer"));
     }
 }
 
