@@ -888,7 +888,9 @@ each value is written as that extension's global settings file,
 "Extension settings"). `host.http` and `host.exec` list requests and replies in order.
 An HTTP reply has `status` and `body`, or an `error` with `code` and `message`.
 An exec reply has `stdout` and `stderr` and either `code` or `signal`, an
-integer signal number the extension sees as a name such as `SIGKILL`. A reply
+integer signal number the extension sees as a name such as `SIGKILL`, or an
+`error` with `code` and `message`, which `host.exec` raises for a program that
+never ran. A reply
 of `{"hang": true}` stands for a process that never exits: the scripted exec
 parks on the case clock until the callback's deadline, as a real `host.exec`
 parks on the injected clock.
