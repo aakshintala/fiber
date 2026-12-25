@@ -5,7 +5,7 @@ use contract::events::EventKind;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 
@@ -60,6 +60,9 @@ pub(crate) struct ContextFold {
     names: BTreeMap<String, String>,
     summaries: BTreeMap<String, String>,
     forked: bool,
+    /// The Tool results page's row counts, cleared whenever the results
+    /// change.
+    layout: RefCell<ResultLayout>,
 }
 
 impl ContextFold {
@@ -75,6 +78,7 @@ impl ContextFold {
                 self.tools = 0;
                 self.results = 0;
                 self.results_history.clear();
+                *self.layout.get_mut() = ResultLayout::default();
                 self.largest.clear();
                 self.names.clear();
                 self.summaries.clear();
@@ -139,6 +143,7 @@ impl ContextFold {
             {
                 self.results = 0;
                 self.results_history.clear();
+                *self.layout.get_mut() = ResultLayout::default();
                 self.largest.clear();
                 self.names.clear();
                 self.summaries.clear();
@@ -255,6 +260,7 @@ impl ContextFold {
             largest: result.clone(),
             content: StoredContent::compress(content),
         });
+        *self.layout.get_mut() = ResultLayout::default();
         self.keep_largest(result);
     }
 
@@ -294,7 +300,7 @@ impl ContextFold {
     ) -> Option<String> {
         match self.page {
             Page::Breakdown => {
-                let displayed = frame(self, rate, sized, List::default().blur(), width);
+                let displayed = frame(self, rate, sized, List::default().blur(), width, 0);
                 let heading = displayed.rows.iter().position(|cells| {
                     cells
                         .iter()
@@ -305,11 +311,28 @@ impl ContextFold {
                     .action
                     .clone()
             }
-            Page::ToolResults => tool_results_rows(self, rate, width)
-                .get(row)
-                .and_then(|(_, action)| action.clone()),
+            Page::ToolResults => {
+                let layout = self.result_layout(width);
+                let at = layout
+                    .headers
+                    .binary_search_by_key(&row, |(_, header)| *header)
+                    .ok()?;
+                let (result, _) = layout.headers.get(at)?;
+                self.results_history.get(*result)?.largest.action.clone()
+            }
             Page::SystemPrompt | Page::ToolDefinitions | Page::ToolDefinition(_) => None,
         }
+    }
+
+    /// The Tool results page's row counts at `width`, counted on the first
+    /// use and again after a new result, a compaction or a new width.
+    fn result_layout(&self, width: u16) -> Ref<'_, ResultLayout> {
+        let wrap = crate::swapped::body_width(usize::from(width)).max(1);
+        if self.layout.borrow().wrap != wrap {
+            let counted = ResultLayout::count(&self.results_history, wrap);
+            *self.layout.borrow_mut() = counted;
+        }
+        self.layout.borrow()
     }
 
     /// The source fields the swapped-view slot reads, without formatted
@@ -348,6 +371,41 @@ struct ResultHistory {
     content: StoredContent,
 }
 
+/// Where each result's rows sit on the Tool results page at one wrap width.
+#[derive(Debug, Default)]
+struct ResultLayout {
+    /// The width the rows are counted at; zero until counted.
+    wrap: usize,
+    /// Each result's index in `results_history` and its header row, in
+    /// page order: largest first, then arrival order.
+    headers: Vec<(usize, usize)>,
+    /// The header and body rows of every result.
+    rows: usize,
+}
+
+impl ResultLayout {
+    /// Counts the rows, decoding one result at a time and dropping its text.
+    fn count(history: &[ResultHistory], wrap: usize) -> Self {
+        let mut order: Vec<(usize, &ResultHistory)> = history.iter().enumerate().collect();
+        order.sort_by_key(|(_, result)| std::cmp::Reverse(result.largest.bytes));
+        let mut rows = 0usize;
+        let headers = order
+            .into_iter()
+            .map(|(at, result)| {
+                let header = rows;
+                let body = body_rows(&result.content.decode(), wrap).len();
+                rows = rows.saturating_add(body).saturating_add(1);
+                (at, header)
+            })
+            .collect();
+        Self {
+            wrap,
+            headers,
+            rows,
+        }
+    }
+}
+
 #[derive(Debug)]
 enum StoredContent {
     Compressed(Box<[u8]>),
@@ -358,6 +416,21 @@ enum StoredContent {
 #[cfg(test)]
 std::thread_local! {
     static STORED_CONTENT_ENCODER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static STORED_CONTENT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_stored_content_decodes() {
+    STORED_CONTENT_DECODES.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn stored_content_decodes() -> usize {
+    STORED_CONTENT_DECODES.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]
@@ -420,6 +493,8 @@ impl StoredContent {
     }
 
     fn decode(&self) -> Vec<serde_json::Value> {
+        #[cfg(test)]
+        STORED_CONTENT_DECODES.with(|count| count.set(count.get().saturating_add(1)));
         match self {
             Self::Compressed(bytes) => {
                 let mut decoder = ZlibDecoder::new(bytes.as_ref());
@@ -730,87 +805,119 @@ fn has_selected_action(rows: &[Vec<(String, Option<Spot>, Ink)>], list: List) ->
     })
 }
 
-type ResultRows = Vec<(Vec<(String, Option<Spot>, Ink)>, Option<String>)>;
+type ResultRow = Vec<(String, Option<Spot>, Ink)>;
 
-fn tool_results_rows(fold: &ContextFold, rate: Rate, width: u16) -> ResultRows {
-    let mut rows = Vec::new();
-    let mut results: Vec<&ResultHistory> = fold.results_history.iter().collect();
-    results.sort_by_key(|result| std::cmp::Reverse(result.largest.bytes));
-    for result in results {
-        let largest = &result.largest;
-        let size = rate.tokens(largest.bytes).map_or_else(
-            || format!("{} bytes", about(largest.bytes)),
-            |tokens| format!("~{} tokens", about(tokens)),
-        );
-        let name = if largest.summary.is_empty() {
-            largest.tool.clone()
-        } else {
-            format!("{} {}", largest.tool, largest.summary)
-        };
-        let row_width = usize::from(width.saturating_sub(10));
-        let name = crate::text::cut(
-            &name,
-            row_width.saturating_sub(crate::format::width(&size)),
-            "…",
-        );
-        let at = rows.len();
-        rows.push((
-            indented(vec![
-                ("  ".to_owned(), None, Ink::Plain),
-                (
-                    name,
-                    largest.action.as_ref().map(|_| Spot::Row(at)),
-                    Ink::Muted,
-                ),
-                ("  ".to_owned(), None, Ink::Plain),
-                (size, None, Ink::Plain),
-            ]),
-            largest.action.clone(),
-        ));
-        let content = result.content.decode();
-        if content.is_empty() {
-            rows.push((indented(row("(empty)", Ink::Muted)), None));
-            continue;
-        }
-        for part in &content {
-            if part.get("type").and_then(serde_json::Value::as_str) == Some("text") {
-                let content = part
-                    .get("text")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default();
-                if content.is_empty() {
-                    rows.push((indented(row("(empty)", Ink::Muted)), None));
-                } else {
-                    rows.extend(
-                        crate::format::wrap(
-                            content,
-                            crate::swapped::body_width(usize::from(width)).max(1),
-                        )
-                        .into_iter()
-                        .map(|line| (indented(row(line, Ink::Plain)), None)),
-                    );
-                }
-            } else {
-                let kind = part
-                    .get("type")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("content");
-                rows.push((indented(row(format!("[{kind}]"), Ink::Muted)), None));
-            }
-        }
+/// A result's header row, drawn at row `at`.
+fn result_header(largest: &Largest, rate: Rate, width: u16, at: usize) -> ResultRow {
+    let size = rate.tokens(largest.bytes).map_or_else(
+        || format!("{} bytes", about(largest.bytes)),
+        |tokens| format!("~{} tokens", about(tokens)),
+    );
+    let name = if largest.summary.is_empty() {
+        largest.tool.clone()
+    } else {
+        format!("{} {}", largest.tool, largest.summary)
+    };
+    let row_width = usize::from(width.saturating_sub(10));
+    let name = crate::text::cut(
+        &name,
+        row_width.saturating_sub(crate::format::width(&size)),
+        "…",
+    );
+    indented(vec![
+        ("  ".to_owned(), None, Ink::Plain),
+        (
+            name,
+            largest.action.as_ref().map(|_| Spot::Row(at)),
+            Ink::Muted,
+        ),
+        ("  ".to_owned(), None, Ink::Plain),
+        (size, None, Ink::Plain),
+    ])
+}
+
+/// The rows under a result's header: its content wrapped at `wrap`.
+fn body_rows(content: &[serde_json::Value], wrap: usize) -> Vec<ResultRow> {
+    if content.is_empty() {
+        return vec![indented(row("(empty)", Ink::Muted))];
     }
-    if rows.is_empty() {
-        rows.push((
-            indented(row("none since the last compaction", Ink::Muted)),
-            None,
-        ));
+    let mut rows = Vec::new();
+    for part in content {
+        if part.get("type").and_then(serde_json::Value::as_str) == Some("text") {
+            let text = part
+                .get("text")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if text.is_empty() {
+                rows.push(indented(row("(empty)", Ink::Muted)));
+            } else {
+                rows.extend(
+                    crate::format::wrap(text, wrap)
+                        .into_iter()
+                        .map(|line| indented(row(line, Ink::Plain))),
+                );
+            }
+        } else {
+            let kind = part
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("content");
+            rows.push(indented(row(format!("[{kind}]"), Ink::Muted)));
+        }
     }
     rows
 }
 
-fn tool_results_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -> Frame {
-    let sourced = tool_results_rows(fold, rate, width);
-    let rows: Vec<_> = sourced.iter().map(|(row, _)| row.clone()).collect();
+/// The Tool results page with every header row and the body rows from
+/// `list.top()` for `height` rows; every other body row is empty.
+fn tool_results_frame(
+    fold: &ContextFold,
+    rate: Rate,
+    list: List,
+    width: u16,
+    height: usize,
+) -> Frame {
+    let layout = fold.result_layout(width);
+    let mut rows: Vec<ResultRow> = vec![Vec::new(); layout.rows];
+    // The extension requests every built-in row with an unbounded height,
+    // independent of the current scroll position.
+    let top = if height == usize::MAX { 0 } else { list.top() };
+    let bottom = top.saturating_add(height);
+    let ends = layout
+        .headers
+        .iter()
+        .skip(1)
+        .map(|(_, header)| *header)
+        .chain([layout.rows]);
+    for (&(at, header), end) in layout.headers.iter().zip(ends) {
+        let Some(result) = fold.results_history.get(at) else {
+            continue;
+        };
+        if let Some(row) = rows.get_mut(header) {
+            *row = result_header(&result.largest, rate, width, header);
+        }
+        // Only a result with a body row in the window is decoded, so what a
+        // frame holds follows the window, not the session (`docs/tui.md`,
+        // "Performance").
+        let body = header.saturating_add(1);
+        let from = body.max(top);
+        let to = end.min(bottom);
+        if from >= to {
+            continue;
+        }
+        let lines = body_rows(&result.content.decode(), layout.wrap);
+        for (row, line) in rows
+            .iter_mut()
+            .take(to)
+            .skip(from)
+            .zip(lines.into_iter().skip(from.saturating_sub(body)))
+        {
+            *row = line;
+        }
+    }
+    if rows.is_empty() {
+        rows.push(indented(row("none since the last compaction", Ink::Muted)));
+    }
     let selected_has_action = has_selected_action(&rows, list);
     Frame {
         title: "Tool results".to_owned(),
@@ -909,13 +1016,16 @@ fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -
     }
 }
 
-/// One context page uses the shared frame and scrollable body.
+/// One context page uses the shared frame and scrollable body. `height` is
+/// the most body rows the caller reads from `list.top()`: the Tool results
+/// page leaves its other body rows empty.
 pub(crate) fn frame(
     fold: &ContextFold,
     rate: Rate,
     sized: Option<Sized>,
     list: List,
     width: u16,
+    height: usize,
 ) -> Frame {
     let rate = if fold.preamble { rate } else { Rate::default() };
     if fold.page == Page::SystemPrompt {
@@ -925,7 +1035,7 @@ pub(crate) fn frame(
         return tool_definitions_frame(fold, rate, list, width);
     }
     if fold.page == Page::ToolResults {
-        return tool_results_frame(fold, rate, list, width);
+        return tool_results_frame(fold, rate, list, width, height);
     }
     if let Page::ToolDefinition(at) = fold.page {
         return tool_definition_frame(fold, at, list, width);

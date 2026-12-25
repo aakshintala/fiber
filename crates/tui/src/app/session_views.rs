@@ -330,7 +330,8 @@ impl App {
 
     /// The context view's actionable rows in the current frame.
     fn context_action_rows(&self) -> Vec<usize> {
-        self.session_view_screen(0)
+        // The width the draw uses: wrapped results move later headers.
+        self.session_view_screen(self.column_width())
             .into_iter()
             .flat_map(|frame| frame.rows.into_iter().enumerate())
             .filter_map(|(at, row)| {
@@ -955,11 +956,20 @@ impl App {
             .collect()
     }
 
-    /// The open session view's frame. Every view's row count except the
-    /// release notes' is independent of `width`, which lets key handling
-    /// count rows at width zero; the notes wrap at the width, so width
-    /// zero resolves to the width the draw uses.
+    /// The open session view's frame with no window: the Tool results page
+    /// leaves its body rows empty, so a caller reading rows or headers
+    /// decodes no result. A draw uses [`Self::session_view_window`].
     pub(crate) fn session_view_screen(&self, width: u16) -> Option<Frame> {
+        self.session_view_window(width, 0)
+    }
+
+    /// The open session view's frame, the Tool results page filled for
+    /// `height` rows from the list's top. Every view's row count except the
+    /// release notes' and the context view's is independent of `width`,
+    /// which lets key handling count rows at width zero; the notes wrap at
+    /// the width, so width zero resolves to the width the draw uses, and the
+    /// context view's callers pass the column width.
+    pub(crate) fn session_view_window(&self, width: u16, height: usize) -> Option<Frame> {
         match self.session_views.open.as_ref()? {
             Open::Usage(list) => Some(crate::usage_view::frame(
                 &self.session_views.usage,
@@ -990,6 +1000,7 @@ impl App {
                     sized,
                     *list,
                     width,
+                    height,
                 ))
             }
             Open::Status(list) => Some(crate::status_view::frame(

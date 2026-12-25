@@ -1,9 +1,7 @@
 //! Tests for the context breakdown's fold, estimates, bar and frame
 //! (`docs/tui.md`, "Swapped views").
 
-use super::{
-    Category, Compaction, ContextFold, LARGEST_SHOWN, Page, Sized, bar, categories, frame,
-};
+use super::{Category, Compaction, ContextFold, LARGEST_SHOWN, Page, Sized, bar, categories};
 use crate::mouse::TargetId;
 use crate::swapped::{Ink, List, Spot, render};
 use crate::theme::Role;
@@ -98,6 +96,17 @@ fn fold_with_sizes(system: usize, tool_definition_bytes: usize, results: usize) 
     fold.tools = u64::try_from(tool_definition_bytes).unwrap();
     fold.results = u64::try_from(results).unwrap();
     fold
+}
+
+/// The page with every body row filled.
+fn frame(
+    fold: &ContextFold,
+    rate: Rate,
+    sized: Option<Sized>,
+    list: List,
+    width: u16,
+) -> crate::swapped::Frame {
+    super::frame(fold, rate, sized, list, width, usize::MAX)
 }
 
 fn row(frame: &crate::swapped::Frame, prefix: &str) -> Option<String> {
@@ -721,11 +730,11 @@ fn result_rows_are_actionable_only_when_the_call_was_observed() {
     let mut list = List::default();
     list.select(known, frame.rows.len(), frame.rows.len());
     assert_eq!(
-        super::frame(&fold, Rate::default(), None, list, 80).footer,
+        super::frame(&fold, Rate::default(), None, list, 80, usize::MAX).footer,
         "↑↓/PgUp/PgDn move · Enter/Space open · Esc back"
     );
     list.select(unknown, frame.rows.len(), frame.rows.len());
-    let unknown_frame = super::frame(&fold, Rate::default(), None, list, 80);
+    let unknown_frame = super::frame(&fold, Rate::default(), None, list, 80, usize::MAX);
     assert_eq!(
         unknown_frame.footer, "↑↓/PgUp/PgDn move · Esc back",
         "{:?}",
@@ -1627,4 +1636,168 @@ fn a_completed_turn_releases_the_shared_compressor() {
         2,
         "the next turn's first result builds a second compressor"
     );
+}
+
+/// Compressed results of several body shapes, on the Tool results page:
+/// sizes repeat, so ties keep arrival order.
+fn many_results(count: usize) -> ContextFold {
+    let mut fold = ContextFold::default();
+    for at in 0..count {
+        add_result(&mut fold, at);
+    }
+    fold.page = Page::ToolResults;
+    fold
+}
+
+fn add_result(fold: &mut ContextFold, at: usize) {
+    let action = format!("a{at}");
+    fold.fold(&requested(&action, &format!("tool{at}")));
+    let lines = format!("result {at}\n{}", "x".repeat(1_200 + (at % 3) * 100));
+    let content = match at % 4 {
+        0 => vec![text_part(lines)],
+        1 => vec![text_part(lines), json!({"type": "image"})],
+        2 => vec![text_part(String::new()), text_part(lines)],
+        _ => vec![text_part(lines), text_part("tail".to_owned())],
+    };
+    fold.fold(&completed(Some(&action), content));
+}
+
+/// The header rows of a page: the rows naming a `tool`.
+fn headers(frame: &crate::swapped::Frame) -> Vec<usize> {
+    frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.iter().any(|(_, spot, _)| spot.is_some()))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// The results with a body row from `top` for `height` rows.
+fn in_window(headers: &[usize], rows: usize, top: usize, height: usize) -> usize {
+    let ends = headers.iter().skip(1).copied().chain([rows]);
+    headers
+        .iter()
+        .zip(ends)
+        .filter(|(header, end)| (**header + 1).max(top) < (*end).min(top + height))
+        .count()
+}
+
+fn scrolled(rows: usize, height: usize, top: usize) -> List {
+    let mut list = List::default();
+    list.wheel(false, rows, height, top);
+    list
+}
+
+#[test]
+fn a_window_fills_and_decodes_only_its_own_rows() {
+    let fold = many_results(40);
+    for width in [40, 80] {
+        let full = frame(&fold, rate(), None, List::default(), width);
+        let rows = full.rows.len();
+        let heads = headers(&full);
+        assert_eq!(heads.len(), 40);
+        let height = 12;
+        for top in [0, 1, rows / 2, rows - height] {
+            let list = scrolled(rows, height, top);
+            assert_eq!(list.top(), top);
+            let full = frame(&fold, rate(), None, list, width);
+            super::reset_stored_content_decodes();
+            let windowed = super::frame(&fold, rate(), None, list, width, height);
+            assert_eq!(
+                super::stored_content_decodes(),
+                in_window(&heads, rows, top, height),
+                "width {width}, top {top}"
+            );
+            assert_eq!(windowed.rows.len(), rows);
+            assert_eq!(windowed.footer, full.footer);
+            assert_eq!(windowed.list, full.list);
+            for (at, (shown, built)) in windowed.rows.iter().zip(&full.rows).enumerate() {
+                if heads.contains(&at) || (top..top + height).contains(&at) {
+                    assert_eq!(shown, built, "row {at}, width {width}, top {top}");
+                } else {
+                    assert!(shown.is_empty(), "row {at}, width {width}, top {top}");
+                }
+            }
+        }
+        super::reset_stored_content_decodes();
+        let none = super::frame(&fold, rate(), None, List::default(), width, 0);
+        assert_eq!(headers(&none), heads);
+        for (at, header) in heads.iter().enumerate() {
+            assert!(
+                fold.result_action_at_row(*header, rate(), None, width)
+                    .is_some(),
+                "header {at}"
+            );
+            assert_eq!(
+                fold.result_action_at_row(header + 1, rate(), None, width),
+                None
+            );
+        }
+        assert_eq!(super::stored_content_decodes(), 0);
+    }
+}
+
+#[test]
+fn header_actions_follow_the_page_order() {
+    let mut fold = ContextFold::default();
+    for (action, bytes) in [("small", 2), ("large", 9), ("tie", 2)] {
+        fold.fold(&requested(action, "read"));
+        fold.fold(&completed(Some(action), vec![text_part("x".repeat(bytes))]));
+    }
+    fold.page = Page::ToolResults;
+    let actions: Vec<_> = (0..6)
+        .map(|row| fold.result_action_at_row(row, rate(), None, 80))
+        .collect();
+    let some = |action: &str| Some(action.to_owned());
+    assert_eq!(
+        actions,
+        [some("large"), None, some("small"), None, some("tie"), None]
+    );
+}
+
+#[test]
+fn row_counts_follow_new_results_compactions_resets_and_widths() {
+    let rows = |fold: &ContextFold, width| {
+        super::frame(fold, rate(), None, List::default(), width, 0)
+            .rows
+            .len()
+    };
+    let add = |fold: &mut ContextFold, action: &str| {
+        fold.fold(&requested(action, "read"));
+        fold.fold(&completed(Some(action), vec![text_part("w".repeat(200))]));
+    };
+    let mut fold = ContextFold {
+        page: Page::ToolResults,
+        ..ContextFold::default()
+    };
+    // The empty state draws its one row.
+    assert_eq!(rows(&fold, 250), 1);
+    add(&mut fold, "a1");
+    assert_eq!(rows(&fold, 250), 2);
+    add(&mut fold, "a2");
+    assert_eq!(rows(&fold, 250), 4);
+    // Two hundred cells wrap onto more lines at a narrower width, and back.
+    let narrow = rows(&fold, 60);
+    assert!(narrow > 4, "{narrow}");
+    assert_eq!(rows(&fold, 250), 4);
+    for outcome in ["failed", "cancelled"] {
+        fold.fold(&envelope(
+            "compaction_completed",
+            None,
+            json!({"outcome": outcome}),
+        ));
+        assert_eq!(rows(&fold, 250), 4);
+    }
+    fold.fold(&envelope(
+        "compaction_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    assert_eq!(rows(&fold, 250), 1);
+    add(&mut fold, "a3");
+    assert_eq!(rows(&fold, 250), 2);
+    fold.fold(&envelope("session_started", None, json!({})));
+    fold.page = Page::ToolResults;
+    assert_eq!(rows(&fold, 250), 1);
 }

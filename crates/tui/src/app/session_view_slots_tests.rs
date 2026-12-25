@@ -1,13 +1,18 @@
 //! Tests for projected session-view slot inputs (`docs/tui.md`, "The slots").
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 use super::super::{App, SessionView};
-use crate::ext::ValueInput;
 use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+use crate::ext::{
+    Decision, Failure, FailureKind, Input, RawSpan, Renderer, SessionCtx, ValueInput,
+};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::swapped::Frame;
@@ -883,4 +888,172 @@ fn view_replacements_keep_the_builtin_row_count() {
     assert!(crate::view::view_slot::lines(&bound, &frame, &slot, &input, 80).is_none());
     assert_eq!(renderer.calls.borrow().len(), 1);
     assert!(bound.cache.take_failures().is_empty());
+}
+
+/// An app on the Tool results page holding `count` compressed results.
+fn tool_results_app(count: usize) -> App {
+    let mut app = attached();
+    for at in 0..count {
+        let action = format!("a{at}");
+        app.on_line(event(
+            "tool_call_requested",
+            json!({"name": "read", "arguments": {"path": format!("file{at}")}}),
+            Some(&action),
+        ));
+        let text = format!("result {at}\n{}", "x".repeat(1_400));
+        app.on_line(event(
+            "tool_call_completed",
+            json!({"status": "completed", "content": [{"type": "text", "text": text}]}),
+            Some(&action),
+        ));
+    }
+    let _ = app.open_session_view(SessionView::Context);
+    app.session_views.context.page = crate::context_view::Page::ToolResults;
+    app
+}
+
+fn drawn(app: &App) -> Buffer {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::draw(app, area, &mut buffer, &mut targets);
+    buffer
+}
+
+fn drawn_text(app: &App) -> String {
+    drawn(app)
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+/// What a `view:context` renderer was given: each input, and each set of
+/// built-in rows as text.
+#[derive(Debug, Default)]
+struct ContextRenderer {
+    fail: bool,
+    inputs: RefCell<Vec<Value>>,
+    builtins: RefCell<Vec<Vec<String>>>,
+}
+
+impl Renderer for ContextRenderer {
+    fn name(&self) -> &str {
+        "context-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "view:context"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &Input<'_>,
+        width: u16,
+        builtin: &dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        if let Input::View(view) = input {
+            self.inputs.borrow_mut().push(view.value.clone());
+        }
+        let rows = builtin(input, width);
+        self.builtins.borrow_mut().push(
+            rows.iter()
+                .map(|row| row.iter().map(|span| span.text.as_str()).collect())
+                .collect(),
+        );
+        if self.fail {
+            Decision::Fail(Failure {
+                kind: FailureKind::HookFailed,
+                extension: self.name().to_owned(),
+                message: "no".to_owned(),
+            })
+        } else {
+            Decision::Draw {
+                extension: self.name().to_owned(),
+                lines: rows,
+            }
+        }
+    }
+}
+
+#[test]
+fn a_redraw_of_tool_results_decodes_only_the_results_on_screen() {
+    let app = tool_results_app(40);
+    // The first draw at a width counts every result's rows.
+    crate::context_view::reset_stored_content_decodes();
+    let first = drawn(&app);
+    let counted = crate::context_view::stored_content_decodes();
+    assert!(counted > 40, "{counted}");
+
+    crate::context_view::reset_stored_content_decodes();
+    let second = drawn(&app);
+    let shown = crate::context_view::stored_content_decodes();
+    assert_eq!(first, second);
+    // Each result's body is taller than the 24-row screen leaves after
+    // the first, so two results reach the window at most.
+    assert!((1..=2).contains(&shown), "{shown}");
+    // "result 10" is a byte longer than "result 9", so it is largest first.
+    assert!(drawn_text(&app).contains("result 10"));
+}
+
+#[test]
+fn a_view_context_renderer_gets_every_result_and_every_builtin_row() {
+    let mut app = tool_results_app(5);
+    let renderer = Rc::new(ContextRenderer::default());
+    app.install_renderer(renderer.clone());
+    drawn(&app);
+
+    let inputs = renderer.inputs.borrow();
+    let history = inputs[0]["results_history"].as_array().unwrap();
+    assert_eq!(history.len(), 5);
+    for (at, result) in history.iter().enumerate() {
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with(&format!("result {at}\n")), "{text}");
+    }
+    let builtins = renderer.builtins.borrow();
+    assert!(builtins[0].iter().all(|row| !row.is_empty()));
+    for at in 0..5 {
+        let body = format!("result {at}");
+        assert!(builtins[0].iter().any(|row| row.trim() == body), "{at}");
+    }
+}
+
+#[test]
+fn a_scrolled_view_context_renderer_gets_every_builtin_row() {
+    let mut app = tool_results_app(5);
+    let rows = app.session_view_screen(80).unwrap().rows.len();
+    let Some(super::super::session_views::Open::Context(list)) = app.session_views.open.as_mut()
+    else {
+        panic!("context view is open");
+    };
+    list.wheel(false, rows, 24, 30);
+    assert!(list.top() > 0);
+
+    let renderer = Rc::new(ContextRenderer::default());
+    app.install_renderer(renderer.clone());
+    drawn(&app);
+
+    let builtins = renderer.builtins.borrow();
+    assert_eq!(builtins.len(), 1);
+    assert!(builtins[0].iter().all(|row| !row.is_empty()));
+    for at in 0..5 {
+        let body = format!("result {at}");
+        assert!(builtins[0].iter().any(|row| row.trim() == body), "{at}");
+    }
+}
+
+#[test]
+fn a_failing_view_context_renderer_leaves_the_builtin_page() {
+    let mut app = tool_results_app(5);
+    let built = drawn(&app);
+    let renderer = Rc::new(ContextRenderer {
+        fail: true,
+        ..ContextRenderer::default()
+    });
+    app.install_renderer(renderer.clone());
+    assert_eq!(drawn(&app), built);
+    assert_eq!(renderer.inputs.borrow().len(), 1);
+    assert_eq!(drawn(&app), built);
 }

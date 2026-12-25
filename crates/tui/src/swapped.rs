@@ -895,18 +895,22 @@ pub(crate) fn draw(
         render_with_view(&frame, view, area, buf, targets);
         select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
         None
-    } else if let Some(frame) = app.session_view_screen(area.width) {
+    } else if let Some(frame) = app.session_view_window(area.width, height) {
         let bound = crate::view::notice_rows::frame_bound(app);
-        let projected = crate::app::session_view_slots::input(app, bound.flat);
-        let fitted = projected.as_ref().and_then(|(slot, input)| {
-            crate::view::view_slot::lines(
-                &bound,
-                &frame,
-                slot,
-                input,
-                crate::view::view_slot::body_width(&frame, area),
-            )
-        });
+        let width = crate::view::view_slot::body_width(&frame, area);
+        let fitted = if crate::app::session_view_slots::context_open(app) {
+            // The context view's input and built-in rows hold every
+            // result's content: built only for a renderer that draws it.
+            bound.view_lines(crate::app::session_view_slots::CONTEXT, width, || {
+                let (_, input) = crate::app::session_view_slots::input(app, bound.flat)?;
+                let full = app.session_view_window(area.width, usize::MAX)?;
+                Some((input, crate::view::view_slot::frame_rows(&full)))
+            })
+        } else {
+            crate::app::session_view_slots::input(app, bound.flat).and_then(|(slot, input)| {
+                crate::view::view_slot::lines(&bound, &frame, slot, &input, width)
+            })
+        };
         let view = fitted
             .as_deref()
             .map(|lines| (lines.as_slice(), bound.cache.as_ref()));

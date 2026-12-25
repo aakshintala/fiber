@@ -473,13 +473,13 @@ impl Bound {
     }
 
     /// The bound renderer's swapped-view `slot` lines, or `None` to
-    /// draw the built-in body. `builtin` returns the frame's body rows.
+    /// draw the built-in body. `source` returns the slot's input and the
+    /// frame's body rows, and is called only when a renderer draws the slot.
     pub(crate) fn view_lines(
         &self,
         slot: &str,
-        input: &ValueInput,
         width: u16,
-        builtin_rows: &[Vec<RawSpan>],
+        source: impl FnOnce() -> Option<(ValueInput, Vec<Vec<RawSpan>>)>,
     ) -> Option<Arc<Vec<spans::FittedLine>>> {
         let renderer = self.handle.get()?;
         let selected = renderer.fills_for(&self.ctx, slot);
@@ -490,7 +490,8 @@ impl Bound {
             return None;
         };
         let half = renderer.half(&self.ctx, &extension);
-        let input = Input::View(input.clone());
+        let (input, builtin_rows) = source()?;
+        let input = Input::View(input);
         let fitted = self.cache.view_lines(
             self.page.clone(),
             slot,
@@ -498,7 +499,7 @@ impl Bound {
             half,
             &input,
             width,
-            builtin_rows,
+            &builtin_rows,
             |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
         );
         for queued in renderer.take_pending() {
