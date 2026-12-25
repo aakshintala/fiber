@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::cache::Cached;
 use crate::elicit::Asker;
-use crate::registry::{STOPPING, before_lock, before_signal, before_spawn, lock};
+use crate::registry::{STOPPING, before_lock, before_signal, lock};
 use crate::rpc::{Outcome, encode_notification, encode_request, encode_result};
 use crate::server_json::{ListedPrompt, ListedTool, entries};
 use crate::wait::{CancelBridge, NoCancel, Shared, deadline, park};
@@ -303,13 +303,14 @@ impl Server {
         // kill in the window between the two still reaches it, through
         // the listing the spawn makes under the shared list's lock.
         support::group::detach(&mut cmd, false);
-        before_spawn();
-        let (mut child, listing) = support::group::spawn(&mut cmd).map_err(|error| {
-            StartError::StartFailed(format!("The server could not be started: {error}."))
-        })?;
+        // The one deadline runs from before the spawn, so it also ends a
+        // start the system has not returned from.
+        let deadline = deadline(clock.as_ref(), startup_timeout);
+        let shared = Arc::new(Shared::default());
+        clock.subscribe(Arc::downgrade(&(Arc::clone(&shared) as Arc<dyn Wake>)));
+        let (mut child, listing) = crate::child::spawn_by(cmd, &shared, clock, deadline)?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
-        let shared = Arc::new(Shared::default());
         let (writer, incoming) = mpsc::sync_channel(WRITE_QUEUE);
         thread::spawn(move || crate::pipes::write_stdin(stdin, incoming));
         let writer = Arc::new(writer);
@@ -327,7 +328,7 @@ impl Server {
             writer,
             Peer::Child(Mutex::new(Some((child, listing, false)))),
             clock,
-            startup_timeout,
+            deadline,
             client_version,
             connection,
         )
@@ -335,8 +336,8 @@ impl Server {
 
     /// Runs the handshake on a wire already open: `initialize`,
     /// `notifications/initialized`, the capability-gated `tools/list` and
-    /// `prompts/list` under `startup_timeout` on `clock`, then the opened
-    /// server. Consumes the attempt's connection guard once the full tool
+    /// `prompts/list` until `deadline` on `clock`, then the opened server.
+    /// The caller has subscribed `shared` to `clock`. Consumes the attempt's connection guard once the full tool
     /// list is in hand, before any prompt discovery: a prompt that errors
     /// or pages past the tool boundary writes no second line. A failure
     /// stops or shuts the server exactly once, so neither transport
@@ -347,11 +348,10 @@ impl Server {
         writer: Arc<mpsc::SyncSender<Vec<u8>>>,
         peer: Peer,
         clock: &Arc<dyn Clock>,
-        startup_timeout: Duration,
+        deadline: Instant,
         client_version: &str,
         connection: &mut Option<Box<dyn Send>>,
     ) -> Result<OpenServer, StartError> {
-        clock.subscribe(Arc::downgrade(&(Arc::clone(&shared) as Arc<dyn Wake>)));
         let server = Server {
             inner: Inner {
                 shared,
@@ -360,7 +360,6 @@ impl Server {
                 clock: Arc::clone(clock),
             },
         };
-        let deadline = deadline(clock.as_ref(), startup_timeout);
         // One shutdown on `Err`: every failure path below returns through
         // here, so no arm repeats `shutdown`. `NoCancel` never fires, so
         // `Cancelled` is just another failed start, not a deadline.
@@ -756,28 +755,8 @@ impl Server {
                     before_lock("child");
                     lock(child).take()
                 };
-                if let Some((mut child, listing, exited)) = taken {
-                    // The wait loop may have reaped the leader already while
-                    // group members still lived: the pid is then free for
-                    // reuse, so a group signal could reach another run's
-                    // group and the reap sends none. A leader taken but
-                    // unreaped still reserves its pid — this is the only
-                    // handle that can reap it — so the reported `kill`
-                    // below reaches this server's group.
-                    if !exited {
-                        before_lock("kill");
-                        match support::group::signal(child.id(), Signal::KILL) {
-                            Ok(()) | Err(_) => {}
-                        }
-                    }
-                    before_lock("live");
-                    // Unlisted under the shared list's lock, before the
-                    // wait frees the pid: a group the shutdown kill signals
-                    // always has an unreaped leader.
-                    support::group::live().unlist(listing);
-                    match child.wait() {
-                        Ok(_) | Err(_) => {}
-                    }
+                if let Some((child, listing, exited)) = taken {
+                    crate::child::kill_and_reap(child, listing, exited);
                 }
             }
         }

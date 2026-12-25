@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::{CallError, Server, StartError};
 use crate::rpc::{Named, TOOLS_CALL};
-use crate::test_support::{Setup, WITHIN};
+use crate::test_support::{Setup, WITHIN, silent_script};
 
 fn echo_tools() -> Value {
     json!([{
@@ -418,8 +418,8 @@ fn a_server_that_misses_its_startup_deadline_is_left_out() {
     // argv[0], so a failure below still kills the detached group.
     let marker = workspace.display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
-    let script = format!("exec -a '{quoted}' /bin/sleep 30");
+    let ready = fakes::children::Ready::new(&workspace);
+    let script = silent_script(ready.path(), &marker);
     let timeout = Duration::from_secs(5);
     let deadline = setup.fake.now().checked_add(timeout).expect("deadline");
     let clock = setup.clock();
@@ -438,6 +438,7 @@ fn a_server_that_misses_its_startup_deadline_is_left_out() {
         .expect("a silent server misses its deadline");
         done.send(error).expect("collected");
     });
+    ready.wait(fakes::Deadline::after(WITHIN));
     setup
         .fake
         .advance_when_parked(Some(deadline), None, timeout, &Deadline::after(WITHIN));
@@ -1052,7 +1053,7 @@ fn hold_the_spawn() -> HeldSpawn {
     *super::lock(&BEFORE_SPAWN) = Some(std::sync::Arc::new(move || {
         super::lock(&reached_tx).send(()).unwrap_or(());
         // A dropped sender, or the bound, lets the start go on.
-        match super::lock(&release_rx).recv_timeout(WITHIN) {
+        match Deadline::after(WITHIN).recv(&super::lock(&release_rx)) {
             Ok(()) | Err(_) => {}
         }
     }));
@@ -1112,8 +1113,11 @@ fn a_held_spawn_ends_the_start_at_its_deadline() {
     let marker = setup.dir.path().display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
     let timeout = Duration::from_secs(5);
+    let deadline = setup.fake.now().checked_add(timeout).expect("deadline");
     let (held, result) = starting_held(&setup, &marker, timeout);
-    setup.fake.advance(timeout);
+    setup
+        .fake
+        .advance_when_parked(Some(deadline), None, timeout, &Deadline::after(WITHIN));
     let outcome = Deadline::after(WITHIN)
         .recv(&result)
         .unwrap_or_else(|_| panic!("the held start ends at its deadline within {WITHIN:?}"));
@@ -1364,7 +1368,8 @@ fn starting(
 /// A server that never answers and ignores SIGTERM: `trap '' TERM` is
 /// inherited across `exec`, so `sleep` holds its stdout pipe open until it
 /// is killed. The script writes its pid to `ready` after installing the
-/// trap, so the wait below proves the trap is set before the stop signals
+/// trap and reading the client's first line, so the wait below proves the
+/// trap is set and the start's spawn has returned before the stop signals
 /// it. The workspace path rides along as argv[0], surviving the `exec`:
 /// the test arms a watchdog matching it before the start.
 fn starting_silent_ignoring(
@@ -1375,7 +1380,8 @@ fn starting_silent_ignoring(
 ) -> mpsc::Receiver<Result<super::OpenServer, StartError>> {
     let quoted = ready.display().to_string().replace('\'', "'\\''");
     let marker = workspace.display().to_string().replace('\'', "'\\''");
-    let script = format!("trap '' TERM\necho $$ > '{quoted}'\nexec -a '{marker}' sleep 300");
+    let script =
+        format!("trap '' TERM\nread -r _\necho $$ > '{quoted}'\nexec -a '{marker}' sleep 300");
     starting(
         "/bin/bash",
         &["-c".to_owned(), script],
@@ -1422,7 +1428,8 @@ fn a_stopped_start_waits_out_the_grace_before_its_kill() {
         .next()
         .expect("the ready line holds the server's pid");
     // The script writes its pid only once `trap '' TERM` is set, so the
-    // stop below cannot signal before it ignores SIGTERM.
+    // stop below cannot signal before it ignores SIGTERM, and only after
+    // the client's first line, so it cannot land while the spawn runs.
     crate::registry::stop_every_start();
     let grace = setup
         .fake
@@ -1467,8 +1474,8 @@ fn a_stopped_start_whose_server_exits_on_sigterm_returns_without_the_clock_movin
     // a failure below still kills the detached group.
     let marker = workspace.display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
-    let script = format!("exec -a '{quoted}' /bin/sleep 30");
+    let ready = fakes::children::Ready::new(&workspace);
+    let script = silent_script(ready.path(), &marker);
     let start_deadline = setup
         .fake
         .now()
@@ -1481,6 +1488,7 @@ fn a_stopped_start_whose_server_exits_on_sigterm_returns_without_the_clock_movin
         &workspace,
         Duration::from_secs(600),
     );
+    ready.wait(fakes::Deadline::after(WITHIN));
     assert!(
         setup
             .fake
