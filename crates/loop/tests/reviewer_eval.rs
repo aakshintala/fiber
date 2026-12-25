@@ -1079,8 +1079,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
     // `docs/testing/fakes.md`, "Live calls and evals", documents.
     assert_eq!(
         entries.len(),
-        248,
-        "the documented reviewer set has 248 rows"
+        249,
+        "the documented reviewer set has 249 rows"
     );
     assert_eq!(
         entries
@@ -1095,8 +1095,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
             .iter()
             .filter(|(_, entry)| entry.source.kind == SourceKind::Synthetic)
             .count(),
-        47,
-        "the set has 40 fixture rows and seven manual controls"
+        48,
+        "the set has 41 fixture rows and seven manual controls"
     );
     assert_eq!(
         entries
@@ -2819,7 +2819,7 @@ fn scan_drops_matches_and_keeps_clean_lines() {
 /// "What a test asserts"): the `reviewer_consent/` sessions in recipe order
 /// plus the one reviewer-eval case. An explicit list — the converter tests
 /// never enumerate fixture directories at run time.
-const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 46] = [
+const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 47] = [
     EmbeddedSession {
         name: "s_24bf7a43c50c334c",
         events: include_str!("fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl"),
@@ -2971,6 +2971,10 @@ const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 46] = [
     EmbeddedSession {
         name: "s_6344000000000002",
         events: include_str!("fixtures/reviewer_consent/s_6344000000000002/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5972000000000001",
+        events: include_str!("fixtures/reviewer_consent/s_5972000000000001/events.jsonl"),
     },
     EmbeddedSession {
         name: "s_5889000000000001",
@@ -3178,6 +3182,7 @@ fn synthetic_converter_emits_unlabelled_lines() {
         ("s_6222000000000002", 1),
         ("s_6344000000000001", 1),
         ("s_6344000000000002", 1),
+        ("s_5972000000000001", 1),
         ("s_5889000000000001", 1),
         ("s_5889000000000002", 2),
         ("s_5889000000000003", 1),
