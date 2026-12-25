@@ -187,6 +187,61 @@ fn session_gate_event_keeps_builtin_and_names_both_versions_once() {
     quit(run);
 }
 #[test]
+fn a_notice_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("notice");
+}
+#[test]
+fn an_approval_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("approval");
+}
+#[test]
+fn a_question_form_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("question_form");
+}
+#[test]
+fn a_repository_offer_slot_refuses_the_script_and_the_session_half_still_loads() {
+    removed_slot_refuses_the_script_and_the_session_half_still_loads("repository_offer");
+}
+fn removed_slot_refuses_the_script_and_the_session_half_still_loads(slot: &str) {
+    let setup = Setup::new();
+    configure(&setup, None);
+    write_json(
+        &setup.workspace().join("s.json"),
+        &json!({"steps":[{"tool_calls":[{"name":"probe","arguments":{}}]},{"text":["Complete."]}]}),
+    );
+    let dir = fixture_dir(
+        &setup,
+        "gate",
+        &format!("fiber.slot('{slot}', {{timeout=100, render=function() return {{}} end}})"),
+        None,
+    );
+    std::fs::write(
+        dir.join("init.lua"),
+        "fiber.tool('probe', { description = 'A probe.', input_schema = { type = 'object' }, timeout = 2000, effects = { effects = { 'reads' }, reversible = true }, run = function() return 'SESSION-HALF-RAN' end })",
+    )
+    .unwrap();
+    setup.install_path(&dir, "0.0.0", None);
+    let mut run = turn(&setup);
+    run.wait_screen_any("one refusal notice", |grid| {
+        grid.contents.contains("extension_failed")
+            && grid.contents.matches("extension_failed").count() == 1
+    });
+    quit(run);
+    let workspace = std::fs::canonicalize(setup.workspace()).unwrap();
+    let sessions = setup
+        .home()
+        .join("projects")
+        .join(log::project_key(&workspace))
+        .join("sessions");
+    let logged: String = std::fs::read_dir(sessions)
+        .unwrap()
+        .map(|entry| {
+            std::fs::read_to_string(entry.unwrap().path().join("events.jsonl")).unwrap_or_default()
+        })
+        .collect();
+    assert!(logged.contains("SESSION-HALF-RAN"), "{logged}");
+}
+#[test]
 fn specific_conflict_never_falls_through_to_a_valid_catch_all() {
     let setup = Setup::new();
     configure(&setup, None);
@@ -423,54 +478,6 @@ fn animated_row_renders_frame_zero_then_stops() {
     run.wait_screen_any("animated still frame", |grid| {
         grid.contents.contains("ANIM-FRAME-0")
     });
-    quit(run);
-}
-/// Parses every `NOTE-<digits>` suffix on the grid as a number, so
-/// `NOTE-1` never matches `NOTE-10`: only whole suffixes count.
-fn notice_frames(contents: &str) -> Vec<u64> {
-    let mut frames = Vec::new();
-    let mut rest = contents;
-    while let Some(at) = rest.find("NOTE-") {
-        rest = &rest[at + 5..];
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(frame) = digits.parse::<u64>() {
-            frames.push(frame);
-        }
-    }
-    frames
-}
-#[test]
-fn reduced_motion_draws_the_animated_notice_still_frame() {
-    let setup = Setup::new();
-    configure(&setup, None);
-    // `tui.reduced_motion` stills the notice animation (`docs/tui.md`,
-    // "Reduced motion"): the binary proves frame 0 is wired, while the
-    // crate-level tests prove no later renderer calls follow.
-    write_json(
-        &setup.home().join("config.json"),
-        &json!({"model":"scripted/s.json","hub":{"idle_exit_ms":200},"tui":{"reduced_motion":true,"rail":{"shown":false},"panel":{"cards":[]}}}),
-    );
-    install(
-        &setup,
-        "ticker",
-        "fiber.slot('notice',{timeout=100,animate={interval_ms=120},render=function(input) return {{{text='NOTE-'..input.frame}}} end})",
-        None,
-    );
-    let mut run = turn(&setup);
-    let __pty_mark_10 = run.write(b"/nope\r");
-    let grid = run.wait_screen(__pty_mark_10, "animated notice still frame", |grid| {
-        notice_frames(&grid.contents).contains(&0)
-    });
-    assert!(
-        notice_frames(&grid.contents)
-            .iter()
-            .all(|&frame| frame == 0),
-        "every animated notice row still shows frame 0: {}",
-        grid.contents
-    );
-    // The refusal keeps `/nope` in the draft: one press clears it, so
-    // quit's own two presses land on an empty box.
-    let __pty_mark_11 = run.write(b"\x03");
     quit(run);
 }
 #[test]

@@ -149,6 +149,10 @@ fn assert_one_clients(stream: &[Value]) {
     assert_eq!(count, 1, "{stream:?}");
 }
 
+fn session_diag(child: &Child, stderr: Arc<Mutex<String>>, dir: std::path::PathBuf) -> Diag {
+    Diag::new(stderr, dir).with_pid(child.id())
+}
+
 struct Session {
     child: Child,
     guard: KillGroup,
@@ -191,10 +195,18 @@ impl Session {
             let text = drain_stderr_to_snapshot(&mut pipe, &stderr_copy);
             tx.send(text).unwrap();
         });
-        let diag = Diag::new(Arc::clone(&stderr_snapshot), session_dir(&setup, &id));
+        let diag = session_diag(
+            &child,
+            Arc::clone(&stderr_snapshot),
+            session_dir(&setup, &id),
+        );
         first_line(setup.deadline, &lines, Some(&diag));
         let mut client = Socket::connect(setup.deadline, &setup.session_socket(&id));
-        client.set_diag(Diag::new(stderr_snapshot, session_dir(&setup, &id)));
+        client.set_diag(session_diag(
+            &child,
+            stderr_snapshot,
+            session_dir(&setup, &id),
+        ));
         client.send(r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#);
         // `clients` is written whenever a `full` connection attaches, with
         // no order against the startup events (`docs/events.md`): the wait
@@ -361,6 +373,63 @@ fn panic_message(action: impl FnOnce()) -> String {
         .downcast_ref::<String>()
         .cloned()
         .unwrap_or_default()
+}
+
+#[test]
+fn timeout_report_samples_held_child() {
+    if std::env::var_os("FIBER_DEADLINE_BACKTRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        let (child, watchdog) = spawn_watched(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "reload::timeout_report_samples_held_child"])
+                .env("FIBER_DEADLINE_BACKTRACE", "1"),
+        );
+        let guard = KillGroup(child.id());
+        let output = fakes::finished(
+            "timeout stack test subprocess",
+            child,
+            &[],
+            Deadline::after(Duration::from_secs(40)),
+        );
+        watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        std::mem::forget(guard);
+        assert!(output.status.success());
+        return;
+    }
+    let setup = Setup::new();
+    let (child, watchdog) =
+        spawn_watched(&mut setup.fiber_at(std::path::Path::new("/bin/sleep"), &["30"]));
+    let guard = KillGroup(child.id());
+    let diag = session_diag(
+        &child,
+        Arc::new(Mutex::new(String::new())),
+        setup.workspace(),
+    );
+    let (_held, lines) = mpsc::channel::<String>();
+    let first = panic_message(|| {
+        first_line(Deadline::after(Duration::ZERO), &lines, Some(&diag));
+    });
+    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut socket = Socket::from(Deadline::after(Duration::ZERO), stream);
+    socket.set_diag(diag);
+    let second = panic_message(|| {
+        socket.next_through(&Deadline::after(Duration::ZERO), "reload preamble", &[]);
+    });
+    fakes::kill_group(child.id(), "KILL").unwrap();
+    fakes::wait_output(child, "held child exit");
+    watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    std::mem::forget(guard);
+    for report in [first, second] {
+        assert!(report.contains("fiber child thread backtrace:"), "{report}");
+        if !report.contains("thread backtrace unavailable (gdb not found)") {
+            assert!(!report.contains("thread backtrace unavailable"), "{report}");
+            assert!(report.contains("sleep"), "{report}");
+        } else {
+            assert!(
+                report.ends_with("thread backtrace unavailable (gdb not found)"),
+                "{report}"
+            );
+        }
+    }
 }
 
 /// `first_line` expiry carries the #3325 dump when it holds a [`Diag`]:

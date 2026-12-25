@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::attach::fold_rates;
-use super::judge::{Check, MEASURED, Quantity, ceiling, release_class_column};
+use super::judge::{Check, MEASURED, Quantity, ceiling};
 use super::results::{Results, median, parse_results};
 use crate::rules::{section, table_rows};
 
@@ -83,7 +83,7 @@ pub(super) fn lower(
             results.skipped.join(", ")
         ));
     }
-    let cpu = results
+    results
         .cpu
         .as_deref()
         .map(str::trim)
@@ -121,17 +121,35 @@ pub(super) fn lower(
             // Exact and ratio rows have rule-shaped ceilings, not numbers.
             continue;
         };
-        let mut replacements = BTreeMap::new();
-        if let Some(replacement) = lower_cell(budget, ceiling_cell, &measurements)? {
-            replacements.insert(1, replacement);
+        let basis = row
+            .get(3)
+            .ok_or_else(|| format!("{budget}: row has no Basis cell"))?;
+        if basis != "measured" {
+            continue;
         }
-        if let Some(column) = release_class_column(*check, Some(cpu)) {
-            let class_cell = row
+        let mut floor = 0.0_f64;
+        for column in 4..=6 {
+            let cell = row
                 .get(column)
                 .ok_or_else(|| format!("{budget}: row has no recorded class ceiling"))?;
-            if let Some(replacement) = lower_cell(budget, class_cell, &measurements)? {
-                replacements.insert(column, replacement);
+            if cell == "—" {
+                continue;
             }
+            let quantity = ceiling(cell).map_err(|error| format!("{budget}: {error}"))?;
+            let value = match (quantity, measurements.first()) {
+                (Quantity::Kib(value), Some(Measured::Kib(_)))
+                | (Quantity::Ms(value), Some(Measured::Ms(_))) => value,
+                _ => {
+                    return Err(format!(
+                        "{budget}: class ceiling unit does not match its benchmark metric"
+                    ));
+                }
+            };
+            floor = floor.max(value);
+        }
+        let mut replacements = BTreeMap::new();
+        if let Some(replacement) = lower_cell(budget, ceiling_cell, &measurements, floor)? {
+            replacements.insert(1, replacement);
         }
         if !replacements.is_empty() {
             lowered.insert((*budget).to_owned(), replacements);
@@ -197,6 +215,7 @@ fn lower_cell(
     budget: &str,
     cell: &str,
     measurements: &[Measured],
+    floor: f64,
 ) -> Result<Option<String>, String> {
     if cell.trim() == "—" {
         return Ok(None);
@@ -214,14 +233,15 @@ fn lower_cell(
     for (part, measured) in parts.iter().zip(measurements) {
         let quantity = quantity_cell(part)
             .ok_or_else(|| format!("{budget}: cannot parse a numeric ceiling from {part:?}"))?;
-        let current = normalized_value(quantity.unit, quantity.value);
         let measured = normalized_measured(quantity.unit, *measured)?;
         let twice_measured = measured * 2.0;
-        if !twice_measured.is_finite() || current <= twice_measured {
+        let scale = normalized_value(quantity.unit, 1.0);
+        let candidate = (twice_measured / scale).ceil().max((floor / scale).ceil());
+        if !candidate.is_finite() || quantity.value <= candidate {
             updated.push((*part).to_owned());
             continue;
         }
-        let replacement = replacement_value(quantity.unit, twice_measured);
+        let replacement = format_number(candidate);
         let mut next = String::with_capacity(part.len() + 8);
         next.push_str(&part[..quantity.number_start]);
         next.push_str(&replacement);
@@ -357,15 +377,6 @@ fn normalized_value(unit: Unit, value: f64) -> f64 {
         Unit::Mib => value * 1024.0,
         Unit::Seconds => value * 1000.0,
     }
-}
-
-fn replacement_value(unit: Unit, normalized: f64) -> String {
-    let value = match unit {
-        Unit::Kib | Unit::Ms => normalized,
-        Unit::Mib => normalized / 1024.0,
-        Unit::Seconds => normalized / 1000.0,
-    };
-    format_number(value)
 }
 
 fn format_number(value: f64) -> String {

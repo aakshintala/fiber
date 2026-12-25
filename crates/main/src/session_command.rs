@@ -952,6 +952,7 @@ pub(crate) fn assemble_session(
         session_env,
         home,
         project,
+        project_path,
         workspace,
         sessions,
         repository,
@@ -1640,6 +1641,7 @@ pub(crate) fn assemble_session(
                             session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
                         let looped = session_extensions::released(looped, Arc::clone(&current));
                         looped
+                            .project_path(project_path.as_deref())
                             .diagnostics(Arc::clone(&diag))
                             .observed(observe)
                             .reviewer_observed(reviewer_observe)
@@ -1686,6 +1688,9 @@ pub(crate) fn assemble_session(
                 .map(|()| None)
             },
         );
+        // The identity writer owns the log; release this startup reference
+        // before closing the session and disconnecting its socket.
+        drop(identity_start);
         if let Some(case_driver) = case_driver {
             match case_driver.join() {
                 Ok(()) => {}
@@ -2095,6 +2100,7 @@ pub(crate) fn assemble_session(
                         session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
                     let looped = session_extensions::released(looped, Arc::clone(&current));
                     looped
+                        .project_path(project_path.as_deref())
                         .diagnostics(Arc::clone(&diag))
                         .observed(observe)
                         .reviewer_observed(reviewer_observe)
@@ -2142,6 +2148,8 @@ pub(crate) fn assemble_session(
             .map(|()| None)
         },
     );
+    // Do not retain the session log past close through the startup writer.
+    drop(identity_start);
     if let Some(case_driver) = case_driver {
         match case_driver.join() {
             Ok(()) => {}

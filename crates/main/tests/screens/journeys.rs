@@ -614,6 +614,7 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
                 && shows(screen, "alpha-1")
                 && shows(screen, "beta-2")
                 && !shows(screen, "refreshing…")
+                && ctx_size_drawn(screen)
         },
     );
     assert!(
@@ -634,7 +635,10 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     // What only the display name carries narrows the list to `alpha-1`.
     let __pty_mark_5 = run.write(b"opus 5.5");
     let filtered = run.wait_screen(__pty_mark_5, "the name-filtered list", |screen| {
-        shows(screen, "1 of 2 models") && shows(screen, "alpha-1") && !shows(screen, "beta-2")
+        shows(screen, "1 of 2 models")
+            && shows(screen, "alpha-1")
+            && !shows(screen, "beta-2")
+            && ctx_size_drawn(screen)
     });
     assert!(
         shows(&filtered, "1 of 2 models"),
@@ -684,6 +688,7 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
                 .count()
                 == 2
             && !shows(screen, "Esc to interrupt")
+            && ctx_size_drawn(screen)
     });
     insta::assert_snapshot!(
         "model_picker_answered_on_beta",
@@ -948,7 +953,9 @@ fn during_turn_model_switch_applies() {
     run.wait_screen(
         __pty_mark_25,
         "the credential cache rebuild notice",
-        |screen| shows(screen, "cache_rebuild"),
+        // The notice is already up behind the picker: the closed picker
+        // is what shows the choice was taken.
+        |screen| !shows(screen, "Credentials") && shows(screen, "cache_rebuild"),
     );
     server.release_one();
     assert!(
@@ -1181,6 +1188,8 @@ fn journey_vendor_only_model_runs_a_turn() {
                 && shows(screen, "known")
                 && shows(screen, "vendor-only")
                 && shows(screen, "· new")
+                && !shows(screen, "refreshing…")
+                && ctx_size_drawn(screen)
         },
         || {
             format!(
@@ -1552,7 +1561,10 @@ fn journey_image_paste_answer_close_resume() {
     );
     let __pty_mark_39 = run.turn_finished(__pty_mark_38);
     let answered = run.wait_screen(__pty_mark_38, "the closed turn", |screen| {
-        pixel_answered(screen) && shows(screen, "▣ completed") && !shows(screen, "Esc to interrupt")
+        pixel_answered(screen)
+            && shows(screen, "▣ completed")
+            && !shows(screen, "Esc to interrupt")
+            && ctx_size_drawn(screen)
     });
     // The box row carries the fixture's temporary directory, whose length
     // varies by runner and sets the row's pad: fold the path and its pad to
@@ -2137,13 +2149,9 @@ fn osc_52_example_payload_decodes() {
 /// text.
 fn osc52_copy(run: &mut Run, from: Mark) -> String {
     let start = run.wait_bytes(from, b"\x1b]52;c;", "the OSC 52 copy");
-    let output = run.output();
-    let rest = &output[start.byte()..];
-    let end = rest
-        .iter()
-        .position(|byte| *byte == 0x07)
-        .expect("the BEL terminator");
-    decode_base64(&rest[..end])
+    // The terminator may arrive in a later read than the prefix.
+    let end = run.wait_bytes(start, b"\x07", "the BEL terminator").byte() - 1;
+    decode_base64(&run.output()[start.byte()..end])
 }
 
 /// A drag across the input box's draft copies the draft's text: type,
@@ -2169,8 +2177,7 @@ fn journey_drag_input_box_copies_its_text() {
     // The frame drawing the typed draft settles the input box's rows
     // before the pointer goes out (`docs/testing/screens.md`,
     // "Screens").
-    let __pty_mark_58 = run.wait_bytes(__pty_mark_57, b"hello", "the typed draft drew");
-    run.wait_screen(__pty_mark_58, "the typed draft", |screen| {
+    run.wait_screen(__pty_mark_57, "the typed draft", |screen| {
         shows(screen, "hello")
     });
     let from = run.mouse_where(
@@ -2360,8 +2367,7 @@ fn journey_drag_overlay_copies_its_text() {
     // The frame drawing the picker settles its rows before the pointer
     // goes out (`docs/testing/screens.md`, "Screens"): the finished
     // turn sends nothing more, so nothing moves them after this frame.
-    let __pty_mark_78 = run.wait_bytes(__pty_mark_77, b"alpha-1", "the open picker drew");
-    run.wait_screen(__pty_mark_78, "the open picker", |screen| {
+    run.wait_screen(__pty_mark_77, "the open picker", |screen| {
         shows(screen, "Type to search") && shows(screen, "alpha-1")
     });
     let from = run.mouse_where(
@@ -2488,15 +2494,9 @@ fn rewound_session(
     // session has no `forked_from` (`docs/invocation.md`, `history`). The
     // turn row is that answer's effect, so the rows stay put under the
     // pointer once the frame drawing it is out. The answer is ephemeral, so
-    // no log line carries it: the signal is that frame's bytes after the
-    // write, the picker journey's idiom (`docs/testing/screens.md`,
-    // "Screens").
-    let drew = run.wait_bytes(
-        open,
-        b"before: say hi",
-        "the history answer's turn row drew",
-    );
-    run.wait_screen(drew, "the Rewind view with its turn", |screen| {
+    // no log line carries it: the signal is the frame drawing the row
+    // (`docs/testing/screens.md`, "Screens").
+    run.wait_screen(open, "the Rewind view with its turn", |screen| {
         shows(screen, "before: say hi") && shows(screen, "[ ] Summarise the path after the point")
     });
     if summarise {
@@ -2549,11 +2549,8 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     let (new, mut run, sent) = rewound_session(&setup, &env, true, &[]);
     // The summary is part of the new session's one ⟲ line, so the frame that
     // draws the control holds its final row; the pointer goes out after it.
-    // The needle is the control's last word: the redraw emits the line's
-    // cells in pieces, `▸` and `summary` apart.
-    let drew = run.wait_bytes(sent, b"summary", "the summary control drew");
     let drawn = run.wait_screen(
-        drew,
+        sent,
         "the closed summary control on the ⟲ line",
         |screen| shows(screen, "▸ summary"),
     );
@@ -2593,12 +2590,9 @@ fn rewind_summary_opens_and_closes_under_the_rewind_line() {
     let mut run = Run::spawn(&setup, 120, 32, &["resume", &new], &env);
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
     run.ready();
-    // The log's last line is the ⟲ line: its frame is the replay's last, and
-    // the pointer goes out after its bytes. The ⟲ line may draw in the first
-    // frame, so the wait starts at the new process's first byte, not at
-    // `ready`.
-    let drew = run.wait_bytes_any(b"summary", "the reopened summary control drew");
-    let reopened = run.wait_screen(drew, "the reopened ⟲ line", |screen| {
+    // The log's last line is the ⟲ line: its frame is the replay's last. The
+    // ⟲ line may draw in the first frame, so the wait takes no mark.
+    let reopened = run.wait_screen_any("the reopened ⟲ line", |screen| {
         shows(screen, "⟲") && shows(screen, "▸ summary")
     });
     assert!(

@@ -1532,9 +1532,6 @@ fn input_value(input: &Input<'_>) -> Value {
             "provider": line.provider.map(|provider| json!({"name": provider.name, "status": provider.status, "message": provider.message})).unwrap_or(Value::Null),
             "flat": line.flat,
         }),
-        Input::Notice(notice) => {
-            json!({"code": notice.code, "text": notice.text, "flat": notice.flat})
-        }
         Input::Layout(layout) => json!({
             "width": layout.width,
             "height": layout.height,
@@ -1547,9 +1544,6 @@ fn input_value(input: &Input<'_>) -> Value {
         Input::StatusRows(rows) => status_rows_value(rows),
         Input::InputStatus(status) => input_status_value(status),
         Input::Card(card) => card_value(card),
-        Input::Approval(input) | Input::QuestionForm(input) | Input::RepositoryOffer(input) => {
-            input.value.clone()
-        }
     }
 }
 

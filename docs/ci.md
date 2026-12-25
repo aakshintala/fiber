@@ -554,7 +554,16 @@ On Linux x86_64 alone:
   the pull request adds or changes must pass at its head on both platforms.
   The two red-test legs report nextest's status class, or `script-failed`
   when a red-commit script self-test fails before nextest. A passing self-test
-  falls through to nextest, whose status remains authoritative. The `bug_red`
+  falls through to nextest, whose status remains authoritative. Added or
+  changed JSON cases under `providers/*/tests/` and `extensions/*/tests/`
+  run in their packages with `fiber` built from the red tree, isolated from
+  untouched cases. A refused case, failed package install or provider data check
+  that prevents cases from running is not proof. Each case step has a 60-second
+  deadline; a case child or isolated package run that exceeds it counts as a
+  failure. Case results use the same numeric statuses as
+  nextest: 100 for a failing changed case, 0 for passing cases, 4 when none
+  ran, and 101 for a build failure. A build failure wins over a test failure.
+  The `bug_red`
   collector job is in the verdict's `needs`, so the proof gates the
   merge through the `CI` check; `CI` stays the only required check
   (`docs/workflow.md`, "The pull request"). A pull request whose every
@@ -800,30 +809,48 @@ already exists (a scheduled nightly after a manual one the same day), and
 every later nightly job runs only when it publishes, reusing the same gate. A
 nightly build first sets the `main` package's version in
 `crates/main/Cargo.toml` and `Cargo.lock` together, so the binary it builds
-reports that version. Stable preflight validates the head package version
-and selects a release only when the version is stable and its `v<version>`
-tag is absent at origin; it does not require a version change from the push's
-parent. For an otherwise valid stable version, an existing tag lets preflight
-succeed and skips every later stable job. A failed tag listing, malformed or
-pre-release version, a version decrease, or a missing `CHANGELOG.md` section
-fails before a release builds. If the tag is absent but a published Release
-already exists, preflight refuses to build over it. Before the release
+reports that version. Stable preflight reads the release version and full selected commit SHA from the
+release merge. It selects a release only when the version is stable and its
+`v<version>` tag is absent at origin; it does not require a version change
+from the push's parent. An existing tag lets preflight succeed and skips every
+later stable job.
+
+Stable preflight stops before any build if the selected SHA is not a full
+40-character commit ID, is absent from the checkout, or is not an ancestor of
+the release merge. The selected commit's `.github/workflows/` tree must also
+match the release merge's tree. This avoids building a release that GitHub's
+release API cannot publish without wider workflow permissions.
+
+The selected commit must have a published nightly built from it. Its install
+smoke must have a successful latest attempt. Preflight checks the workflow
+token first, then falls back to the public API. A failed, cancelled, skipped
+or running attempt, missing evidence, or evidence still unreadable after a
+few retries fails with a message naming that status. A successful rerun clears
+an earlier failed attempt. The check adds no workflow permissions.
+
+A failed tag listing, malformed or pre-release version, a version decrease,
+or a missing `CHANGELOG.md` section also fails before a release builds. If the
+tag is absent but a published Release already exists, preflight refuses to
+build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:
 
-- builds the release artifacts from the release commit, with `--locked`,
+- builds the release artifacts from the selected commit, with `--locked`,
   one target per runner
 - runs the full test suite, with no selection, on all three platforms, with
   binary-level tests run against the unpacked `fiber` and matching
   `fiber-keeper` from those exact artifacts, except the keeper cases that
   shorten the post-crash bound, which need a debug-only setting
   (`docs/tools.md`, "The keeper") and run against the gate's debug build;
-  this includes the built binary's fresh-home install of the built docs and
+  this includes the built binary's fresh-home install of the docs and
   extensions archives
+- uses the release merge's version and `CHANGELOG.md` section, while the tag
+  points at the selected commit
 - verifies both Linux musl release binaries are static PIEs and starts them
   with `--version` (in both the stable and nightly build jobs)
 - runs cargo-deny's advisory check
 - gates the Linux x86_64 benchmark rows that judge budgets, and reports the
-  Linux arm64 and macOS arm64 measurements without gating
+  Linux arm64 and macOS arm64 measurements without gating; benchmark artifact
+  names and release-lower provenance use the selected commit
   (`docs/performance.md`)
 
 The Release is created as a draft and published last, with the version's
@@ -833,19 +860,32 @@ nightly's install smoke (`docs/ci.md`, "The nightly install smoke") runs after
 the publish, so its failure fails the run and leaves the published nightly in
 place.
 
-After a stable release, the release workflow writes a patch that lowers every
-ceiling in `docs/performance.md` that the release measured at less than half
-its value, to the measured value times two, and lists the changes in its job
+After a stable release, the release workflow writes a patch that lowers the
+ceilings of `measured` rows as `docs/performance.md`, "When a budget is exceeded",
+states, and lists the changes in its job
 summary. A pull request applies that patch. If the report is missing, it logs
 the absence and changes no ceilings. Nightly releases do not lower budgets.
 
 A rehearsal dispatch (`gh workflow run release.yml --ref main -f rehearse=true`)
-runs only the `rehearsal` job: every nightly and stable job skips. The job
-proves the draft, upload and publish wiring under the real publish working
-directory and environment, against a throwaway pre-release version it deletes,
-with its tag, in an always-run cleanup step; it does not prove the archives,
-which carry stand-in bytes while the release gate proves the real ones. Only
-`main` can run it: the `release` environment deploys only from `main`.
+runs only the `rehearsal` job: every nightly and stable job skips. It proves
+the draft, upload and publish wiring under the real publish working directory
+and environment, against a throwaway pre-release version it deletes, with its
+tag, in an always-run cleanup step. It publishes through the command the stable
+publish job runs, `release-pack publish-release`, which takes its target from
+`RELEASE_COMMIT`; the cleanup fails if the published Release targets another
+commit. It does not prove the archives, which
+carry stand-in bytes while the release gate proves the real ones.
+
+The rehearsal resolves its target separately from stable preflight. It
+compares `.github/workflows/` at `github.sha` and its first parent. When the
+trees match, it targets the first parent and proves a release of a commit
+behind `main`. When they differ, it targets `github.sha` and says in the
+summary that a target behind `main` was not proven. The draft target, notes
+range and cleanup all use the one resolved SHA. Cleanup fails if that SHA was
+not resolved.
+
+Only `main` can run a rehearsal: the `release` environment deploys only from
+`main`.
 
 A nightly runs in its own concurrency group (`release-nightly`) and no
 longer shares the backstop pushes' group (`ci-main`). A nightly may overlap
@@ -990,7 +1030,7 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Six workflows run only on manual dispatch. They never run on a push, pull
+Seven workflows run only on manual dispatch. They never run on a push, pull
 request or schedule. Start one with `gh workflow run <file> --ref <branch>`;
 GitHub allows that only once the workflow file is on `main`.
 
@@ -1012,6 +1052,17 @@ GitHub allows that only once the workflow file is on `main`.
   x86_64 and macOS arm64 from a warm dependency cache, times an incremental
   rebuild after touching one file each in `crates/tui` and `crates/support`,
   and uploads both timing reports as artifacts (#3789, step 1).
+- `loaded-runs.yml` makes the 30 loaded runs a flaky-test fix shows
+  (`docs/testing/running.md`, "Flaky tests"). It takes a `ref`, a `package`, a
+  test `binary`, an optional `module` and a `runner`: `ubuntu-24.04` (the
+  default), `ubuntu-24.04-arm` or `macos-26`. `cargo xtask loaded-runs` builds,
+  loads that one runner with busy threads that stop when it exits, and makes
+  separate `cargo nextest run` calls until 30 count, at most 60. A run whose
+  one-minute load was below the CPU count does not count. It fails on the
+  first failed run, when the filter selects no test on that runner, and when
+  fewer than 30 runs count. The job summary names the runner and how the load
+  was made, and tables each run's CPU count, load and result. The job holds
+  only `contents: read` and stops after 240 minutes.
 - `allocator-compare.yml` compares release binaries built with the musl
   system allocator, mimalloc and glibc's allocator. It also reruns the
   mimalloc build with `MIMALLOC_PURGE_DELAY=0`; its results are comparison

@@ -226,7 +226,14 @@ fn a_tick_while_a_frame_waits_for_history_is_acked() {
         Duration::from_millis(120),
         &Deadline::after(DEADLINE),
     );
-    // The tick the thread sent waits in the channel behind the answer.
+    // The wait must meet the tick before the answer. The thread sends it
+    // after the advance returns, so take it and queue it again, then send
+    // the answer behind it.
+    let tick = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the tick: {err}"));
+    assert!(matches!(tick, Input::Tick));
+    tx.send(tick).unwrap_or_else(|err| panic!("requeue: {err}"));
     tx.send(Input::Hub(session_line(
         "command_accepted",
         serde_json::json!({"command_id": "c_1", "result": {"lines": []}}),

@@ -386,6 +386,63 @@ fn forking_a_read_only_session_opens_the_child_and_runs_a_prompt_in_it() {
     quit_read_only(&setup, run);
 }
 
+/// A clean `ask --worktree` run removes its worktree and lock file, so a
+/// later unwritable `worktrees/` cannot hold the source's lock again. The
+/// fork runs in a writable workspace and must not need that directory.
+#[test]
+fn forking_past_an_unwritable_worktrees_directory_opens_the_child() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup);
+    let output = run_to_exit(
+        setup.deadline,
+        "`fiber ask --worktree` to exit",
+        ask_command(&setup, &["ask", "--worktree", "hi"]),
+    );
+    let first = support::run_from(output);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let started = first.first("session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    let worktree = PathBuf::from(started["payload"]["worktree"]["path"].as_str().unwrap());
+    assert!(!worktree.exists(), "the clean worktree is removed");
+    assert!(
+        !worktree.with_file_name(format!("{id}.lock")).exists(),
+        "its lock file is removed with it"
+    );
+    let _unwritable = UnwritableWorktrees::new(worktree.parent().unwrap().to_path_buf());
+
+    let mut run = Run::spawn(
+        &setup,
+        320,
+        48,
+        &["resume", &id],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+    );
+    let _grid = run.wait_screen_any("the read-only view with its Fork action", |grid| {
+        grid.contents.contains("no longer exists. Read only.")
+            && grid.contents.contains("Fork to continue ›")
+    });
+    run.click_where("the Fork action", |grid| grid.text_at("Fork to continue ›"));
+    let picked = run.click_where("the picker's recent workspace", |grid| {
+        let (x, y) = grid.text_at("── recents ──")?;
+        Some((x + 3, y + 1))
+    });
+    let grid = run.wait_screen(picked, "the child or the fork's failure", |grid| {
+        grid.contents.contains("io_failed")
+            || (!grid.contents.contains("Read only.")
+                && !grid.contents.contains("Fork to continue")
+                && grid.contents.contains("Hello."))
+    });
+    // settled: the predicate waited for either outcome of the pick.
+    let contents = &grid.contents;
+    assert!(
+        !contents.contains("io_failed"),
+        "the fork starts the child; screen:\n{contents}"
+    );
+    quit_read_only(&setup, run);
+}
+
 #[test]
 fn a_missing_worktree_with_its_surviving_branch_resumes_on_that_branch() {
     resume_missing_worktree_on_surviving_branch(false);
@@ -399,4 +456,82 @@ fn a_missing_worktree_with_an_unwritable_parent_opens_read_only() {
 #[test]
 fn a_missing_plain_workspace_opens_read_only() {
     missing_plain_workspace_opens_read_only();
+}
+
+/// A project whose only session is archived, its plain directory gone,
+/// stays on every home opened from another project, not only on the one
+/// whose listing archived it, and after a hub restart (`docs/tui.md`, "The session list").
+#[test]
+fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let gone = setup.workspace().join("gone");
+    fs::create_dir(&gone).unwrap();
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(&gone);
+    let output = run_to_exit(setup.deadline, "`fiber ask` to exit", command);
+    let asked = support::run_from(output);
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    fs::remove_dir_all(&gone).unwrap();
+
+    let home = || Run::spawn(&setup, 160, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    // The first home's listing archives the session.
+    let mut first = home();
+    first.wait_screen_any("the first home's archived line", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    // The second home connects to the same hub.
+    let mut second = home();
+    second.wait_screen_any("the second home's archived line", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    drop(second);
+    drop(first);
+    // `fiber stop` returns once the hub has closed, so the next home
+    // starts a new one, which holds nothing from the first.
+    let stopped = run_to_exit(setup.deadline, "`fiber stop`", setup.fiber(&["stop"]));
+    assert_eq!(
+        stopped.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let mut third = home();
+    third.wait_screen_any("the archived line after a hub restart", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    drop(third);
+    stop_resume_hub(&setup);
+}
+
+/// The archived session's row, opened from a home in another project,
+/// shows it read only with the missing path named (`docs/tui.md`, "The
+/// session list").
+#[test]
+fn an_archived_session_with_a_gone_directory_opens_read_only_from_home() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let gone = setup.workspace().join("gone");
+    fs::create_dir(&gone).unwrap();
+    let gone = fs::canonicalize(&gone).unwrap();
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(&gone);
+    let output = run_to_exit(setup.deadline, "`fiber ask` to exit", command);
+    let asked = support::run_from(output);
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    fs::remove_dir_all(&gone).unwrap();
+
+    let mut run = Run::spawn(&setup, 240, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    let folded = run.click_where("the archived line", |grid| grid.text_at("archived · 1"));
+    run.wait_screen(folded, "the archived row", |grid| {
+        grid.contents.contains("○ hi")
+    });
+    let opened = run.click_where("the archived row", |grid| grid.text_at("○ hi"));
+    let banner = format!("`{}` no longer exists. Read only.", gone.display());
+    run.wait_screen(opened, "the read-only view naming the path", |grid| {
+        grid.contents.contains(&banner)
+    });
+    quit_read_only(&setup, run);
 }

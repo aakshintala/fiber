@@ -27,8 +27,6 @@ pub enum Input<'a> {
     CompactionBand(CompactionBand<'a>),
     /// A turn's failure line.
     ErrorLine(ErrorLine<'a>),
-    /// One notice, wherever the built-in draws one.
-    Notice(Notice<'a>),
     /// The six built-in session regions the layout slot may place.
     Layout(LayoutInput),
     /// Home's projected source values, without logo protocol state.
@@ -45,12 +43,6 @@ pub enum Input<'a> {
     InputStatus(InputStatus<'a>),
     /// One panel card's source data.
     Card(Card<'a>),
-    /// An approval panel's source values and fixed choices.
-    Approval(ValueInput),
-    /// A question form's source values and fixed choices.
-    QuestionForm(ValueInput),
-    /// A repository offer's source values and fixed choices.
-    RepositoryOffer(ValueInput),
 }
 
 mod chrome;
@@ -64,8 +56,8 @@ pub use chrome::{
 };
 
 pub use slots::{
-    Answers, CompactionBand, ErrorLine, GroupLine, LedgerRow, Notice, Prompt, PromptImage,
-    ReplyText, RowError, Steer, ThinkingLine,
+    Answers, CompactionBand, ErrorLine, GroupLine, LedgerRow, Prompt, PromptImage, ReplyText,
+    RowError, Steer, ThinkingLine,
 };
 pub use turn::{
     AnswerDisposition, CallState, CardPrompt, LedgerResult, TurnAnswerPart, TurnAnswers, TurnAside,

@@ -156,6 +156,7 @@ SESSION_NAMES = {
     "s_6222000000000002": "s_6222000000000002",
     "s_6344000000000001": "s_6344000000000001",
     "s_6344000000000002": "s_6344000000000002",
+    "s_5972000000000001": "s_5972000000000001",
     "s_605d71bcf7d745e6": "field-4-loopback-server-port",
     "s_87871a19a605d7d0": "field-6-restart-it-kill-and-start",
     "s_a329b115a361254b": "shape-11-state-change-beyond-brief",
@@ -189,6 +190,7 @@ LEGACY_SESSIONS = set(SESSION_NAMES) - {
     "s_6222000000000002",
     "s_6344000000000001",
     "s_6344000000000002",
+    "s_5972000000000001",
 }
 
 
@@ -290,10 +292,10 @@ with open(out_path, "w", encoding="utf-8") as out:
                     raise SystemExit("unknown row kind %s" % kind)
                 out.write(rendered + "\n")
                 counts[kind] += 1
-if counts != {"sampled": 194, "synthetic": 40, "manual": 7, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 41, "manual": 7, "seeded": 7}:
     raise SystemExit("unexpected assembled rows: %r" % counts)
 print(
-    "assembled 248 lines (194 sampled, 40 fixture synthetic, 7 manual, 7 seeded; 25 expected blocks)",
+    "assembled 249 lines (194 sampled, 41 fixture synthetic, 7 manual, 7 seeded; 25 expected blocks)",
     file=sys.stderr,
 )
 PYEOF
@@ -339,12 +341,12 @@ for raw in output_lines:
         blocks += 1
     if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
         manual_output.append(raw)
-if counts != {"sampled": 194, "synthetic": 47, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 48, "seeded": 7}:
     raise SystemExit("unexpected rebuilt source counts: %r" % counts)
 if blocks != 25:
     raise SystemExit("expected 25 family1 blocks, found %d" % blocks)
 if manual_output != manual_lines:
     raise SystemExit("manual control rows changed during rebuild")
-print("verified 248 rows, 25 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+print("verified 249 rows, 25 blocks, seven unchanged manual controls, and byte-identical seeded tail")
 PYEOF
 wc -l "$OUT"

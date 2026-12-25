@@ -194,14 +194,15 @@ fn the_summary_subscribe_is_the_documented_line() {
 
     let temp = Temp::new();
     let (feed, _) = new_feed(&temp.dir);
-    let socket = temp.dir.join("run").join(id(1));
-    let listener = UnixListener::bind(&socket).unwrap();
+    // Two sessions: one that is followed already is not followed again.
+    let listeners =
+        [id(1), id(2)].map(|id| UnixListener::bind(temp.dir.join("run").join(id)).unwrap());
     // The receive runs on a thread: a follow that never connects or
     // sends leaves the bounded wait below to fail, not a blocked test.
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut texts = Vec::new();
-        for _ in 0..2 {
+        for listener in listeners {
             let Ok((stream, _)) = listener.accept() else {
                 return;
             };
@@ -215,7 +216,7 @@ fn the_summary_subscribe_is_the_documented_line() {
         tx.send(texts).unwrap_or(());
     });
     feed.follow(id(1));
-    feed.follow(id(1));
+    feed.follow(id(2));
     let texts = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&rx)
         .expect("the hub to send two subscribes");
@@ -545,7 +546,7 @@ fn a_stalled_subscriber_is_dropped_at_the_bound_and_a_live_one_keeps_every_line(
         let session = id(n as u64);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
         assert!(
-            feed.on_line(&session, line.as_bytes(), None),
+            feed.on_line(&session, 0, line.as_bytes(), None),
             "the code path takes every change"
         );
         let got = live.next("every status");
@@ -579,7 +580,7 @@ fn an_oversized_snapshot_arrives_whole_before_later_changes() {
     for n in 0..count {
         let session = id(n as u64);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
-        assert!(feed.on_line(&session, line.as_bytes(), None));
+        assert!(feed.on_line(&session, 0, line.as_bytes(), None));
         sessions.push(session);
     }
     // Subscribe while the writer cannot dequeue: the whole snapshot must
@@ -617,7 +618,7 @@ fn an_oversized_snapshot_arrives_whole_before_later_changes() {
     }
     let later = id(count as u64);
     let line = status_line(&later, &status("n", "/w", "streaming", None));
-    feed.on_line(&later, line.as_bytes(), None);
+    feed.on_line(&later, 0, line.as_bytes(), None);
     let mut text = String::new();
     read.read_line(&mut text).expect("the later change");
     let line: Value = serde_json::from_str(&text).unwrap();
@@ -657,7 +658,7 @@ fn each_subscriber_gets_its_own_id_and_unsubscribe_ends_only_that_one() {
     let session = crate::testkit::id(3);
     let line = status_line(&session, &status("n", "/w", "streaming", None));
     assert!(
-        feed.on_line(&session, line.as_bytes(), None),
+        feed.on_line(&session, 0, line.as_bytes(), None),
         "the code path takes the change"
     );
     assert_eq!(
@@ -680,6 +681,9 @@ fn a_scan_skips_followed_sessions_and_delegates() {
         Tracked {
             stream: followed,
             stop,
+            closing: false,
+            serial: 0,
+            run: None,
         },
     );
     state.delegates.insert(id(2));
@@ -1043,7 +1047,7 @@ fn a_repeated_feed_replaces_the_snapshot_without_a_new_writer() {
     // after the second acknowledgement.
     let session = id(1);
     let line = status_line(&session, &status("n", "/w", "streaming", None));
-    hub.feed.on_line(&session, line.as_bytes(), None);
+    hub.feed.on_line(&session, 0, line.as_bytes(), None);
     assert_eq!(
         next_line(&mut read, "the change")["session_id"],
         json!(session)
@@ -2145,7 +2149,7 @@ fn on_rewound_fires_once_for_a_rewound_last_line() {
     );
     let next = id(9);
     let (old, dir) = logged(&temp, 1, &rewound_last(&id(1), &next));
-    feed.on_left(&old, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
+    feed.on_left(&old, 0, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
     assert_eq!(
         seen.lock().unwrap().clone(),
         vec![(old, next)],
@@ -2182,6 +2186,7 @@ fn on_rewound_ignores_anything_but_a_rewound_last_line() {
     );
     feed.on_left(
         &exited,
+        0,
         Some(("-w-d1bb8ca354673cd5".to_owned(), exited_dir, 0)),
     );
     // A crash starts nothing.
@@ -2195,10 +2200,11 @@ fn on_rewound_ignores_anything_but_a_rewound_last_line() {
     );
     feed.on_left(
         &crashed,
+        0,
         Some(("-w-d1bb8ca354673cd5".to_owned(), crashed_dir, 0)),
     );
     // A session with no directory starts nothing.
-    feed.on_left(&id(3), None);
+    feed.on_left(&id(3), 0, None);
     assert!(
         seen.lock().unwrap().is_empty(),
         "only a rewound last line starts a session"
@@ -2250,7 +2256,7 @@ fn on_rewound_fires_once_for_a_moved_last_line() {
     );
     let next = id(9);
     let (old, dir) = logged(&temp, 1, &moved_last(&id(1), &next));
-    feed.on_left(&old, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
+    feed.on_left(&old, 0, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
     assert_eq!(
         seen.lock().unwrap().clone(),
         vec![(old, next)],
@@ -2457,7 +2463,7 @@ fn a_repeated_feed_on_a_stalled_subscriber_shuts_its_connection_and_drops_the_re
         let session = id(n);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
         assert!(
-            feed.on_line(&session, line.as_bytes(), None),
+            feed.on_line(&session, 0, line.as_bytes(), None),
             "the code path takes every change"
         );
     }
@@ -2587,5 +2593,91 @@ fn a_scan_counts_only_confirmed_keepers_never_answer_excluded() {
     advance_to_scan(&feed, &clock);
     await_scanner(&clock);
     assert_silent(&mut sub, "the rescan");
+    stop_within(&feed);
+}
+
+#[test]
+fn a_close_for_a_session_followed_on_the_same_run_opens_no_second_follower() {
+    let temp = Temp::new();
+    let (feed, _clock) = new_feed(&temp.dir);
+    let id = id(1);
+    let (_session, _) = running(&temp, &id, "idle");
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(feed.followers(), 1);
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(feed.followers(), 1, "the follower of this run is kept");
+    stop_within(&feed);
+}
+
+/// A run that resumes and is followed while the earlier follower writes its
+/// crashed row is left alone by that follower: it stays tracked and gets
+/// its own `session_left`, once.
+#[test]
+fn a_follower_replaced_while_its_crashed_row_is_written_leaves_the_new_one() {
+    let temp = Temp::new();
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let feed = Arc::new(Feed::new(&temp.dir, timed));
+    let id = temp.session(1, "p", "fiber_started");
+    let (earlier, line) = running(&temp, &id, "idle");
+    let mut sub = Sub::new(&feed);
+    assert_keepers_empty(&mut sub);
+    assert!(feed.follow_before_close(&id));
+    assert_eq!(sub.raw("the earlier status"), line);
+
+    // The next wall read is the crashed row's, between the follower's two
+    // checks of whether it was replaced.
+    let again = status_line(&id, &status("again", "/w", "idle", None));
+    let (resumed_tx, resumed_rx) = mpsc::channel();
+    let mut resume = Some({
+        let (feed, id, again, dir) = (
+            Arc::clone(&feed),
+            id.clone(),
+            again.clone(),
+            temp.dir.clone(),
+        );
+        move || {
+            // The link keeps the earlier socket's inode in use, so the new
+            // bind is told apart from it.
+            let socket = dir.join("run").join(&id);
+            fs::hard_link(&socket, dir.join("earlier-socket")).unwrap();
+            fs::remove_file(&socket).unwrap();
+            let resumed = FakeSession::bind(&dir, &id);
+            resumed.say(&again);
+            let followed = feed.follow_before_close(&id);
+            resumed_tx.send((resumed, followed)).unwrap_or(());
+        }
+    });
+    *lock(&clock.on_wall) = Some(Box::new(move |wall| {
+        if let Some(resume) = resume.take() {
+            resume();
+        }
+        wall()
+    }));
+    earlier.kill();
+    let (resumed, followed) = Deadline::after(DEADLINE)
+        .recv(&resumed_rx)
+        .expect("the crashed row is written");
+    assert!(followed, "the new run is followed");
+    let ending = Arc::clone(&feed);
+    await_true("the earlier follower to end", move || {
+        ending.followers_ended() == 1
+    });
+    assert!(lock(&feed.state).tracked.contains_key(&id));
+    assert_eq!(sub.raw("the resumed status"), again);
+
+    resumed.close();
+    sub.left(&id, "crashed");
+    let ending = Arc::clone(&feed);
+    await_true("every follower to end", move || {
+        ending.followers_ended() == 2
+    });
+    // The queue is ordered, so a second `session_left` would arrive before
+    // another session's line.
+    let marker = crate::testkit::id(2);
+    let (_marker, marked) = running(&temp, &marker, "idle");
+    assert!(feed.follow_before_close(&marker));
+    assert_eq!(sub.raw("the marker's status"), marked);
     stop_within(&feed);
 }

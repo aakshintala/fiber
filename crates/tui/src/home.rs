@@ -21,6 +21,42 @@ pub(crate) struct ProjectLabel {
     pub(crate) dim: bool,
 }
 
+/// The path that names a project, from its rows (`docs/state.md`,
+/// "Projects"): the first identity path any row carries, a final `.git`
+/// dropped. With none, the workspace least likely to be a worktree Fiber
+/// made, the first among equals.
+pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &'a str {
+    let identity = rows
+        .clone()
+        .find_map(|row| row.status.as_ref()?.project_path.as_deref())
+        .map(|path| {
+            path.strip_suffix("/.git")
+                .filter(|parent| !parent.is_empty())
+                .unwrap_or(path)
+        });
+    identity
+        .or_else(|| {
+            rows.filter(|row| !row.workspace.is_empty())
+                .min_by_key(|row| fiber_worktree_likeness(row))
+                .map(|row| row.workspace.as_str())
+        })
+        .unwrap_or_default()
+}
+
+/// How surely the row's workspace is in a worktree Fiber made,
+/// `projects/<key>/worktrees/<session id>` (`docs/state.md`): 0, it is not;
+/// 1, the directory is another session's id, as in a session continuing in
+/// that worktree, or a person's own directory named like one; 2, it is the
+/// row's own id. The terminal does not know a remote hub's Fiber home, so it
+/// reads the path's shape.
+fn fiber_worktree_likeness(row: &Row) -> u8 {
+    let made = format!("/projects/{}/worktrees/", row.project);
+    row.workspace
+        .split_once(&made)
+        .and_then(|(_, rest)| SessionId::parse(rest.split('/').next().unwrap_or(rest)).ok())
+        .map_or(0, |directory| if directory == row.id { 2 } else { 1 })
+}
+
 /// The basename followed by parent components from nearest to farthest.
 fn project_label_at_depth(components: &[&str], depth: usize) -> String {
     components
@@ -941,6 +977,9 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// Its latest status; none for an unreadable row.
     pub(crate) status: Option<SessionStatus>,
+    /// When that status line was written, its `ts`; zero for a row from
+    /// `recent`, which carries none.
+    pub(crate) sent: u64,
 }
 
 /// The session list: live rows in feed order, then exited rows newest
@@ -989,6 +1028,9 @@ pub(crate) struct Sessions {
 pub(crate) struct Section<'a> {
     pub(crate) project: &'a str,
     pub(crate) name: String,
+    /// The path the header's label comes from: the project's identity
+    /// path, else a row's workspace; empty when no row has either.
+    pub(crate) path: &'a str,
     pub(crate) start: Option<u64>,
     pub(crate) live: Vec<&'a Row>,
     pub(crate) exited: Vec<&'a Row>,
@@ -1041,7 +1083,7 @@ impl Sessions {
             {
                 continue;
             }
-            let live = self
+            let live: Vec<&Row> = self
                 .feed
                 .iter()
                 .filter(|r| r.project == row.project && r.left != Some(Left::Exited))
@@ -1063,12 +1105,6 @@ impl Sessions {
                 .into_iter()
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
-            let name = std::path::Path::new(&row.workspace)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&row.project)
-                .to_owned();
             let total = self.totals.get(&row.project).copied();
             let archived: Vec<&Row> = self
                 .archived
@@ -1081,9 +1117,17 @@ impl Sessions {
                 0
             };
             let archived_total = self.archived_totals.get(&row.project).copied();
+            let path = project_path(live.iter().chain(&exited).chain(&archived).copied());
+            let name = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&row.project)
+                .to_owned();
             sections.push(Section {
                 project: &row.project,
                 name,
+                path,
                 start,
                 live,
                 exited,
@@ -1121,11 +1165,14 @@ impl Sessions {
     /// new id goes after the rows already there. A status means the
     /// session is live, so it clears `left`: a resumed session. A status
     /// is a late copy, and changes nothing, when it began before the one the
-    /// row holds; if the row is left, an equal-or-older timestamp keeps it
-    /// left. A status in the same millisecond also loses while the row waits
-    /// and the new one does not (the feed and the `full` subscription each
-    /// deliver every status, by separate writers, and a tool call and its
-    /// approval can share a millisecond).
+    /// row holds; if the row is exited, an equal timestamp keeps it exited
+    /// too. A resumed session rebuilds `since` from its log, so a crashed
+    /// row takes an equal one only from a line written after the one it
+    /// holds: the feed and the `full` subscription each deliver every
+    /// status, by separate writers, so a copy written before the crash can
+    /// arrive after `session_left`. A status in the same millisecond also
+    /// loses while the row waits and the new one does not (a tool call and
+    /// its approval can share a millisecond).
     pub(crate) fn status(&mut self, row: Row) {
         // A status for an archived id unarchives it locally: the row
         // leaves the archived map and folds live, keeping its key, so
@@ -1142,12 +1189,13 @@ impl Sessions {
             self.archived.retain(|_, rows| !rows.is_empty());
         }
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
-            if existing.left.is_some() {
-                match (existing.status.as_ref(), row.status.as_ref()) {
-                    (Some(held), Some(new)) if new.since > held.since => {}
-                    (Some(_), _) => return,
-                    (None, _) => {}
-                }
+            if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
+                && !row.status.as_ref().is_some_and(|new| match left {
+                    Left::Crashed => (new.since, row.sent) > (held.since, existing.sent),
+                    Left::Exited => new.since > held.since,
+                })
+            {
+                return;
             }
             if let (Some(held), Some(new)) = (existing.status.as_ref(), row.status.as_ref())
                 && (new.since < held.since
@@ -1574,6 +1622,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
             clients: 0,
             note: None,
             status: None,
+            sent: envelope.ts,
         };
     };
     let (state, waiting) = state_of(&status.state);
@@ -1593,6 +1642,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
         delegates: status.delegates,
         clients: status.clients,
         note: None,
+        sent: envelope.ts,
     }
 }
 
@@ -1666,6 +1716,7 @@ pub(crate) fn recent_rows(result: &Value) -> (Vec<Row>, Option<usize>) {
                         clients,
                         note: None,
                         status,
+                        sent: 0,
                     })
                 })
                 .collect()

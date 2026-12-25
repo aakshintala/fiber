@@ -2220,11 +2220,11 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // The open attaches before the held turn finishes: the attached
     // session's title proves the open, while the turn is still running
     // and its prompt has not reached history yet.
-    let __pty_mark_93 = second.wait_bytes(attached, TITLE, "the attached session's title");
+    second.wait_bytes(attached, TITLE, "the attached session's title");
     // The held turn finishes on the old key; the switch is queued ahead
     // of any later prompt on the opening connection.
     server.release_one();
-    let __pty_mark_94 = first.turn_finished(__pty_mark_93);
+    let __pty_mark_94 = first.turn_finished(__pty_mark_92);
     assert_eq!(server.requests().len(), 1, "no second request yet");
     // The first turn's title reaches the second terminal as well:
     // only past it does an offset prove the next turn finished (see
@@ -2343,6 +2343,9 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let attached = second.ready();
+    // The finished attention is broadcast only to attached terminals;
+    // ready alone does not prove that the session has opened.
+    second.wait_bytes(attached, TITLE, "the attached session's title");
     server.release_one();
     let __pty_mark_100 = first.turn_finished(__pty_mark_98);
     let _turn_one_finished = second.turn_finished(attached);
@@ -4210,7 +4213,9 @@ fn remote_login_list_omits_function_credential_providers() {
     });
     let __pty_mark_229 = run.write(b"\r");
     run.wait_screen(__pty_mark_229, "the chosen hub workspace", |grid| {
-        grid.contents.contains("›") && !grid.contents.contains("[no workspace]")
+        grid.contents.contains("›")
+            && !grid.contents.contains("Workspaces")
+            && !grid.contents.contains("[no workspace]")
     });
     let __pty_mark_230 = run.write(b"/login\r");
     let grid = run.wait_screen(__pty_mark_230, "the remote login list", |grid| {
@@ -4353,7 +4358,9 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     });
     let __pty_mark_223 = run.write(b"\r");
     let grid = run.wait_screen(__pty_mark_223, "the chosen hub workspace", |grid| {
-        grid.contents.contains("›") && !grid.contents.contains("[no workspace]")
+        grid.contents.contains("›")
+            && !grid.contents.contains("Workspaces")
+            && !grid.contents.contains("[no workspace]")
     });
     // settled: `grid` is the grid the workspace wait above returned.
     assert!(!grid.contents.contains("Workspaces"), "{grid:?}");

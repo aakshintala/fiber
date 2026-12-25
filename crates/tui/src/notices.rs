@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use contract::ErrorCode;
 
 use super::App;
-use crate::ext::Bound;
 use crate::keys::Key;
 
 /// How many notices show before "+N more".
@@ -367,61 +366,24 @@ impl Notices {
     /// The rows the view draws, oldest first: at most [`SHOWN`] notices,
     /// then one `More` for the rest.
     pub(crate) fn lines(&self) -> Vec<NoticeLine> {
-        let mut lines: Vec<NoticeLine> = self
-            .shown()
-            .take(SHOWN)
-            .map(|notice| NoticeLine::Notice {
-                id: notice.id,
-                code: notice.code.clone(),
-                text: notice.text.clone(),
-            })
-            .collect();
-        let rest = self.shown().count().saturating_sub(SHOWN);
-        if rest > 0 {
-            lines.push(NoticeLine::More(rest));
-        }
-        lines
+        self.visible_lines(|_, _| true)
     }
 
-    /// Whether the bound renderer hides the notice: a bound `notice`
-    /// renderer returning no lines hides it everywhere. Only an empty
-    /// replacement hides: a failure or a miss falls back to the
-    /// built-in row.
-    fn hidden(&self, bound: &Bound, width: u16, notice: &Notice) -> bool {
-        matches!(
-            bound.notice_lines(notice.id, notice.code.name(), &notice.text, width),
-            Some(lines) if lines.is_empty()
-        )
-    }
-
-    /// The shown notices `keep` accepts that the bound renderer does
-    /// not hide, oldest first: hidden notices drop out before the cap,
-    /// so the rows, the drawn count and the overlay share the one
-    /// filtered view.
+    /// The shown notices `keep` accepts, oldest first.
     fn visible(
         &self,
-        bound: &Bound,
-        width: u16,
-        keep: impl Fn(&Notice) -> bool,
+        keep: impl Fn(&ErrorCode, &str) -> bool,
     ) -> impl DoubleEndedIterator<Item = &Notice> {
         self.shown()
-            .filter(move |notice| keep(notice) && !self.hidden(bound, width, notice))
+            .filter(move |notice| keep(&notice.code, &notice.text))
     }
 
-    /// The rows the view draws through `bound`, oldest first: the
-    /// [`SHOWN`] oldest visible notices accepted by `keep`, then one
-    /// `More` for the visible rest. A notice hidden by `bound` or
-    /// rejected by `keep` drops out before the cap, so rows and counts
-    /// share the same filtered view.
-    pub(crate) fn visible_lines(
-        &self,
-        bound: &Bound,
-        width: u16,
-        keep: impl Fn(&ErrorCode, &str) -> bool,
-    ) -> Vec<NoticeLine> {
-        let shown: Vec<&Notice> = self
-            .visible(bound, width, |notice| keep(&notice.code, &notice.text))
-            .collect();
+    /// The rows the view draws, oldest first: the [`SHOWN`] oldest
+    /// notices accepted by `keep`, then one `More` for the rest. A
+    /// notice rejected by `keep` drops out before the cap, so rows and
+    /// counts share the same filtered view.
+    pub(crate) fn visible_lines(&self, keep: impl Fn(&ErrorCode, &str) -> bool) -> Vec<NoticeLine> {
+        let shown: Vec<&Notice> = self.visible(keep).collect();
         let mut lines: Vec<NoticeLine> = shown
             .iter()
             .take(SHOWN)
@@ -438,54 +400,12 @@ impl Notices {
         lines
     }
 
-    /// How many rows [`Notices::visible_lines`] draws through `bound`
-    /// and `keep`, without building them. A hidden or rejected notice
-    /// takes no slot in the cap or the count.
-    pub(crate) fn visible_drawn(
-        &self,
-        bound: &Bound,
-        width: u16,
-        keep: impl Fn(&ErrorCode, &str) -> bool,
-    ) -> usize {
-        let shown: Vec<&Notice> = self
-            .visible(bound, width, |notice| keep(&notice.code, &notice.text))
-            .collect();
-        shown
-            .iter()
-            .take(SHOWN)
-            .fold(usize::from(shown.len() > SHOWN), |rows, notice| {
-                let lines = bound
-                    .notice_lines(notice.id, notice.code.name(), &notice.text, width)
-                    .map_or(1, |lines| lines.len());
-                rows.saturating_add(lines)
-            })
-    }
-
-    /// The overlay's entries through `bound`, newest first, while it is
-    /// open: hidden notices drop out, so the overlay never opens one.
-    pub(crate) fn visible_overlay_entries(
-        &self,
-        bound: &Bound,
-        width: u16,
-    ) -> Option<NoticeOverlay> {
-        let overlay = self.overlay?;
-        Some(NoticeOverlay {
-            all: overlay == Overlay::All,
-            entries: self
-                .visible(bound, width, |notice| {
-                    overlay == Overlay::All || overlay == Overlay::One(notice.id)
-                })
-                .rev()
-                .map(|notice| (notice.code.clone(), notice.text.clone()))
-                .collect(),
-        })
-    }
-
-    /// The stacked notice instances, oldest first: the live set each
-    /// cache prunes against before its next paint, so a faded or
-    /// dismissed notice's animation state goes with the notice.
-    pub(crate) fn live_ids(&self) -> Vec<usize> {
-        self.stack.iter().map(|notice| notice.id).collect()
+    /// How many rows [`Notices::visible_lines`] draws for `keep`, without
+    /// building them. A rejected notice takes no slot in the cap or the
+    /// count.
+    pub(crate) fn visible_drawn(&self, keep: impl Fn(&ErrorCode, &str) -> bool) -> usize {
+        let shown = self.visible(keep).count();
+        shown.min(SHOWN) + usize::from(shown > SHOWN)
     }
 
     /// Removes notice `id`, closing an overlay that showed it alone.

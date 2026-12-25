@@ -23,8 +23,8 @@ pub(crate) mod input;
 pub use input::{
     AnswerDisposition, Answers, BranchName, CallState, Card, CardPrompt, ChangedFile, ChangedFiles,
     CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, Input, Job, JobsCard,
-    LayoutInput, LedgerResult, LedgerRow, Notice, Prompt, PromptImage, QueuedImage, Quota,
-    ReplyText, RowError, SessionCard, SessionContext, Spend, StatusRows, Steer, SteeringMessage,
+    LayoutInput, LedgerResult, LedgerRow, Prompt, PromptImage, QueuedImage, Quota, ReplyText,
+    RowError, SessionCard, SessionContext, Spend, StatusRows, Steer, SteeringMessage,
     SteeringQueue, ThinkingLine, TurnAnswerPart, TurnAnswers, TurnAside, TurnBand, TurnBandState,
     TurnCall, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnEntry, TurnError, TurnFailed,
     TurnGroup, TurnGroupState, TurnOrphan, TurnSection, TurnSizes, TurnStreaming, TurnThought,
@@ -53,31 +53,6 @@ pub(crate) struct Bound {
     /// The frame's wall time in Unix milliseconds; none where the loop
     /// never set one, so no animated call runs there.
     pub(crate) now: Option<u64>,
-}
-
-/// One immutable target in a draw-only panel: the id and exact label
-/// returned by the built-in renderer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DrawOnlyChoice {
-    /// The built-in target id.
-    pub(crate) id: String,
-    /// The exact text the target draws.
-    pub(crate) label: String,
-}
-
-/// The documented JSON shape shared by draw-only choice tables.
-pub(crate) fn draw_only_choices_value(choices: &[DrawOnlyChoice]) -> serde_json::Value {
-    serde_json::Value::Array(
-        choices
-            .iter()
-            .map(|choice| {
-                serde_json::json!({
-                    "id": &choice.id,
-                    "label": &choice.label,
-                })
-            })
-            .collect(),
-    )
 }
 
 /// How a chrome slot draws: counting reserves rows without painting
@@ -470,81 +445,6 @@ pub trait Renderer: std::fmt::Debug {
 }
 
 impl Bound {
-    /// The bound renderer's `notice` lines for one notice: `None`
-    /// without an installed renderer, without a winner, or when the
-    /// renderer misses or fails, so the row falls back to built-in.
-    /// `extension_failed` always draws built-in. A renderer returning
-    /// no lines hides the notice instead; rows, counts and the overlay
-    /// share the one cached lookup, so each distinct notice calls the
-    /// renderer once (`docs/tui.md`, "How a TUI extension runs"). An
-    /// animated renderer draws through the animation schedule under the
-    /// notice instance, while the public input stays its code and text.
-    pub(crate) fn notice_lines(
-        &self,
-        id: usize,
-        code: &str,
-        text: &str,
-        width: u16,
-    ) -> Option<Arc<Vec<spans::FittedLine>>> {
-        if code == "extension_failed" {
-            return None;
-        }
-        let renderer = self.handle.get()?;
-        let selected = renderer.fills_for(&self.ctx, "notice");
-        for queued in renderer.take_pending() {
-            self.cache.queue_notice(queued);
-        }
-        let SlotSelection::Draw { extension } = selected else {
-            return None;
-        };
-        let input = Input::Notice(Notice {
-            code,
-            text,
-            flat: self.flat,
-        });
-        let half = renderer.half(&self.ctx, &extension);
-        let builtin = |input: &Input<'_>, at: u16| {
-            let Input::Notice(notice) = input else {
-                return Vec::new();
-            };
-            crate::view::notice_rows::builtin_spans(notice.code, notice.text, at as usize)
-        };
-        let fitted = match renderer.animate_interval(&self.ctx, "notice") {
-            Some(interval) => {
-                // Without the frame wall time there is no animated call:
-                // the slot draws its built-in, invoking and memoizing
-                // nothing.
-                let now = self.now?;
-                self.cache.lines_animated_notice(
-                    id,
-                    &extension,
-                    half,
-                    &input,
-                    width,
-                    interval,
-                    |frame| {
-                        renderer.render_animated(
-                            &self.ctx, "notice", &input, width, frame, now, &builtin,
-                        )
-                    },
-                )
-            }
-            None => self.cache.lines(
-                self.page.clone(),
-                "notice",
-                &extension,
-                half,
-                &input,
-                width,
-                || renderer.render(&self.ctx, "notice", &input, width, &builtin),
-            ),
-        };
-        for queued in renderer.take_pending() {
-            self.cache.queue_notice(queued);
-        }
-        fitted
-    }
-
     /// The bound renderer's complete layout region map, or `None` to use
     /// the built-in map. Invalid results fail atomically and are memoized.
     pub(crate) fn layout_regions(
@@ -673,46 +573,6 @@ impl Bound {
                 || renderer.render(&self.ctx, slot, input, width, builtin),
             ),
         };
-        for queued in renderer.take_pending() {
-            self.cache.queue_notice(queued);
-        }
-        fitted
-    }
-
-    /// The selected draw-only panel slot's validated replacement lines,
-    /// or `None` when the terminal should draw the built-in panel.
-    pub(crate) fn draw_only_lines(
-        &self,
-        slot: &str,
-        input: &ValueInput,
-        width: u16,
-        builtin_rows: &[Vec<RawSpan>],
-    ) -> Option<Arc<Vec<spans::FittedLine>>> {
-        let input = match slot {
-            "approval" => Input::Approval(input.clone()),
-            "question_form" => Input::QuestionForm(input.clone()),
-            "repository_offer" => Input::RepositoryOffer(input.clone()),
-            _ => return None,
-        };
-        let renderer = self.handle.get()?;
-        let selected = renderer.fills_for(&self.ctx, slot);
-        for queued in renderer.take_pending() {
-            self.cache.queue_notice(queued);
-        }
-        let SlotSelection::Draw { extension } = selected else {
-            return None;
-        };
-        let half = renderer.half(&self.ctx, &extension);
-        let fitted = self.cache.draw_only_lines(
-            self.page.clone(),
-            slot,
-            &extension,
-            half,
-            &input,
-            width,
-            builtin_rows,
-            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
-        );
         for queued in renderer.take_pending() {
             self.cache.queue_notice(queued);
         }

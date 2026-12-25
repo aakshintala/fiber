@@ -355,6 +355,32 @@ fn an_equal_or_older_status_after_session_left_keeps_the_row_left() {
 }
 
 #[test]
+fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let status = |since, ts| {
+        let mut line = envelope(
+            id,
+            json!({"state": "idle", "started": 0, "calls": 0, "since" : since}),
+        );
+        line.ts = ts;
+        from_status(&line)
+    };
+    sessions.status(status(9, 20));
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    // The other writer's late copy of the held line, and an older line.
+    sessions.status(status(9, 20));
+    sessions.status(status(9, 19));
+    sessions.status(status(8, 30));
+    assert_eq!(shown(&sessions), ["✗  fix the parser"]);
+    // A status this terminal cannot read says nothing about a resume.
+    sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
+    assert_eq!(shown(&sessions), ["✗  fix the parser"]);
+    sessions.status(status(9, 30));
+    assert_eq!(shown(&sessions), ["✓  fix the parser"]);
+}
+
+#[test]
 fn a_status_in_the_same_millisecond_loses_to_a_held_waiting_one() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
@@ -863,6 +889,7 @@ fn a_note_replaces_the_detail() {
         clients: 0,
         note: Some("held by another process".to_owned()),
         status: None,
+        sent: 0,
     };
     assert_eq!(
         line(&row, Some(PROJECT)),
@@ -888,6 +915,7 @@ fn named(name: &str) -> Row {
         clients: 0,
         note: None,
         status: None,
+        sent: 0,
     }
 }
 
@@ -1501,4 +1529,128 @@ fn project_labels_expand_only_collisions_and_dim_identical_paths() {
     assert_eq!(root_collision[1].text, "fiber · work");
     assert!(!root_collision[0].dim);
     assert!(!root_collision[1].dim);
+}
+
+/// A row of `project` in `workspace`, its status carrying `path` when given.
+fn named_row(id: &str, project: &str, workspace: &str, path: Option<&str>) -> Row {
+    let mut state = json!({"state": "idle", "project": project, "workspace": workspace});
+    if let Some(path) = path {
+        state["project_path"] = json!(path);
+    }
+    from_status(&envelope(id, state))
+}
+
+/// The header label of each section holding `rows`, in section order.
+fn headers(rows: Vec<Row>) -> Vec<String> {
+    let mut sessions = Sessions::default();
+    for row in rows {
+        sessions.status(row);
+    }
+    let sections = sessions.sections(None);
+    let paths: Vec<&str> = sections.iter().map(|section| section.path).collect();
+    super::project_labels(&paths)
+        .into_iter()
+        .map(|label| label.text)
+        .collect()
+}
+
+#[test]
+fn a_project_is_named_by_its_identity_path() {
+    // `docs/state.md`, "Projects": only a final `.git` component is dropped.
+    for (workspace, path, name) in [
+        (
+            "/h/projects/p/worktrees/s_000000000000000a",
+            "/work/app/.git",
+            "app",
+        ),
+        ("/work/app-wt", "/work/app/.git", "app"),
+        ("/work/app/src", "/work/app/.git", "app"),
+        ("/work/of-bare", "/work/app.git", "app.git"),
+        ("/work/app/main", "/work/app/.bare", ".bare"),
+        ("/work/plain", "/work/plain", "plain"),
+    ] {
+        let row = named_row("s_a", "p", workspace, Some(path));
+        assert_eq!(headers(vec![row]), [name], "{path}");
+    }
+}
+
+#[test]
+fn a_section_takes_its_name_from_the_identity_path_not_the_project_key() {
+    let mut sessions = Sessions::default();
+    sessions.status(named_row(
+        "s_a",
+        "p",
+        "/work/app-wt",
+        Some("/work/app/.git"),
+    ));
+    let names: Vec<String> = sessions
+        .sections(None)
+        .into_iter()
+        .map(|section| section.name)
+        .collect();
+    assert_eq!(names, ["app"]);
+}
+
+#[test]
+fn two_repositories_with_one_name_gain_parent_directories() {
+    let rows = vec![
+        named_row("s_a", "p", "/w/one", Some("/work/a/app/.git")),
+        named_row("s_b", "q", "/w/two", Some("/work/b/app/.git")),
+    ];
+    assert_eq!(headers(rows), ["app · a", "app · b"]);
+}
+
+#[test]
+fn one_row_with_the_identity_path_names_its_whole_section() {
+    let old = named_row(
+        "s_a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
+    let new = named_row("s_b", "p", "/work/app/src", Some("/work/app/.git"));
+    for rows in [vec![old.clone(), new.clone()], vec![new, old]] {
+        assert_eq!(headers(rows), ["app"]);
+    }
+}
+
+#[test]
+fn without_the_identity_path_a_workspace_outside_fibers_worktrees_is_preferred() {
+    let made = named_row(
+        "s_a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
+    let plain = named_row("s_b", "p", "/work/app", None);
+    for rows in [vec![made.clone(), plain.clone()], vec![plain, made.clone()]] {
+        assert_eq!(headers(rows), ["app"]);
+    }
+    // Only worktree sessions: the directory's name stays.
+    assert_eq!(headers(vec![made]), ["s_000000000000000a"]);
+}
+
+#[test]
+fn a_persons_worktree_under_a_fiber_like_path_is_not_taken_for_fibers() {
+    let made = named_row(
+        "s_000000000000000a",
+        "p",
+        "/h/projects/p/worktrees/s_000000000000000a",
+        None,
+    );
+    // Named like nothing Fiber makes, then like another session's worktree.
+    for directory in ["mine", "s_00000000000000ff"] {
+        let theirs = named_row(
+            "s_000000000000000b",
+            "p",
+            &format!("/h/projects/p/worktrees/{directory}"),
+            None,
+        );
+        for rows in [
+            vec![made.clone(), theirs.clone()],
+            vec![theirs, made.clone()],
+        ] {
+            assert_eq!(headers(rows), [directory]);
+        }
+    }
 }

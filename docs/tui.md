@@ -43,8 +43,8 @@ commands".
   scrolls ("History and paging"). It never reads a log from disk, so a local
   and a remote terminal page the same way.
 
-An extension may change everything the terminal draws, through the slots in
-"Extension seams".
+An extension may change what the terminal draws, through the slots in
+"Extension seams". Fiber always draws notices itself.
 
 ## Home
 
@@ -67,7 +67,8 @@ its own. From the top:
 3. the input box, at the bottom where a session's input box sits, so widening
    from a session never moves it. Its bottom row carries the workspace chip,
    the new worktree switch, the model and thinking chips, the reviewer chip,
-   and "Enter starts a session".
+   and "Enter starts a session". Text that does not fit is cut at a word with
+   "…", and nothing draws after it.
 
 Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
@@ -99,11 +100,12 @@ row above the box ("Look", "Overlays", "Placement").
 
 - It opens browsing, under the title "Workspaces". The first row is the typed
   path, "› " in `info`, the text and the cursor, filled with the chip's
-  workspace and a trailing `/`, or `~/` while no workspace is chosen. The
-  completions sit under it, the focused one on the selection bar, then a
-  blank row, "── recents ──" dim and the recent rows, dim. With no recent rows
-  the divider is left out too. The footer is "↑↓ move · Enter open · Esc
-  closes".
+  workspace and a trailing `/`, or `~/` while no workspace is chosen. A path
+  too long for the row is cut from the left with a leading `…`, so its end and
+  the cursor stay in view. The completions sit under it, the focused one on the
+  selection bar, then a blank row, "── recents ──" dim and the recent rows,
+  dim. With no recent rows the divider is left out too. The footer is "↑↓ move
+  · Enter open · Esc closes".
 - The recent rows are one list: the launch directory, when there is one, then
   the recent workspaces from `recent.jsonl` (`docs/state.md`), the live
   sessions' workspaces then the exited ones', distinct and absolute, ten rows
@@ -280,7 +282,9 @@ list is one row tall, it shows the focused row's first line.
   share a basename, Fiber adds parent directory names, nearest first, until
   they differ. Identical full paths show dim on each header.
 - **Each live session is two rows,** in the order the sessions started, as
-  the rail's cards are. The first row: "⌥N", the card's number, dim; the state
+  the rail's cards are. The first row: the card's number, dim, as "⌥1" to
+  "⌥9" and from the tenth on as the bare number, "10", which no key jumps to;
+  the state
   glyph ("State glyphs"); and the name, or the first prompt when it has none;
   then, at the right end, the state's word in its colour and how long the
   session has been in that state, dim, in the rail's units. The second row
@@ -304,6 +308,14 @@ list is one row tall, it shows the focused row's first line.
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
+When `Delete` or `Backspace` removes the selected row, the selection stays in
+the list: on the row that moves into its place, whatever kind it is and
+whichever project it is in, or on the previous row if it was the last. When
+one delete removes several rows, it lands on the first remaining row after
+the selected one, else the nearest before it. With no row left, focus goes to
+the input box. A selection the person moved before the row went stays where
+they put it.
+
 The focused row is drawn on the selection bar. With no session, the list's
 rows hold two dim lines, centred: "No sessions yet." and "Type below and
 press Enter to start one."
@@ -313,7 +325,7 @@ Live sessions come from the hub's feed, across every project, grouped by the
 then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
-Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -454,7 +466,9 @@ line at the rail's foot with the full name, workspace and model.
 
 Cards keep the order their sessions started, and a card keeps its number
 for its whole life: numbers never move when a session starts or stops waiting,
-and a dismissed card leaves a gap. ⌥1 to ⌥9, or a click, switch the
+and a dismissed card leaves a gap. A card shows its number bare, from the
+tenth on with no key that jumps to it; home's list shows "⌥" before the
+first nine ("The session list"). ⌥1 to ⌥9, or a click, switch the
 conversation and the panel to that session, and the rail scrolls the card
 into view; the mouse wheel scrolls the rail. ⌥A goes to the oldest request
 waiting anywhere ("Bindings").
@@ -2059,7 +2073,9 @@ The terminal shows Fiber's message as it is and never rewrites it
 Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
-right-aligned. Clicking a notice shows the whole text in an overlay.
+right-aligned. A long path in a notice is cut from the left, then within its
+last component if it must be, so the rest stays whole when it fits. Clicking a
+notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
@@ -2245,6 +2261,27 @@ session leaves. When a session the person has since left answers `/fork` or
 with a notice. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
+`fiber resume <id>` and `fiber continue` hold a message for the session they
+name, from the first frame until its open is accepted or refused. Enter there
+never starts a session.
+
+- Once the open is accepted and the session's log is read, so whether a turn
+  runs is known, the held message goes to that session as Enter would send it
+  then: `prompt` when idle, `steer` during a turn.
+- A second message, a `!` or `!!` command, an amended queued message and a
+  slash command for the session stay in the box, and the notice says the
+  session is still opening. So does a slash command Fiber does not know yet,
+  since the session's own commands are known only once it opens.
+- If the open is refused, the connection drops, the session opens read only or
+  closes first, or the person leaves for home or another session, the held
+  message is sent nowhere and goes back in the box by the rule above. After a
+  dropped connection the session opens again, and Enter holds again.
+- Text typed and not entered stays in the box when the session opens, or when
+  its open is refused.
+
+`fiber` and `fiber resume` with no id name no session, so Enter there starts
+one.
+
 ### Moving workspace
 
 `/cd <path>` sends `change_workspace` (`docs/invocation.md`, "Driver
@@ -2286,6 +2323,7 @@ An approval request is a panel at the bottom that replaces the input box
 - `/approvals` reopens the waiting queue at the first request. It is the key
   path for reopening a request put aside and for moving to the next.
 - The mouse wheel over the panel's rows does nothing.
+- A click on a choice answers with that choice, as Enter does.
 
 The panel is a slab with ▄ and ▀ edges, every row starting with a ▌ stripe
 and a space: the `approval` tint and an `attention` stripe for a standing
@@ -2700,7 +2738,13 @@ through the `input_status` slot ("Extension seams").
 
 - Enter sends. Shift+Enter inserts a line break, with Ctrl+J for terminals
   without the kitty keyboard protocol. Pasted text keeps its line breaks. The box grows to about a third of
-  the screen, then scrolls.
+  the screen, then scrolls, on home as in a session.
+- Text wraps at words: a word that does not fit on the row starts the next
+  one, and only a word wider than a row is split, at the row's edge. Spaces
+  are words' separators and are never dropped, so the cursor can stand on
+  each, and a paste's label wraps like the text around it. ↑ and ↓ move by
+  the wrapped row, keeping the column, or landing at the end of a shorter
+  row.
 - Ctrl+U deletes from the start of the cursor's line to the cursor, the
   line ending at a line break, not at the box's wrap; at a line's start it
   deletes nothing.
@@ -3101,6 +3145,10 @@ widening it. Esc goes back to the provider list.
   between the key and the label. Footer: "Tab/Shift+Tab move · Enter save ·
   Esc back".
 - **Done.** "✓ Logged in to anthropic." in `success`. Footer: "Esc back".
+- **Rejected key.** When model discovery finds that the provider rejects the
+  stored key (`docs/user/login.md`, "After the key is stored"), "Stored the
+  key, but anthropic rejected it." in `error`, then the rejection message.
+  Neither the Done line nor a ✓ shows. Footer: "Esc back".
 - **Failed.** "Login to anthropic failed: token expired.", the reason in
   `error`. Footer: "Esc back".
 - **Reviewer.** After the key is stored, and after a browser login stores
@@ -3418,7 +3466,7 @@ The roles, in order, with each built-in theme's values:
 | `heading` | markdown headings | `#ff9f43` | `#bc4c00` |
 | `success` | a completed call's ✓, a finished delegate's ✓, a finished job's stripe when it succeeded, a login's ✓ | `#6eaafe` | `#0969da` |
 | `warning` | RETRYING and its spinner, a rail card's context bar from 60% | `#ff9f43` | `#bc4c00` |
-| `error` | CRASHED, a failed job's stripe, an escalation's stripe, "irreversible" in an approval's header, a rail card's context bar from 85%, a down MCP server, a quota nearly spent, tool results in the context breakdown, a failed login's reason | `#ff5d73` | `#cf222e` |
+| `error` | CRASHED, a failed job's stripe, an escalation's stripe, "irreversible" in an approval's header, a rail card's context bar from 85%, a down MCP server, a quota nearly spent, tool results in the context breakdown, a failed login's reason, a rejected key's line | `#ff5d73` | `#cf222e` |
 | `attention` | NEEDS INPUT, what a card waits on, a standing ask's stripe, the working line's spinner and glimmer, a running call or delegate, the permission mode, the thinking level, the compaction marker, "steer", the steering card's title, stripe and marks, notices, approvals put aside, the pill's label, the search box's ⌕ | `#ff9f43` | `#bc4c00` |
 | `added` | lines added: an edited file's `+N`, added lines in a diff | `#73c991` | `#1a7f37` |
 | `removed` | lines removed: an edited file's `−N`, removed lines in a diff | `#ff5d73` | `#cf222e` |
@@ -3720,7 +3768,7 @@ Peak resident memory was 8,796 KiB, the jig's copy of the session included.
 
 ## Extension seams
 
-An extension may change everything the terminal draws. It does this through a
+An extension may change what the terminal draws. It does this through a
 TUI extension (`docs/extensions.md`, "Commands and screens"): Lua 5.4 scripts
 that run in the terminal's process. Settled by
 [TUI extension seams](https://github.com/aakshintala/fiber/issues/163).
@@ -3732,7 +3780,10 @@ Rust, and an extension may replace it or add slots of its own. The machinery
 around the slots stays the terminal's: paging, scrolling, selection, search and
 the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
-itself is a separate client of the hub, not a TUI extension.
+itself is a separate client of the hub, not a TUI extension. Notices, the
+approval panel, the question form and the offer of what a repository ships have
+no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
+"Approving what a repository ships").
 
 ### The slots
 Built-in Buffer views are not built yet; they are deferred to part 6b-3.
@@ -3752,7 +3803,6 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `answers` | The "you answered" rule after a question form |
 | `compaction_band` | A compaction's band |
 | `error_line` | A failed turn's ✗ line |
-| `notice` | A notice |
 | `card:<name>` | A panel card: `session`, `changed_files`, `delegates`, `jobs`, or one an extension adds. `card:quota` is not a slot: the Quota card stays built-in, and an extension reads quota through `status_rows` |
 | `working_line` | The working line |
 | `steering_queue` | The queued steering messages |
@@ -3761,14 +3811,10 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `status_rows` | The input box's status line |
 | `view:<name>` | A swapped view, built in or one an extension adds |
 | `overlay:<name>` | An overlay an extension adds, drawn over the conversation |
-| `approval` | The approval panel, draw-only |
-| `question_form` | The question form, draw-only |
-| `repository_offer` | The offer of what a repository ships, draw-only |
 
 A slot receives what its built-in renderer receives. Most of it comes from the
 event stream, except whether the row is open, which the person's clicks and
-keys set, and notices the terminal raises itself, such as a configuration or
-I/O failure. Chrome slots may also read outside the stream: the branch comes
+keys set. Chrome slots may also read outside the stream: the branch comes
 from `git status`, the cards follow the panel's configuration, and `spend`
 falls back to the attached spend when the session reports none. A ledger row, for example, receives the call's name,
 arguments, `changed_by`, status, exit code, duration, line count, `changes` and
@@ -3968,7 +4014,7 @@ Search query, match movement, paging and scroll position are not input fields.
 |---|---|
 | `rows` | Hook rows returned by the source query |
 
-A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. A `notice` keeps its notice target on every replacement line and its dismiss target spans those painted lines. A `notice` replacement with more lines than the notice rows left keeps its first lines in order and drops the rest, as a line too wide is cut; the rows it paints are the rows it takes, and its targets span only those. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
+A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
 
 **`turn_card`** draws a turn's card whole: its prompts, every entry, and its
 ending. A replaced card is drawn whole by the extension, so no nested slot
@@ -4071,18 +4117,6 @@ An empty `thinking_line` result draws no row and no opened body.
 | `provider` | When present, the provider's `name`, optional HTTP `status`, and `message` |
 
 For example, for a failed login, clicking any line an extension returns for this row opens the login view.
-
-**`notice`** draws a notice, in the conversation and on home. The
-terminal's own notices carry the same fields: a configuration or I/O
-failure raises the same input an extension draws.
-
-| Field | What it holds |
-|---|---|
-| `code` | The notice's registry code |
-| `text` | The notice's message |
-
-The `extension_failed` switched-off notice always draws built-in: a
-notice extension cannot hide its own switch-off failure.
 
 **`working_line`** draws the working line. It reads the session whose
 conversation is on screen: the attached session, or in a delegate's view the
@@ -4244,91 +4278,6 @@ the elapsed text. Optional keys are absent when they do not apply, never `null`.
 | `placeholder` | Whether the input box shows its placeholder |
 | `flat` | Whether the screen reader drops every style |
 
-The three draw-only slots decide how an approval, a question form or a
-repository's offer looks, never what it sends. An extension may restyle and
-reorder their choices. It cannot add, remove or relabel one, and its key
-handler never sees their keys. The choices, their keys and the `reply` they
-send stay the terminal's, so an extension never approves a tool call
-(`docs/extensions.md`, "Host calls").
-
-Each draw-only input also carries `flat`; width is a separate renderer argument.
-Optional fields are absent when they do not apply. The `choices` field lists
-each built-in target's id and exact label. A replacement can change its style
-and position, but not its id or label.
-
-**`approval`** draws one approval panel.
-
-| Field | What it holds |
-|---|---|
-| `position`, `total` | This approval's one-based place and the number waiting |
-| `session` | The asking session's name, or its id when it has no name |
-| `irreversible` | Whether the call is irreversible |
-| `call` | When present, its `tool` and `argument`, and the ordered `changed_by` list of extension names; the list is empty when no extension rewrote the call |
-| `facts` | The exact facts line: declared effects, paths and why the call needs approval |
-| `choices` | The available choices in order, each with `id` and exact target `label`; `once` and `deny` always appear, while `session` and `project` appear only when a rule can be remembered |
-| `focus` | The focused choice id, never a row number |
-| `field` | The one-based line of the feedback row when its text cursor is visible |
-| `flat` | Whether the screen reader drops every style |
-
-The `deny` label includes the feedback prompt when empty, or the typed feedback.
-
-**`question_form`** draws a question form.
-
-| Field | What it holds |
-|---|---|
-| `session` | The asking session's name, or its id when it has no name |
-| `place` | When more than one request waits, its one-based `position` and the `total` waiting |
-| `question_count` | The number of questions, not counting Submit |
-| `tabs` | Each question's `header` and `answered` flag, followed by Submit |
-| `question` | The shown question's `text` and whether it accepts several choices (`multi_select`); absent on Submit |
-| `options` | The shown question's options in order, each with its `label`, optional `description` and `chosen` mark; absent on Submit |
-| `words` | The shown question's answer `text` and text-cursor `cursor`; an empty answer draws the built-in prompt |
-| `next` | The row text, `Next →` or `Review →`, on a multi-choice question; absent otherwise |
-| `answers` | On Submit, each question's `header` and `answer` in order; each `answer` has `choices` with chosen labels, a `skipped` flag and `words` for a free-text answer |
-| `note` | On Submit, the note's `text` and text-cursor `cursor` |
-| `choices` | Each built-in target's `id` and exact target `label`, including tabs, options, words, next or review, note, Submit and Chat about this |
-| `focus` | The focused choice id, never a row number |
-| `field` | The one-based line of the words row when its text cursor is active |
-| `flat` | Whether the screen reader drops every style |
-
-**`repository_offer`** draws an open offer of repository code.
-
-| Field | What it holds |
-|---|---|
-| `items` | The offered items in order, each with `kind` (`extension`, `hook` or `mcp_server`), `name`, `summary`, `files`, and optional `version` and `diff` |
-| `decisions` | One decision per item, in the same order: `approve`, `skip` or `never` |
-| `cursor` | The one-based item under the cursor, or `send` when the Send row is under it |
-| `choices` | Each built-in target's `id` and exact target `label`, including item decisions, item headers, `send` and `close` (shown as ✕) |
-| `focus` | The focused choice id, never a row number |
-| `flat` | Whether the screen reader drops every style |
-
-Choice ids are fixed. Each target is exactly one span whose `click` value is
-its id and whose text is its label. Every target must appear once. No other
-span can use a choice id. A click runs the terminal's choice handler, never an
-`on_click` handler; a click on any approval choice answers with that choice,
-just as Enter does. The terminal puts each target where its span draws.
-
-For `approval`, the ids are `once`, `session`, `project` and `deny`. For
-`question_form`, they are `tab:<n>`, `option:<n>`, `words`, `next`, `note`,
-`send` and `chat`. For `repository_offer`, they are
-`choice:<item>:<decision>`, `item:<item>`, `send` and `close`. In all three
-slots, each `<n>` and `<item>` counts from 1 as drawn. A form's Submit tab is
-`tab:<question_count + 1>`. An offer decision uses the `OfferDecision` variant
-in snake case: `approve`, `skip` or `never`. The form's `next` id applies to
-either the `Next →` or `Review →` row.
-
-A replacement returns as many lines as `builtin(input, width)`, in any order.
-A different line count is the wrong shape. The panel's height, edges, alert
-tint and ✕ stay built in. The terminal does not map targets by row number; it
-places each target where its span draws. `repository_offer` scrolls its lines
-with the built-in scroll offset, as a view does. The offset is not an input
-field.
-
-The approval's feedback and the form's words row are open edit fields. The
-terminal draws the built-in line at the input's `field` line, counted from 1,
-with its caret, in place of the replacement's line. All other lines come from
-the replacement.
-
 A TUI extension also binds keys to its own commands or to built-in actions, and
 adds slash commands, which join the one list ("Slash commands"). A theme stays
 a file that sets colours only ("Themes").
@@ -4406,7 +4355,7 @@ built-in rather than drawing the row again.
 - **Each drawn item is cached** by its input and the width. Its spans name
   colour roles, which the theme resolves as the frame is written, so a theme
   change runs no renderer. A renderer runs again only when its input, the width,
-  or an on-screen animated item's or notice's frame changes ("Animation"), so an
+  or an on-screen animated item's frame changes ("Animation"), so an
   unchanged frame calls no Lua: one call per cache miss or frame advance, none on a hit.
   The cache lives with the paging window and is dropped with its pages.
   The key also includes the page's session and index, the selected extension,
@@ -4419,10 +4368,10 @@ built-in rather than drawing the row again.
   version until `/reload`; omission counts as `not loaded`. The notice names
   the TUI version and the session-half version, or `not loaded`.
   A client half with no session half, such as a layout or a ledger row for a built-in tool, draws for every session.
-- **Home has no session.** Its notices reach extensions without one: the
+- **Home has no session.** Its slots draw without one: the
   input carries no `session_id` key (Lua reads nil), never another
   session's id and never an empty one. A client-only half draws for every
-  home notice; a range-bound half stays inert without notice until the
+  slot on home; a range-bound half stays inert without notice until the
   session's first `extensions_loaded`, as on a session it has not seen.
 - **A TUI extension binds whole-screen keys with `fiber.key`.**
   `fiber.key(name, { timeout, run })` runs `run` for the key when nothing
@@ -4508,8 +4457,8 @@ handler's time is the extension author's cost, as its timers are
 
 ### Animation
 
-A renderer may declare `animate = { interval_ms }`. For every animated slot — conversation items, notices and chrome — the terminal calls it again when the frame advances, with `frame` in its input. An animated call's input also carries `now`, the time of the frame in Unix milliseconds, so a renderer can draw elapsed time or a countdown. The terminal uses one timer for all motion. It asks for a timer only
-while an animated item or notice row was painted in the previous frame.
+A renderer may declare `animate = { interval_ms }`. For every animated slot — conversation items and chrome — the terminal calls it again when the frame advances, with `frame` in its input. An animated call's input also carries `now`, the time of the frame in Unix milliseconds, so a renderer can draw elapsed time or a countdown. The terminal uses one timer for all motion. It asks for a timer only
+while an animated item was painted in the previous frame.
 Intervals below 120 ms use that floor instead.
 
 The terminal calls an item when at least one of its rows was painted in the
@@ -4528,17 +4477,6 @@ stored frame, then uses the cached lines for that width. A dropped page starts
 again at frame 0. Closed draws such as search and counts do not advance or
 schedule animation. They use stored lines when available; on a miss, they may
 cache frame 0 without changing animation state.
-
-A notice animates as a conversation item does: frame 0 is still, and later
-frames advance only while a replacement row was painted in the prior frame. An
-advanced open frame's one result both measures and draws. After fade or
-dismissal, a re-raised notice is new and starts at frame 0; its animation
-state goes when the notice does. Live notices with identical code and text
-have independent frames. The animation key is stable across page changes;
-a new per-`Screen` cache starts a live notice at frame 0. A replacement
-returning no lines stays hidden until it fades or is pruned, and never advances
-or schedules animation while hidden. An event notice's fade and a condition's
-re-evaluation are unchanged, so an animation never holds a notice on screen.
 
 An extension's own timers (`host.after`, `host.every`) are for work other than
 drawing. They wake the terminal whether or not anything is on screen, which is
@@ -4628,8 +4566,8 @@ silently falls back to the one that does.
 The terminal holds the budgets in `docs/performance.md`: its idle memory, idle
 CPU and time to first frame. The design keeps to them this way:
 
-- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item or notice on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item or notice holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
-- **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. The 15 ms per MiB target remains outside the gate. Follow-up [#3652](https://github.com/aakshintala/fiber/issues/3652) tracks reducing the cost to that target. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
+- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
+- **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. An earlier 15 ms per MiB target was dropped: [#5914](https://github.com/aakshintala/fiber/issues/5914) measured that caching row counts would save under 9% of the fold. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
 - **Memory follows the window, not the session,** because history is paged.
 - **A frame redraws only the rows that changed.**
 - **Each frame is written inside synchronized output, mode 2026.** The first frame and frames drawn on resize are included; a terminal without support ignores the sequences.

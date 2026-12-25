@@ -866,15 +866,6 @@ pub(crate) fn raw(text: &str) -> RawSpan {
     }
 }
 
-/// A test span that claims one click id.
-pub(crate) fn click_span(text: &str, id: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        click: Some(id.to_owned()),
-        ..RawSpan::default()
-    }
-}
-
 /// A test renderer for named slots: what it fills, what it saw, and
 /// what it answers. It records only owned strings, never the input.
 #[derive(Debug, Default)]
@@ -2314,48 +2305,6 @@ fn every_error_line_field_is_in_the_key() {
 }
 
 #[test]
-fn every_notice_field_is_in_the_key() {
-    use super::Notice;
-    let one = Notice {
-        code: "io_failed",
-        text: "read failed",
-        flat: false,
-    }
-    .key("notice");
-    assert_ne!(
-        one,
-        Notice {
-            code: "io_failed",
-            text: "read failed",
-            flat: false,
-        }
-        .key("reply")
-    );
-    for (index, varied) in [
-        Notice {
-            code: "hook_failed",
-            text: "read failed",
-            flat: false,
-        },
-        Notice {
-            code: "io_failed",
-            text: "changed",
-            flat: false,
-        },
-        Notice {
-            code: "io_failed",
-            text: "read failed",
-            flat: true,
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        assert_ne!(one, varied.key("notice"), "case {index}");
-    }
-}
-
-#[test]
 fn a_still_renderer_animates_nothing() {
     let fake = Fake;
     let ctx = SessionCtx {
@@ -2396,7 +2345,7 @@ fn an_animated_renderer_draws_its_frame_and_reports_its_interval() {
         Some(Duration::from_millis(500))
     );
     assert!(fake.fills("ledger_row"));
-    assert!(!fake.fills("notice"));
+    assert!(!fake.fills("reply"));
     let base = base();
     let row = base_row(&base);
     let input = Input::LedgerRow(row);
@@ -2421,11 +2370,12 @@ fn an_animated_renderer_draws_its_frame_and_reports_its_interval() {
 #[test]
 fn a_stopped_animated_renderer_draws_once() {
     use std::time::Duration;
-    let fake = AnimatedRenderer::filling("notice", Duration::from_millis(500), 1);
+    let fake = AnimatedRenderer::filling("error_line", Duration::from_millis(500), 1);
     fake.stop.set(true);
-    let notice = Input::Notice(crate::ext::Notice {
-        code: "io_failed",
-        text: "x",
+    let failed = Input::ErrorLine(crate::ext::ErrorLine {
+        code: contract::ErrorCode::IoFailed,
+        message: "x",
+        provider: None,
         flat: false,
     });
     let ctx = SessionCtx {
@@ -2433,7 +2383,9 @@ fn a_stopped_animated_renderer_draws_once() {
         halves: None,
     };
     let (_, continues) =
-        fake.render_animated(&ctx, "notice", &notice, 80, 2, 1_000, &|_, _| Vec::new());
+        fake.render_animated(&ctx, "error_line", &failed, 80, 2, 1_000, &|_, _| {
+            Vec::new()
+        });
     assert!(!continues);
     assert_eq!(fake.frames.borrow().clone(), vec![2]); // `docs/tui.md`, "Animation": the frame reaches the renderer in its input.
 }

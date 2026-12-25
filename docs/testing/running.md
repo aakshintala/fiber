@@ -120,11 +120,16 @@ developer machine.
 ### Timeout stack traces
 
 Set `FIBER_DEADLINE_BACKTRACE=1` on the test process to collect a stack when
-`Deadline::recv_or_fail` times out. The setting is read only after a timeout.
-Unset it, or set any other value, to keep today's panic text unchanged.
+`Deadline::recv_or_fail` times out: it samples the test process. A timeout
+reported through `Diag::report` samples its Fiber child when given a pid;
+without a pid it adds no stack. `report_closed` never samples. The setting is
+read only after a timeout, except on Linux, where test spawns read it before
+exec to grant the test parent ptrace access to the child. Unset it, or set
+any other value, to keep today's panic text unchanged.
 
-On Linux, Fiber uses `gdb` to attach to the test process and grants it ptrace
-access before the attach. On macOS, Fiber uses `/usr/bin/sample` for one
+On Linux, Fiber uses `gdb` to attach: the test process grants it ptrace
+access for self-sampling; for a child, the pre-exec grant to the parent allows
+its debugger to attach. On macOS, Fiber uses `/usr/bin/sample` for one
 second. Fiber does not install either tool. Other targets report that no
 sampler is configured.
 
@@ -215,6 +220,21 @@ the CPU count and the one-minute load, read the way `scripts/check` reads
 them (above), and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
+
+The `loaded-runs.yml` workflow (`docs/ci.md`, "Manually dispatched
+workflows") is how the 30 loaded runs are made. Shared build hosts are not
+loaded for them. Start it on a runner whose platform compiles the file's
+flaky tests:
+
+```sh
+gh workflow run loaded-runs.yml --ref main -f ref=<branch> -f package=<package> \
+  -f binary=<target> -f module=<module> -f runner=ubuntu-24.04
+```
+
+Leave `module` out to run the whole binary. `runner` is `ubuntu-24.04` (the
+default), `ubuntu-24.04-arm` or `macos-26`. The ref must hold `cargo xtask
+loaded-runs`, so a branch without it merges `main` first. The job summary holds
+the table the pull request links.
 A pull request that only adds failure context to a flaky file's tests, such as
 a log tail in a panic message, is not that pull request: it closes nothing, names
 no cause, changes no wait, timeout, retry, fixture or test step, and so needs no

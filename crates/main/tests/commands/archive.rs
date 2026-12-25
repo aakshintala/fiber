@@ -836,3 +836,18 @@ fn sessions_all_lists_every_project_through_the_wrapper() {
     assert_eq!(all, ids, "--all lists every project");
     until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
 }
+
+/// `/archive` entered before any scan sees the session finishes, and Home
+/// shows no live row for it.
+#[test]
+fn slash_archive_before_the_first_scan_sees_the_session_finishes() {
+    let setup = Setup::new();
+    let (mut run, guard, id, feed_watch, held) = crate::delete::launch_unscanned(&setup);
+    let entered = run.write(b"/archive\r");
+    crate::delete::left_then(&feed_watch, &id, "session_archived");
+    run.wait_screen(entered, "home after archive", |grid| {
+        grid.contents.contains("no live sessions") && grid.contents.contains("archived · 1")
+    });
+    drop(held);
+    crate::delete::quit_pty(run, guard);
+}
