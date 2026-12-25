@@ -482,6 +482,34 @@ pub(crate) fn fits_from(top: usize, heights: &[usize], body: usize) -> usize {
     shown
 }
 
+/// Whether the "↓ N more" line marks the bindings hiding below: nothing
+/// hides above, and the focused binding is the last of the `shown` and one
+/// line, so its gutter keeps "›" and has no other line for the ↓.
+pub(crate) fn marks_below(
+    top: usize,
+    focus: usize,
+    heights: &[usize],
+    body: usize,
+    shown: usize,
+) -> bool {
+    top == 0
+        && body > 1
+        && shown < heights.len()
+        && focus.checked_add(1) == Some(shown)
+        && heights.get(focus) == Some(&1)
+}
+
+/// [`fits_from`] with the body row the "↓ N more" line takes while
+/// [`marks_below`] holds: the focus then scrolls to stay whole.
+pub(crate) fn fits_marked(top: usize, focus: usize, heights: &[usize], body: usize) -> usize {
+    let shown = fits_from(top, heights, body);
+    if marks_below(top, focus, heights, body, shown) {
+        fits_from(top, heights, body.saturating_sub(1))
+    } else {
+        shown
+    }
+}
+
 #[cfg(test)]
 #[path = "keymap_tests.rs"]
 mod tests;

@@ -15,6 +15,7 @@ use crate::changed_files_view;
 use crate::format;
 use crate::mouse::{Target, TargetId};
 use crate::surface;
+use crate::swapped::compact;
 use crate::theme::{Role, style};
 
 pub(crate) mod delegates;
@@ -799,7 +800,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
         None => panel.trigger_at(),
     };
     let compaction = match trigger {
-        Some(trigger) => format!("compacts at {}", short_tokens(trigger)),
+        Some(trigger) => format!("compacts at {}", compact(trigger)),
         None => "compacts at —".to_owned(),
     };
     let (fill, size, share) = match context {
@@ -807,7 +808,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             let pct = tokens.saturating_mul(100) / window;
             (
                 bar_spans(tokens, window, trigger, 17),
-                Span::raw(short_tokens(tokens)),
+                Span::raw(compact(tokens)),
                 format!("{pct}% of window"),
             )
         }

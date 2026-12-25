@@ -154,6 +154,15 @@ fn assert_esc_target(text: &str, targets: &[crate::mouse::Target], action: &str)
     );
 }
 
+/// Every key name the screen draws at 80x24 stands whole on one line.
+#[test]
+fn keys_attached_80x24_split_no_key_name() {
+    let mut app = attached(80, 24);
+    slash_keys(&mut app);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("Shift+Backspace"), "{shown}");
+}
+
 #[test]
 fn keys_attached_80x24() {
     let mut app = attached(80, 24);

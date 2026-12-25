@@ -284,6 +284,12 @@ impl Draft {
         }
     }
 
+    /// Moves the cursor past the last piece, selecting nothing.
+    pub(crate) fn cursor_to_end(&mut self) {
+        self.anchor = None;
+        self.cursor = self.pieces.len();
+    }
+
     /// Deletes the selection, else the piece before the cursor.
     pub(crate) fn backspace(&mut self) {
         if self.drop_selected() {

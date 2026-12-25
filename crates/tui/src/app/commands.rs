@@ -1632,8 +1632,8 @@ impl App {
     }
 
     /// The editor returned: its text replaces `target`'s, the whole draft's
-    /// as typed with image labels relinked and the cursor at its end; an
-    /// error is the notice, and the draft stays.
+    /// as typed with image labels relinked, and the cursor is at the draft's
+    /// end; an error is the notice, and the draft stays.
     pub(crate) fn editor_returned(&mut self, target: Target, result: Result<String, String>) {
         self.editor_returned_inner(target, result);
         self.settle();
@@ -1643,7 +1643,10 @@ impl App {
     pub(crate) fn editor_returned_inner(&mut self, target: Target, result: Result<String, String>) {
         match (result, target) {
             (Err(notice), _) => self.notices.push(ErrorCode::IoFailed, notice),
-            (Ok(text), Target::Token(number)) => self.draft.set_token(number, &text),
+            (Ok(text), Target::Token(number)) => {
+                self.draft.set_token(number, &text);
+                self.draft.cursor_to_end();
+            }
             (Ok(text), Target::Draft) => self.draft.edited(&text),
             (Ok(_), Target::Item) => {}
         }

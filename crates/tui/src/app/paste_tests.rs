@@ -277,6 +277,19 @@ fn a_result_after_a_token_edit_lands() {
 }
 
 #[test]
+fn the_cursor_ends_the_draft_after_a_token_edit() {
+    let mut app = attached();
+    app.on_edit(Edit::Paste("l\n".repeat(12)));
+    type_text(&mut app, "after");
+    for _ in 0.."after".len() + 1 {
+        app.on_edit(Edit::Left);
+    }
+    app.editor_returned(Target::Token(1), Ok("m\n".repeat(12)));
+    type_text(&mut app, "!");
+    assert_eq!(app.input().expand(), format!("{}after!", "m\n".repeat(12)));
+}
+
+#[test]
 fn a_failed_read_is_a_notice_and_the_draft_stays() {
     // A4.
     let mut app = attached();

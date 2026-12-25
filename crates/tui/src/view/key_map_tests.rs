@@ -343,6 +343,70 @@ fn exactly_one_row_is_barred() {
     assert!(screen(&app, 80, 24).contains("Key map"));
 }
 
+/// The overlay's lines from the key map at 80x24, on tab `tab` with the
+/// focus moved down `downs` times.
+fn map_lines(tab: usize, downs: usize) -> Vec<String> {
+    let mut app = attached_screen(80, 24);
+    open(&mut app);
+    for _ in 0..tab {
+        app.on_edit(crate::keys::Edit::Right);
+    }
+    for _ in 0..downs {
+        app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
+    }
+    whole_screen(&app, 80, 24)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The lines carrying `mark` in the gutter, past the grip's column.
+fn marked<'a>(lines: &'a [String], mark: &str) -> Vec<&'a String> {
+    lines
+        .iter()
+        .filter(|line| line.chars().skip(3).collect::<String>().starts_with(mark))
+        .collect()
+}
+
+#[test]
+fn a_focused_last_row_of_one_line_counts_the_rows_hidden_below() {
+    let lines = map_lines(0, 1);
+    let focused = marked(&lines, "› ");
+    assert_eq!(focused.len(), 1, "{lines:#?}");
+    assert!(focused[0].contains("Insert a line break"), "{lines:#?}");
+    let at = lines
+        .iter()
+        .position(|line| line == focused[0])
+        .expect("row");
+    assert!(lines[at + 1].trim().ends_with("↓ 39 more"), "{lines:#?}");
+    assert!(marked(&lines, "↓ S").is_empty(), "{lines:#?}");
+}
+
+#[test]
+fn a_focused_last_row_of_two_lines_marks_its_last_line() {
+    let lines = map_lines(2, 0);
+    let focused = marked(&lines, "› ");
+    let down = marked(&lines, "↓ ");
+    assert_eq!((focused.len(), down.len()), (1, 1), "{lines:#?}");
+    assert!(
+        focused[0].contains("Recall an earlier prompt"),
+        "{lines:#?}"
+    );
+    assert!(down[0].contains("the rail (in an empty box)"), "{lines:#?}");
+}
+
+#[test]
+fn the_counts_line_is_the_only_mark_under_a_focused_last_row() {
+    let lines = map_lines(0, 2);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("↑ 2 more · ↓ 38 more")),
+        "{lines:#?}"
+    );
+    assert!(marked(&lines, "↓ ").is_empty(), "{lines:#?}");
+}
+
 #[test]
 fn a_binding_taller_than_the_body_shows_its_top_cut() {
     // At 40x16 the three tab rows leave one body row: the focused action
@@ -372,6 +436,20 @@ fn a_binding_taller_than_the_body_shows_its_top_cut() {
         shown.iter().all(|row| !row.starts_with("  ↓ ")),
         "no gutter marker on a cut binding: {shown:?}"
     );
+}
+
+#[test]
+fn a_cut_focused_binding_marks_the_last_line_it_shows() {
+    // A row taller than at 40x16: the first binding still does not fit,
+    // and more than one of its lines shows.
+    let mut app = attached(40, 17);
+    open(&mut app);
+    let shown = rows(&buffer(&app, 40, 17));
+    let first = shown
+        .iter()
+        .position(|row| row.starts_with("  › "))
+        .unwrap_or_else(|| panic!("{shown:?}"));
+    assert!(shown[first + 1].starts_with("  ↓ "), "{shown:?}");
 }
 
 #[test]

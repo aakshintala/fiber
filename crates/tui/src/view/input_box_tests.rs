@@ -1535,7 +1535,7 @@ fn the_status_row_holds_both_sides_with_a_dim_joiner() {
         .map(|layout| layout.column())
         .expect("a column");
     let left = "/w/fiber  │  auto";
-    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%";
+    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 26%";
     // The left side starts in the stripe's next column; the right side
     // ends one column short of the slab's edge.
     let start = usize::from(column.x.saturating_add(1));
@@ -1624,9 +1624,9 @@ fn the_working_directory_is_cut_from_the_left_first() {
     let avail = usize::from(column.width) - 2;
     // The exact fit shows the full directory. Longer paths keep the
     // final component whole behind an ellipsis.
-    let head = "w".repeat(avail - 62);
-    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%";
-    assert_eq!(crate::format::width(right), 45);
+    let head = "w".repeat(avail - 60);
+    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 26%";
+    assert_eq!(crate::format::width(right), 43);
     for (ws, left) in [
         (format!("{head}/fiber"), format!("{head}/fiber  │  auto")),
         (format!("w{head}/fiber"), "…/fiber  │  auto".to_owned()),
@@ -1649,16 +1649,16 @@ fn the_working_directory_is_cut_from_the_left_first() {
 }
 
 /// Past the working directory the left side is cut at its right end:
-/// at columns 50 through 53 the room leaves one through four cells,
+/// at columns 48 through 51 the room leaves one through four cells,
 /// while the right side stays whole (`docs/tui.md`, "The input box").
 #[test]
 fn the_left_side_is_cut_at_its_right_end() {
-    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%";
+    let right = "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 26%";
     for (screen, width, left) in [
-        (51, 50, "…"),
-        (52, 51, "a…"),
-        (53, 52, "au…"),
-        (54, 53, "auto"),
+        (49, 48, "…"),
+        (50, 49, "a…"),
+        (51, 50, "au…"),
+        (52, 51, "auto"),
     ] {
         let app = full(screen, 30);
         let column = app
@@ -1684,27 +1684,17 @@ fn the_left_side_is_cut_at_its_right_end() {
 }
 
 /// The right side is cut only when the slab is narrower than it: at
-/// columns 45 and 44 the row keeps the cut right side alone, at 47 the
+/// columns 43 and 44 the row keeps the cut right side alone, at 45 the
 /// whole right side with no left (`docs/tui.md`, "The input box").
 #[test]
 fn the_right_side_is_cut_only_when_the_slab_is_narrower() {
-    // A 45-cell right side: cut at 43 and 44, whole from 45 on, with the
+    // A 43-cell right side: cut at 41 and 42, whole from 43 on, with the
     // left side dropped until room for it past the two-column gap.
     for (screen, width, start, end) in [
-        (46, 45, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · …", "…"),
-        (47, 46, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 2…", "…"),
-        (
-            48,
-            47,
-            "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%",
-            "26%",
-        ),
-        (
-            50,
-            49,
-            "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%",
-            "26%",
-        ),
+        (44, 43, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · …", "…"),
+        (45, 44, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 2…", "…"),
+        (46, 45, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 26%", "26%"),
+        (48, 47, "test/model high  │  ctx ▆▆▆▆▆▆▆▆ 268k · 26%", "26%"),
     ] {
         let app = full(screen, 30);
         let column = app
@@ -1732,11 +1722,11 @@ fn the_right_side_is_cut_only_when_the_slab_is_narrower() {
     }
 }
 
-/// The fill boundaries: the full fixture's right side is 45 cells, so
+/// The fill boundaries: the full fixture's right side is 43 cells, so
 /// sweeping narrow screens parks the cut, the exact fill and the
-/// zero-room window (`docs/tui.md`, "The input box"). Below 45 the
+/// zero-room window (`docs/tui.md`, "The input box"). Below 43 the
 /// right side cuts at the slab's edge with the left side dropped; at
-/// exactly 45 it draws whole with the left side dropped, cell-for-cell
+/// exactly 43 it draws whole with the left side dropped, cell-for-cell
 /// like the cut narrower; just above, the room hits zero and the left
 /// side still drops while the right draws whole.
 #[test]
@@ -1744,7 +1734,7 @@ fn narrow_slabs_pin_the_fill_boundaries() {
     let mut saw_cut = false;
     let mut saw_exact = false;
     let mut saw_zero_room = false;
-    for screen in 46u16..=52 {
+    for screen in 44u16..=50 {
         let app = full(screen, 30);
         let area = Rect::new(0, 0, screen, 30);
         let mut buf = Buffer::empty(area);
@@ -1759,17 +1749,17 @@ fn narrow_slabs_pin_the_fill_boundaries() {
                 .expect("a column"),
         ) - 2;
         assert_eq!(crate::format::width(&row), avail, "{row:?} at {screen}");
-        if avail < 45 {
+        if avail < 43 {
             // Narrower than the right side: cut at the slab's edge.
             saw_cut = true;
             assert!(row.ends_with('…'), "{row:?} at {screen}");
             assert!(!row.contains("fiber"), "{row:?} at {screen}");
-        } else if avail == 45 {
+        } else if avail == 43 {
             // Exactly full: whole right side, dropped left side.
             saw_exact = true;
             assert!(!row.contains("fiber"), "{row:?} at {screen}");
             assert!(row.ends_with("26%"), "{row:?} at {screen}");
-        } else if avail <= 47 {
+        } else if avail <= 45 {
             // No room: the left side still drops, the right draws whole.
             saw_zero_room = true;
             assert!(!row.contains("fiber"), "{row:?} at {screen}");
@@ -1939,7 +1929,7 @@ fn the_row_aims_its_segments_at_the_picker_and_the_breakdown() {
     );
     // The ctx segment opens the context breakdown across its whole
     // segment.
-    let (start, wide) = cells("ctx ▆▆▆▆▆▆▆▆ 268.0k · 26%");
+    let (start, wide) = cells("ctx ▆▆▆▆▆▆▆▆ 268k · 26%");
     assert_eq!(
         cover(Spot::Context),
         vec![Rect::new(start, y, wide, 1)],
@@ -1991,7 +1981,7 @@ fn the_status_row_roles() {
         assert_eq!(buf[(x, y)].fg, fg, "{text}");
     }
     // Dim joiners on each side and dim ctx figures.
-    for text in ["  │  ", "ctx", "268.0k", "·", "26%"] {
+    for text in ["  │  ", "ctx", "268k", "·", "26%"] {
         let x = u16::try_from(cell(text)).expect("a cell");
         assert_eq!(buf[(x, y)].fg, Role::Muted.color(), "{text}");
     }
@@ -2600,7 +2590,7 @@ fn delegate_input_status_wide_row_shows_the_delegate_model_and_context() {
     let row = status_row_text(&app, 80, 30);
     assert!(row.contains("two/model"), "the delegate model: {row:?}");
     assert!(row.contains("medium"), "the delegate level: {row:?}");
-    assert!(row.contains("1.5k"), "the delegate context: {row:?}");
+    assert!(row.contains(" 2k "), "the delegate context: {row:?}");
     assert!(!row.contains("test/model"), "no parent model: {row:?}");
     assert!(
         row.contains("/w/fiber"),
@@ -2644,7 +2634,7 @@ fn delegate_input_status_unknown_values_show_dashes_never_the_parent() {
     open_delegate(&mut app);
     let row = status_row_text(&app, 80, 30);
     assert!(!row.contains("test/model"), "no parent model: {row:?}");
-    assert!(!row.contains("268.0k"), "no parent context: {row:?}");
+    assert!(!row.contains("268k"), "no parent context: {row:?}");
     assert!(row.contains("—"), "unknown context forms: {row:?}");
     assert!(
         row.contains("/w/fiber"),
@@ -2668,7 +2658,7 @@ fn delegate_input_status_zero_window_shows_dashes_never_figures() {
         row.contains("two/model"),
         "the delegate model folded: {row:?}"
     );
-    assert!(!row.contains("1.5k"), "no delegate context: {row:?}");
+    assert!(!row.contains(" 2k "), "no delegate context: {row:?}");
     assert!(row.contains("—"), "unknown context forms: {row:?}");
     assert!(!row.contains("▆│"), "no compaction marker: {row:?}");
 }

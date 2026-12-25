@@ -8,7 +8,7 @@ use ratatui::text::Span;
 
 #[cfg(test)]
 use super::panel::PERMISSION_MODE;
-use super::panel::{bar_spans, permission_mode, short_tokens};
+use super::panel::{bar_spans, permission_mode};
 use super::status_rows::{Joined, Segment, StatusRow, cut_row, push_segment};
 use contract::events::ContextFill;
 
@@ -18,6 +18,7 @@ use crate::ext::{Context, Input, InputStatus, RawSpan, SlotDraw};
 use crate::format;
 use crate::mouse::{Target, TargetId};
 use crate::surface;
+use crate::swapped::compact;
 use crate::text::to_u16;
 use crate::theme::{Role, style};
 
@@ -442,10 +443,7 @@ fn ctx_segment(app: &App) -> Segment {
                 8,
             ));
             spans.push(Span::raw(" ".to_owned()));
-            spans.push(Span::styled(
-                short_tokens(context.tokens),
-                style(Role::Muted),
-            ));
+            spans.push(Span::styled(compact(context.tokens), style(Role::Muted)));
             spans.push(Span::styled(" · ", style(Role::Muted)));
             let share = context
                 .tokens

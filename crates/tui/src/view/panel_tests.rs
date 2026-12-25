@@ -768,7 +768,7 @@ fn a_full_context_fills_every_cell() {
     ));
     let drawn = texts(&app, 40);
     // All 17 cells fill, no marker without a trigger, then the size.
-    let bar = "\u{2586}".repeat(17) + &" ".repeat(15) + "1.0k";
+    let bar = "\u{2586}".repeat(17) + &" ".repeat(17) + "1k";
     assert!(drawn.contains(&bar), "{drawn:?}");
     // With no trigger the compaction point is still unknown.
     assert!(
@@ -827,7 +827,7 @@ fn the_marker_follows_the_seventeen_cells() {
     assert!(
         drawn
             .iter()
-            .any(|row| *row == "compacts at 1.0k       50% of window"),
+            .any(|row| *row == "compacts at 1k         50% of window"),
         "{drawn:?}"
     );
 }
@@ -2832,7 +2832,8 @@ fn delegate_session_card_shows_the_open_delegate_and_restores_on_esc() {
     // The context bar fills from the delegate's tokens, and the costs
     // read its spend.
     assert!(
-        card.iter().any(|row| row.contains("1.5k")),
+        card.iter()
+            .any(|row| row.starts_with("▆") && row.ends_with(" 2k")),
         "the delegate context size: {card:?}"
     );
     assert!(
@@ -2878,7 +2879,7 @@ fn delegate_session_card_uses_usage_recorded_after_its_status() {
         3000,
         serde_json::json!({
             "generation_id": "g_1", "model": "two/model",
-            "tokens": {"input": 1000, "cache_read": 500,
+            "tokens": {"input": 3000, "cache_read": 500,
                 "cache_write": {"5m": 300}, "output": 200},
             "input_bytes": 0, "cost": 0.25,
         }),
@@ -2887,17 +2888,17 @@ fn delegate_session_card_uses_usage_recorded_after_its_status() {
     let card = session_card(&app, 40);
     assert!(
         card.iter()
-            .any(|row| row.starts_with("▆") && row.contains("2.0k")),
+            .any(|row| row.starts_with("▆") && row.ends_with(" 4k")),
         "the usage-derived context replaces the older status context: {card:?}"
     );
     assert!(
         card.iter()
-            .any(|row| row.starts_with("tokens in / out") && row.contains("1.8k / 200")),
+            .any(|row| row.starts_with("tokens in / out") && row.contains("3.8k / 200")),
         "the usage-derived tokens replace the older status tokens: {card:?}"
     );
     assert!(
         card.iter()
-            .any(|row| row.starts_with("cache hits") && row.contains("27%")),
+            .any(|row| row.starts_with("cache hits") && row.contains("13%")),
         "cache hits use the delegate's recorded usage: {card:?}"
     );
     assert!(
@@ -2912,7 +2913,7 @@ fn delegate_session_card_uses_usage_recorded_after_its_status() {
     let card = session_card(&app, 40);
     assert!(
         card.iter()
-            .any(|row| row.starts_with("▆") && row.contains("1.5k")),
+            .any(|row| row.starts_with("▆") && row.ends_with(" 2k")),
         "the later status supplies context: {card:?}"
     );
     assert!(
@@ -2930,7 +2931,7 @@ fn delegate_session_card_uses_usage_recorded_after_its_status() {
         let card = session_card(app, 40);
         assert!(
             card.iter()
-                .any(|row| row.starts_with("▆") && row.contains("1.5k")),
+                .any(|row| row.starts_with("▆") && row.ends_with(" 2k")),
             "{why}: {card:?}"
         );
     };
@@ -2978,7 +2979,7 @@ fn delegate_session_card_uses_usage_recorded_after_its_status() {
     app.on_line(delegate_status(DELEGATE, "/two", "two/model", 2_550_000));
     app.on_line(usage_line(
         "g_3",
-        2000,
+        3000,
         100,
         Some("a_3"),
         Some("s_bbbbbbbbbbbbbbbb"),
@@ -3126,7 +3127,9 @@ fn delegate_session_card_zero_window_shows_dashes_never_figures() {
     );
     // The context bar and its lines hold their unknown forms.
     assert!(
-        !card.iter().any(|row| row.contains("1.5k")),
+        !card
+            .iter()
+            .any(|row| row.starts_with("▆") && row.ends_with("k")),
         "no delegate context size: {card:?}"
     );
     let bars: Vec<_> = rows(&app, 40)
