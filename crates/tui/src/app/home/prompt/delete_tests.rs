@@ -282,6 +282,28 @@ fn confirm(app: &mut App) -> Vec<String> {
     }
 }
 
+/// The dry-run command from deleting a Home row, after checking its shape.
+fn row_discovery(app: &mut App, session: &str) -> String {
+    let key = app
+        .home
+        .sessions
+        .row(&SessionId(session.to_owned()))
+        .unwrap_or_else(|| panic!("the row for {session}"))
+        .key;
+    app.focus = Some(TargetId::Home(Spot::Entry(key)));
+    let lines = sent(app.on_edit(Edit::Delete));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["command"], "delete");
+    assert_eq!(
+        lines[0]["args"],
+        json!({"session": session, "cascade": true, "dry_run": true})
+    );
+    lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("row discovery id"))
+        .to_owned()
+}
+
 /// Answers the discovery for `sessions` held by `held`, and confirms.
 fn asked(app: &mut App, sessions: &[&str], held: &[&str]) -> Vec<String> {
     let command = discovery(app);
@@ -310,28 +332,39 @@ fn delete_with_no_session_says_so_and_clears_the_draft() {
 }
 
 #[test]
-fn delete_with_the_link_down_sends_nothing_and_keeps_the_draft() {
+fn delete_with_the_link_down_shows_nothing_deleted_and_keeps_the_draft() {
     let mut app = attached();
     app.disconnected();
-    let prior_notice = app.notice().map(str::to_owned);
     assert_eq!(slash(&mut app, "/delete"), Effect::None);
     assert_eq!(app.draft(), "/delete");
-    assert_eq!(app.notice(), prior_notice.as_deref());
+    assert_eq!(
+        app.notice(),
+        Some("Not deleted: the hub link is down. Nothing was deleted.")
+    );
+    let shown = frame(&app);
+    let notice_rows = shown
+        .lines()
+        .filter(|line| line.contains("connection_failed") || line.contains("Not deleted"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        shown.contains("Not deleted: the hub link is down"),
+        "notice rows:\n{notice_rows}"
+    );
 }
 
 #[test]
-fn offline_repeat_during_lost_discovery_is_silent_and_keeps_the_first_state() {
+fn offline_repeat_during_lost_discovery_reports_link_down_and_keeps_the_first_state() {
     let mut app = attached();
     let _first = discovery(&mut app);
     app.disconnected();
-    let prior_notice = app.notice().map(str::to_owned);
     assert_eq!(slash(&mut app, "/delete"), Effect::None);
     assert_eq!(app.draft(), "/delete");
-    assert_eq!(app.notice(), prior_notice.as_deref());
-    assert!(matches!(
-        app.home.questions.delete_command.state,
-        State::Discovering { .. }
-    ));
+    assert_eq!(
+        app.notice(),
+        Some("Not deleted: the hub link is down. Nothing was deleted.")
+    );
+    assert!(!open(&app), "disconnect closes the pending preview");
 }
 
 #[test]
@@ -358,6 +391,254 @@ fn accepted_discovery_opens_the_question_naming_every_cascade_id() {
     assert!(shown.contains("permanently deleted"), "{shown}");
     assert!(shown.contains("It cannot be undone."), "{shown}");
     insta::assert_snapshot!("cascade", frame(&app));
+}
+
+#[test]
+fn home_row_delete_previews_and_names_every_validated_id() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    recent_only(&mut app, C, "exited child");
+    app.on_line(live(D, "live grandchild"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(!open(&app), "the row waits for its real dry-run answer");
+    assert!(answer_discovery(&mut app, &command, &[A, B, C, D], &[B, D]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        question(&app),
+        format!(
+            "Delete old work ({A}) and 3 sessions that continue it: {B}, {C}, {D}? \
+             It cannot be undone · Enter delete all · Esc keep"
+        )
+    );
+    let shown = frame(&app);
+    for id in [A, B, C, D] {
+        assert!(shown.contains(id), "the question names the dry-run id {id}");
+    }
+}
+
+#[test]
+fn home_row_confirmation_deletes_exact_preview_set() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    recent_only(&mut app, C, "exited child");
+    app.on_line(live(D, "live grandchild"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A, B, C, D], &[B, D]).is_empty());
+    assert!(open(&app));
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(
+        closes(&lines).is_empty(),
+        "a row delete never stops sessions"
+    );
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1, "the confirmed set deletes at once");
+    assert_eq!(
+        deletion[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A, B, C, D]})
+    );
+
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+    let _refresh = fold_lines(&mut app, accepted(id, json!({})));
+    for session in [A, B, C, D] {
+        assert!(
+            app.home
+                .sessions
+                .row(&SessionId(session.to_owned()))
+                .is_none(),
+            "accepted cascade removes {session} from Home"
+        );
+    }
+}
+
+#[test]
+fn home_row_delete_with_a_live_child_is_refused_without_stopping_it() {
+    let mut app = attached();
+    app.on_line(live(B, "live child"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A, B], &[B]).is_empty());
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(closes(&lines).is_empty(), "the row delete sends no close");
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1);
+    assert_eq!(
+        deletion[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A, B]})
+    );
+
+    let message = "Session `s_bbbbbbbbbbbbbbbb` is held by another process.";
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+    assert!(
+        app.on_line(rejected_with_held(id, message, &[B]))
+            .is_empty()
+    );
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
+    );
+    assert_eq!(app.notice(), Some(message));
+    assert!(!open(&app));
+    assert!(app.home.sessions.row(&SessionId(A.to_owned())).is_some());
+    assert!(app.home.sessions.row(&SessionId(B.to_owned())).is_some());
+}
+
+#[test]
+fn row_delete_refusal_keeps_another_session_on_screen() {
+    let mut app = attached();
+    app.on_line(live(B, "other work"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    let raw = confirm(&mut app);
+    let lines: Vec<Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    let deletion = deletes(&lines);
+    assert_eq!(deletion.len(), 1);
+    let id = deletion[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("delete id"));
+
+    app.attach(SessionId(B.to_owned()));
+    let message = "Session `s_aaaaaaaaaaaaaaaa` is held by another process.";
+    assert!(
+        app.on_line(rejected(id, "session_held", message))
+            .is_empty()
+    );
+    assert_eq!(app.session(), Some(&SessionId(B.to_owned())));
+    assert_eq!(app.notice(), Some(message));
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
+    );
+}
+
+#[test]
+fn childless_home_row_delete_asks_once() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        question(&app),
+        format!("Delete old work ({A})? It cannot be undone · Enter delete · Esc keep")
+    );
+}
+
+#[test]
+fn esc_cancels_home_row_delete_without_deleting() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app));
+    assert_eq!(
+        app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(!open(&app));
+    assert!(matches!(
+        app.home.questions.delete_command.state,
+        State::Idle
+    ));
+    assert!(
+        app.home.sessions.row(&SessionId(A.to_owned())).is_some(),
+        "Esc keeps the exited Home row"
+    );
+}
+
+#[test]
+fn home_row_delete_refusal_says_nothing_was_deleted() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+    let outgoing = app.on_line(rejected(
+        &command,
+        "session_held",
+        "Session `s_aaaaaaaaaaaaaaaa` is held by another process.",
+    ));
+    assert!(outgoing.is_empty(), "a refusal sends no delete");
+    assert!(!open(&app));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
+    let shown = frame(&app);
+    assert!(shown.contains("Nothing was deleted"), "{shown}");
+}
+
+#[test]
+fn home_row_preview_refusal_puts_the_hub_message_on_the_row() {
+    let mut app = attached();
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+    let message = "Session `s_aaaaaaaaaaaaaaaa` was not found.";
+
+    let outgoing = app.on_line(rejected(&command, "session_not_found", message));
+
+    assert!(outgoing.is_empty(), "a refusal sends no delete");
+    assert!(!open(&app));
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(message)
+    );
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains(message), "{notice}");
+}
+
+#[test]
+fn home_row_preview_answered_after_leaving_home_asks_nothing() {
+    let mut app = attached();
+    app.on_line(live(B, "other work"));
+    app.on_line(left(A, "exited"));
+    app.go_home();
+    let command = row_discovery(&mut app, A);
+
+    app.attach(SessionId(B.to_owned()));
+    let outgoing = answer_discovery(&mut app, &command, &[A], &[]);
+
+    assert!(outgoing.is_empty(), "no delete without a question");
+    assert!(!open(&app));
+    assert_eq!(app.session(), Some(&SessionId(B.to_owned())));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
 }
 
 #[test]
@@ -489,7 +770,7 @@ fn rejected_discovery_shows_the_refusal_not_a_question() {
     );
     assert_eq!(
         app.notice(),
-        Some("Delete failed: Session `s_aaaaaaaaaaaaaaaa` is held by another process.")
+        Some("Nothing was deleted: Session `s_aaaaaaaaaaaaaaaa` is held by another process.")
     );
     assert!(!open(&app));
     assert!(matches!(
@@ -1355,6 +1636,9 @@ fn discovery_does_not_replace_another_sessions_screen_or_question() {
         } else {
             assert!(app.quit_open());
         }
+        let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+        assert!(notice.starts_with("Not deleted:"), "{notice}");
+        assert!(notice.ends_with("Nothing was deleted."), "{notice}");
     }
 }
 
@@ -1362,13 +1646,19 @@ fn discovery_does_not_replace_another_sessions_screen_or_question() {
 fn command_question_draws_only_over_its_attached_session() {
     let mut app = attached();
     let command = discovery(&mut app);
-    answer_discovery(&mut app, &command, &[A], &[]);
-    assert!(frame(&app).contains("Delete session"));
+    answer_discovery(&mut app, &command, &[A, B, C], &[]);
+    let attached = frame(&app);
+    for id in [A, B, C] {
+        assert!(attached.contains(id), "attached question names {id}");
+    }
     app.on_line(live(B, "other work"));
     app.attach(SessionId(B.to_owned()));
     assert!(!frame(&app).contains("Delete session"));
     app.go_home();
-    assert!(frame(&app).contains("Delete session"));
+    let home = frame(&app);
+    for id in [A, B, C] {
+        assert!(home.contains(id), "Home question names {id}: {home}");
+    }
     assert!(app.home_question_open());
     let sent = sent(app.on_key(Key::Enter, fakes::clock::FakeClock::new().now()));
     assert!(
@@ -1413,21 +1703,18 @@ fn cancelling_does_not_turn_a_later_row_delete_into_a_stop() {
     app.on_key(Key::Esc, fakes::clock::FakeClock::new().now());
     app.on_line(left(A, "exited"));
     app.go_home();
-    let key = app.home.sessions.row(&SessionId(A.to_owned())).unwrap().key;
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
-    app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
-    // The Stop click set no focus: clear it so the rest of the flow
-    // matches, since a stale home focus would steer later keys.
-    app.focus = None;
-    assert!(frame(&app).contains("Delete session"));
-    let lines = sent(app.on_key(Key::Enter, fakes::clock::FakeClock::new().now()));
-    // The session-list delete sends one delete and no stops
-    // (`docs/tui.md`, "The session list").
-    assert!(closes(&lines).is_empty(), "{lines:?}");
-    assert_eq!(deletes(&lines).len(), 1);
-    assert_eq!(deletes(&lines)[0]["args"], json!({"session": A}));
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    assert!(open(&app), "the row has its own validated delete question");
+    let lines: Vec<Value> = confirm(&mut app)
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(closes(&lines).is_empty(), "an exited row is not stopped");
+    assert_eq!(
+        deletes(&lines)[0]["args"],
+        json!({"session": A, "cascade": true, "expect": [A]})
+    );
 }
 
 #[test]
@@ -1502,7 +1789,7 @@ fn disconnect_uses_single_waiting_session_wording() {
 }
 
 #[test]
-fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
+fn a_stale_row_delete_refusal_leaves_the_slash_question_open() {
     let mut app = attached();
     let command = discovery(&mut app);
     answer_discovery(&mut app, &command, &[A], &[A]);
@@ -1510,62 +1797,68 @@ fn a_stale_row_delete_reprompt_replaces_and_cancels_the_slash_question() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "stale-row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
-    // A sent row delete carries its tag beside its ask, as `send_delete`
-    // registers; the fixture inserts both halves of that production state.
     app.outbox
         .wait("stale-row-delete", crate::app::Waiting::Delete);
 
-    app.on_line(rejected(
-        "stale-row-delete",
-        "stale_request",
-        "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`.",
-    ));
+    let message =
+        "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`.";
+    app.on_line(rejected("stale-row-delete", "stale_request", message));
     assert!(matches!(
         app.home.questions.delete_command.state,
-        State::Idle
+        State::Asked { .. }
     ));
     assert!(matches!(
         app.home.questions.prompt(),
         Some(super::super::Prompt::Delete {
             expect: Some(expect),
             ..
-        }) if expect == &[SessionId(A.to_owned()), SessionId(B.to_owned())]
+        }) if expect == &[SessionId(A.to_owned())]
     ));
+    assert_eq!(
+        app.notice(),
+        Some(
+            "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`. Nothing was deleted."
+        )
+    );
+    assert_eq!(
+        app.home
+            .sessions
+            .row(&SessionId(A.to_owned()))
+            .and_then(|row| row.note.as_deref()),
+        Some(
+            "The sessions this delete would remove are now `s_aaaaaaaaaaaaaaaa`, `s_bbbbbbbbbbbbbbbb`. Nothing was deleted."
+        )
+    );
     assert!(app.home_question_open());
 }
 
 #[test]
 fn another_rows_delete_answer_does_not_finish_the_command() {
     let mut app = attached();
-    app.on_line(live(B, "other work"));
-    app.on_line(left(B, "exited"));
-    app.go_home();
-    let key = app.home.sessions.row(&SessionId(B.to_owned())).unwrap().key;
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
-    app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
-    // The Stop click set no focus: clear it so the rest of the flow
-    // matches, since a stale home focus would steer later keys.
-    app.focus = None;
-    let old = confirm(&mut app);
-    let old: Value = serde_json::from_str(&old[0]).unwrap();
-    app.on_key(Key::Esc, fakes::clock::FakeClock::new().now());
-    app.attach(SessionId(A.to_owned()));
     let raw = asked(&mut app, &[A], &[]);
     let deletion: Value = serde_json::from_str(&raw[0]).unwrap();
-    app.on_line(accepted(old["id"].as_str().unwrap(), json!({})));
+    let slash_id = deletion["id"].as_str().unwrap();
+    app.home.questions.asks.insert(
+        "other-row-delete".to_owned(),
+        super::super::Ask::Delete {
+            id: SessionId(B.to_owned()),
+            sessions: vec![SessionId(B.to_owned())],
+        },
+    );
+    app.outbox
+        .wait("other-row-delete", crate::app::Waiting::Delete);
+    app.on_line(accepted("other-row-delete", json!({})));
     assert!(app.on_home());
     assert!(matches!(
         app.home.questions.delete_command.state,
         State::Deleting { .. }
     ));
-    let refresh = fold_lines(
-        &mut app,
-        accepted(deletion["id"].as_str().unwrap(), json!({})),
-    );
+    let refresh = fold_lines(&mut app, accepted(slash_id, json!({})));
     assert!(app.on_home());
     assert!(refresh.iter().any(|line| line["command"] == "recent"));
 }
@@ -1578,7 +1871,10 @@ fn same_target_row_delete_answer_does_not_settle_slash_delete() {
     let slash_id = slash_delete["id"].as_str().unwrap();
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -1606,6 +1902,7 @@ fn same_target_row_delete_answer_does_not_settle_slash_delete() {
 #[test]
 fn quit_replacing_the_unconfirmed_question_cancels_the_delete() {
     let mut app = attached();
+    app.set_import_offer(true);
     app.on_line(working(A, "old work"));
     let command = discovery(&mut app);
     answer_discovery(&mut app, &command, &[A], &[A]);
@@ -1622,12 +1919,20 @@ fn quit_replacing_the_unconfirmed_question_cancels_the_delete() {
         Effect::None
     );
     assert!(!app.quit_open());
+    app.go_home();
+    assert!(app.import_offer_open());
+    let shown = frame(&app);
+    assert!(
+        shown.contains("Claude Code") && shown.contains("Codex"),
+        "{shown}"
+    );
 }
 
 #[test]
 fn replacing_the_slash_question_with_close_all_stop_or_clear_cancels_it() {
     for replacement in ["close all", "stop", "clear"] {
         let mut app = attached();
+        app.set_import_offer(true);
         let command = discovery(&mut app);
         answer_discovery(&mut app, &command, &[A], &[A]);
         app.go_home();
@@ -1662,6 +1967,17 @@ fn replacing_the_slash_question_with_close_all_stop_or_clear_cancels_it() {
             _ => unreachable!(),
         };
         assert!(replaced_with_expected_prompt);
+        assert_eq!(
+            app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+            Effect::None,
+            "Esc dismisses the {replacement} prompt"
+        );
+        assert!(app.import_offer_open(), "the offer survives {replacement}");
+        let shown = frame(&app);
+        assert!(
+            shown.contains("Claude Code") && shown.contains("Codex"),
+            "{shown}"
+        );
     }
 }
 
@@ -1673,7 +1989,10 @@ fn a_stale_same_target_row_delete_answer_cancels_the_open_slash_question() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "stale-row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(A.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(A.to_owned()),
+            sessions: vec![SessionId(A.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -1824,7 +2143,10 @@ fn an_unrelated_accepted_row_delete_leaves_the_slash_question_running() {
     assert!(open(&app));
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(D.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(D.to_owned()),
+            sessions: vec![SessionId(D.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -2029,7 +2351,10 @@ fn unsent_delete_command_id_settles_indeterminate_exactly_once() {
         .clone();
     app.home.questions.asks.insert(
         "row-delete".to_owned(),
-        super::super::Ask::Delete(SessionId(D.to_owned())),
+        super::super::Ask::Delete {
+            id: SessionId(D.to_owned()),
+            sessions: vec![SessionId(D.to_owned())],
+        },
     );
     // A sent row delete carries its tag beside its ask, as `send_delete`
     // registers; the fixture inserts both halves of that production state.
@@ -2201,7 +2526,24 @@ fn a_refused_discovery_settles_its_tag() {
 }
 
 #[test]
-fn a_delete_discovery_answer_after_the_target_left_finishes_without_a_question() {
+fn disconnect_during_discovery_reports_nothing_deleted() {
+    let mut app = attached();
+    let command = discovery(&mut app);
+    app.disconnected();
+
+    assert_eq!(app.outbox.waiting(&command), None);
+    assert!(matches!(
+        app.home.questions.delete_command.state,
+        State::Idle
+    ));
+    assert!(!open(&app));
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.starts_with("Not deleted:"), "{notice}");
+    assert!(notice.ends_with("Nothing was deleted."), "{notice}");
+}
+
+#[test]
+fn discovery_answer_cannot_open_question_reports_nothing_deleted() {
     use crate::app::Waiting;
     let mut app = attached();
     let command = discovery(&mut app);
@@ -2211,14 +2553,107 @@ fn a_delete_discovery_answer_after_the_target_left_finishes_without_a_question()
     );
     app.on_line(left(A, "exited"));
     app.go_home();
-    answer_discovery(&mut app, &command, &[A], &[]);
+    let outgoing = answer_discovery(&mut app, &command, &[A], &[]);
+    assert!(
+        outgoing.is_empty(),
+        "a late preview sends no delete command"
+    );
     assert_eq!(app.outbox.waiting(&command), None);
     assert!(!open(&app));
     assert!(matches!(
         app.home.questions.delete_command.state,
         State::Idle
     ));
-    assert!(app.notice().is_none());
+    let notice = app.notice().unwrap_or_else(|| panic!("a notice"));
+    assert!(notice.contains("session changed"), "{notice}");
+    assert!(notice.contains("Nothing was deleted"), "{notice}");
+    let shown = frame(&app);
+    assert!(shown.contains("Not deleted:"), "{shown}");
+    assert!(shown.contains("Nothing was deleted"), "{shown}");
+}
+
+#[test]
+fn resumed_delete_answer_keeps_the_import_offer_for_home_and_esc_dismisses_it() {
+    let mut app = attached();
+    app.set_import_offer(true);
+    let command = discovery(&mut app);
+    assert!(answer_discovery(&mut app, &command, &[A], &[A]).is_empty());
+    assert!(open(&app));
+
+    let stops = confirm(&mut app);
+    let stopped: Vec<Value> = stops
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(closes(&stopped).len(), 1);
+    let deletion = deletes(&fold_lines(&mut app, left(A, "exited")));
+    assert_eq!(deletion.len(), 1);
+    let delete_id = deletion[0]["id"].as_str().unwrap_or_default();
+    let refresh = fold_lines(&mut app, accepted(delete_id, json!({})));
+    assert!(
+        refresh.iter().any(|line| line["command"] == "recent"),
+        "the accepted delete refreshes the Home list"
+    );
+    assert!(app.on_home());
+    assert!(
+        app.import_offer_open(),
+        "the unseen offer returns after delete"
+    );
+    let shown = frame(&app);
+    assert!(
+        shown.contains("Claude Code") && shown.contains("Codex"),
+        "{shown}"
+    );
+
+    assert_eq!(
+        app.on_key(Key::Esc, fakes::clock::FakeClock::new().now()),
+        Effect::None
+    );
+    assert!(!app.import_offer_open(), "Esc dismisses it for this run");
+    let dismissed = frame(&app);
+    assert!(
+        !dismissed.contains("Claude Code") && !dismissed.contains("Codex"),
+        "{dismissed}"
+    );
+}
+
+/// Opens a session through the launch path used by `fiber resume`, then
+/// returns whether the accepted dry-run's delete question is on that
+/// attached session screen.
+fn resumed_delete_question_visible(pending_import: bool, sessions: &[&str], held: &[&str]) -> bool {
+    let session = SessionId(A.to_owned());
+    let mut app = home_with(80, 24, launch());
+    app.set_import_offer(pending_import);
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    let lines: Vec<String> = app.on_line(hello());
+    let resume: Value = lines
+        .iter()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .find(|line: &Value| line["command"] == "subscribe" && line["session_id"] == session.0)
+        .unwrap_or_else(|| panic!("fiber resume sends a subscribe: {lines:?}"));
+    assert_eq!(resume["command"], "subscribe");
+    assert_eq!(
+        app.session(),
+        Some(&session),
+        "fiber resume attaches the session"
+    );
+
+    let command = discovery(&mut app);
+    assert!(answer_discovery(&mut app, &command, sessions, held).is_empty());
+    // settled: folding the accepted discovery synchronously updated the
+    // attached session screen before this frame is read.
+    frame(&app).contains("It cannot be undone.")
+}
+
+#[test]
+fn resumed_delete_question_survives_pending_import_offer() {
+    let pending_with_child = resumed_delete_question_visible(true, &[A, B], &[A]);
+    let pending_childless = resumed_delete_question_visible(true, &[A], &[]);
+    let no_offer_control = resumed_delete_question_visible(false, &[A, B], &[A]);
+    assert!(
+        pending_with_child && pending_childless && no_offer_control,
+        "resumed delete question: pending with child={pending_with_child}; pending childless={pending_childless}; no-offer control={no_offer_control}"
+    );
 }
 
 #[test]

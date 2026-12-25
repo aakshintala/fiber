@@ -138,6 +138,24 @@ fn hello() -> Line {
     })
 }
 
+/// A hub `command_accepted` for `id` with `result`.
+fn accepted(id: &str, result: serde_json::Value) -> Line {
+    Line::Hub(contract::HubLine {
+        kind: HubEventKind::CommandAccepted,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: [
+            (
+                "command_id".to_owned(),
+                serde_json::Value::String(id.to_owned()),
+            ),
+            ("result".to_owned(), result),
+        ]
+        .into_iter()
+        .collect(),
+    })
+}
+
 /// A working session's status, so the quit question has someone to ask
 /// about.
 fn working() -> Line {
@@ -161,6 +179,27 @@ fn working() -> Line {
             .unwrap_or_default(),
         )
     })
+}
+
+/// Opens the Home-row delete question by accepting its cascade preview.
+fn ask_delete(app: &mut App, key: u64, session: &str) {
+    app.focus = Some(TargetId::Home(Spot::Entry(key)));
+    let Effect::SendTracked(sents) = app.on_edit(Edit::Delete) else {
+        return;
+    };
+    assert_eq!(sents.len(), 1);
+    let line: serde_json::Value = serde_json::from_str(&sents[0].line)
+        .unwrap_or_else(|err| panic!("{}: {err}", sents[0].line));
+    assert_eq!(line["command"], "delete");
+    assert_eq!(
+        line["args"],
+        json!({"session": session, "cascade": true, "dry_run": true})
+    );
+    let id = line["id"].as_str().unwrap_or_else(|| panic!("preview id"));
+    assert!(
+        app.on_line(accepted(id, json!({"sessions": [session], "held": []})))
+            .is_empty()
+    );
 }
 
 /// An app on home at 80x24 with a workspace chosen and one session
@@ -398,8 +437,7 @@ fn launch(app: &mut App, surface: Surface) {
                     .map(|row| row.0)
             });
             if let Some(key) = row {
-                app.focus = Some(TargetId::Home(Spot::Entry(key)));
-                assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+                ask_delete(app, key, "s_bbbbbbbbbbbbbbbb");
             }
         }
         Surface::Draft => panic!("{surface:?} has no opener here"),

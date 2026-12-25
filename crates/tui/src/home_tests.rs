@@ -2,8 +2,8 @@
 //! `recent` pages, keys, glyphs and lines.
 
 use super::{
-    HomeScreen, Left, ListLine, Row, Sessions, State, Subs, delete_line, dependents, from_status,
-    glyph, line, line_with, opening, quit_count, recent_rows,
+    HomeScreen, Left, ListLine, Row, Sessions, State, Subs, delete_line, from_status, glyph, line,
+    line_with, opening, quit_count, recent_rows,
 };
 use contract::commands::SubscribeLevel;
 use contract::events::EventKind;
@@ -962,44 +962,6 @@ fn opening_from_each_level() {
         opening(Some(SubscribeLevel::Full)).to_vec(),
         vec![SubscribeLevel::Summary]
     );
-}
-
-#[test]
-fn dependents_reads_each_backticked_id_once_in_order() {
-    use contract::SessionId;
-    let id = |session: &str| SessionId(session.to_owned());
-    assert!(dependents("no sessions here").is_empty());
-    assert_eq!(
-        dependents("Session `s_0123456789abcdef` is held."),
-        vec![id("s_0123456789abcdef")]
-    );
-    assert_eq!(
-        dependents(
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-             `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too."
-        ),
-        vec![
-            id("s_0123456789abcdef"),
-            id("s_1111111111111111"),
-            id("s_2222222222222222"),
-        ]
-    );
-    // A repeat names its session once.
-    assert_eq!(
-        dependents(
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-             `s_0123456789abcdef`, `s_1111111111111111`."
-        ),
-        vec![id("s_0123456789abcdef"), id("s_1111111111111111")]
-    );
-    // A malformed `s_` token, and one outside backticks, read nothing.
-    assert!(dependents("Session `s_short` has sessions.").is_empty());
-    assert!(dependents("Session `s_0123456789ABCDEF` has sessions.").is_empty());
-    assert!(dependents("Session s_0123456789abcdef has sessions.").is_empty());
-    // An empty pair, and a trailing id without its closing backtick,
-    // name nothing.
-    assert!(dependents("Session `` has sessions.").is_empty());
-    assert!(dependents("Session `s_0123456789abcdef has sessions.").is_empty());
 }
 
 #[test]

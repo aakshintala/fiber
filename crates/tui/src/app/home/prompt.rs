@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::super::reconnect::UNANSWERED;
 use super::super::{App, Effect, Kind, Sent, hub_line, session_line};
 use super::{refusal, refusal_code};
-use crate::home::{Spot, State, dependents};
+use crate::home::{Spot, State, title};
 use crate::import_report::parse_import;
 use crate::input::Draft;
 use crate::keys::Key;
@@ -42,9 +42,12 @@ use delete::DeleteCommand;
 pub(super) enum Ask {
     /// A `close` with `now` for a live row: stopping one session.
     Stop(SessionId),
-    /// A `delete` for an exited row, cascading when the question named
-    /// the sessions it would remove.
-    Delete(SessionId),
+    /// A `delete` for an exited row, carrying every session named by
+    /// its question so an accepted cascade removes the same rows.
+    Delete {
+        id: SessionId,
+        sessions: Vec<SessionId>,
+    },
     /// An `archive` for an exited row that is not archived: archiving
     /// asks nothing first.
     Archive(SessionId),
@@ -68,11 +71,6 @@ pub(super) enum Prompt {
         expect: Option<Vec<SessionId>>,
         scroll: usize,
     },
-    /// Offering the first-run import while no receipt exists: `1`
-    /// imports from Claude Code, `2` from Codex, Esc dismisses for the
-    /// run. It stores nothing: the head, the per-source legend and the
-    /// footer draw from the offer itself.
-    Import,
     /// Asking to quit while sessions work: Enter leaves them running,
     /// `c` closes them all now, Esc stays. It stores nothing: the
     /// question recomputes from the current rows on every frame.
@@ -126,13 +124,12 @@ pub(super) enum Prompt {
 }
 
 impl Prompt {
-    /// The session the delete question asks about; none for the import
-    /// offer, quitting, stopping, or clearing, whose answers never
-    /// clear a delete.
+    /// The session the delete question asks about; none for quitting,
+    /// stopping, or clearing, whose answers never clear a delete.
     fn id(&self) -> Option<&SessionId> {
         match self {
             Prompt::Delete { id, .. } => Some(id),
-            Prompt::Import | Prompt::Quit | Prompt::CloseAll { .. } | Prompt::Stop { .. } => None,
+            Prompt::Quit | Prompt::CloseAll { .. } | Prompt::Stop { .. } => None,
             Prompt::Clear { .. } => None,
             Prompt::HooksOffer { .. } => None,
         }
@@ -215,7 +212,7 @@ impl App {
     /// session, Up and Down scroll its wrapped rows past the screen,
     /// Ctrl+C passes through to quit, and anything else is swallowed.
     pub(in crate::app) fn question_key(&mut self, key: &Key) -> Option<Effect> {
-        if matches!(self.home.questions.prompt(), Some(Prompt::Import)) {
+        if self.import_offer_open() {
             return self.import_key(key);
         }
         match key {
@@ -271,7 +268,7 @@ impl App {
             .questions
             .asks
             .iter()
-            .filter(|(_, ask)| matches!(ask, Ask::Delete(_)))
+            .filter(|(_, ask)| matches!(ask, Ask::Delete { .. }))
             .map(|(id, _)| id.clone())
             .collect();
         deletes.sort();
@@ -328,21 +325,13 @@ impl App {
         Effect::Send(lines)
     }
 
-    /// Opens the delete question for the row with `key`. Delete through
-    /// the hub is permanent, so the terminal asks first, naming the
-    /// session.
-    fn ask_delete(&mut self, key: u64) {
-        let id = self.home.sessions.by_key(key).map(|row| row.id.clone());
-        if id.is_some() {
-            self.close_delete_prompt();
-        }
-        if let Some(id) = id {
-            self.home.questions.prompt = Some(Prompt::Delete {
-                id,
-                expect: None,
-                scroll: 0,
-            });
-        }
+    /// Starts the Hub-validated cascade preview for the exited row with
+    /// `key`. Its first question opens only after the exact answer arrives.
+    fn ask_delete(&mut self, key: u64) -> Effect {
+        let Some(row) = self.home.sessions.by_key(key).cloned() else {
+            return Effect::None;
+        };
+        self.delete_home_row(row.id.clone(), title(&row))
     }
 
     /// Closes the foot's question, keeping the session. Esc on the
@@ -367,15 +356,17 @@ impl App {
         }
     }
 
-    /// Closes the import offer for the run, by Esc or by its accepted
-    /// answer: a `Prompt::Import` only, and the offer never re-fires
-    /// without a new run. The quit question and no prompt stay as
-    /// they are.
+    /// Whether the unseen import offer owns Home: it stays out of the
+    /// question slot until the terminal is on Home with no other prompt.
+    pub(crate) fn import_offer_open(&self) -> bool {
+        self.on_home() && self.home.import_offer && self.home.questions.prompt.is_none()
+    }
+
+    /// Closes the import offer for this run, by Esc or by its accepted
+    /// answer. The offer is not stored in the question slot, so closing
+    /// another prompt cannot dismiss it.
     pub(super) fn close_import_prompt(&mut self) {
         self.home.import_offer = false;
-        if matches!(self.home.questions.prompt, Some(Prompt::Import)) {
-            self.home.questions.prompt = None;
-        }
     }
 
     /// Scrolls the delete question one row: Up toward its first rows,
@@ -429,7 +420,7 @@ impl App {
             .by_key(key)
             .is_some_and(|row| row.left.is_some())
         {
-            self.ask_delete(key);
+            return Some(self.ask_delete(key));
         }
         Some(Effect::None)
     }
@@ -483,8 +474,7 @@ impl App {
         let ask = match &self.home.questions.prompt {
             Some(Prompt::Delete { id, expect, .. }) => Some((id.clone(), expect.clone())),
             Some(
-                Prompt::Import
-                | Prompt::Quit
+                Prompt::Quit
                 | Prompt::CloseAll { .. }
                 | Prompt::Stop { .. }
                 | Prompt::Clear { .. }
@@ -499,10 +489,11 @@ impl App {
             return Effect::None;
         }
         let sent = delete_line(&id, expect.as_deref());
+        let sessions = expect.clone().unwrap_or_else(|| vec![id.clone()]);
         self.home
             .questions
             .asks
-            .insert(sent.id.0.clone(), Ask::Delete(id));
+            .insert(sent.id.0.clone(), Ask::Delete { id, sessions });
         self.outbox.wait(&sent.id.0, super::super::Waiting::Delete);
         Effect::SendTracked(vec![sent])
     }
@@ -546,15 +537,11 @@ impl App {
         }
     }
 
-    /// Resolves the first-run import offer once, from the seam, at
-    /// startup: pending opens the offer while no other question holds
-    /// the foot, and the flag never re-resolves after.
+    /// Resolves the first-run import offer once from startup: pending
+    /// marks it available, but another view or prompt may own the
+    /// question slot until Home can show it.
     pub(crate) fn set_import_offer(&mut self, pending: bool) {
-        let home = &mut self.home;
-        home.import_offer = pending;
-        if pending && home.questions.prompt.is_none() {
-            home.questions.prompt = Some(Prompt::Import);
-        }
+        self.home.import_offer = pending;
     }
 
     /// Resolves a remote home's offer from the hub machine's home, on
@@ -651,15 +638,17 @@ impl App {
         self.home.sessions.note(id, note);
     }
 
-    /// Removes `id`'s row after an accepted row delete or archive and
-    /// refetches its project's first `recent` page. The row's project
-    /// goes with the refresh: the removal below erases where to re-ask.
+    /// Removes every confirmed session after an accepted row delete, or
+    /// one row after an accepted archive, then refetches the target's
+    /// project page. The target's project must be read before removal.
     /// The refill cruises the fold: each id rides paired, so a failed
     /// write settles by the carried id.
-    fn accept_row_removal(&mut self, id: &SessionId) -> Vec<String> {
+    fn accept_row_removal(&mut self, id: &SessionId, sessions: &[SessionId]) -> Vec<String> {
         self.clear_prompt(id);
         let project = self.home.sessions.row(id).map(|row| row.project.clone());
-        self.home.sessions.remove(id);
+        for session in sessions {
+            self.home.sessions.remove(session);
+        }
         self.ask_recent_first(project.as_deref())
             .into_iter()
             .map(|sent| {
@@ -669,11 +658,9 @@ impl App {
             .collect()
     }
 
-    /// Answers a stop or delete. An accepted delete drops the row and
-    /// asks the first `recent` page again. A dependents refusal, or a
-    /// stale cascade refusal, reopens the cascade question naming the
-    /// set the delete would remove now; every other refusal, and one
-    /// naming no other session, becomes the row's note and a notice.
+    /// Answers a stop or delete. An accepted row delete removes its
+    /// confirmed set; a refusal stays on the row and in a notice without
+    /// retrying. An accepted archive drops only its row.
     pub(super) fn answer_ask(
         &mut self,
         ask: Ask,
@@ -706,7 +693,7 @@ impl App {
             }
             Ask::Archive(id) => {
                 if accepted {
-                    return self.accept_row_removal(&id);
+                    return self.accept_row_removal(&id, std::slice::from_ref(&id));
                 }
                 let (code, message) = refusal_parts(payload);
                 self.note(&id, message.clone());
@@ -714,33 +701,23 @@ impl App {
                 self.clear_prompt(&id);
                 Vec::new()
             }
-            Ask::Delete(id) => {
+            Ask::Delete { id, sessions } => {
                 if accepted {
-                    return self.accept_row_removal(&id);
+                    return self.accept_row_removal(&id, &sessions);
                 }
                 let (code, message) = refusal_parts(payload);
-                if code == ErrorCode::SessionHasDependents || code == ErrorCode::StaleRequest {
-                    // The hub names the root too, so the row goes first
-                    // and the set deduplicates keeping first occurrence.
-                    let mut expect = vec![id.clone()];
-                    for session in dependents(&message) {
-                        if !expect.contains(&session) {
-                            expect.push(session);
-                        }
-                    }
-                    if expect.len() > 1 {
-                        self.close_delete_prompt();
-                        self.home.questions.prompt = Some(Prompt::Delete {
-                            id,
-                            expect: Some(expect),
-                            scroll: 0,
-                        });
-                        return Vec::new();
-                    }
-                }
+                let message = if code == ErrorCode::StaleRequest
+                    && !message.ends_with("Nothing was deleted.")
+                {
+                    format!("{message} Nothing was deleted.")
+                } else {
+                    message
+                };
                 self.note(&id, message.clone());
-                self.notices.push(refusal_code(payload), message);
-                self.clear_prompt(&id);
+                self.notices.push(code, message);
+                if !self.command_owns_prompt() {
+                    self.clear_prompt(&id);
+                }
                 Vec::new()
             }
         }

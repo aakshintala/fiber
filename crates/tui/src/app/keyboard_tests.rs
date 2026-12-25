@@ -227,6 +227,26 @@ fn accepted(id: &str, result: Value) -> Line {
     })
 }
 
+/// Opens the Home-row delete question by answering its cascading preview.
+fn ask_delete(app: &mut App, session: &str) {
+    let Effect::SendTracked(sents) = app.on_edit(Edit::Delete) else {
+        panic!("Delete sends the cascade preview");
+    };
+    assert_eq!(sents.len(), 1);
+    let line: Value = serde_json::from_str(&sents[0].line)
+        .unwrap_or_else(|err| panic!("{}: {err}", sents[0].line));
+    assert_eq!(line["command"], "delete");
+    assert_eq!(
+        line["args"],
+        json!({"session": session, "cascade": true, "dry_run": true})
+    );
+    let id = line["id"].as_str().unwrap_or_else(|| panic!("preview id"));
+    assert!(
+        app.on_line(accepted(id, json!({"sessions": [session], "held": []})))
+            .is_empty()
+    );
+}
+
 /// One exited `recent` row.
 fn exited(name: &str) -> Value {
     json!({
@@ -252,10 +272,8 @@ fn delete_question() -> App {
                 .map(|row| row.0)
         })
         .expect("one row");
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
     app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_delete(&mut app, SESSION);
     assert_eq!(app.top_surface(), Surface::DeleteQuestion);
     app
 }
@@ -647,10 +665,8 @@ fn an_open_delete_question_keeps_right_and_esc_from_going_back() {
                 .map(|row| row.0)
         })
         .expect("the exited row");
-    // The delete question opens with the Delete key: the row's ✕
-    // archives an exited row.
     app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_delete(&mut app, "s_bbbbbbbbbbbbbbbb");
     assert_eq!(app.top_surface(), Surface::DeleteQuestion);
     assert_eq!(press(&mut app, "right"), Effect::None);
     assert!(app.session().is_none());

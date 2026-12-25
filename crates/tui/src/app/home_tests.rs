@@ -2542,9 +2542,8 @@ fn shift_down_with_a_home_question_open_keeps_the_question() {
     drawn(&mut app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    // The Delete key arrives as the delete edit and asks: Backspace
-    // archives a focused exited row at once, so it opens no question.
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    // Delete starts with the shared dry run and opens its accepted question.
+    delete_first_row(&mut app);
     let before = question(&app);
     assert!(before.contains("Delete old work"), "{before}");
     assert_eq!(app.on_key(Key::ShiftDown, now), Effect::None);
@@ -3964,7 +3963,7 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
     // The Delete key arrives as the delete edit.
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    delete_first_row(&mut app);
     assert_eq!(
         question(&app),
         "Delete old work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -3974,7 +3973,13 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
     // key map reads it as the same delete edit.
     let stroke =
         crate::stroke::Stroke::parse("shift+backspace").unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(app.on_press(stroke, now), Effect::None);
+    let effect = app.on_press(stroke, now);
+    accept_row_delete_preview(
+        &mut app,
+        effect,
+        "s_aaaaaaaaaaaaaaaa",
+        &["s_aaaaaaaaaaaaaaaa"],
+    );
     assert_eq!(
         question(&app),
         "Delete old work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -3986,8 +3991,7 @@ fn delete_on_an_archived_row_asks() {
     let mut app = home_with_archived_row();
     drawn(&mut app);
     let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_row_delete(&mut app, key, &["s_bbbbbbbbbbbbbbbb"]);
     assert_eq!(
         question(&app),
         "Delete filed work (s_bbbbbbbbbbbbbbbb)? It cannot be undone · Enter delete · Esc keep"
@@ -4033,7 +4037,7 @@ fn delete_on_a_focused_crashed_row_asks() {
     drawn(&mut app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    delete_first_row(&mut app);
     assert_eq!(
         question(&app),
         "Delete dead work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -4141,8 +4145,14 @@ fn enter_sends_delete_without_cascade() {
     let lines = commands(lines);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["command"], "delete");
-    assert_eq!(lines[0]["args"]["session"], "s_aaaaaaaaaaaaaaaa");
-    assert!(lines[0]["args"].get("cascade").is_none());
+    assert_eq!(
+        lines[0]["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "expect": ["s_aaaaaaaaaaaaaaaa"]
+        })
+    );
 }
 
 #[test]
@@ -4217,24 +4227,15 @@ fn clicking_the_drawn_cross_keeps_the_session() {
 fn clicking_the_cross_on_the_cascade_question_keeps_everything() {
     let mut app = home_with(80, 24, launch());
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too."
-        ))
-        .is_empty()
+    let key = keys(&app)[0];
+    ask_row_delete(
+        &mut app,
+        key,
+        &[
+            "s_0123456789abcdef",
+            "s_1111111111111111",
+            "s_2222222222222222",
+        ],
     );
     let (_, targets) = drawn_frame(&app);
     assert_eq!(
@@ -4413,25 +4414,17 @@ fn up_and_down_scroll_the_delete_question() {
     // offset scrolls by one row.
     app.set_size(60, 12);
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too."
-        ))
-        .is_empty()
+    let key = keys(&app)[0];
+    ask_row_delete(
+        &mut app,
+        key,
+        &[
+            "s_0123456789abcdef",
+            "s_1111111111111111",
+            "s_2222222222222222",
+        ],
     );
+    let now = fakes::clock::FakeClock::new().now();
     // Down and Up scroll the wrapped rows past the screen: Down toward
     // the later rows, holding at the last one, Up back toward the
     // first, holding at the top.
@@ -4480,7 +4473,7 @@ fn an_accepted_delete_removes_the_row_and_asks_recent_again() {
 }
 
 #[test]
-fn dependents_ask_again_naming_them_and_enter_sends_cascade_with_expect() {
+fn a_stale_delete_refusal_notes_the_row_without_asking_again() {
     let mut app = home_with(80, 24, launch());
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
     delete_first_row(&mut app);
@@ -4492,100 +4485,17 @@ fn dependents_ask_again_naming_them_and_enter_sends_cascade_with_expect() {
     let delete = commands(lines)[0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    let message = "Session `s_0123456789abcdef` has sessions that continue it: \
-        `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too.";
-    assert!(
-        app.on_line(hub_refused(&delete, "session_has_dependents", message))
-            .is_empty()
-    );
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 2 sessions that continue it: \
-        s_1111111111111111, s_2222222222222222? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let lines = commands(lines);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["command"], "delete");
-    assert_eq!(
-        lines[0]["args"],
-        json!({
-            "session": "s_0123456789abcdef",
-            "cascade": true,
-            "expect": [
-                "s_0123456789abcdef",
-                "s_1111111111111111",
-                "s_2222222222222222",
-            ],
-        })
-    );
-}
-
-#[test]
-fn a_stale_cascade_asks_again_with_the_new_set() {
-    let mut app = home_with(80, 24, launch());
-    exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`. `--cascade` deletes them too."
-        ))
-        .is_empty()
-    );
-    // One other session reads singular.
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 1 session that continues it: \
-        s_1111111111111111? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let cascade = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("cascade id"))
         .to_owned();
     let message = "The sessions this delete would remove are now `s_0123456789abcdef`, \
         `s_1111111111111111`, `s_3333333333333333`. Nothing was deleted.";
     assert!(
-        app.on_line(hub_refused(&cascade, "stale_request", message))
+        app.on_line(hub_refused(&delete, "stale_request", message))
             .is_empty()
     );
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 2 sessions that continue it: \
-        s_1111111111111111, s_3333333333333333? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let lines = commands(lines);
-    assert_eq!(
-        lines[0]["args"]["expect"],
-        json!([
-            "s_0123456789abcdef",
-            "s_1111111111111111",
-            "s_3333333333333333",
-        ])
-    );
+    let noted = message;
+    assert_eq!(listed(&app), [format!("○  fix the parser  {noted}")]);
+    assert_eq!(app.notice(), Some(noted));
+    assert!(app.home.questions.prompt().is_none());
 }
 
 #[test]
@@ -4654,26 +4564,9 @@ fn a_refused_cascade_delete_notes_the_row() {
         .as_str()
         .unwrap_or_else(|| panic!("delete id"))
         .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`. `--cascade` deletes them too."
-        ))
-        .is_empty()
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let cascade = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("cascade id"))
-        .to_owned();
     let message = "Session `s_0123456789abcdef` is held.";
     assert!(
-        app.on_line(hub_refused(&cascade, "session_held", message))
+        app.on_line(hub_refused(&delete, "session_held", message))
             .is_empty()
     );
     assert_eq!(listed(&app), [format!("○  fix the parser  {message}")]);
@@ -5102,8 +4995,7 @@ fn an_answer_for_another_delete_keeps_the_newer_question() {
     // row; the first row's answer leaves it open.
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     let second = keys(&app)[1];
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(second)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_row_delete(&mut app, second, &["s_bbbbbbbbbbbbbbbb"]);
     app.on_line(accepted(&delete, json!({})));
     assert_eq!(rows(&app), ["○  older work"]);
     assert!(
@@ -5530,12 +5422,56 @@ fn click_stop(app: &mut App) -> Effect {
     app.home_click(Spot::Stop(key))
 }
 
+/// Starts the row's cascading preview and accepts its exact session set.
+fn ask_row_delete(app: &mut App, key: u64, sessions: &[&str]) {
+    let target = app
+        .home
+        .sessions
+        .by_key(key)
+        .map(|row| row.id.0.clone())
+        .unwrap_or_else(|| panic!("row {key}"));
+    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
+    let effect = app.on_edit(Edit::Delete);
+    accept_row_delete_preview(app, effect, &target, sessions);
+    assert!(app.home_question_open(), "the delete question is open");
+}
+
+/// Accepts a row delete's cascading dry-run answer.
+fn accept_row_delete_preview(app: &mut App, effect: Effect, target: &str, sessions: &[&str]) {
+    let Effect::SendTracked(sents) = effect else {
+        panic!("Delete starts a cascading dry run");
+    };
+    let discovery = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(discovery.len(), 1);
+    assert_eq!(discovery[0]["command"], "delete");
+    assert_eq!(
+        discovery[0]["args"],
+        json!({
+            "session": target,
+            "cascade": true,
+            "dry_run": true
+        })
+    );
+    let id = discovery[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("dry-run id"));
+    assert!(
+        app.on_line(accepted(id, json!({"sessions": sessions, "held": []})))
+            .is_empty()
+    );
+}
+
 /// Opens the delete question for the first row with the Delete key,
-/// the path the key map gives it now that Backspace archives.
+/// accepting the hub's cascading dry-run answer.
 fn delete_first_row(app: &mut App) {
     let key = keys(app)[0];
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    let target = app
+        .home
+        .sessions
+        .by_key(key)
+        .map(|row| row.id.0.clone())
+        .unwrap_or_else(|| panic!("first row"));
+    ask_row_delete(app, key, &[&target]);
 }
 
 /// One crashed `recent` row for `session`.

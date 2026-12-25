@@ -1779,30 +1779,6 @@ pub(crate) fn title(row: &Row) -> String {
     }
 }
 
-/// The sessions a hub refusal names: every `s_` and 16 lowercase hex
-/// token inside backticks, once, in order. Both the dependents refusal
-/// and the stale cascade refusal name the root too, so the caller puts
-/// the row first and deduplicates keeping first occurrence.
-pub(crate) fn dependents(message: &str) -> Vec<SessionId> {
-    let mut out = Vec::new();
-    // Odd segments sit inside backticks; a trailing one without its
-    // closing backtick names nothing.
-    let mut segments = message.split('`');
-    segments.next();
-    while let Some(token) = segments.next() {
-        if segments.next().is_none() {
-            break;
-        }
-        let id = SessionId::parse(token).ok();
-        if let Some(id) = id
-            && !out.contains(&id)
-        {
-            out.push(id);
-        }
-    }
-    out
-}
-
 /// A row's state glyph, the one set home's list, the rail and the
 /// terminal title share (`docs/tui.md`, "State glyphs").
 pub(crate) fn glyph(row: &Row) -> &'static str {

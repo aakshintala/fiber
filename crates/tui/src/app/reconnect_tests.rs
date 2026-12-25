@@ -388,6 +388,22 @@ fn sent(app: &mut App, act: impl FnOnce(&mut App) -> Effect) -> Vec<String> {
     write(app, lines)
 }
 
+/// Opens a Home-row delete question after accepting the cascading preview.
+fn ask_delete(app: &mut App, session: &str) {
+    let discovery = parsed(&sent(app, |app| app.on_edit(crate::keys::Edit::Delete)));
+    assert_eq!(names(&discovery), ["delete"]);
+    assert_eq!(
+        discovery[0]["args"],
+        json!({"session": session, "cascade": true, "dry_run": true})
+    );
+    let id = id_of(&discovery[0]);
+    let answer = hub(
+        "command_accepted",
+        json!({"command_id": id, "result": {"sessions": [session], "held": []}}),
+    );
+    assert!(fold(app, answer).is_empty());
+}
+
 /// Folds `line` and writes what it sends.
 fn fold(app: &mut App, line: Line) -> Vec<String> {
     let lines = app.on_line(line);
@@ -1052,10 +1068,8 @@ fn a_delete_ask_settles_as_unanswered_on_reconnect() {
             }]}}),
         ),
     );
-    // The delete question opens with the Delete key now: the row's ✕
-    // archives an exited row.
     app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(first_key(&app))));
-    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    ask_delete(&mut app, S_B);
     let now = fakes::clock::FakeClock::new().now();
     let delete = parsed(&sent(&mut app, |app| app.on_key(Key::Enter, now)));
     assert_eq!(names(&delete), ["delete"]);
