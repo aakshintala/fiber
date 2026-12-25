@@ -130,10 +130,7 @@ fn attach_bounded_reader_stops_at_the_queue_cap() {
     // One deadline for the whole drain to the plateau, made before the
     // reader starts.
     let handouts = Deadline::after(DEADLINE);
-    let reader = std::thread::Builder::new()
-        .name("attach-read".to_owned())
-        .spawn(move || read_lines(link, &feed))
-        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    let (reader, done) = spawn_reader(link, feed);
     for want in 1..=65usize {
         match handouts.recv(&hand_rx) {
             Ok(got) => assert_eq!(got, want, "hand-outs arrive in order"),
@@ -171,6 +168,7 @@ fn attach_bounded_reader_stops_at_the_queue_cap() {
     drop(hub);
     drop(rx);
     drop(tx);
+    Deadline::after(DEADLINE).recv_or_fail(&done, "the reader to return");
     reader.join().unwrap_or_else(|err| panic!("join: {err:?}"));
 }
 
@@ -493,6 +491,7 @@ fn quit_while_full_ends_the_reader() {
             Err(err) => panic!("waited {DEADLINE:?} for line {seq}: {err}"),
         }
     }
+    await_waiter(&hub.credits(), "the reader to wait with the 65th line");
     drop(hub);
     // The reader ends: its disconnect is the last input.
     Deadline::after(DEADLINE).recv_or_fail(&done, "the reader to return");
@@ -545,6 +544,7 @@ fn hang_up_while_full_then_reconnect() {
             Err(err) => panic!("waited {DEADLINE:?} for hand-out {want}: {err}"),
         }
     }
+    await_waiter(&hub.credits(), "the reader to wait with the 129th line");
     hub.hang_up();
     // The cancelled reader sends only its disconnect: chunk 2 through
     // `take_batch`, the disconnect at the stash's front, then the
@@ -685,8 +685,9 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             Input::Connected(..)
         ));
         let mut held = Vec::new();
+        let initial = d.start_wait();
         for index in 0..64 {
-            let input = d.recv_or_fail(&rx, "initial full queue");
+            let input = initial.recv_or_fail(&rx, "initial full queue");
             assert_eq!(
                 kinds(std::slice::from_ref(&input)),
                 [format!("before-{index}")]
@@ -708,8 +709,9 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             .unwrap();
         });
         let answer = d.recv_or_fail(&result, "routed call past full queue");
+        let lent = d.start_wait();
         for index in 0..64 {
-            let input = d.recv_or_fail(&rx, "extra bounded queue");
+            let input = lent.recv_or_fail(&rx, "extra bounded queue");
             assert_eq!(
                 kinds(std::slice::from_ref(&input)),
                 [format!("extra-{index}")]
@@ -840,6 +842,7 @@ fn spawn_hub_full_queue_hang_up_then_reconnect() {
     };
     assert_eq!(kinds(std::slice::from_ref(&last)), ["s1-64"]);
     drained.push(last);
+    await_waiter(&hub.credits(), "the reader to wait with the 66th line");
     hub.hang_up();
     // The reader ends: one disconnect follows the queued lines.
     let ended = Deadline::after(DEADLINE);
@@ -913,6 +916,7 @@ fn dropping_the_connection_ends_a_full_reader() {
     }
     // Dropping the connection ends the waiting reader the same way a
     // hang-up does: it quits the permit and cancels the capacity wait.
+    await_waiter(&hub.credits(), "the reader to wait with the 65th line");
     drop(hub);
     let ended = Deadline::after(DEADLINE);
     recv_disconnect(&rx, &ended);
@@ -974,6 +978,7 @@ fn spawn_hub_overlapping_reconnect_while_full() {
     // line, so the second stream starts with its whole queue of
     // credit; the permit already given connects reader 2, which fills
     // its own queue and waits.
+    await_waiter(&hub.credits(), "the reader to wait with the 65th line");
     hub.hang_up();
     let ended1 = Deadline::after(DEADLINE);
     recv_disconnect(&rx, &ended1);
@@ -992,6 +997,7 @@ fn spawn_hub_overlapping_reconnect_while_full() {
     }
     // No input of the first stream follows its disconnect: every input
     // after it is the second stream's.
+    await_waiter(&hub.credits(), "the second reader to wait at its plateau");
     drop(hub);
     let ended2 = Deadline::after(DEADLINE);
     recv_disconnect(&rx, &ended2);
@@ -1092,11 +1098,15 @@ fn wait_behind_replay(
                 .unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
-    // Written only once the reader and the wait run: a full socket
-    // buffer never parks the writer before the reader starts.
+    // Written only once the reader and the wait run, on a thread of its
+    // own: a full socket buffer blocks the writer, and the wait's deadline
+    // below bounds that too.
     let mut write_end = write_end;
-    write_lines(&mut write_end, &socket_lines(&replay_lines, &answer));
-    drop(write_end);
+    let lines = socket_lines(&replay_lines, &answer);
+    std::thread::Builder::new()
+        .name("attach-write".to_owned())
+        .spawn(move || write_lines(&mut write_end, &lines))
+        .unwrap_or_else(|err| panic!("spawn: {err}"));
     let answered_wait = Deadline::after(DEADLINE);
     let (result, peak, stashed, lp, rx) = answered_wait.recv_or_fail(&answered, "the history wait");
     (result, peak, stashed, lp, rx, done, reader)
@@ -1398,6 +1408,7 @@ fn a_history_wait_at_the_plateau_stashes_queue_plus_one() {
             Err(err) => panic!("waited {DEADLINE:?} for hand-out {want_hand}: {err}"),
         }
     }
+    await_waiter(&lp.hub.credits(), "the reader to wait at its plateau");
     let (answered_tx, answered) = mpsc::channel();
     std::thread::Builder::new()
         .name("attach-answer".to_owned())
@@ -2922,13 +2933,14 @@ fn the_raise_is_written_after_the_frame_draws() {
     block.store(true, Ordering::SeqCst);
     let (tx1, rx1) = mpsc::channel();
     let mut connect = Some((ours, hello()));
-    let first = std::thread::Builder::new()
+    let (first_tx, first_done) = mpsc::channel();
+    std::thread::Builder::new()
         .name("first-frame".to_owned())
         .spawn(move || {
             let (ours, hello) = connect.take().unwrap_or_else(|| panic!("once"));
             let mut lp = lp;
             let out = lp.step(Input::Connected(ours, hello), &rx1);
-            (lp, out)
+            first_tx.send((lp, out)).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
     let wait = Deadline::after(DEADLINE);
@@ -2960,7 +2972,8 @@ fn the_raise_is_written_after_the_frame_draws() {
     release_tx
         .send(())
         .unwrap_or_else(|err| panic!("release: {err}"));
-    let (mut lp, out) = first.join().unwrap_or_else(|_| panic!("the worker"));
+    let (mut lp, out) =
+        Deadline::after(DEADLINE).recv_or_fail(&first_done, "the first frame's step");
     assert_eq!((out).expect("event loop result succeeds"), None);
     drop(tx1);
     let lines: Vec<serde_json::Value> = seen
@@ -3000,9 +3013,10 @@ fn the_raise_is_written_after_the_frame_draws() {
         )
     });
     let (tx, rx) = mpsc::channel();
-    let worker = std::thread::Builder::new()
+    let (raised_tx, raised) = mpsc::channel();
+    std::thread::Builder::new()
         .name("raise-frame".to_owned())
-        .spawn(move || lp.step(Input::Hub(ack), &rx))
+        .spawn(move || raised_tx.send(lp.step(Input::Hub(ack), &rx)).unwrap_or(()))
         .unwrap_or_else(|err| panic!("spawn: {err}"));
     // The tail read's `history` goes out before `draw`: answer it with
     // no lines, as an empty log would, so the frame installs its
@@ -3066,7 +3080,7 @@ fn the_raise_is_written_after_the_frame_draws() {
     assert_eq!(raise["command"], "subscribe");
     assert_eq!(raise["args"], json!({"level": "full"}));
     assert_eq!(
-        (worker.join().unwrap_or_else(|_| panic!("the worker")))
+        (Deadline::after(DEADLINE).recv_or_fail(&raised, "the raise frame's step"))
             .expect("event loop result succeeds"),
         None
     );
@@ -3438,7 +3452,6 @@ fn tail_open_prepared(
             hub_done_tx.send(()).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
-    let wait = Deadline::after(DEADLINE);
     assert_eq!(
         (lp.step(Input::Connected(ours, hello()), &rx)).expect("event loop result succeeds"),
         None
@@ -3447,8 +3460,9 @@ fn tail_open_prepared(
     // survives to the ended install, while `prepare` ran before it.
     after_connected(&mut lp.app);
     // The hub answers feed and recent: neither frame reads yet.
+    let answers = Deadline::after(DEADLINE);
     for what in ["the feed answer", "the recent answer"] {
-        let input = wait.recv_or_fail(&rx, what);
+        let input = answers.recv_or_fail(&rx, what);
         assert_eq!(
             (lp.step(input, &rx)).expect("event loop result succeeds"),
             None
@@ -3456,7 +3470,7 @@ fn tail_open_prepared(
     }
     // Summary acceptance releases commands and starts the tail read.
     // Its commands reply can be stashed while the read awaits history.
-    let summary = wait.recv_or_fail(&rx, "the summary subscribe answer");
+    let summary = Deadline::after(DEADLINE).recv_or_fail(&rx, "the summary subscribe answer");
     assert_eq!(
         (lp.step(summary, &rx)).expect("event loop result succeeds"),
         None
@@ -5542,12 +5556,13 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
                 .collect(),
         )
     });
-    let worker = std::thread::Builder::new()
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
         .name("short-child-root".to_owned())
         .spawn(move || {
             let mut lp = lp;
             let out = lp.step(Input::Hub(ack), &rx);
-            (lp, out)
+            done.send((lp, out)).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
     let commands = socket_line(&mut reader).unwrap_or_else(|| panic!("commands after acceptance"));
@@ -5649,7 +5664,7 @@ fn a_short_child_waits_for_the_chain_root_to_fill_the_screen() {
         // the subscription to `full`.
         "the raise follows the root-filled frame"
     );
-    let (lp, out) = worker.join().unwrap_or_else(|_| panic!("the worker"));
+    let (lp, out) = Deadline::after(DEADLINE).recv_or_fail(&finished, "the worker's step");
     assert_eq!((out).expect("event loop result succeeds"), None);
     let mut joint = crate::window::Pages::new(60);
     for line in ancestor.iter().chain(&child) {
@@ -5798,12 +5813,13 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
                 .collect(),
         )
     });
-    let worker = std::thread::Builder::new()
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
         .name("first-frame".to_owned())
         .spawn(move || {
             let mut lp = lp;
             let out = lp.step(Input::Hub(ack), &rx);
-            (lp, out)
+            done.send((lp, out)).unwrap_or(());
         })
         .unwrap_or_else(|err| panic!("spawn: {err}"));
     let commands = socket_line(&mut reader).unwrap_or_else(|| panic!("commands after acceptance"));
@@ -5893,7 +5909,7 @@ fn the_first_frame_draws_before_the_ancestor_count_and_the_raise() {
         // docs/tui.md ("History and paging"): then raises the subscription to full.
         "the raise follows the count"
     );
-    let (lp, out) = worker.join().unwrap_or_else(|_| panic!("the worker"));
+    let (lp, out) = Deadline::after(DEADLINE).recv_or_fail(&finished, "the worker's step");
     assert_eq!((out).expect("event loop result succeeds"), None);
     // The ancestor count is included: the joint total spans the chain,
     // and the ancestor stays paged under its own session.
@@ -7789,12 +7805,27 @@ fn failed_resume_keeps_draft_and_loop() {
     // quit: one sender keeps the refusal first, so the follow-up runs
     // after the refusal restores the draft. Later prompts go
     // unanswered. A foreign refusal names an unknown command id on
-    // another session.
+    // another session. The prompt goes out once the open's `full`
+    // subscribe is accepted and its fold ends (`docs/tui.md`, "Rewind").
+    let last = log.last().cloned().unwrap_or_else(|| panic!("a last line"));
     let mut refused = false;
+    let (followed_tx, followed) = mpsc::channel();
     let seen = serve(
         theirs,
         tx.clone(),
         Box::new(move |command: &serde_json::Value| {
+            if command["command"] == "subscribe" && command["args"]["level"] == "full" {
+                let accepted = line(
+                    "command_accepted",
+                    None,
+                    None,
+                    json!({"command_id": command["id"], "result": {"last_seq": last.seq}}),
+                );
+                return vec![
+                    Input::Hub(Line::Session(accepted)),
+                    Input::Hub(Line::Session(last.clone())),
+                ];
+            }
             if command["command"] != "history" {
                 if command["command"] == "prompt" && !refused {
                     refused = true;
@@ -7806,11 +7837,26 @@ fn failed_resume_keeps_draft_and_loop() {
                         json!({"command_id": id, "code": "session_not_found",
                             "message": "No such session."}),
                     );
+                    // A foreign refusal settles nothing: it restores no
+                    // draft and no prompt goes out for it. It follows the
+                    // Enter, so the draft is empty and the follow-up is
+                    // pending when the loop reads it.
+                    let foreign = line(
+                        "command_rejected",
+                        None,
+                        None,
+                        json!({"command_id": "c_ffffffffffffffff", "code": "session_not_found",
+                            "message": "Foreign refusal.", "session_id": "s_bbbbbbbbbbbbbbbb"}),
+                    );
                     return vec![
                         Input::Hub(Line::Session(rejected)),
                         Input::Bytes(b"\r".to_vec()),
+                        Input::Hub(Line::Session(foreign)),
                         quit(),
                     ];
+                }
+                if command["command"] == "prompt" {
+                    followed_tx.send(()).unwrap_or(());
                 }
                 return Vec::new();
             }
@@ -7839,19 +7885,10 @@ fn failed_resume_keeps_draft_and_loop() {
         .unwrap_or_else(|err| panic!("send: {err}"));
     tx.send(Input::Bytes(b"\r".to_vec()))
         .unwrap_or_else(|err| panic!("send: {err}"));
-    // A foreign refusal settles nothing: the draft stays empty and no
-    // prompt goes out for it.
-    let foreign = line(
-        "command_rejected",
-        None,
-        None,
-        json!({"command_id": "c_ffffffffffffffff", "code": "session_not_found",
-            "message": "Foreign refusal.", "session_id": "s_bbbbbbbbbbbbbbbb"}),
-    );
-    tx.send(Input::Hub(Line::Session(foreign)))
-        .unwrap_or_else(|err| panic!("send: {err}"));
     let (code, lp) = Deadline::after(DEADLINE).recv_or_fail(&done, "the loop to quit");
     assert_eq!(code, 0, "the loop still quits after a refused resume");
+    // The hub's thread records commands on its own time.
+    Deadline::after(DEADLINE).recv_or_fail(&followed, "the hub to read the follow-up prompt");
     let counts = command_counts(&seen);
     assert_eq!(
         counts.get("prompt"),

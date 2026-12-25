@@ -18,7 +18,9 @@ use crate::install::{
 use crate::installed::{Damaged, Installed, Lock, lock, read};
 use crate::prepare::{Observe, prepare};
 use crate::release::EXTENSIONS;
-use crate::resolve::{meets, newest, newest_within, pick, root_meets};
+use crate::resolve::{
+    Want, is_candidate, meets, moves_to, newest, newest_within, pick, root_meets, version_key,
+};
 
 /// What is asked for.
 pub enum Request {
@@ -257,7 +259,10 @@ impl Plan<'_> {
         let (requested, floor) = match record_kind {
             AdoptRecord::Preserve => (installed.requested, installed.floor.clone()),
             AdoptRecord::NamedRoot => (true, None),
-            AdoptRecord::UpdateAll => (installed.requested, Some(format!("v{version}"))),
+            AdoptRecord::UpdateAll => (
+                installed.requested,
+                update_floor(&format!("v{version}"), installed.floor.as_deref()),
+            ),
         };
         let record = Record {
             name: installed.name.clone(),
@@ -446,7 +451,12 @@ pub fn plan<'c>(
             match &have.provenance {
                 Provenance::Path(path) => ctx.add_path(&mut plan, path, Some(&name))?,
                 Provenance::Git { .. } => {
-                    ctx.add_git(&mut plan, &name, None, true, None, false)?;
+                    let (repo, _) = split(&name)?;
+                    let tags = ctx.origin.tags(repo, ctx.clock)?;
+                    let found = newest(&tags).ok_or_else(|| Error::NoTag { name: name.clone() });
+                    if let Some(tag) = moves_to(&have.version, found)? {
+                        ctx.add_git(&mut plan, &name, Some(tag), true, None, false)?;
+                    }
                     name
                 }
             }
@@ -765,6 +775,14 @@ impl Ctx<'_, '_> {
         record: AdoptRecord,
     ) -> Result<(), Error> {
         let name = installed.name.clone();
+        // An installed candidate never moves to an older release.
+        if !matches!(record, AdoptRecord::Preserve)
+            && is_candidate(&installed.version)
+            && version_key(archive_update.release_version)? <= version_key(&installed.version)?
+        {
+            self.archive.insert(name);
+            return Ok(());
+        }
         plan.adopt(
             self.home,
             self.fiber_version,
@@ -867,18 +885,25 @@ impl Ctx<'_, '_> {
             let mut minima = BTreeMap::new();
             for other in self.installed {
                 if let Some(min) = other.depends.get(&member.name) {
-                    minima.insert(other.name.clone(), min.clone());
+                    minima.insert(other.name.clone(), Want::Declared(min.clone()));
                 }
             }
             if member.requested {
-                minima.insert("your install".into(), member.version.clone());
+                minima.insert(
+                    "your install".into(),
+                    Want::Installed(member.version.clone()),
+                );
             }
             if let Some(floor) = &member.floor {
-                minima.insert("your update".into(), floor.clone());
+                minima.insert("your update".into(), Want::Declared(floor.clone()));
             }
             let (repo, _) = split(&member.name)?;
-            let tag = newest_within(&member.name, &minima, &self.origin.tags(repo, self.clock)?)?;
-            self.add_git(plan, &member.name, Some(tag), false, None, true)
+            let tags = self.origin.tags(repo, self.clock)?;
+            let found = newest_within(&member.name, &minima, &tags);
+            match moves_to(&member.version, found)? {
+                Some(tag) => self.add_git(plan, &member.name, Some(tag), false, None, true),
+                None => Ok(()),
+            }
         })();
         result.map_err(|error| {
             if matches!(&error, Error::GitMissing) {
@@ -945,15 +970,17 @@ impl Ctx<'_, '_> {
         // naming the extension replaces every minimum, floor included;
         // every other staging keeps the installed floor, never lowering
         // it.
+        let held = self
+            .installed
+            .iter()
+            .find(|i| i.name == name)
+            .and_then(|i| i.floor.as_deref());
         let floor = if update_all {
-            Some(tag.clone())
+            update_floor(&tag, held)
         } else if asked && pin.is_none() {
             None
         } else {
-            self.installed
-                .iter()
-                .find(|i| i.name == name)
-                .and_then(|i| i.floor.clone())
+            held.map(str::to_owned)
         };
         let record = Record {
             name: name.into(),
@@ -1051,19 +1078,16 @@ impl Ctx<'_, '_> {
                 return Err(err);
             }
             // A personal plan replaces its root's minimum with the new
-            // version; a dependency plan validates back-edge minima on
+            // version, or with the installed one when the update leaves
+            // the root as it is; a dependency plan validates back-edge minima on
             // the root's name against the unstaged root manifest's
             // version, and the root stays unstaged.
             if let Some(w) = wants.get(&plan.root) {
                 if let Some(seed) = &plan.seed {
                     root_meets(&plan.root, &seed.version, w)?;
                 } else {
-                    let have = plan
-                        .items
-                        .get(&plan.root)
-                        .map(|item| item.version.clone())
-                        .unwrap_or_default();
-                    root_meets(&plan.root, &have, w)?;
+                    let have = self.chosen(plan, &plan.root).unwrap_or_default();
+                    root_meets(&plan.root, have, w)?;
                 }
             }
             return Ok(());
@@ -1108,7 +1132,7 @@ impl Ctx<'_, '_> {
         &mut self,
         plan: &mut Plan,
         dep: &str,
-        wants: &BTreeMap<String, String>,
+        wants: &BTreeMap<String, Want>,
     ) -> Result<(), Error> {
         if let Some(hit) = plan.damaged.iter().find(|hit| is_damaged(hit, dep)) {
             return Err(Error::Damaged(hit.clone()));
@@ -1150,14 +1174,14 @@ impl Ctx<'_, '_> {
     /// minimum for that extension, under `your install`, until its record
     /// is gone (`docs/extensions.md`, "Versions"). The plan's root is left
     /// out: this install or update replaces that minimum with the new version.
-    fn wants(&self, plan: &Plan) -> BTreeMap<String, BTreeMap<String, String>> {
-        let mut wants: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    fn wants(&self, plan: &Plan) -> BTreeMap<String, BTreeMap<String, Want>> {
+        let mut wants: BTreeMap<String, BTreeMap<String, Want>> = BTreeMap::new();
         let mut add = |name: &str, depends: &BTreeMap<String, String>| {
             for (dep, min) in depends {
                 wants
                     .entry(dep.clone())
                     .or_default()
-                    .insert(name.to_owned(), min.clone());
+                    .insert(name.to_owned(), Want::Declared(min.clone()));
             }
         };
         for item in plan.items.values() {
@@ -1173,7 +1197,7 @@ impl Ctx<'_, '_> {
                 wants
                     .entry(have.name.clone())
                     .or_default()
-                    .insert("your install".into(), have.version.clone());
+                    .insert("your install".into(), Want::Installed(have.version.clone()));
             }
         }
         // A floor an update-everything run left keeps its version as a
@@ -1188,7 +1212,7 @@ impl Ctx<'_, '_> {
                 wants
                     .entry(have.name.clone())
                     .or_default()
-                    .insert("your update".into(), floor.clone());
+                    .insert("your update".into(), Want::Declared(floor.clone()));
             }
         }
         // The unstaged root's own dependencies, under its name: the seed
@@ -1198,10 +1222,21 @@ impl Ctx<'_, '_> {
                 wants
                     .entry(dep.clone())
                     .or_default()
-                    .insert(seed.name.clone(), min.clone());
+                    .insert(seed.name.clone(), Want::Declared(min.clone()));
             }
         }
         wants
+    }
+}
+
+/// The floor an update-everything run records when it moves an extension
+/// to `version`. A candidate is no valid minimum, so the floor the
+/// extension had stays.
+fn update_floor(version: &str, held: Option<&str>) -> Option<String> {
+    if is_candidate(version) {
+        held.map(str::to_owned)
+    } else {
+        Some(version.to_owned())
     }
 }
 

@@ -358,9 +358,11 @@ A cache entry also expires after its lifetime with no request.
   own chain serially in request order. Routes that declare a tool use the same
   `verdict` definition in both chains. On `AutoOnly` and `Ignored` routes, both
   stages declare no tools and send `tool_choice` `auto`, so the stage-two
-  prefix matches the same no-tools, `auto` prefix. A different thinking level
-  still starts a separate cache prefix. For declared-tool routes, stage one
-  sends `none`; stage two sends `auto` or forces the tool, depending on what
+  prefix matches the same no-tools, `auto` prefix. The second stage targets
+  `medium` when declared, falling back as described in `docs/permissions.md`;
+  a different thinking level still starts a separate cache prefix. For
+  declared-tool routes, stage one sends `none`; stage two sends `auto` or
+  forces the tool, depending on what
   the route takes. A stage-two `tool_choice` change therefore misses the
   message cache once on a provider that keys on `tool_choice`, and later
   stage-two requests match it (`docs/permissions.md`, "How it runs"). At

@@ -78,6 +78,7 @@ mod images;
 mod interrupt_tests;
 pub(crate) mod items;
 mod keyboard;
+mod launch_hold;
 mod links;
 pub(crate) mod model_picker;
 #[path = "app_mouse.rs"]
@@ -301,6 +302,8 @@ pub(crate) struct App {
     /// The commands moving the terminal to another session, with the
     /// message held for it.
     switching: switching::Switching,
+    /// The launch's session while it opens, with the message held for it.
+    launch_hold: launch_hold::LaunchHold,
     /// The commands waiting for their answer, with the link they go out
     /// on, the lines held until the hub connects, and the written lines
     /// a reconnect sends again.
@@ -563,6 +566,7 @@ impl App {
             delegate_rows: HashMap::new(),
             rail_state: rail::RailState::default(),
             switching: switching::Switching::default(),
+            launch_hold: launch_hold::LaunchHold::default(),
             select: select::Selection::default(),
             find: find::Find::default(),
             keyboard: keyboard::Keyboard::default(),
@@ -886,6 +890,7 @@ impl App {
             }
             self.land_pass();
         }
+        lines.extend(self.launch_settled());
         lines
     }
 
@@ -1128,6 +1133,7 @@ impl App {
             let id = command_id.clone();
             self.fail(&id);
         }
+        self.launch_link_lost();
     }
 
     /// The hub connection ended; the loop retries it. A connection never
@@ -1171,6 +1177,7 @@ impl App {
         self.call_view_lost();
         self.rewind_lost();
         self.switch_link_lost();
+        self.launch_link_lost();
         self.abandon_copy();
     }
 
@@ -1520,32 +1527,16 @@ impl App {
     }
 
     /// The width the draft wraps at: past the input box's stripe and
-    /// gap, except on home, where the home box draws at its own width
-    /// (`docs/tui.md`, "Look", "The input box"). Without colour the
-    /// home box is thin too, so its branch wraps at the same boxed
-    /// interior width the home renderer uses.
+    /// gap, on home as in a session (`docs/tui.md`, "The input box").
     pub(crate) fn draft_width(&self) -> u16 {
-        self.draft_width_at(self.column_width())
-    }
-
-    /// The draft width for a particular box width.
-    fn draft_width_at(&self, width: u16) -> u16 {
-        if self.on_home() {
-            if crate::surface::box_fit(width) {
-                width.saturating_sub(2)
-            } else {
-                width
-            }
-        } else {
-            crate::surface::inset(width)
-        }
+        crate::surface::inset(self.column_width())
     }
 
     /// The input box's row count at `width`: the draft's wrapped rows,
     /// at most a third of the screen and at least one.
     pub(crate) fn input_height_at(&self, width: u16) -> usize {
         let cap = usize::from(self.screen.height() / 3).max(1);
-        self.draft.rows(self.draft_width_at(width)).len().min(cap)
+        self.draft.rows(crate::surface::inset(width)).len().min(cap)
     }
 
     /// Whether the quit hint or the rail hint shows: armed by a first
@@ -1646,21 +1637,17 @@ impl App {
     /// The approval panel built at `width`, for a placement calculation.
     pub(crate) fn panel_at(&self, width: u16) -> Option<Panel> {
         let width = crate::surface::inset(width);
-        self.queue.panel_with_flat(
-            width,
-            &|id| {
-                let name = self.home.sessions.row(id).map(|row| row.name.clone());
-                if name.as_deref().is_some_and(|name| !name.is_empty()) {
-                    return name;
-                }
-                if self.session().is_some_and(|session| session == id) {
-                    self.name().map(str::to_owned)
-                } else {
-                    None
-                }
-            },
-            self.screen.pages().ext.flat,
-        )
+        self.queue.panel_with(width, &|id| {
+            let name = self.home.sessions.row(id).map(|row| row.name.clone());
+            if name.as_deref().is_some_and(|name| !name.is_empty()) {
+                return name;
+            }
+            if self.session().is_some_and(|session| session == id) {
+                self.name().map(str::to_owned)
+            } else {
+                None
+            }
+        })
     }
 
     /// The badge row while the panel is closed and requests wait

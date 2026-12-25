@@ -554,7 +554,16 @@ On Linux x86_64 alone:
   the pull request adds or changes must pass at its head on both platforms.
   The two red-test legs report nextest's status class, or `script-failed`
   when a red-commit script self-test fails before nextest. A passing self-test
-  falls through to nextest, whose status remains authoritative. The `bug_red`
+  falls through to nextest, whose status remains authoritative. Added or
+  changed JSON cases under `providers/*/tests/` and `extensions/*/tests/`
+  run in their packages with `fiber` built from the red tree, isolated from
+  untouched cases. A refused case, failed package install or provider data check
+  that prevents cases from running is not proof. Each case step has a 60-second
+  deadline; a case child or isolated package run that exceeds it counts as a
+  failure. Case results use the same numeric statuses as
+  nextest: 100 for a failing changed case, 0 for passing cases, 4 when none
+  ran, and 101 for a build failure. A build failure wins over a test failure.
+  The `bug_red`
   collector job is in the verdict's `needs`, so the proof gates the
   merge through the `CI` check; `CI` stays the only required check
   (`docs/workflow.md`, "The pull request"). A pull request whose every
@@ -875,11 +884,8 @@ summary that a target behind `main` was not proven. The draft target, notes
 range and cleanup all use the one resolved SHA. Cleanup fails if that SHA was
 not resolved.
 
-After this workflow change merges, a rehearsal must pass before the next
-release. It counts only when its summary shows the target behind `main`.
-Because this change modifies `release.yml`, run the qualifying rehearsal after
-at least one more commit has merged. Only `main` can run it: the `release`
-environment deploys only from `main`.
+Only `main` can run a rehearsal: the `release` environment deploys only from
+`main`.
 
 A nightly runs in its own concurrency group (`release-nightly`) and no
 longer shares the backstop pushes' group (`ci-main`). A nightly may overlap
