@@ -782,7 +782,7 @@ impl Ctx<'_, '_> {
         // An installed candidate never moves to an older release.
         if !matches!(record, AdoptRecord::Preserve)
             && is_candidate(&installed.version)
-            && version_key(archive_update.release_version)? < version_key(&installed.version)?
+            && version_key(archive_update.release_version)? <= version_key(&installed.version)?
         {
             self.archive.insert(name);
             return Ok(());
