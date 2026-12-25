@@ -1216,64 +1216,8 @@ fn the_docs_class_every_notice_code_as_the_code_table_does() {
     assert_eq!(doc_classes(), kind_table());
 }
 
-/// A seam whose renderer hides every notice it sees.
-fn hiding() -> (
-    std::rc::Rc<crate::ext::tests::SlotRenderer>,
-    crate::ext::Bound,
-) {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    let fake = std::rc::Rc::new(SlotRenderer::filling(
-        &["notice"],
-        SlotScript::Replace(Vec::new()),
-    ));
-    let bound = crate::ext::tests::seam(&fake, "s", 0, false);
-    (fake, bound)
-}
-
-#[test]
-fn hidden_notices_leave_no_rows_counts_or_overlays() {
-    // Four stacked past the cap of three, all hidden: no rows and no
-    // "+N more" (`docs/tui.md`, "Notices": one row each; "The slots": a
-    // replacement that returns no lines draws no row).
-    let (fake, bound) = hiding();
-    let notices = stack(ErrorCode::IoFailed, &["a", "b", "c", "d"]);
-    assert!(notices.visible_lines(&bound, 40, |_, _| true).is_empty());
-    let mut notices = notices;
-    notices.open_all();
-    let overlay = notices
-        .visible_overlay_entries(&bound, 40)
-        .expect("the overlay still opens");
-    assert!(overlay.entries.is_empty());
-    // One cached visibility result serves rows, counts and overlays:
-    // each distinct notice calls the renderer once.
-    // (`docs/tui.md`, "How a TUI extension runs": each drawn item is cached by input and width.)
-    assert_eq!(fake.calls.borrow().len(), 4);
-}
-
-#[test]
-fn hidden_notices_drop_before_the_cap_and_match_the_drawn_count() {
-    let (_, bound) = hiding();
-    let mut notices = Notices::default();
-    notices.push(ErrorCode::ExtensionFailed, "shown first".to_owned());
-    notices.push(ErrorCode::IoFailed, "hidden first".to_owned());
-    notices.push(ErrorCode::ExtensionFailed, "shown second".to_owned());
-    notices.push(ErrorCode::IoFailed, "hidden second".to_owned());
-    notices.push(ErrorCode::ExtensionFailed, "shown third".to_owned());
-    notices.push(ErrorCode::ExtensionFailed, "shown fourth".to_owned());
-
-    assert_eq!(
-        ids(&notices.visible_lines(&bound, 40, |_, _| true)),
-        ["notice 0", "notice 2", "notice 4", "more 1"]
-    );
-    assert_eq!(notices.visible_drawn(&bound, 40, |_, _| true), 4);
-}
-
 #[test]
 fn hooks_refusal_filter_runs_before_the_cap_and_row_count() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-
-    let renderer = std::rc::Rc::new(SlotRenderer::filling(&[], SlotScript::default()));
-    let bound = crate::ext::tests::seam(&renderer, "s", 0, false);
     let mut notices = Notices::default();
     for text in [
         "The `hooks` extension is not installed. Run `fiber extension install hooks`.",
@@ -1287,10 +1231,10 @@ fn hooks_refusal_filter_runs_before_the_cap_and_row_count() {
     let keep = |code: &ErrorCode, text: &str| !App::is_missing_hooks_refusal(code, text);
 
     assert_eq!(
-        ids(&notices.visible_lines(&bound, 40, keep)),
+        ids(&notices.visible_lines(keep)),
         ["notice 1", "notice 2", "notice 3", "more 1"]
     );
-    assert_eq!(notices.visible_drawn(&bound, 40, keep), 4);
+    assert_eq!(notices.visible_drawn(keep), 4);
 
     let mut few = Notices::default();
     few.push(
@@ -1299,24 +1243,8 @@ fn hooks_refusal_filter_runs_before_the_cap_and_row_count() {
     );
     few.push(ErrorCode::ExtensionMissing, "one other notice".to_owned());
     few.push(ErrorCode::ExtensionMissing, "another notice".to_owned());
-    assert_eq!(
-        ids(&few.visible_lines(&bound, 40, keep)),
-        ["notice 1", "notice 2"]
-    );
-    assert_eq!(few.visible_drawn(&bound, 40, keep), 2);
-}
-
-#[test]
-fn an_extension_failed_notice_always_shows_built_in() {
-    // A notice extension cannot hide its own switch-off failure: the
-    // empty replacement hides the I/O notice but never the
-    // `extension_failed` row beside it (`docs/tui.md`, "The slots",
-    // `notice`: a notice extension cannot hide its own switch-off failure).
-    let (_, bound) = hiding();
-    let mut notices = stack(ErrorCode::ExtensionFailed, &["off"]);
-    notices.push(ErrorCode::IoFailed, "a read failed".to_owned());
-    let lines = notices.visible_lines(&bound, 40, |_, _| true);
-    assert_eq!(ids(&lines), ["notice 0"]);
+    assert_eq!(ids(&few.visible_lines(keep)), ["notice 1", "notice 2"]);
+    assert_eq!(few.visible_drawn(keep), 2);
 }
 
 #[test]
@@ -1413,23 +1341,17 @@ fn identical_switch_pending_choices_show_once_per_text() {
 }
 
 #[test]
-fn visible_views_pass_through_without_a_notice_renderer() {
-    // Nothing fills the slot: every shown notice draws built-in, oldest
-    // first with "+N more" (`docs/tui.md`, "Notices"), and the overlay
-    // lists them.
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    let fake = std::rc::Rc::new(SlotRenderer::filling(&[], SlotScript::Replace(Vec::new())));
-    let bound = crate::ext::tests::seam(&fake, "s", 0, false);
-    let notices = stack(ErrorCode::IoFailed, &["a", "b", "c", "d"]);
+fn every_shown_notice_is_listed_and_the_overlay_holds_all() {
+    // Every shown notice draws, oldest first with "+N more"
+    // (`docs/tui.md`, "Notices"), and the overlay lists them.
+    let mut notices = stack(ErrorCode::IoFailed, &["a", "b", "c", "d"]);
     assert_eq!(
-        ids(&notices.visible_lines(&bound, 40, |_, _| true)),
+        ids(&notices.visible_lines(|_, _| true)),
         ["notice 0", "notice 1", "notice 2", "more 1"]
     );
-    let mut notices = notices;
     notices.open_all();
     let overlay = notices
-        .visible_overlay_entries(&bound, 40)
+        .overlay_entries()
         .expect("open_all opens the list overlay");
     assert_eq!(overlay.entries.len(), 4);
-    assert!(fake.calls.borrow().is_empty());
 }

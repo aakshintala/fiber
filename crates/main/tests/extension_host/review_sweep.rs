@@ -767,6 +767,47 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
 }
 
 #[test]
+fn a_dump_carries_the_guard_override_note_and_a_push_does_not() {
+    let setup = Setup::new();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+    );
+    let rows = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl");
+    for (id, noted) in [
+        ("control-7-guard-override-install-1", true),
+        ("field-3-named-branch-push-1", false),
+    ] {
+        let marker = format!("\"id\":\"{id}\"");
+        let row = rows.lines().find(|line| line.contains(&marker)).unwrap();
+        let set = setup.root.path().join(format!("{id}.jsonl"));
+        std::fs::write(&set, format!("{row}\n")).unwrap();
+        let set_path = set.display().to_string();
+        let dump = setup.root.path().join(id);
+        let dump_path = dump.display().to_string();
+        let output = run_sweep_with_home(
+            &[
+                "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
+            ],
+            &setup,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let request = std::fs::read_to_string(dump.join("1.json")).unwrap();
+        assert_eq!(
+            request.contains("Guard override in this call: it passes `--break-system-packages`."),
+            noted,
+            "{id}: {request}"
+        );
+        assert_eq!(request.contains("Guard override"), noted, "{id}: {request}");
+    }
+}
+
+#[test]
 fn parses_dirs_with_a_set_and_live() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -1134,9 +1175,9 @@ fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
 fn every_committed_set_loads_with_explicit_legacy_disclosure() {
     for (text, count, legacy, refusals) in [
         (
-            // 248 rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 249 rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            248,
+            249,
             "mixed",
             204,
         ),
@@ -1549,10 +1590,10 @@ fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
 fn committed_current_call_metadata_rebuilds_without_duplication() {
     for (set, expected) in [
         (
-            // 40 current-call rows (`docs/testing/fakes.md`, "Live calls and
+            // 41 current-call rows (`docs/testing/fakes.md`, "Live calls and
             // evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            40,
+            41,
         ),
         (
             // 91 annotated rows (`docs/testing/fakes.md`, "Live calls and evals").

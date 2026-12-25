@@ -1895,6 +1895,12 @@ together.
   `api` is Fiber's own. Otherwise the extension is not loaded, and a `notice`
   with the code `extension_incompatible` names it and both numbers. `fiber
   extension install` refuses it with the same code.
+- **One exception keeps it.** Taking out the terminal's slots for what Fiber
+  draws itself, with their inputs and functions, keeps the number, because TUI
+  extensions are a preview ("Commands and screens"). A TUI script that
+  registers a removed slot does not load, as with an unknown slot name; its
+  package's session half still does. Every other removal or rename raises the
+  number.
 
 The API starts at 1.
 
