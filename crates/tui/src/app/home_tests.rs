@@ -923,6 +923,25 @@ fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     assert_eq!(rows(&app), ["✓  fix the parser"]);
 }
 
+/// A resume the hub refuses sends no status, so the row stays crashed.
+#[test]
+fn a_crashed_session_whose_resume_fails_stays_crashed() {
+    let mut app = home_with(80, 24, launch());
+    linked(&mut app);
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    let lines = open_first(&mut app);
+    assert_eq!(lines[0]["command"], "subscribe");
+    let id = lines[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("summary id"));
+    app.on_line(hub_refused(id, "io_failed", "the session could not start"));
+    assert_eq!(
+        rows(&app),
+        ["✗  fix the parser  the session could not start"]
+    );
+}
+
 /// A live row whose latest status accepted `close` stays on home as a
 /// CLOSING row with no ⌥N, while other live rows keep their start order
 /// and numbers (`docs/tui.md`, "The session list").

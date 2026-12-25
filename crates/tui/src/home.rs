@@ -1121,11 +1121,13 @@ impl Sessions {
     /// new id goes after the rows already there. A status means the
     /// session is live, so it clears `left`: a resumed session. A status
     /// is a late copy, and changes nothing, when it began before the one the
-    /// row holds; if the row is left, an equal-or-older timestamp keeps it
-    /// left. A status in the same millisecond also loses while the row waits
-    /// and the new one does not (the feed and the `full` subscription each
-    /// deliver every status, by separate writers, and a tool call and its
-    /// approval can share a millisecond).
+    /// row holds; if the row is exited, an equal timestamp keeps it exited
+    /// too. A crashed row takes an equal one: a resumed session rebuilds
+    /// `since` from its log, so its first status can carry the one held when
+    /// it crashed. A status in the same millisecond also loses while the row
+    /// waits and the new one does not (the feed and the `full` subscription
+    /// each deliver every status, by separate writers, and a tool call and
+    /// its approval can share a millisecond).
     pub(crate) fn status(&mut self, row: Row) {
         // A status for an archived id unarchives it locally: the row
         // leaves the archived map and folds live, keeping its key, so
@@ -1142,12 +1144,13 @@ impl Sessions {
             self.archived.retain(|_, rows| !rows.is_empty());
         }
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
-            if existing.left.is_some() {
-                match (existing.status.as_ref(), row.status.as_ref()) {
-                    (Some(held), Some(new)) if new.since > held.since => {}
-                    (Some(_), _) => return,
-                    (None, _) => {}
-                }
+            if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
+                && !row.status.as_ref().is_some_and(|new| match left {
+                    Left::Crashed => new.since >= held.since,
+                    Left::Exited => new.since > held.since,
+                })
+            {
+                return;
             }
             if let (Some(held), Some(new)) = (existing.status.as_ref(), row.status.as_ref())
                 && (new.since < held.since
