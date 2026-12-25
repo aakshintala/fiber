@@ -482,6 +482,39 @@ fn a_call_that_reported_no_input_tokens_leaves_the_size_waiting() {
 }
 
 #[test]
+fn the_reviewers_compaction_call_leaves_the_size_waiting() {
+    let mut app = closed_auto();
+    // The loop writes the reviewer's selection call right after
+    // `compaction_completed`, under no action (`docs/events.md`,
+    // `usage_recorded`). It is not the request after the compaction.
+    feed(
+        &mut app,
+        "usage_recorded",
+        None,
+        json!({"generation_id": "g_review", "model": "fake/m",
+            "tokens": {"input": 701, "cache_read": 0, "cache_write": {}, "output": 5},
+            "input_bytes": 0, "cost": null, "reviewer": {"purpose": "compaction"}}),
+    );
+    assert_eq!(
+        band(&app),
+        full_row(
+            &app,
+            " ⇄ compaction · automatic at 400k",
+            "402k → … · 14:20 "
+        ),
+    );
+    usage(&mut app, "g_next", 29_000, json!({}));
+    assert_eq!(
+        band(&app),
+        full_row(
+            &app,
+            " ⇄ compaction · automatic at 400k",
+            "402k → 32k · 14:20 "
+        ),
+    );
+}
+
+#[test]
 fn a_failed_or_cancelled_compaction_leaves_the_context_unchanged() {
     let mut app = app();
     start(&mut app);
