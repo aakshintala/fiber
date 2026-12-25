@@ -6,7 +6,7 @@ class Docs(unittest.TestCase):
     def test_review_and_draft_policy(self):
         w = ' '.join(Path('/app/docs/workflow.md').read_text().split())
         c = ' '.join(Path('/app/docs/ci.md').read_text().split())
-        self.assertRegex(w, r'(?i)\b(?:opens|is opened) ready for review\b')
+        self.assertRegex(w, r'(?i)\b(?:opens|open|is opened|are opened) ready (?:for|after) review\b')
         self.assertNotIn('opens as a draft', w)
         self.assertNotIn('starts nothing new', c)
         self.assertNotRegex(c, r'(?i)draft and ready pull requests select the same jobs\s*\.')

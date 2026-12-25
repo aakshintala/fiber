@@ -69,10 +69,14 @@ class TaskChecks(unittest.TestCase):
             self.assertNotEqual(self.run_python(task / "tests/test_hidden.py", app).returncode, 0)
             ci.write_bytes(subprocess.check_output(
                 ["git", "show", "46651dfc4:docs/ci.md"], cwd=REPO))
-            workflow.write_text(workflow.read_text().replace(
-                "opens ready for review", "is opened ready for review"))
-            result = self.run_python(task / "tests/test_hidden.py", app)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            original = workflow.read_text()
+            for wording in ("is opened ready for review", "opens ready after review",
+                            "open ready for review"):
+                with self.subTest(wording=wording):
+                    workflow.write_text(original.replace("opens ready for review", wording))
+                    for check in ("environment/visible.py", "tests/test_hidden.py"):
+                        result = self.run_python(task / check, app)
+                        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_install_token_rejects_archive_header(self):
         task = eval_kit.TASKS["install-token"]
