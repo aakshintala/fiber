@@ -996,6 +996,8 @@ install still running.
   empty list does nothing. A session-only choice adds no extra row.
 - **The usage view,** `/usage`: aligned tables group the session's `usage`
   (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
+  Unlike `/context`, which estimates its category breakdown, `/usage` sums
+  recorded usage across requests; it is not the size of the current context.
   The top row reads "Usage" bold and "/usage" dim. The first body row carries
   the session total on the right: "session total" dim, counts bold, and cost.
   Each section has a bold `accent` heading: "By turn", "By model" and, only
@@ -2713,7 +2715,9 @@ event order. `fiber_started` never changes it.
 Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
-of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
+of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). After compaction,
+its size and share are `— · —` until the next qualifying request reports
+usage. Segments on each side are
 joined by a dim "  │  ", as in the status line ("The narrow layout"), and
 the two sides keep at least two columns between them. The row says nothing
 about compaction: the compaction point is in the Session status card and the
@@ -2797,7 +2801,7 @@ through the `input_status` slot ("Extension seams").
 | Recall an earlier prompt from the project of the session on screen | `recall_prompt` | ↑ in an empty box | |
 | Move focus from an empty input box into the rail | `focus_rail` | ← in an empty box | |
 | Search those prompts | `search_prompts` | Ctrl+R | |
-| Move by word | `move_word` | ⌥← ⌥→, Ctrl+← Ctrl+→ | |
+| Move by word | `move_word` | ⌥← ⌥→, Ctrl+← Ctrl+→, ⌥B ⌥F | |
 | Delete a word | `delete_word` | ⌥Backspace, Ctrl+Backspace, Ctrl+W | |
 | Delete to the start of the line | `delete_to_line_start` | Ctrl+U | |
 | Start or end of the line | `line_start_end` | Ctrl+A Ctrl+E; ⌘← ⌘→ where the terminal passes them | |
@@ -2838,7 +2842,7 @@ so it does not redraw the screen as it does in some terminal programs.
 
 The key map docks at the bottom, full width, in the overlay frame ("Look",
 "Overlays"). Its title is "Key map" with a ✕, then two dim lines: "Every
-binding by area, with its other paths." and the counts ("40 actions, 28 with
+binding by area, with its other paths." and the counts (for example, "41 actions, 29 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
 dim; ← and → move between them. When the tabs are wider than the overlay, the
