@@ -16,7 +16,7 @@ use support::text::one_line;
 
 use crate::sessions::request_value;
 use crate::table::pad;
-use crate::{CliError, finish, write_line};
+use crate::{CliError, finish};
 
 /// The `id` of the one command `fiber sessions` sends.
 const LIST_ID: &str = "c_sessions";
@@ -179,10 +179,16 @@ fn run(
     } else {
         text_lines(&rows(answer))
     };
+    // One write, not one per session: stdout is line buffered, so a write
+    // per line is a system call per line.
+    let mut text = String::new();
     for line in &lines {
-        write_line(out, line)?;
+        text.push_str(line);
+        text.push('\n');
     }
-    Ok(())
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(CliError::StandardOutput)
 }
 
 /// One `sessions` query's live then exited ids, in the hub's order.

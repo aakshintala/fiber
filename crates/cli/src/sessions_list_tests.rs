@@ -209,6 +209,83 @@ fn listing(
     Deadline::after(HUB_DEADLINE).recv(&rx).unwrap()
 }
 
+/// A stdout that records its writes and flushes, failing the one named.
+#[derive(Default)]
+struct Counted {
+    writes: Vec<String>,
+    flushes: usize,
+    fail_write: bool,
+    fail_flush: bool,
+}
+
+impl Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.fail_write {
+            return Err(std::io::Error::other("full disk"));
+        }
+        self.writes.push(String::from_utf8(bytes.to_vec()).unwrap());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.flushes += 1;
+        if self.fail_flush {
+            return Err(std::io::Error::other("full disk"));
+        }
+        Ok(())
+    }
+}
+
+/// Lists two exited sessions as JSON into `out`.
+#[track_caller]
+fn listing_into(mut out: Counted) -> (Result<(), CliError>, Counted) {
+    let result = json!({"live": [], "exited": [
+        exited("s_a", "one", "exited", None),
+        exited("s_b", "two", "crashed", None),
+    ]});
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut hub = FakeHub::new(&[accepted(result)]);
+        let project = project_at("/w", false);
+        let ran = run(&project, false, true, false, &mut out, &mut || {
+            hub.connect()
+        });
+        tx.send((ran, out)).unwrap_or(());
+    });
+    Deadline::after(HUB_DEADLINE).recv(&rx).unwrap()
+}
+
+#[test]
+fn every_line_is_written_in_one_write_then_flushed() {
+    let (ran, out) = listing_into(Counted::default());
+    ran.unwrap();
+    assert_eq!(
+        out.writes,
+        [concat!(
+            r#"{"id":"s_a","state":"exited","name":"one","waiting":null,"spend":0.0}"#,
+            "\n",
+            r#"{"id":"s_b","state":"crashed","name":"two","waiting":null,"spend":0.0}"#,
+            "\n",
+        )]
+    );
+    assert_eq!(out.flushes, 1);
+}
+
+#[test]
+fn a_failed_write_or_flush_is_a_standard_output_error() {
+    for (fail_write, fail_flush) in [(true, false), (false, true)] {
+        let (ran, _) = listing_into(Counted {
+            fail_write,
+            fail_flush,
+            ..Counted::default()
+        });
+        assert!(
+            matches!(ran, Err(CliError::StandardOutput(ref error)) if error.to_string() == "full disk"),
+            "{ran:?}"
+        );
+    }
+}
+
 /// The JSON Lines `fiber sessions --json` prints for `result`.
 #[track_caller]
 fn json_rows(result: Value) -> Vec<Value> {
