@@ -46,11 +46,12 @@ impl Fixture {
         .to_vec()
     }
 
-    /// The next ready line's first id.
+    /// The next ready line's first id, within `wait`: lines read one
+    /// after another share it.
     #[track_caller]
-    fn next(&self) -> u32 {
+    fn next(&self, wait: Deadline) -> u32 {
         self.ready
-            .wait(Deadline::after(DEADLINE))
+            .wait(wait)
             .first()
             .copied()
             .unwrap_or_else(|| panic!("no ready line"))
@@ -142,7 +143,7 @@ fn a_child_that_exits_is_reaped_and_its_status_returned() {
     let clock = FakeClock::new();
     let begin = clock.now();
     let rx = start(&clock, test.argv("exit 3"), None);
-    let pgid = test.next();
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     match answer(&rx, "the exit") {
         Ok(Ended::Exited(status)) => assert_eq!(status.code(), Some(3)),
@@ -165,7 +166,7 @@ fn the_text_reaches_the_command_in_full() {
     for text in [big, "fn main() {}\n\tdone é".to_owned()] {
         let clock = FakeClock::new();
         let rx = start(&clock, test.argv(&script), Some(text.clone()));
-        let pgid = test.next();
+        let pgid = test.next(Deadline::after(DEADLINE));
         let watchdog = Watchdog::group(pgid);
         match answer(&rx, "the copy") {
             Ok(Ended::Exited(status)) => assert!(status.success()),
@@ -185,7 +186,7 @@ fn empty_text_still_ends_the_command_s_input() {
     let clock = FakeClock::new();
     let argv = test.argv(&format!("cat > '{}'", out.display()));
     let rx = start(&clock, argv, Some(String::new()));
-    let pgid = test.next();
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     match answer(&rx, "the empty copy") {
         Ok(Ended::Exited(status)) => assert!(status.success()),
@@ -208,8 +209,9 @@ fn a_hung_child_is_killed_at_the_deadline_and_its_group_is_left_alone() {
         block.display()
     );
     let rx = start(&clock, test.argv(&script), None);
-    let pgid = test.next();
-    let member = test.next();
+    let started = Deadline::after(DEADLINE);
+    let pgid = test.next(started);
+    let member = test.next(started);
     let watchdog = Watchdog::group(pgid);
     to_the_edge(&clock, &rx, end, "the hung child");
     // A millisecond before the deadline the child still runs.
@@ -225,7 +227,11 @@ fn a_hung_child_is_killed_at_the_deadline_and_its_group_is_left_alone() {
     assert!(pids_exit(&[pgid], Deadline::after(DEADLINE)));
     assert!(pid_alive(member), "the member of the group was killed");
     release(&block);
-    assert_eq!(test.next(), 7, "the member of the group did not answer");
+    assert_eq!(
+        test.next(Deadline::after(DEADLINE)),
+        7,
+        "the member of the group did not answer"
+    );
     fakes::kill_group(pgid, "KILL").unwrap();
     reaped(watchdog, pgid, "the hung child");
 }
@@ -236,7 +242,7 @@ fn a_child_that_never_reads_stdin_still_ends_at_the_deadline() {
     let clock = FakeClock::new();
     let end = clock.now() + READ_LIMIT;
     let rx = start(&clock, test.argv("exec sleep 3600"), Some("x".repeat(MIB)));
-    let pgid = test.next();
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     to_the_edge(&clock, &rx, end, "the child that never reads");
     past_the_edge(&clock, end);
@@ -259,8 +265,9 @@ fn a_descendant_holding_stdin_does_not_hold_the_helper() {
         block.display()
     );
     let rx = start(&clock, test.argv(&script), Some("x".repeat(MIB)));
-    let pgid = test.next();
-    let descendant = test.next();
+    let started = Deadline::after(DEADLINE);
+    let pgid = test.next(started);
+    let descendant = test.next(started);
     let watchdog = Watchdog::group(pgid);
     to_the_edge(&clock, &rx, end, "the descendant");
     past_the_edge(&clock, end);
@@ -272,7 +279,11 @@ fn a_descendant_holding_stdin_does_not_hold_the_helper() {
     // answers when released.
     assert!(pid_alive(descendant));
     release(&block);
-    assert_eq!(test.next(), 7, "the descendant did not answer");
+    assert_eq!(
+        test.next(Deadline::after(DEADLINE)),
+        7,
+        "the descendant did not answer"
+    );
     fakes::kill_group(pgid, "KILL").unwrap();
     reaped(watchdog, pgid, "the descendant");
 }
@@ -283,7 +294,7 @@ fn a_child_that_exits_without_reading_ends_the_write() {
     let clock = FakeClock::new();
     let begin = clock.now();
     let rx = start(&clock, test.argv("exit 0"), Some("x".repeat(MIB)));
-    let pgid = test.next();
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     match answer(&rx, "the exit") {
         Ok(Ended::Exited(status)) => assert!(status.success()),
@@ -305,10 +316,11 @@ fn a_child_that_closes_stdin_and_keeps_running_ends_when_it_exits() {
         block.display()
     );
     let rx = start(&clock, test.argv(&script), Some("x".repeat(MIB)));
-    let pgid = test.next();
+    let started = Deadline::after(DEADLINE);
+    let pgid = test.next(started);
     let watchdog = Watchdog::group(pgid);
     // The write met a closed pipe; the helper parks without it.
-    test.next();
+    test.next(started);
     assert!(clock.await_parked(end, Deadline::after(DEADLINE)));
     release(&block);
     match answer(&rx, "the exit") {
@@ -342,7 +354,7 @@ fn a_child_exit_wakes_the_parked_wait_without_the_clock_moving() {
     let end = begin + READ_LIMIT;
     let script = format!("read -r _ < '{}'\nexit 0", block.display());
     let rx = start(&clock, test.argv(&script), None);
-    let pgid = test.next();
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     assert!(clock.await_parked(end, Deadline::after(DEADLINE)));
     release(&block);
@@ -363,12 +375,18 @@ fn a_missing_or_empty_command_is_an_error_and_spawn_detached_returns_at_once() {
         Vec::new(),
         vec!["/".to_owned()],
     ] {
-        assert!(run_bounded(&argv, Some("x".to_owned()), &dyn_clock).is_err());
+        let rx = start(&clock, argv, Some("x".to_owned()));
+        assert!(answer(&rx, "the refused command").is_err());
     }
     let test = Fixture::new();
-    spawn_detached(test.argv("sleep 3600"), None, dyn_clock)
-        .unwrap_or_else(|err| panic!("spawn_detached: {err}"));
-    let pgid = test.next();
+    let argv = test.argv("sleep 3600");
+    fakes::within(
+        "spawn_detached to return",
+        Deadline::after(DEADLINE),
+        move || spawn_detached(argv, None, dyn_clock),
+    )
+    .unwrap_or_else(|err| panic!("spawn_detached: {err}"));
+    let pgid = test.next(Deadline::after(DEADLINE));
     let watchdog = Watchdog::group(pgid);
     // spawn_detached returned while the command still runs.
     assert!(pid_alive(pgid));
