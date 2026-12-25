@@ -25,7 +25,8 @@ fake_curl() {
     shift
   done
   case $url in
-    */releases/tags/*) route='release' ;;
+    */releases/tags/*-nightly.*) route='release' ;;
+    */releases/tags/*) route='stable' ;;
     */actions/workflows/release.yml/runs\?*) route='runs' ;;
     */actions/runs/*/jobs\?*) route='jobs' ;;
     *)
@@ -231,7 +232,17 @@ prepare_api() {
   write_release_response public false true "$selected"
   write_run_and_jobs_responses token "$smoke_status" "$smoke_conclusion"
   write_run_and_jobs_responses public "$smoke_status" "$smoke_conclusion"
+  # No Release carries the stable version yet.
+  printf '404\n' > "$fixtures/token/stable.code"
+  printf '404\n' > "$fixtures/public/stable.code"
   : > "$calls"
+}
+
+write_stable_response() {
+  stable_mode=$1
+  stable_draft=$2
+  printf '{"tag_name":"v1.2.3","draft":%s}\n' "$stable_draft" > "$fixtures/$stable_mode/stable.json"
+  printf '200\n' > "$fixtures/$stable_mode/stable.code"
 }
 
 run_preflight() {
@@ -415,6 +426,52 @@ cat > "$fixtures/token/runs.json" <<'JSON'
 {"workflow_runs":[]}
 JSON
 expect_rejection "$valid_merge" 'nightly publishing run is missing'
+
+# A rerun of only the failed jobs: the latest attempt's listing still holds the
+# publisher that succeeded earlier, with its first start time, beside the rerun
+# smoke (the shape GitHub returns for this workflow's own reruns).
+prepare_api completed success
+for mode in token public; do
+  cat > "$fixtures/$mode/jobs.json" <<'JSON'
+{"jobs":[{"name":"Nightly publish","run_attempt":2,"status":"completed","conclusion":"success","started_at":"2026-12-23T06:00:00Z"},{"name":"Nightly install smoke","run_attempt":2,"status":"completed","conclusion":"success","started_at":"2026-12-23T08:00:00Z"}]}
+JSON
+done
+if ! run_preflight "$valid_merge"; then
+  fail "failed-jobs-only rerun with a passing smoke was refused: $(cat "$stderr")"
+fi
+
+# A published Release with no tag refuses before the build, whichever
+# authentication reads it. A draft does not: the publish job deletes it.
+prepare_api completed success
+write_stable_response token false
+expect_rejection "$valid_merge" 'v1.2.3 is already published; refusing to build over it'
+grep -Fq '/releases/tags/v1.2.3' "$calls" || fail 'preflight did not look up the stable release'
+
+prepare_api completed success
+printf '403\n' > "$fixtures/token/stable.code"
+write_stable_response public false
+expect_rejection "$valid_merge" 'v1.2.3 is already published; refusing to build over it'
+
+prepare_api completed success
+write_stable_response token true
+if ! run_preflight "$valid_merge"; then
+  fail "a leftover draft was refused: $(cat "$stderr")"
+fi
+
+# The token's not-found is final: an unreadable public API does not matter.
+prepare_api completed success
+printf 'transport-error\n' > "$fixtures/public/stable.code"
+if ! run_preflight "$valid_merge"; then
+  fail "an absent stable release needed the public API: $(cat "$stderr")"
+fi
+if grep -Fq 'public stable ' "$calls"; then
+  fail 'preflight asked the public API after the token found no release'
+fi
+
+prepare_api completed success
+printf 'transport-error\n' > "$fixtures/token/stable.code"
+printf '403\n' > "$fixtures/public/stable.code"
+expect_rejection "$valid_merge" 'could not check whether v1.2.3 is already published'
 
 # A failed authenticated read falls back to the unauthenticated public API.
 prepare_api completed success

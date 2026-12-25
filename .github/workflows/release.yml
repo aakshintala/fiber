@@ -754,9 +754,9 @@ jobs:
           [ -n "$header" ] || { printf 'release: %s\n' "CHANGELOG.md has no section for $VERSION." >&2; exit 1; }
           awk -v start="$header" 'NR > start && /^## /{ exit } NR > start' "$GITHUB_WORKSPACE/CHANGELOG.md" > notes.md
           [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
-          "$pack" draft-begin "$VERSION" "$RELEASE_COMMIT" notes.md
-          "$pack" draft-upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
-          "$pack" draft-publish "$VERSION"
+          # The rehearsal runs this same command, with the target from
+          # RELEASE_COMMIT.
+          "$pack" publish-release notes.md
       - name: Delete the draft when anything above failed
         if: failure()
         env:
@@ -1616,14 +1616,12 @@ jobs:
           last_stable=$(git -C "$GITHUB_WORKSPACE" tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           "$pack" nightly-notes "${last_stable:-}" "$RELEASE_COMMIT" > notes.md
           [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
-          "$pack" draft-begin --prerelease "$VERSION" "$RELEASE_COMMIT" notes.md
-          # Only this execution created the release: the cleanup step
-          # deletes a published release only on this output, so a re-run
+          # The stable publish job's own command. It writes `created=true`
+          # once this execution has created the draft: the cleanup step
+          # deletes a published release only on that output, so a re-run
           # (same version, same commit) refuses the pre-existing release
           # instead of deleting it.
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          "$pack" draft-upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
-          "$pack" draft-publish "$VERSION"
+          "$pack" publish-release --prerelease notes.md
       - name: Delete the rehearsal release and its tag
         # Always runs, so a cancelled or ambiguously-published run still
         # cleans up: `rehearsal-cleanup` inspects the release state and

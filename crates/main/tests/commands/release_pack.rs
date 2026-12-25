@@ -658,6 +658,50 @@ fn a_named_source_uses_release_merge_version_and_targets_selected_commit() {
     );
 }
 
+/// The stable publish job and the rehearsal publish through this one command
+/// (`docs/ci.md`, "Releases"): the target is `RELEASE_COMMIT`, never the
+/// run's own commit, and the rehearsal's cleanup confirms that target.
+#[test]
+fn publish_release_targets_the_release_commit_not_the_runs_own() {
+    let pack = Pack::start();
+    pack.wfile("notes.md", b"notes\n", 0o644);
+    for asset in ["install.sh", "fiber-t.tar.gz", "fiber-t.tar.gz.sha256"] {
+        pack.wfile(asset, b"asset", 0o644);
+    }
+    let selected = "a".repeat(40);
+    let merge = "b".repeat(40);
+    let outputs = pack.path("outputs").to_string_lossy().into_owned();
+    let run = pack.pack_env(
+        &["publish-release", "--prerelease", "notes.md"],
+        &[
+            ("VERSION", "1.2.3"),
+            ("RELEASE_COMMIT", &selected),
+            ("GITHUB_SHA", &merge),
+            ("GITHUB_OUTPUT", &outputs),
+        ],
+    );
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(
+        fs::read_to_string(pack.state().join("published-1.2.3")).unwrap(),
+        format!("{selected}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(pack.state().join("uploads-1.2.3")).unwrap(),
+        "install.sh\nfiber-t.tar.gz\nfiber-t.tar.gz.sha256\n"
+    );
+    assert_eq!(
+        fs::read_to_string(pack.path("outputs")).unwrap(),
+        "created=true\n"
+    );
+    assert!(pack.calls().contains("--prerelease"), "{}", pack.calls());
+    let cleanup = pack.pack_env(
+        &["rehearsal-cleanup", "1.2.3", &selected],
+        &[("REHEARSAL_CREATED", "true")],
+    );
+    assert_eq!(cleanup.code, Some(0), "{}", cleanup.stderr);
+    assert!(!pack.state().join("published-1.2.3").exists());
+}
+
 #[test]
 fn the_draft_flow_outside_a_checkout_scopes_every_call_to_the_repo() {
     let pack = Pack::start();

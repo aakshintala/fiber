@@ -55,7 +55,7 @@ for job in build assets release-gate; do
 done
 expect_job_line publish "ref: \${{ github.sha }}"
 expect_job_line publish "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
-expect_job_line publish "draft-begin \"\$VERSION\" \"\$RELEASE_COMMIT\" notes.md"
+expect_job_line publish "\"\$pack\" publish-release notes.md"
 expect_job_line publish 'CHANGELOG.md" > notes.md'
 expect_job_line linux-x86_64-benchmarks "SOURCE_SHA: \${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}"
 expect_job_line linux-x86_64-benchmarks "ref: \${{ env.SOURCE_SHA }}"
@@ -78,7 +78,14 @@ expect_job_line rehearsal 'A release of a commit behind main was not proven beca
 if job_has rehearsal 'stable-preflight'; then
   fail 'rehearsal resolves its target through stable preflight'
 fi
-expect_job_line rehearsal "draft-begin --prerelease \"\$VERSION\" \"\$RELEASE_COMMIT\" notes.md"
+expect_job_line rehearsal "\"\$pack\" publish-release --prerelease notes.md"
+# The rehearsal proves the stable target only while both jobs publish through
+# that one command.
+for job in publish rehearsal; do
+  if job_has "$job" 'draft-begin "'; then
+    fail "workflow job $job creates its draft outside publish-release"
+  fi
+done
 expect_job_line rehearsal "rehearsal-cleanup \"\$VERSION\" \"\$RELEASE_COMMIT\""
 
 if (cd "$tmp" && bash "$top/scripts/check" --release-publish-reachability) >"$tmp/current-from-other-cwd.out" 2>&1; then

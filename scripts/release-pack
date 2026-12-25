@@ -51,6 +51,7 @@
 #   draft-begin [--prerelease] <version> <commit> <notes-file>
 #   draft-upload <version> <file>...
 #   draft-publish <version>
+#   publish-release [--prerelease] <notes-file>, with VERSION and RELEASE_COMMIT set
 #   draft-delete <version>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
@@ -369,6 +370,29 @@ api_read_json() {
   return 1
 }
 
+# Refuses when a published Release already carries v$1 although no tag does.
+# A draft passes: the publish job deletes it. The workflow token reads every
+# published Release, so its not-found answer is final and costs no public call;
+# the public API answers only when the token's read fails.
+refuse_published_release() {
+  local release_version=$1 api_url="$2/releases/tags/v$1" api_file=$3 mode result=1
+  for mode in token public; do
+    [ "$mode" = public ] || [ -n "${GH_TOKEN:-}" ] || continue
+    if api_request_mode "$api_url" '.draft | type == "boolean"' "$api_file" "$mode"; then
+      result=0
+    else
+      result=$?
+    fi
+    [ "$result" -eq 1 ] || break
+  done
+  case $result in
+    0) [ "$(jq -r .draft "$api_file")" = true ] ||
+      fail "v$release_version is already published; refusing to build over it." ;;
+    2) ;;
+    *) fail "could not check whether v$release_version is already published." ;;
+  esac
+}
+
 # Refuses unless the selected commit has a published nightly whose latest
 # release-workflow attempt completed the install smoke successfully.
 nightly_smoke_ready() {
@@ -528,6 +552,7 @@ EOF
   # The preflight is one process; its response files are private to this run.
   # shellcheck disable=SC2064 # the scratch path is fixed when the trap is set
   trap "rm -rf '$api_temp'" EXIT
+  refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
   nightly_smoke_ready "$selected" "$matching_tag" "$api_root" "$api_temp"
   printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
@@ -650,6 +675,29 @@ draft_publish() {
   gh release edit "v$1" --draft=false
 }
 
+# The one publish path, which the stable publish job and the rehearsal both
+# run from the asset directory: draft, upload every asset, publish last, with
+# the notes in $1 (after `--prerelease` for a rehearsal). The version and the
+# target come only from VERSION and RELEASE_COMMIT, so neither job's call
+# names a target of its own. `created=true` goes to the step's outputs once
+# this execution has created the draft, for the rehearsal's cleanup.
+publish_release() {
+  prerelease_flag=
+  if [ "${1:-}" = --prerelease ]; then
+    prerelease_flag=$1
+    shift
+  fi
+  [ "$#" -eq 1 ] || fail "usage: release-pack publish-release [--prerelease] <notes-file>." 2
+  [ -n "${VERSION:-}" ] || fail "publish-release needs VERSION."
+  [ -n "${RELEASE_COMMIT:-}" ] || fail "publish-release needs RELEASE_COMMIT."
+  draft_begin ${prerelease_flag:+"$prerelease_flag"} "$VERSION" "$RELEASE_COMMIT" "$1"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "created=true" >> "$GITHUB_OUTPUT"
+  fi
+  draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  draft_publish "$VERSION"
+}
+
 # Deletes the draft `v$1` and the tag its creation made, for the failure
 # step and before a re-run. Nothing to delete is success; a published
 # release is never touched.
@@ -763,7 +811,7 @@ command=${1:-}
 [ -n "$command" ] || fail "usage: release-pack <command> [args]." 2
 shift
 case $command in
-  draft-begin | draft-upload | draft-publish | draft-delete | rehearsal-cleanup)
+  draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup)
     [ -n "$GH_REPO" ] || fail "GH_REPO is unset and GITHUB_REPOSITORY is unset." ;;
 esac
 case $command in
@@ -777,6 +825,7 @@ case $command in
   draft-begin) draft_begin "$@" ;;
   draft-upload) draft_upload "$@" ;;
   draft-publish) draft_publish "$@" ;;
+  publish-release) publish_release "$@" ;;
   draft-delete) draft_delete "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
   rehearsal-target) rehearsal_target "$@" ;;

@@ -822,7 +822,8 @@ an earlier failed attempt. The check adds no workflow permissions.
 A failed tag listing, malformed or pre-release version, a version decrease,
 or a missing `CHANGELOG.md` section also fails before a release builds. If the
 tag is absent but a published Release already exists, preflight refuses to
-build over it. Before the release workflow publishes anything, it:
+build over it, and it refuses too when it cannot find out. Before the release
+workflow publishes anything, it:
 
 - builds the release artifacts from the selected commit, with `--locked`,
   one target per runner
@@ -860,7 +861,10 @@ A rehearsal dispatch (`gh workflow run release.yml --ref main -f rehearse=true`)
 runs only the `rehearsal` job: every nightly and stable job skips. It proves
 the draft, upload and publish wiring under the real publish working directory
 and environment, against a throwaway pre-release version it deletes, with its
-tag, in an always-run cleanup step. It does not prove the archives, which
+tag, in an always-run cleanup step. It publishes through the command the stable
+publish job runs, `release-pack publish-release`, which takes its target from
+`RELEASE_COMMIT`; the cleanup fails if the published Release targets another
+commit. It does not prove the archives, which
 carry stand-in bytes while the release gate proves the real ones.
 
 The rehearsal resolves its target separately from stable preflight. It
