@@ -3772,8 +3772,7 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 
 A slot receives what its built-in renderer receives. Most of it comes from the
 event stream, except whether the row is open, which the person's clicks and
-keys set, and notices the terminal raises itself, such as a configuration or
-I/O failure. Chrome slots may also read outside the stream: the branch comes
+keys set. Chrome slots may also read outside the stream: the branch comes
 from `git status`, the cards follow the panel's configuration, and `spend`
 falls back to the attached spend when the session reports none. A ledger row, for example, receives the call's name,
 arguments, `changed_by`, status, exit code, duration, line count, `changes` and
@@ -4610,7 +4609,7 @@ silently falls back to the one that does.
 The terminal holds the budgets in `docs/performance.md`: its idle memory, idle
 CPU and time to first frame. The design keeps to them this way:
 
-- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item or notice on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item or notice holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
+- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
 - **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. An earlier 15 ms per MiB target was dropped: [#5914](https://github.com/aakshintala/fiber/issues/5914) measured that caching row counts would save under 9% of the fold. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
 - **Memory follows the window, not the session,** because history is paged.
 - **A frame redraws only the rows that changed.**
