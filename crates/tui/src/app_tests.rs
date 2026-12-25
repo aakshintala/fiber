@@ -869,13 +869,13 @@ fn closed_hooks_offer_counts_missing_hooks_refusal_in_both_layouts() {
     assert!(!app.hooks_offer_open());
     let width = app.column_width();
     let below_without_notice = app.below_rows_at(width);
-    let overlay_without_notice = app.conversation_overlay_rows(width, 40);
+    let overlay_without_notice = app.conversation_overlay_rows(40);
 
     app.push_notice(contract::ErrorCode::ExtensionMissing, REFUSAL.to_owned());
 
     assert_eq!(app.below_rows_at(width), below_without_notice + 1);
     assert_eq!(
-        app.conversation_overlay_rows(width, 40),
+        app.conversation_overlay_rows(40),
         overlay_without_notice + 1
     );
 }
@@ -896,20 +896,15 @@ fn conversation_overlay_rows_only_count_badge_and_hint_when_they_fit() {
     app.on_key(Key::Esc, now);
     assert!(app.badge().is_some());
     app.push_notice(contract::ErrorCode::IoFailed, "notice".to_owned());
-    let width = app.column_width();
-    let bound = crate::view::notice_rows::frame_bound(&app);
-    let notices = app.notices.visible_drawn(&bound, width, |_, _| true);
+    let notices = app.notices.visible_drawn(|_, _| true);
 
     // With no room after notices, the badge cannot take a row.
-    assert_eq!(app.conversation_overlay_rows(width, notices), notices);
+    assert_eq!(app.conversation_overlay_rows(notices), notices);
 
     app.on_key(Key::CtrlC, now);
     assert!(app.hint());
     // One row after notices fits the badge but leaves none for the hint.
-    assert_eq!(
-        app.conversation_overlay_rows(width, notices + 1),
-        notices + 1
-    );
+    assert_eq!(app.conversation_overlay_rows(notices + 1), notices + 1);
 }
 
 #[test]

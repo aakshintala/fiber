@@ -22,9 +22,9 @@ use crate::theme::{Role, style};
 /// The overlay's preferred content width (`docs/tui.md`, "Overlays").
 const PREFER: u16 = 71;
 
-/// The seam notices on `app`'s frame draw through: home binds the home
-/// page with no session, so Lua reads nil; the conversation binds its
-/// open page, so entries drop with it.
+/// The seam `app`'s frame draws extension slots through: home binds the
+/// home page with no session, so Lua reads nil; the conversation binds
+/// its open page, so entries drop with it.
 pub(crate) fn frame_bound(app: &App) -> Bound {
     match app.session() {
         Some(session) => {
@@ -53,48 +53,28 @@ pub(crate) fn frame_bound(app: &App) -> Bound {
 
 /// Draws the notice rows bottom-up from `bottom`, moving it up past
 /// them: at most the rows above `area.y`, the lowest rows kept, so rows
-/// past the top are dropped from the top. Nothing at width zero. A bound
-/// `notice` renderer replaces a notice row whole; its notice and dismiss
-/// targets stay on the replacement rows. Returns the animation keys of
-/// the replacement rows actually painted: rows dropped past the top
-/// contribute none, and built-in rows carry none.
+/// past the top are dropped from the top. Nothing at width zero.
 pub(super) fn draw(
     app: &App,
     area: Rect,
     buf: &mut Buffer,
     bottom: &mut u16,
     targets: &mut Vec<Target>,
-    bound: &Bound,
-) -> Vec<crate::ext::anim::AnimKey> {
+) {
     let width = usize::from(area.width);
     if width == 0 {
-        return Vec::new();
+        return;
     }
     let hooks_offer_open = app.hooks_offer_open();
-    let lines = app.notices.visible_lines(bound, area.width, |code, text| {
+    let lines = app.notices.visible_lines(|code, text| {
         !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
     });
     let room = bottom.saturating_sub(area.y) as usize;
     let skip = lines.len().saturating_sub(room);
-    let mut painted = Vec::new();
     let mut noted: Vec<crate::app::SpanRow> = Vec::new();
     for line in lines.iter().skip(skip).rev() {
         match line {
             NoticeLine::Notice { id, code, text } => {
-                if let Some(keys) = paint_replacement(
-                    bound,
-                    *id,
-                    code.name(),
-                    text,
-                    area,
-                    buf,
-                    targets,
-                    &mut noted,
-                    bottom,
-                ) {
-                    painted.extend(keys);
-                    continue;
-                }
                 let Some(row) = bottom.checked_sub(1).filter(|row| *row >= area.y) else {
                     break;
                 };
@@ -152,81 +132,6 @@ pub(super) fn draw(
         rows: noted,
     });
     super::marks::paint_selection(app, buf, crate::app::SurfaceId::Notices, area);
-    painted
-}
-
-/// Paints the bound renderer's `notice` lines that fit above `area.y`,
-/// keeping the notice target on each painted row and the dismiss target
-/// on their last column: `Some` keys when the replacement owns the
-/// notice, `None` when the built-in row draws instead. The replacement
-/// owns its painted rows whole, ✕ cell included; only painted rows lend
-/// their animation tag, so a row dropped past the top marks nothing. A
-/// renderer returning no lines hides the notice instead; the frame
-/// already dropped those before the split, so an empty result here falls
-/// back to the built-in row ([`Bound::notice_lines`]).
-#[allow(clippy::too_many_arguments, reason = "one row's paint inputs")]
-fn paint_replacement(
-    bound: &Bound,
-    id: usize,
-    code: &str,
-    text: &str,
-    area: Rect,
-    buf: &mut Buffer,
-    targets: &mut Vec<Target>,
-    noted: &mut Vec<crate::app::SpanRow>,
-    bottom: &mut u16,
-) -> Option<Vec<crate::ext::anim::AnimKey>> {
-    let fitted = bound.notice_lines(id, code, text, area.width)?;
-    if fitted.is_empty() {
-        // An empty replacement falls back to the built-in row.
-        return None;
-    }
-    let count = fitted
-        .len()
-        .min(usize::from(u16::MAX))
-        .min(bottom.saturating_sub(area.y) as usize);
-    if count == 0 {
-        return Some(Vec::new());
-    }
-    *bottom = bottom.saturating_sub(to_u16(count));
-    for (dy, line) in fitted.iter().take(count).enumerate() {
-        let row = bottom.saturating_add(to_u16(dy));
-        buf.set_line(area.x, row, &line.line, area.width);
-        targets.push(Target {
-            id: TargetId::Notice(id),
-            rect: Rect::new(area.x, row, area.width, 1),
-        });
-        noted.push(crate::app::SpanRow {
-            y: row,
-            x: area.x,
-            end: area.x.saturating_add(area.width),
-            text: line.line.to_string(),
-            join: crate::rows::Join::Break,
-        });
-    }
-    targets.push(Target {
-        id: TargetId::DismissNotice(id),
-        rect: Rect::new(area.right().saturating_sub(1), *bottom, 1, to_u16(count)),
-    });
-    // The replacement's clipped click ranges draw over the notice and
-    // dismiss targets: the extension owns its painted rows whole, ✕
-    // cell included.
-    for (dy, line) in fitted.iter().take(count).enumerate() {
-        let row = bottom.saturating_add(to_u16(dy));
-        super::marks::paint_fitted_clicks(
-            &bound.cache,
-            line,
-            Rect::new(area.x, row, area.width, 1),
-            targets,
-        );
-    }
-    Some(
-        fitted
-            .iter()
-            .take(count)
-            .filter_map(|line| line.anim.clone())
-            .collect(),
-    )
 }
 
 /// The area in which the notice overlay's body is laid out.
@@ -245,12 +150,8 @@ pub(crate) fn overlay_area(app: &App) -> Rect {
 }
 
 /// The notice overlay's full frame and copy joins at `area`.
-fn framed(
-    app: &App,
-    area: Rect,
-    bound: &Bound,
-) -> Option<(overlay::Overlay, Vec<crate::rows::Join>)> {
-    let entries = app.notices.visible_overlay_entries(bound, area.width)?;
+fn framed(app: &App, area: Rect) -> Option<(overlay::Overlay, Vec<crate::rows::Join>)> {
+    let entries = app.notices.overlay_entries()?;
     // The text wraps at the preferred width first and the overlay
     // shrinks to what the wrapped content needs (`docs/tui.md`,
     // "Overlays").
@@ -304,8 +205,7 @@ pub(crate) fn scroll_top(
     rows: Option<usize>,
     down: bool,
 ) -> usize {
-    let bound = frame_bound(app);
-    let Some((framed, _)) = framed(app, area, &bound) else {
+    let Some((framed, _)) = framed(app, area) else {
         return top;
     };
     match rows {
@@ -315,16 +215,9 @@ pub(crate) fn scroll_top(
 }
 
 /// Draws the notice overlay over `area` in the shared frame, hiding the
-/// conversation's targets as before. Hidden notices drop out, so the
-/// overlay never opens one.
-pub(super) fn overlay(
-    app: &App,
-    area: Rect,
-    buf: &mut Buffer,
-    targets: &mut Vec<Target>,
-    bound: &Bound,
-) -> Rect {
-    let Some((framed, joins)) = framed(app, area, bound) else {
+/// conversation's targets as before.
+pub(super) fn overlay(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) -> Rect {
+    let Some((framed, joins)) = framed(app, area) else {
         return Rect::default();
     };
     targets.retain(|target| {
@@ -532,14 +425,6 @@ fn plain_message(code: &contract::ErrorCode, text: &str) -> bool {
 fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
     let code = contract::ErrorCode::from_name(code);
     notice_row_and_copy(&code, text, width).0
-}
-
-/// The built-in notice row's spans at `width`, for the seam's
-/// decorator path: the drawn row, without the copy text.
-pub(crate) fn builtin_spans(code: &str, text: &str, width: usize) -> Vec<Vec<crate::ext::RawSpan>> {
-    let code = contract::ErrorCode::from_name(code);
-    let (line, _) = notice_row_and_copy(&code, text, width);
-    vec![crate::ext::spans::from_ratatui(&line.spans)]
 }
 
 /// A notice's drawn row with the text a copy reads: the head and the
