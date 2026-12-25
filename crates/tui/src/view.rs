@@ -801,8 +801,8 @@ fn render_frame(
             // The repository offer swaps in for the conversation.
             match app.offer_rows(conversation.width) {
                 Some((rows, top)) => {
-                    let noted =
-                        offer::render_frame(app, &rows, top, conversation, buf, &mut targets);
+                    offer::render(&rows, top, conversation, buf, &mut targets);
+                    let noted = offer::selection_rows(&rows, top, conversation);
                     // The offer reads as its own surface over the
                     // conversation's rows: the body's drawn rows, the
                     // title never copying

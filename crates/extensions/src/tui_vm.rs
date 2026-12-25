@@ -18,7 +18,7 @@ use crate::Error;
 use crate::lua::{Deadline, LOAD_TIMEOUT, MEMORY_CAP, message};
 
 /// The slot names that stand alone (`docs/tui.md`, "The slots").
-pub(crate) const SLOT_NAMES: [&str; 20] = [
+pub(crate) const SLOT_NAMES: [&str; 17] = [
     "layout",
     "home",
     "turn_card",
@@ -36,9 +36,6 @@ pub(crate) const SLOT_NAMES: [&str; 20] = [
     "input_box",
     "input_status",
     "status_rows",
-    "approval",
-    "question_form",
-    "repository_offer",
 ];
 
 /// The slot names that take a suffix after the colon.
