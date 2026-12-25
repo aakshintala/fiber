@@ -365,9 +365,10 @@ pub(crate) fn budget_breach_section(body: &str) -> bool {
 }
 
 /// Add the pull-request-only macOS selections from the head paths and their
-/// current contents. `test` follows the `clippy_macos` content predicate on
-/// pull requests; non-pull-request selection stays unchanged
-/// (`docs/ci.md`, "On every pull request that changes code").
+/// current contents. On pull requests `clippy_macos` needs a present file
+/// containing `target_os`; the macOS leg of `test` also runs for a present
+/// `.rs` path containing `worktree`. Non-pull-request selection stays
+/// unchanged (`docs/ci.md`, "On every pull request that changes code").
 pub(crate) fn plan_with_changed_paths(
     mut plan: Plan,
     pull_request: bool,
@@ -376,11 +377,20 @@ pub(crate) fn plan_with_changed_paths(
     let clippy_macos = pull_request && changed_paths.iter().any(|entry| {
         matches!(&entry.state, PathState::Present(Some(contents)) if contents.windows(b"target_os".len()).any(|window| window == b"target_os"))
     });
+    // Git worktree code behaves differently on macOS without saying
+    // `target_os`.
+    let test_macos = clippy_macos
+        || pull_request
+            && changed_paths.iter().any(|entry| {
+                entry.path.ends_with(".rs")
+                    && entry.path.contains("worktree")
+                    && matches!(entry.state, PathState::Present(_))
+            });
     if pull_request {
         plan.jobs
             .entry("test")
-            .and_modify(|selected| *selected |= clippy_macos);
-        plan.test_runners = if clippy_macos {
+            .and_modify(|selected| *selected |= test_macos);
+        plan.test_runners = if test_macos {
             MACOS_TEST_RUNNERS.to_vec()
         } else {
             TEST_RUNNERS.to_vec()

@@ -24,7 +24,8 @@ their body has a complete `## Budget breach` section) and macOS arm64 jobs
 (`bug_red_macos` on the same bug pull requests unless their body has a
 complete `## Budget breach` section, `clippy_macos` when its diff touches a
 file containing `target_os`, the macOS leg of `test` when changed-file head
-contents contain `target_os`, and `scripts_self_test_macos` when its diff
+contents contain `target_os` or a changed `.rs` file present at head has
+`worktree` in its path, and `scripts_self_test_macos` when its diff
 touches `scripts/`; these jobs run on the macOS arm64 runner
 ("On every pull request that changes code")). The `arm64_static_pie` job
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
@@ -47,7 +48,9 @@ the same jobs, except that a draft runs mutation testing only under the rule in
 "The merge gate". The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
 runs there and runs on a pull request when changed-file head contents contain
-`target_os`. The selection then gives `test` a macOS-only runner list. A bug
+`target_os`, or when a changed file present at head has a path that ends in
+`.rs` and contains `worktree`. The selection then gives `test` a macOS-only
+runner list. A bug
 pull request uses a macOS job (`bug_red_macos`); a pull request whose diff
 touches a file containing `target_os` also uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
 2026-10-09 every job that queued for more than 15 minutes waited while 38 or
@@ -221,10 +224,12 @@ runs `scripts/check`, the gate CI applies (`docs/workflow.md`, "The gate").
 A pull request fails only on the tests it newly broke against its base. The
 Linux arm64 test leg of `test`, the release build and size check, and the
 stress run move to the post-merge run on `main` ("The backstop on `main`").
-When the changed-file head contents contain `target_os`, selection gives
-`test` a macOS-only runner list using the same predicate as `clippy_macos`;
-the pull request runs only that macOS arm64 combination, while the backstop
-runs both test legs. `test_linux` runs on the backstop too.
+When the changed-file head contents contain `target_os`, or a changed file
+present at head has a path that ends in `.rs` and contains `worktree`,
+selection gives `test` a macOS-only runner list. The path trigger is there
+because Git worktree code behaves differently on macOS without saying
+`target_os`; it does not select `clippy_macos`. The pull request runs only that
+macOS arm64 combination, while the backstop runs both test legs. `test_linux` runs on the backstop too.
 Each job:
 
 - first checks free space in the scratch directory and on the `target`
