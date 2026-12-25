@@ -174,6 +174,25 @@ fn a_refused_launch_open_shows_the_refusal_on_home() {
 }
 
 #[test]
+fn a_prompt_entered_before_a_session_launch_attaches_starts_no_other_session() {
+    let mut app = home_with(80, 24, {
+        let mut launch = crate::app::testkit::launch();
+        launch.open_at = OpenAt::Session(id("s_aaaaaaaaaaaaaaaa"), None);
+        launch
+    });
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "resume please".chars() {
+        app.on_key(crate::keys::Key::Char(ch), now);
+    }
+    app.on_key(crate::keys::Key::Enter, now);
+    let lines = commands(app.on_line(hello()));
+    assert!(
+        lines.iter().all(|line| line["command"] != "start"),
+        "`fiber resume <id>` sent a `start` for a prompt typed before the attach: {lines:#?}"
+    );
+}
+
+#[test]
 fn a_list_launch_focuses_the_list_after_the_first_recent_page() {
     let mut app = home_at(OpenAt::List);
     let lines = commands(app.on_line(hello()));
