@@ -76,7 +76,7 @@ pub(crate) fn collect(inputs: &PromptInputs, workspace: &Path) -> Collected {
     let found = skills::discover(inputs, chain.first().unwrap_or(&workspace));
     // With `skill` off the model is given no listing, so there is none to
     // size either.
-    let listed = if inputs.modes.on("skill") {
+    let listed = if inputs.modes.on(contract::tool::SKILL_LOADER) {
         skills::listing(&found.skills, &inputs.skills_disabled)
     } else {
         Vec::new()

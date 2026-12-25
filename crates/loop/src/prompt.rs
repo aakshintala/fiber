@@ -408,7 +408,7 @@ pub(crate) fn system_prompt(
         append_line(&mut third, &line);
     }
     if unattended {
-        let line = unattended_line(inputs.modes.on("ask_user")).to_owned();
+        let line = unattended_line(inputs.modes.on(contract::tool::PERSON_ASKER)).to_owned();
         append_line(&mut third, &line);
     }
     if let Some(addendum) = inputs.addendum.as_deref().and_then(present) {

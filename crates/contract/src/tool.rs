@@ -42,6 +42,22 @@ pub const BUILT_IN_TOOLS: &[&str] = &[
     "write",
 ];
 
+// The names of the built-in tools that text Fiber writes leans on
+// (`docs/tools.md`, "Which tools the model sees"): the loop asks whether
+// one is on by these, as it does by `provider::TOOL_SEARCH`.
+
+/// The tool that loads a skill: off, the model is told of no skills.
+pub const SKILL_LOADER: &str = "skill";
+
+/// The tool that asks the person: off, no line tells the model to use it.
+pub const PERSON_ASKER: &str = "ask_user";
+
+/// The tool that controls jobs.
+pub const JOB_CONTROL: &str = "jobs";
+
+/// The tool that runs commands.
+pub const COMMAND_RUNNER: &str = "shell";
+
 /// Takes `clause`, an instruction to use a tool that is off, out of the
 /// first text part and the error of `output`. Only the first occurrence
 /// goes: Fiber's own words come before any output it quotes.

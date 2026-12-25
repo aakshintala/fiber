@@ -18,6 +18,7 @@ use contract::inbox::{Delivery, JobNotice, Message};
 use contract::jobs::{JobRecord, Jobs, Taken};
 use contract::provider::Input;
 use contract::shapes::{ContentPart, Failure, Origin, Sender};
+use contract::tool::{COMMAND_RUNNER, JOB_CONTROL};
 use contract::{CommandId, ErrorCode, JobId, Seq, TurnId};
 use support::lock;
 
@@ -758,15 +759,15 @@ fn pending_text(job_ids: &[JobId], reason: PendingReason, off: &BTreeSet<String>
     .to_owned();
     for (tool, clause) in [
         (
-            "jobs",
+            JOB_CONTROL,
             " Stop with `jobs stop` only jobs you no longer need, such as one started by mistake.",
         ),
         (
-            "shell",
+            COMMAND_RUNNER,
             " A process meant to outlive the session must be started with `shell` and `detach: true`.",
         ),
         (
-            "jobs",
+            JOB_CONTROL,
             ", and stop with `jobs stop` any that look hung or that you no longer need",
         ),
     ] {

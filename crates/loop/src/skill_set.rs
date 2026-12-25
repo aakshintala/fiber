@@ -297,7 +297,7 @@ impl SkillSet {
         // With `skill` off the model is told of no change. Once it is on
         // again the model is given every listed skill, since it was told
         // of none meanwhile.
-        if !inputs.modes.on("skill") {
+        if !inputs.modes.on(contract::tool::SKILL_LOADER) {
             added.clear();
             removed.clear();
             inner.untold = true;
