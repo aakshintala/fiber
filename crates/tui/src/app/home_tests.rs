@@ -2239,6 +2239,7 @@ fn a_new_apps_workspace_is_the_launch_directory() {
 fn drawn(app: &mut App) {
     let area = ratatui::layout::Rect::new(0, 0, 80, 24);
     let mut buf = ratatui::buffer::Buffer::empty(area);
+    app.reselect_after_removal();
     let targets = crate::view::render(app, area, &mut buf, None);
     app.drawn(&targets);
 }
@@ -9567,4 +9568,263 @@ fn a_later_open_of_the_rewound_session_goes_home_on_the_refused_raise() {
         .unwrap_or_else(|err| panic!("{err}"));
     refuse_as_held(&mut app, &raise["id"]);
     assert!(app.session().is_none());
+}
+
+#[test]
+fn up_in_the_entry_bar_keeps_the_column_of_wrapped_text() {
+    let mut app = home_with(80, 24, launch());
+    // One unbroken word, so where rows wrap does not depend on words.
+    type_text(&mut app, &"a".repeat(150));
+    let end = crate::app::testkit::rendered_rows(&app)
+        .iter()
+        .rev()
+        .find(|row| row.contains("aaaa"))
+        .map(|row| row.trim_end().chars().count())
+        .unwrap_or_else(|| panic!("the draft draws"));
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Up, now), Effect::None);
+    type_text(&mut app, "X");
+    // `docs/tui.md`, "The input box": ↑ moves a row up in the same column.
+    let landed = crate::app::testkit::rendered_rows(&app)
+        .iter()
+        .find_map(|row| row.chars().position(|ch| ch == 'X'));
+    assert_eq!(landed, Some(end));
+}
+
+/// Home with three exited rows, listed `one`, `two`, `three`, drawn.
+fn three_exited() -> App {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [
+            exited("s_aaaaaaaaaaaaaaaa", "one"),
+            exited("s_bbbbbbbbbbbbbbbb", "two"),
+            exited("s_cccccccccccccccc", "three"),
+        ]}),
+    ));
+    drawn(&mut app);
+    app
+}
+
+fn focus_on(app: &mut App, session: &str) {
+    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(row_key(
+        app, session,
+    ))));
+    drawn(app);
+}
+
+fn focused_session(app: &App) -> Option<String> {
+    let Some(crate::mouse::TargetId::Home(Spot::Entry(key))) = app.focused() else {
+        return None;
+    };
+    app.row_by_key(key).map(|row| row.id.0.clone())
+}
+
+/// Presses Backspace and returns the `archive` command's id.
+fn press_archive(app: &mut App) -> String {
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
+        panic!("Backspace archives");
+    };
+    commands(lines)[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("archive id"))
+        .to_owned()
+}
+
+fn answered(app: &mut App, command: &str) {
+    app.on_line(accepted(command, json!({})));
+    drawn(app);
+}
+
+#[test]
+fn an_archived_row_hands_the_selection_to_the_row_in_its_place() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
+fn one_screen_draw_after_an_archive_focuses_the_next_row_in_view() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    // Twelve rows high, the list is clipped above the third row.
+    app.set_size(80, 12);
+    let mut screen = crate::screen::Screen::new(ratatui::backend::TestBackend::new(80, 12), 80, 12)
+        .unwrap_or_else(|err| panic!("screen: {err}"));
+    let next = Some(crate::mouse::TargetId::Home(Spot::Entry(row_key(
+        &app,
+        "s_cccccccccccccccc",
+    ))));
+    screen
+        .draw(&mut app, None)
+        .unwrap_or_else(|err| panic!("draw: {err}"));
+    assert!(
+        !screen
+            .targets()
+            .iter()
+            .any(|target| Some(target.id) == next)
+    );
+    let command = press_archive(&mut app);
+    app.on_line(accepted(&command, json!({})));
+    screen
+        .draw(&mut app, None)
+        .unwrap_or_else(|err| panic!("draw: {err}"));
+    assert_eq!(app.focused(), next);
+    assert!(
+        screen
+            .targets()
+            .iter()
+            .any(|target| Some(target.id) == next),
+        "the newly selected row is drawn"
+    );
+}
+
+#[test]
+fn removing_the_last_row_selects_the_previous_one_then_the_input_box() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_cccccccccccccccc");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_bbbbbbbbbbbbbbbb"));
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn a_selection_moved_before_the_row_went_stays() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_aaaaaaaaaaaaaaaa"));
+}
+
+#[test]
+fn a_delete_of_several_rows_selects_the_first_remaining_one_after() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    let key = row_key(&app, "s_aaaaaaaaaaaaaaaa");
+    ask_row_delete(&mut app, key, &["s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb"]);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    let command = sents[0].id.0.clone();
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
+fn live_rows_from_the_tenth_on_show_a_bare_number() {
+    let mut app = home_with(80, 48, launch());
+    linked(&mut app);
+    for n in 0..11 {
+        app.on_line(live(
+            &format!("s_{n:016}"),
+            &format!("task{n}"),
+            "/w",
+            "-w",
+            json!({"state": "idle"}),
+        ));
+    }
+    let drawn = crate::app::testkit::rendered_rows(&app);
+    let row = |name: &str| {
+        drawn
+            .iter()
+            .find(|row| row.contains(&format!("✓ {name} ")))
+            .unwrap_or_else(|| panic!("{name}: {drawn:?}"))
+            .trim_start()
+            .to_owned()
+    };
+    assert!(row("task8").starts_with("⌥9 "), "{}", row("task8"));
+    assert!(row("task9").starts_with("10 "), "{}", row("task9"));
+    assert!(row("task10").starts_with("11 "), "{}", row("task10"));
+}
+
+#[test]
+fn a_refused_removal_leaves_the_other_one_handing_the_selection_on() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    let first = press_archive(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let second = press_archive(&mut app);
+    app.on_line(refused(&first, "the hub is busy"));
+    drawn(&mut app);
+    answered(&mut app, &second);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+/// Presses Backspace on `first`, then on `second`; returns both ids.
+fn archive_two(app: &mut App, first: &str, second: &str) -> (String, String) {
+    focus_on(app, first);
+    let one = press_archive(app);
+    focus_on(app, second);
+    let two = press_archive(app);
+    (one, two)
+}
+
+#[test]
+fn a_removal_answered_while_a_session_is_open_leaves_home_on_the_input_box() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    drawn(&mut app);
+    answered(&mut app, &command);
+    let _ = app.leave();
+    drawn(&mut app);
+    assert!(app.on_home());
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn a_selected_row_that_leaves_by_another_route_hands_nothing_on() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    press_archive(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.on_line(forgot("session_archived", "s_bbbbbbbbbbbbbbbb", "-w"));
+    drawn(&mut app);
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn archiving_the_third_of_four_rows_selects_the_fourth() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(
+        &mut app,
+        &recent,
+        &[
+            ("s_aaaaaaaaaaaaaaaa", "one"),
+            ("s_bbbbbbbbbbbbbbbb", "two"),
+            ("s_cccccccccccccccc", "three"),
+            ("s_dddddddddddddddd", "four"),
+        ],
+    );
+    drawn(&mut app);
+    focus_on(&mut app, "s_cccccccccccccccc");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_dddddddddddddddd"));
+}
+
+#[test]
+fn a_refused_archive_is_forgotten_while_another_still_waits() {
+    let mut app = three_exited();
+    let (first, _) = archive_two(&mut app, "s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb");
+    app.on_line(refused(&first, "the hub is busy"));
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "-w"));
+    drawn(&mut app);
+    assert_eq!(app.focused(), None);
 }

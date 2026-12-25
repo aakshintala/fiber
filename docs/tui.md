@@ -67,7 +67,8 @@ its own. From the top:
 3. the input box, at the bottom where a session's input box sits, so widening
    from a session never moves it. Its bottom row carries the workspace chip,
    the new worktree switch, the model and thinking chips, the reviewer chip,
-   and "Enter starts a session".
+   and "Enter starts a session". Text that does not fit is cut at a word with
+   "…", and nothing draws after it.
 
 Fiber keeps the bound F1 key-map hint and the Ctrl+C quit hint visible whenever both fit in 21 cells. If F1 is unbound, only the quit hint is required. Optional parts appear in this order: open, move, back, project, delete, archive. Fiber drops whole optional parts from the right to preserve required hints. When they do not fit, it cuts the last visible part at a word boundary and appends `…`; the footer never wraps. With F1 bound, the fixed footer bands are `F1 keys · Ctrl+C…` at 17 to 20 cells, `F1 keys…` at 8 to 16, `F1…` at 3 to 7, and `…` at 1 to 2. At 0 cells it draws no footer.
 
@@ -281,7 +282,9 @@ list is one row tall, it shows the focused row's first line.
   share a basename, Fiber adds parent directory names, nearest first, until
   they differ. Identical full paths show dim on each header.
 - **Each live session is two rows,** in the order the sessions started, as
-  the rail's cards are. The first row: "⌥N", the card's number, dim; the state
+  the rail's cards are. The first row: the card's number, dim, as "⌥1" to
+  "⌥9" and from the tenth on as the bare number, "10", which no key jumps to;
+  the state
   glyph ("State glyphs"); and the name, or the first prompt when it has none;
   then, at the right end, the state's word in its colour and how long the
   session has been in that state, dim, in the rail's units. The second row
@@ -305,6 +308,14 @@ list is one row tall, it shows the focused row's first line.
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
+When `Delete` or `Backspace` removes the selected row, the selection stays in
+the list: on the row that moves into its place, whatever kind it is and
+whichever project it is in, or on the previous row if it was the last. When
+one delete removes several rows, it lands on the first remaining row after
+the selected one, else the nearest before it. With no row left, focus goes to
+the input box. A selection the person moved before the row went stays where
+they put it.
+
 The focused row is drawn on the selection bar. With no session, the list's
 rows hold two dim lines, centred: "No sessions yet." and "Type below and
 press Enter to start one."
@@ -455,7 +466,9 @@ line at the rail's foot with the full name, workspace and model.
 
 Cards keep the order their sessions started, and a card keeps its number
 for its whole life: numbers never move when a session starts or stops waiting,
-and a dismissed card leaves a gap. ⌥1 to ⌥9, or a click, switch the
+and a dismissed card leaves a gap. A card shows its number bare, from the
+tenth on with no key that jumps to it; home's list shows "⌥" before the
+first nine ("The session list"). ⌥1 to ⌥9, or a click, switch the
 conversation and the panel to that session, and the rail scrolls the card
 into view; the mouse wheel scrolls the rail. ⌥A goes to the oldest request
 waiting anywhere ("Bindings").
@@ -2729,7 +2742,13 @@ through the `input_status` slot ("Extension seams").
 
 - Enter sends. Shift+Enter inserts a line break, with Ctrl+J for terminals
   without the kitty keyboard protocol. Pasted text keeps its line breaks. The box grows to about a third of
-  the screen, then scrolls.
+  the screen, then scrolls, on home as in a session.
+- Text wraps at words: a word that does not fit on the row starts the next
+  one, and only a word wider than a row is split, at the row's edge. Spaces
+  are words' separators and are never dropped, so the cursor can stand on
+  each, and a paste's label wraps like the text around it. ↑ and ↓ move by
+  the wrapped row, keeping the column, or landing at the end of a shorter
+  row.
 - Ctrl+U deletes from the start of the cursor's line to the cursor, the
   line ending at a line break, not at the box's wrap; at a line's start it
   deletes nothing.
