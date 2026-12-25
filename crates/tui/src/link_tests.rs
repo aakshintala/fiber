@@ -493,7 +493,8 @@ fn the_65th_line_waits_for_a_receive() {
         Err(err) => panic!("waited {DEADLINE:?} for line 64: {err}"),
     }
     drop(client);
-    match released.recv(&rx) {
+    let ended = Deadline::after(DEADLINE);
+    match ended.recv(&rx) {
         Ok(Input::Disconnected) => {}
         Ok(_) => panic!("one disconnect after 65 lines"),
         Err(err) => panic!("waited {DEADLINE:?} for the disconnect: {err}"),
@@ -539,7 +540,8 @@ fn malformed_lines_take_no_unit() {
         Err(err) => panic!("waited {DEADLINE:?} for line 64: {err}"),
     }
     drop(client);
-    match released.recv(&rx) {
+    let ended = Deadline::after(DEADLINE);
+    match ended.recv(&rx) {
         Ok(Input::Disconnected) => {}
         Ok(_) => panic!("one disconnect"),
         Err(err) => panic!("waited {DEADLINE:?} for the disconnect: {err}"),

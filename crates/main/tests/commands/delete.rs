@@ -14,6 +14,7 @@
 use crate::support;
 
 use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -607,7 +608,7 @@ fn launch_blocked(
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
 /// twice leaves an attached session for the resume line, and quits from
 /// home; either way the run exits cleanly.
-fn quit_pty(mut run: support::DetachedTerminal, guard: SessionGuard) {
+pub(crate) fn quit_pty(mut run: support::DetachedTerminal, guard: SessionGuard) {
     let __pty_mark_3 = run.write(b"\x03\x03\r");
     run.stop_hub();
     let output = run.run.wait();
@@ -1610,4 +1611,145 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
         assert_eq!(output.status.code(), Some(0));
         guard.wait_gone();
     }
+}
+
+/// The hub's feed scan, held: its keeper probe is blocked reading the lock
+/// of a made-up session, before it lists `run/`. No session that starts
+/// while this lives is seen by a scan. Dropping it lets the scan go on.
+pub(crate) struct HeldScan {
+    socket: PathBuf,
+    _writer: File,
+}
+
+impl Drop for HeldScan {
+    fn drop(&mut self) {
+        // Unlinked before the writer closes, so no later probe finds it.
+        fs::remove_file(&self.socket).unwrap_or(());
+    }
+}
+
+fn hold_scan(setup: &Setup) -> HeldScan {
+    let id = "s_00000000000000f1";
+    let dir = setup
+        .home()
+        .join("projects")
+        .join("held-scan")
+        .join("sessions")
+        .join(id);
+    fs::create_dir_all(&dir).unwrap();
+    // The feed follows this session for good, so the only later reader of
+    // its lock is the keeper probe. A probe is hung up on, which reads as
+    // keeper-or-gone.
+    let socket = setup.home().join("run").join(id);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (followed, follow) = mpsc::channel();
+    thread::spawn(move || {
+        let mut feeds = Vec::new();
+        while let Ok((stream, _)) = listener.accept() {
+            let mut line = String::new();
+            let read = BufReader::new(&stream).read_line(&mut line);
+            if read.is_ok() && line.contains("c_hub_feed_") {
+                feeds.push(stream);
+                // Nobody waits for a second one.
+                followed.send(()).unwrap_or(());
+            }
+        }
+    });
+    setup
+        .deadline
+        .recv(&follow)
+        .expect("the hub's feed follows the made-up session");
+    let lock = dir.join("session.lock");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&lock)
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo: {made}");
+    // Opening a FIFO to write returns once the probe has opened it to read.
+    let (parked, probe) = mpsc::channel();
+    let opened = lock.clone();
+    thread::spawn(move || parked.send(File::options().write(true).open(opened)));
+    let writer = setup
+        .deadline
+        .recv(&probe)
+        .expect("the hub's scan parks on the held lock")
+        .unwrap();
+    // The parked probe keeps its end open; nobody else blocks on it.
+    fs::remove_file(&lock).unwrap();
+    HeldScan {
+        socket,
+        _writer: writer,
+    }
+}
+
+/// Starts a terminal, holds the hub's scan, then runs one turn in a new
+/// session no scan has seen.
+pub(crate) fn launch_unscanned(
+    setup: &Setup,
+) -> (
+    support::DetachedTerminal,
+    SessionGuard,
+    String,
+    Socket,
+    HeldScan,
+) {
+    scripted(setup, json!([{"text": ["unscanned ready"]}]));
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
+    let _ready = run.ready();
+    let hub_log = setup.home().join("logs").join("hub.log");
+    fakes::wait_until("the terminal's Hub connection", setup.deadline, move || {
+        fs::read_to_string(&hub_log).is_ok_and(|log| log.contains("client_connected"))
+    });
+    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
+    feed(&feed_watch);
+    let held = hold_scan(setup);
+    let prompt = run.write(b"run it\r");
+    run.wait_screen(prompt, "the reply", |grid| {
+        grid.contents.contains("unscanned ready")
+    });
+    let id = wait_stored(setup, 1)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("the session started"));
+    let log = session_dir(setup, &id).join("events.jsonl");
+    fakes::wait_until("the turn to complete", setup.deadline, move || {
+        fs::read_to_string(&log).is_ok_and(|events| events.contains("turn_completed"))
+    });
+    (run, guard, id, feed_watch, held)
+}
+
+/// Waits for `kind` for session `id` on the feed, which must have said the
+/// session left first.
+pub(crate) fn left_then(feed_watch: &Socket, id: &str, kind: &'static str) {
+    let id = id.to_owned();
+    let mut left = false;
+    until(feed_watch, "the session to leave, then go", move |line| {
+        let ours = line["payload"]["session_id"] == id.as_str();
+        left |= ours && line["kind"] == "session_left";
+        let gone = ours && line["kind"] == kind;
+        assert!(!gone || left, "session_left comes first: {line}");
+        gone
+    });
+}
+
+/// `/delete` confirmed before any scan sees the session finishes, and Home
+/// shows no live row for it.
+#[test]
+fn slash_delete_before_the_first_scan_sees_the_session_finishes() {
+    let setup = Setup::new();
+    let (mut run, guard, id, feed_watch, held) = launch_unscanned(&setup);
+    let asked = run.write(b"/delete\r");
+    run.wait_screen(asked, "the delete question", |grid| {
+        grid.contents.contains("It cannot be undone")
+    });
+    let confirmed = run.write(b"\r");
+    left_then(&feed_watch, &id, "session_deleted");
+    run.wait_screen(confirmed, "home after delete", |grid| {
+        grid.contents.contains("No sessions yet.")
+    });
+    assert!(!session_dir(&setup, &id).exists());
+    drop(held);
+    quit_pty(run, guard);
 }

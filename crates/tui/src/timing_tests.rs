@@ -1099,7 +1099,7 @@ fn refused_run_with_startup(
         .try_clone()
         .unwrap_or_else(|err| panic!("dup: {err}"));
     // The watcher drains the first frame, so no write blocks.
-    let frames = watch(&pair.main, vec![b"\x1b]2;fiber\x07" as &[u8]]);
+    let frames = watch(&pair.main, vec![b"refused" as &[u8]]);
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("timing-startup".to_owned())

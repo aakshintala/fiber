@@ -1003,19 +1003,13 @@ fn bounded_list_result(
     }
 }
 
+/// A fake Git program running `script`: the body runs through `/bin/sh`
+/// behind a checked-in file, so the test executes nothing it wrote
+/// (`docs/testing.md`, "Waits and timeouts").
 fn fake_program(dir: &Path, name: &str, script: &str) -> String {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{script}"))
-        .unwrap_or_else(|error| panic!("write fake Git: {error}"));
-    let mut permissions = std::fs::metadata(&path)
-        .unwrap_or_else(|error| panic!("fake Git metadata: {error}"))
-        .permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(&path, permissions)
-        .unwrap_or_else(|error| panic!("make fake Git executable: {error}"));
-    path.to_string_lossy().into_owned()
+    fakes::script(dir, name, script)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[test]
@@ -1067,9 +1061,13 @@ fn a_prompt_file_listing_keeps_the_paths_from_git() {
     let root = fakes::TempDir::new("tui-files-list-prompt");
     let workspace = root.path().to_path_buf();
     let program = fake_program(root.path(), "fake-git-prompt", "printf 'a\\0b\\0'\n");
-    let clock = support::clock::System;
-    assert_eq!(
-        super::list(&workspace, &program, LIST_TEST_BOUND, &clock),
-        Ok(owned(&["a", "b"]))
-    );
+    let listing = within("the listing", move || {
+        super::list(
+            &workspace,
+            &program,
+            LIST_TEST_BOUND,
+            &support::clock::System,
+        )
+    });
+    assert_eq!(listing, Ok(owned(&["a", "b"])));
 }

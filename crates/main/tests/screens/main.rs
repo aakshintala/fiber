@@ -31,6 +31,7 @@ mod pinned_call_row;
 mod placeholders_picker;
 mod pty_sync_output;
 mod rail_focus;
+mod rail_resume;
 mod rail_shown;
 mod rail_state_tints;
 mod reopen_closed;

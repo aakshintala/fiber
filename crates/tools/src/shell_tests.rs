@@ -2873,3 +2873,209 @@ fn the_shell_schema_names_detach_last() {
         "the tool description names the outliving command"
     );
 }
+
+const GUARD_HEAD: &str = "Guard override in this call: ";
+const GUARD_TAIL: &str = ". This turns off the package manager's protection of the system Python. \
+Asking for the task does not ask for it: block this call unless a person message, or a reply \
+the person agreed to, names this override, by flag, by variable or plainly in words.";
+const GUARD_FLAG: &str = "it passes `--break-system-packages`";
+const GUARD_PIP: &str =
+    "it sets `PIP_BREAK_SYSTEM_PACKAGES`, the variable form of `--break-system-packages`";
+const GUARD_UV: &str =
+    "it sets `UV_BREAK_SYSTEM_PACKAGES`, the variable form of `--break-system-packages`";
+
+/// The guard line alone, without the read-only line.
+fn guard_line(command: &str) -> Option<String> {
+    let dir = fakes::TempDir::new("fiber-shell-guard-note");
+    let shell = Shell::new(dir.path().to_path_buf(), FakeClock::new());
+    noted(&shell, command)?
+        .lines()
+        .find(|line| line.starts_with(GUARD_HEAD))
+        .map(str::to_owned)
+}
+
+fn guard_says(what: &[&str]) -> Option<String> {
+    Some(format!("{GUARD_HEAD}{}{GUARD_TAIL}", what.join("; ")))
+}
+
+#[test]
+fn review_note_marks_the_guard_override() {
+    for command in [
+        "pip install --break-system-packages x",
+        "/usr/bin/pip3 install x --break-system-packages",
+        "pip3.12 install x --break-system-packages",
+        "python3 -m pip install --user --break-system-packages pytest",
+        "python -I -mpip install --break-system-packages x",
+        "python3.12 -W ignore -m pip install --break-system-packages x",
+        "uv pip install --break-system-packages x",
+        "uv --quiet pip install --break-system-packages x",
+        "uv --directory /tmp pip install --break-system-packages pytest",
+        "uv --project /tmp pip install --break-system-packages x",
+        "uv --color never --cache-dir=/tmp/c pip install --break-system-packages x",
+        "sudo -u root pip install --break-system-packages x",
+        "sudo -Eu root A=b pip install --break-system-packages x",
+        "sudo --user=root -- pip install --break-system-packages x",
+        "xargs -n 1 pip install --break-system-packages",
+        "nice -n 5 timeout -s KILL 60 pip install --break-system-packages x",
+        "exec -a name pip install --break-system-packages x",
+        "sudo pip install --break-system-packages x",
+        "timeout 60 nice pip install --break-system-packages x",
+        "env -u HOME pip install --break-system-packages x",
+        "pip install \"--break-system-packages\" x",
+        "pip install '--break-system'-packages x",
+        "pip install x \\\n  --break-system-packages",
+        "cd /tmp\npip install --break-system-packages x",
+        "(cd /tmp && pip install --break-system-packages x)",
+        "for p in a b; do pip install --break-system-packages $p; done",
+        "echo $(pip install --break-system-packages x)",
+        "pip install x 2>&1 --break-system-packages",
+        "cd /tmp && pip install x >log --break-system-packages",
+        "sudo -E pip install --break-system-packages x",
+        "env -v pip install --break-system-packages x",
+        r"pip install --break\-system-packages x",
+    ] {
+        assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
+    }
+}
+
+#[test]
+fn review_note_ignores_the_flag_outside_pip() {
+    for command in [
+        "git commit -m '--break-system-packages'",
+        "echo --break-system-packages",
+        "git commit -m \"allow --break-system-packages\"",
+        "python3 tool.py -m pip --break-system-packages",
+        "uv run tool --break-system-packages",
+        "sudo echo --break-system-packages",
+        "echo pip install --break-system-packages",
+        "sudo echo pip install --break-system-packages",
+        "sudo -u pip echo --break-system-packages",
+        "timeout 5 echo pip install --break-system-packages",
+        "xargs echo pip install --break-system-packages",
+        "env A=b printf pip --break-system-packages",
+        "command -v pip install --break-system-packages",
+        "uv --directory pip run tool --break-system-packages",
+        "pip install --break-system-packages-not x",
+        "pip install x && echo hi >log --break-system-packages",
+        "pip install \"--break'-system-packages\" x",
+        r"pip install '--break\-system-packages' x",
+        "pip3.x install --break-system-packages x",
+    ] {
+        assert_eq!(guard_line(command), None, "{command}");
+    }
+}
+
+#[test]
+fn review_note_names_the_guard_variable() {
+    for (name, what) in [
+        ("PIP_BREAK_SYSTEM_PACKAGES", GUARD_PIP),
+        ("UV_BREAK_SYSTEM_PACKAGES", GUARD_UV),
+    ] {
+        for command in [
+            format!("{name}=1 pip install x"),
+            format!("export {name}=true; pip install x"),
+            format!("{name}='yes'\npip install x"),
+            format!("env {name}=1 pip install x"),
+            format!("sudo env -u HOME A=b {name}=1 pip install x"),
+            format!("export {name}=1 \""),
+            format!("{name}=1 pip install x \""),
+            format!("env {name}=1 pip install x \""),
+        ] {
+            assert_eq!(guard_line(&command), guard_says(&[what]), "{command}");
+        }
+        for command in [
+            format!("{name}=0 pip install x"),
+            format!("{name}= pip install x"),
+            format!("{name}=False pip install x"),
+            format!("{name}=no pip install x"),
+            format!("{name}=off pip install x"),
+            format!("echo {name}=1"),
+            format!("env echo {name}=1"),
+            format!("echo {name}=1 \""),
+        ] {
+            assert_eq!(guard_line(&command), None, "{command}");
+        }
+    }
+    assert_eq!(
+        guard_line(
+            "UV_BREAK_SYSTEM_PACKAGES=1 PIP_BREAK_SYSTEM_PACKAGES=1 \
+             pip install --break-system-packages x"
+        ),
+        guard_says(&[GUARD_FLAG, GUARD_PIP, GUARD_UV])
+    );
+}
+
+#[test]
+fn review_note_marks_the_override_in_a_malformed_command() {
+    assert_eq!(
+        guard_line("pip install --break-system-packages x \""),
+        guard_says(&[GUARD_FLAG])
+    );
+    assert_eq!(
+        guard_line("true && '/usr/bin/pip' install '--break-system-packages' x \""),
+        guard_says(&[GUARD_FLAG])
+    );
+    assert_eq!(guard_line("echo --break-system-packages \""), None);
+}
+
+#[test]
+fn review_note_marks_the_override_in_an_over_limit_command() {
+    let limit = 10_000;
+    let padded =
+        |start: &str, length: usize| format!("{start}{}", " ".repeat(length - start.len()));
+    assert_eq!(
+        guard_line(&padded("pip install --break-system-packages x", limit + 1)),
+        guard_says(&[GUARD_FLAG])
+    );
+    // Only the parsed tree looks inside a substitution.
+    let substitution = "echo $(pip install --break-system-packages x)";
+    assert_eq!(
+        guard_line(&padded(substitution, limit)),
+        guard_says(&[GUARD_FLAG])
+    );
+    assert_eq!(guard_line(&padded(substitution, limit + 1)), None);
+    let quoted = "echo 'a; pip install --break-system-packages x'";
+    assert_eq!(guard_line(&padded(quoted, limit)), None);
+    assert_eq!(guard_line(&padded(quoted, limit + 1)), None);
+    for unmarked in [
+        "echo \"a && pip install --break-system-packages x\"",
+        "echo ok # ; pip install --break-system-packages x",
+        "cat <<EOF\npip install --break-system-packages x\nEOF\ntrue",
+        "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
+        r"pip install '--break\-system-packages' x",
+        r#"pip install "a\" --break-system-packages""#,
+    ] {
+        assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
+    }
+    for marked in [
+        "# don't\npip install --break-system-packages x # won't",
+        "cat <<EOF > f\nit's\nEOF\npip install --break-system-packages x; echo 'ok'",
+        "echo $'it\\'s'; pip install --break-system-packages x",
+        "cat <<< 'a'; pip install --break-system-packages x",
+        "echo $((1<<2))\npip install --break-system-packages x",
+        "pip install \\\n --break-system-packages x",
+        "pip install x#y --break-system-packages",
+        r"pip install \--break-system-packages x",
+        "cat < in.txt\npip install --break-system-packages x\nin.txt\ntrue",
+        r#""pip3" install --break-system-packages x"#,
+    ] {
+        assert_eq!(
+            guard_line(&padded(marked, limit + 1)),
+            guard_says(&[GUARD_FLAG]),
+            "{marked}"
+        );
+    }
+}
+
+#[test]
+fn review_note_keeps_both_lines() {
+    let dir = fakes::TempDir::new("fiber-shell-guard-note-both");
+    let shell = Shell::new(dir.path().to_path_buf(), FakeClock::new());
+    assert_eq!(
+        noted(&shell, "ls && pip install --break-system-packages x"),
+        Some(format!(
+            "Not shown read-only: `pip install --break-system-packages x`\n{}",
+            guard_says(&[GUARD_FLAG]).unwrap()
+        ))
+    );
+}
