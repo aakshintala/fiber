@@ -400,3 +400,44 @@ fn a_missing_worktree_with_an_unwritable_parent_opens_read_only() {
 fn a_missing_plain_workspace_opens_read_only() {
     missing_plain_workspace_opens_read_only();
 }
+
+/// A project whose only session is archived, its plain directory gone,
+/// stays on every home opened from another project, not only on the one
+/// whose listing archived it (`docs/tui.md`, "The session list").
+#[test]
+fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let gone = setup.workspace().join("gone");
+    fs::create_dir(&gone).unwrap();
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(&gone);
+    let output = run_to_exit(setup.deadline, "`fiber ask` to exit", command);
+    let asked = support::run_from(output);
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    fs::remove_dir_all(&gone).unwrap();
+
+    let home = || {
+        Run::spawn(
+            &setup,
+            160,
+            48,
+            &[],
+            &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+        )
+    };
+    // The first home's listing archives the session.
+    let mut first = home();
+    first.wait_screen_any("the first home's archived line", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    // The second home connects to the same hub.
+    let mut second = home();
+    second.wait_screen_any("the second home's archived line", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    drop(second);
+    drop(first);
+    stop_resume_hub(&setup);
+}
