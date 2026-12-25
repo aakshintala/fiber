@@ -1,0 +1,21 @@
+---
+source: crates/tui/src/login_view_tests.rs
+expression: screen
+---
+
+
+
+
+
+
+                 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+                   acme                                     ✕
+
+                   ✓ Logged in to acme.
+
+
+
+                   Esc back
+
+                 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

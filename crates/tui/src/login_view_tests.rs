@@ -3501,6 +3501,20 @@ fn a_rejected_key_does_not_read_as_logged_in() {
     assert!(screen.contains("Rejected key"), "{screen}");
     assert!(!screen.contains("Logged in"), "{screen}");
     assert!(!screen.contains('✓'), "{screen}");
+    assert!(
+        screen.contains("Stored the key, but acme rejected it."),
+        "{screen}"
+    );
+    insta::assert_snapshot!("login_key_rejected_80x24", screen);
+}
+
+#[test]
+fn login_key_accepted_80x24() {
+    let (fake, mut login) = key_choices("acme", LoginTicket(1), choices(&["m1"], Some("m1")));
+    save_highlighted(&mut login, &fake);
+    let screen = drawn(&login, 80, 24);
+    assert!(screen.contains("✓ Logged in to acme."), "{screen}");
+    insta::assert_snapshot!("login_key_accepted_80x24", screen);
 }
 
 #[test]
