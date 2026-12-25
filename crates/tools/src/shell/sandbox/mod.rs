@@ -534,6 +534,9 @@ pub fn prepare(
     let null_access = landlock::BitFlags::from_flag(landlock::AccessFs::ReadFile)
         .union_c(landlock::BitFlags::from_flag(landlock::AccessFs::WriteFile));
     rules.push(landlock::PathBeneath::new(null_fd, null_access));
+    // Git before 2.50 reads /dev/urandom to name its temporary files, so
+    // `git add` needs it. Random bytes say nothing about the machine, so
+    // grant exactly that literal, read only, after the denies are known.
     // Deny every configured path and every resolved target, skipping no
     // entry that leads to any of them.
     let resolved_denies = resolve_denies(settings)?;
@@ -543,6 +546,14 @@ pub fn prepare(
         if let Some(target) = &deny.target {
             exclusions.push(normalize_absolute(target));
         }
+    }
+    // Landlock unions grants, so a deny of the device withholds its rule.
+    let urandom = Path::new("/dev/urandom");
+    if !exclusions.iter().any(|denied| urandom.starts_with(denied)) {
+        rules.push(landlock::PathBeneath::new(
+            open_nofollow(urandom)?,
+            landlock::AccessFs::ReadFile,
+        ));
     }
     for deny in &resolved_denies {
         add_ancestor_grants(
@@ -729,6 +740,7 @@ fn build_profile(settings: &Settings, workspace: &Path) -> Result<Prepared, Setu
          (allow file-read* (subpath \"/\"))\n\
          (deny file-read* file-write* (regex #\"^/dev/\"))\n\
          (allow file-read* file-write* (literal \"/dev/null\"))\n\
+         (allow file-read* (literal \"/dev/urandom\"))\n\
          (allow file-ioctl (regex #\"^/dev/ttys[0-9]+$\"))\n",
     );
     for (name, root) in [
