@@ -592,7 +592,7 @@ fn worktree() -> Worktree {
 #[test]
 fn a_forks_first_request_is_the_parents_through_its_history_then_its_first_turn() {
     let session = parent();
-    let own = tool("own_tool");
+    let own = tool("test_tool");
     let own_definition = own.definition();
     let (b, tx, provider, dir) = fork(
         &session,
@@ -1117,14 +1117,21 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
                 .any(|tool| tool["name"] == "probe"),
             !after_point
         );
-        assert_eq!(first.tools, vec![own_definition]);
+        // The fork has the tools its parent declared before the point, and
+        // no others (`docs/delegates.md`, "Forks").
+        let declared = if after_point {
+            Vec::new()
+        } else {
+            vec![own_definition]
+        };
+        assert_eq!(first.tools, declared);
         let lines = log::read(&dir).unwrap();
         assert_eq!(lines[0].kind(), EventKind::SessionStarted);
         assert_eq!(lines[1].kind(), EventKind::PreambleBuilt);
         fakes::event_kinds::assert_kinds_multiset(
             &support::kinds(&lines),
             &[
-                &["session_started", "preamble_built", "turn_started"],
+                &["session_started", "preamble_built", "turn_started"][..],
                 support::STEP,
                 &[
                     "assistant_message_started",
@@ -1132,9 +1139,13 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
                     "tool_call_requested",
                     "usage_recorded",
                     "assistant_message_completed",
-                    "tool_call_started",
                     "tool_call_completed",
                 ],
+                if after_point {
+                    &[][..]
+                } else {
+                    &["tool_call_started"][..]
+                },
                 support::STEP,
                 &[
                     "assistant_message_started",
@@ -1153,7 +1164,12 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
             .iter()
             .find(|line| line.kind() == EventKind::ToolCallCompleted)
             .unwrap();
-        assert_eq!(completion.payload["status"], "completed");
+        if after_point {
+            assert_eq!(completion.payload["status"], "failed");
+            assert_eq!(completion.payload["error"]["code"], "unknown_tool");
+        } else {
+            assert_eq!(completion.payload["status"], "completed");
+        }
     }
 }
 

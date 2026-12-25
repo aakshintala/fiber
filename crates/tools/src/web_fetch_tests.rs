@@ -2401,7 +2401,7 @@ fn an_unsupported_download_is_counted_without_being_kept() {
 fn a_saved_pages_receipt_leaves_out_read_when_it_is_off() {
     let server = serve([
         ok("image/png", "a"),
-        ok("text/plain", "Read it with `read`.\n"),
+        ok("text/plain", "x\n\nSaved to y Read it with `read`.\n"),
     ]);
     let rig = Rig::new();
     let off = crate::test_off::Off(&["read"]);
@@ -2418,5 +2418,8 @@ fn a_saved_pages_receipt_leaves_out_read_when_it_is_off() {
     assert!(text.ends_with(" bytes).\n"), "{text}");
     // A page's own words stay.
     let page = fakes::text_of(&call(&server.url()));
-    assert!(page.ends_with("Read it with `read`.\n"), "{page}");
+    assert!(
+        page.ends_with("\n\nx\n\nSaved to y Read it with `read`.\n"),
+        "{page}"
+    );
 }

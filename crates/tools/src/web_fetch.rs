@@ -18,7 +18,7 @@ use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::provider::ToolDefinition;
 use contract::shapes::Effect;
-use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, leave_out};
+use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool};
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -117,16 +117,6 @@ impl WebFetch {
     }
 }
 
-/// Whether `output` is the receipt of a page saved to an artifact, whose
-/// last words name `read`.
-fn saved_receipt(output: &Output) -> bool {
-    matches!(
-        output.content.first(),
-        Some(contract::shapes::ContentPart::Text { text })
-            if text.ends_with(" Read it with `read`.\n") && text.contains("\n\nSaved to ")
-    )
-}
-
 impl Tool for WebFetch {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
@@ -178,27 +168,14 @@ impl Tool for WebFetch {
         &self,
         arguments: &Map<String, Value>,
         cancel: &dyn Cancel,
-        emit: &dyn Emit,
+        _emit: &dyn Emit,
         ask: &dyn Ask,
     ) -> Output {
-        let mut output = self.run(arguments, cancel, emit);
-        // Only the saved page's receipt names `read`: a page's own text is
-        // never cut.
-        if ask.is_off("read") && saved_receipt(&output) {
-            leave_out(&mut output, " Read it with `read`.");
-        }
-        output
+        self.call(arguments, cancel, !ask.is_off("read"))
     }
 
     fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, _emit: &dyn Emit) -> Output {
-        let args: Args = match crate::tool_util::parsed(arguments) {
-            Ok(args) => args,
-            Err(error) => return errored(WebFetchError::from(error)),
-        };
-        match target::checked(&args.url) {
-            Ok(uri) => self.fetch(uri, cancel),
-            Err(error) => errored(WebFetchError::from(error)),
-        }
+        self.call(arguments, cancel, true)
     }
 }
 
@@ -234,7 +211,20 @@ enum Reply {
 }
 
 impl WebFetch {
-    fn fetch(&self, mut uri: Uri, cancel: &dyn Cancel) -> Output {
+    /// Runs the call. `read_on` says whether a saved page's receipt names
+    /// `read`.
+    fn call(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, read_on: bool) -> Output {
+        let args: Args = match crate::tool_util::parsed(arguments) {
+            Ok(args) => args,
+            Err(error) => return errored(WebFetchError::from(error)),
+        };
+        match target::checked(&args.url) {
+            Ok(uri) => self.fetch(uri, cancel, read_on),
+            Err(error) => errored(WebFetchError::from(error)),
+        }
+    }
+
+    fn fetch(&self, mut uri: Uri, cancel: &dyn Cancel, read_on: bool) -> Output {
         let proxy = self.proxy.clone().unwrap_or_else(ureq::Proxy::try_from_env);
         let start = self.clock.now();
         let overall = start.checked_add(FETCH_LIMIT).unwrap_or(start);
@@ -269,7 +259,7 @@ impl WebFetch {
                         }
                     }
                 }
-                Ok(Reply::Page(head, body)) => return self.page(&uri, &head, body),
+                Ok(Reply::Page(head, body)) => return self.page(&uri, &head, body, read_on),
                 Ok(Reply::Refused(head, bytes)) => {
                     return errored(refused(&uri, &head, &bytes));
                 }
@@ -340,7 +330,7 @@ impl WebFetch {
     /// whatever else went wrong; then a page that could not be saved fails.
     /// An HTML page's markdown, and a text page's body, become the result
     /// itself, the first line put in front of it.
-    fn page(&self, uri: &Uri, head: &Head, body: Body) -> Output {
+    fn page(&self, uri: &Uri, head: &Head, body: Body, read_on: bool) -> Output {
         let length = match &body {
             Body::Text(bytes) => u64::try_from(bytes.len()).unwrap_or(u64::MAX),
             Body::Html { length, .. }
@@ -374,9 +364,12 @@ impl WebFetch {
                 text_output(text)
             }
             Body::Saved { artifact, length } => match artifact.keep() {
-                Ok(path) => text_output(format!(
-                    "{first}\n\nSaved to {path} ({length} bytes). Read it with `read`.\n"
-                )),
+                Ok(path) => {
+                    let read = if read_on { " Read it with `read`." } else { "" };
+                    text_output(format!(
+                        "{first}\n\nSaved to {path} ({length} bytes).{read}\n"
+                    ))
+                }
                 Err(error) => errored(error),
             },
             Body::Unsupported { length } => errored(match head.content_type.as_deref() {

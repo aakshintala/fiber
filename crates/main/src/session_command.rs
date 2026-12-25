@@ -1291,8 +1291,11 @@ pub(crate) fn assemble_session(
         _ => unreachable!("one session tool startup path is selected"),
     };
     // The `tools` answer lists only tools that are on, from the first ask.
+    // A rewind or fork has its parent's modes, not this configuration's:
+    // its loop removes what the parent's preamble leaves out.
+    let inherits = matches!(&seed, Seed::Fresh(fresh) if fresh.rewound.is_some());
     let mut infos = infos;
-    infos.retain(|info| prompt_inputs.modes.on(&info.name));
+    infos.retain(|info| inherits || prompt_inputs.modes.on(&info.name));
     let delegates = Arc::new(delegates);
     let permissions = ask_permissions(
         &home,
@@ -1535,7 +1538,7 @@ pub(crate) fn assemble_session(
                 let declare = session.declarer();
                 // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
                 for info in &infos {
-                    let on = prompt_inputs.modes.on(&info.name);
+                    let on = inherits || prompt_inputs.modes.on(&info.name);
                     declare(&info.name, on.then(|| info.clone()));
                 }
                 diag.attach(&id);
@@ -1674,6 +1677,7 @@ pub(crate) fn assemble_session(
                             .tool_rows(crate::builtin::tool_rows(
                                 session.declarer(),
                                 session.state_setter(),
+                                session.built_in_off_setter(),
                             ))
                     }),
                     &log,
@@ -2133,6 +2137,7 @@ pub(crate) fn assemble_session(
                         .tool_rows(crate::builtin::tool_rows(
                             session.declarer(),
                             session.state_setter(),
+                            session.built_in_off_setter(),
                         ))
                 }),
                 &log,

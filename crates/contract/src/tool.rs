@@ -58,15 +58,19 @@ pub const JOB_CONTROL: &str = "jobs";
 /// The tool that runs commands.
 pub const COMMAND_RUNNER: &str = "shell";
 
-/// Takes `clause`, an instruction to use a tool that is off, out of the
-/// first text part and the error of `output`. Only the first occurrence
-/// goes: Fiber's own words come before any output it quotes.
-pub fn leave_out(output: &mut Output, clause: &str) {
+/// Swaps the `ending` Fiber put on a refusal for `kept`, in the error of
+/// `output` and in the line its first text part repeats it on. Text the
+/// refusal quotes is earlier in the message, so it is never touched.
+pub fn replace_ending(output: &mut Output, ending: &str, kept: &str) {
+    let Some(error) = output.error.as_mut() else {
+        return;
+    };
+    let Some(start) = error.message.strip_suffix(ending) else {
+        return;
+    };
+    error.message = format!("{start}{kept}");
     if let Some(ContentPart::Text { text }) = output.content.first_mut() {
-        *text = text.replacen(clause, "", 1);
-    }
-    if let Some(error) = output.error.as_mut() {
-        error.message = error.message.replacen(clause, "", 1);
+        *text = format!("{}\n", error.message);
     }
 }
 

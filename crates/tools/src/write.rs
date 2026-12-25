@@ -9,7 +9,7 @@ use contract::emit::Emit;
 use contract::events::FileChange;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, Effect};
-use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, leave_out};
+use contract::tool::{Ask, Cancel, Effects, EffectsError, Output, Tool, replace_ending};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use similar::{ChangeTag, TextDiff};
@@ -84,8 +84,8 @@ impl Tool for Write {
         ask: &dyn Ask,
     ) -> Output {
         let mut output = self.run(arguments, cancel, emit);
-        if ask.is_off("read") && output.error.is_some() {
-            leave_out(&mut output, " Read it first.");
+        if ask.is_off("read") {
+            replace_ending(&mut output, " Read it first.", "");
         }
         output
     }

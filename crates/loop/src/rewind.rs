@@ -250,7 +250,7 @@ impl Loop {
             rewound
                 .log
                 .append(&Event::PreambleBuilt(built.clone()), None, None)?;
-            rewound.preamble = Some(Preamble::logged(&built, tools, &rewound.prompt.modes));
+            rewound.preamble = Some(Preamble::logged(&built, tools));
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
             // request renders logged searches as text. With one and a
@@ -446,22 +446,29 @@ impl Preamble {
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
-    /// executing calls only. One the logged build does not name is off
-    /// when it is a built-in's name or `modes` switches it off, so a fork
-    /// has its parent's tools (`docs/tools.md`, "Which tools the model
-    /// sees").
+    /// executing calls only. Every registered tool and built-in name the
+    /// logged build does not name is off, so a fork has its parent's
+    /// tools, whatever its own configuration says (`docs/tools.md`,
+    /// "Which tools the model sees").
     pub(crate) fn logged(
         built: &contract::events::PreambleBuilt,
         tools: Vec<ToolDefinition>,
-        modes: &crate::ToolModes,
     ) -> Self {
         let declared: std::collections::BTreeSet<&str> =
             built.tools.iter().map(|tool| tool.name.as_str()).collect();
-        let (left_out, tools): (Vec<_>, Vec<_>) = tools.into_iter().partition(|tool| {
-            let name = tool.name.as_str();
-            !declared.contains(name)
-                && (contract::tool::BUILT_IN_TOOLS.contains(&name) || !modes.on(name))
-        });
+        let (tools, left_out): (Vec<_>, Vec<_>) = tools
+            .into_iter()
+            .partition(|tool| declared.contains(tool.name.as_str()));
+        let deferred: std::collections::BTreeSet<String> = built
+            .tools
+            .iter()
+            .filter(|tool| tool.deferred)
+            .map(|tool| tool.name.clone())
+            .collect();
+        // A build that deferred nothing and declared no search had no
+        // deferral, as under `tool_search` off: past searches render as
+        // text, never as matching nothing.
+        let deferring = !deferred.is_empty() || declared.contains(contract::provider::TOOL_SEARCH);
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,
@@ -475,14 +482,7 @@ impl Preamble {
                         .map(|name| (*name).to_owned()),
                 )
                 .collect(),
-            deferred: Some(
-                built
-                    .tools
-                    .iter()
-                    .filter(|tool| tool.deferred)
-                    .map(|tool| tool.name.clone())
-                    .collect(),
-            ),
+            deferred: deferring.then_some(deferred),
             // The logged preamble carries no insert of its own: the rewind
             // path records the search it builds on the loop when due.
             sent_tools: Some(

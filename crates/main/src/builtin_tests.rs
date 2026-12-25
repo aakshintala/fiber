@@ -1362,7 +1362,7 @@ fn tool_rows_forwards_built_in_rows_every_removal_and_every_state() {
         Arc::new(move |name: &str, state| {
             moves.lock().unwrap().push((name.to_owned(), state));
         });
-    let rows = super::tool_rows(declare, state);
+    let rows = super::tool_rows(declare, state, Arc::new(|_| {}));
     let info = || contract::events::ToolInfo {
         name: "tool_search".to_owned(),
         source: contract::events::ToolSource::Builtin,

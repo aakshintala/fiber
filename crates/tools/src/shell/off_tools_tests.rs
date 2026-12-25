@@ -10,12 +10,17 @@ use contract::events::JobStarted;
 use contract::jobs::JobRecord;
 use contract::shapes::ContentPart;
 use contract::tool::Output;
+use serde_json::{Map, json};
 
 use super::super::{detached, without_off_tools};
 use super::{MoveReason, receipt, terminal_receipt};
 use crate::error::ShellError;
 use crate::test_off::Off;
 use crate::tool_util::errored;
+
+/// A command's own output, naming every clause a receipt may lose.
+const QUOTED: &str =
+    "Type into it with `jobs write`; `jobs wait` waits for it, then wait for it with `jobs wait`";
 
 fn started() -> JobStarted {
     JobStarted {
@@ -30,8 +35,13 @@ fn started() -> JobStarted {
     }
 }
 
-fn text(mut output: Output, off: &'static [&'static str]) -> String {
-    without_off_tools(&mut output, &Off(off));
+fn text(output: Output, off: &'static [&'static str]) -> String {
+    text_of(output, "", off)
+}
+
+fn text_of(mut output: Output, command: &str, off: &'static [&'static str]) -> String {
+    let arguments = Map::from_iter([("command".to_owned(), json!(command))]);
+    without_off_tools(&mut output, &arguments, &Off(off));
     if let Some(error) = &output.error {
         return error.message.clone();
     }
@@ -75,15 +85,16 @@ fn a_terminal_receipt_drops_the_jobs_clauses_and_keeps_the_output() {
             Path::new("/tmp/j_1.log"),
             &MoveReason::StartedInBackground,
             None,
-            "Type into it with `jobs write`",
+            QUOTED,
         )
     };
     let on = text(terminal(), &[]);
     assert!(on.contains(" Type into it with `jobs write`; `jobs wait` waits for it.\n"));
     let off = text(terminal(), &["jobs"]);
-    assert!(!off.contains("waits for it"), "{off}");
+    let (head, _) = off.split_once("Output so far:").unwrap();
+    assert!(!head.contains("waits for it"), "{off}");
     assert!(
-        off.ends_with("Output so far:\nType into it with `jobs write`\n"),
+        off.ends_with(&format!("Output so far:\n{QUOTED}\n")),
         "{off}"
     );
 }
@@ -111,7 +122,33 @@ fn a_bare_wait_refusal_leaves_out_jobs_wait() {
             command: "sleep 30".into(),
         })
     };
-    assert!(text(refused(), &[]).contains(", then wait for it with `jobs wait`."));
-    let off = text(refused(), &["jobs"]);
+    assert!(text_of(refused(), "sleep 30", &[]).contains(", then wait for it with `jobs wait`."));
+    let off = text_of(refused(), "sleep 30", &["jobs"]);
     assert!(off.contains("and the command `sleep 30`. To wait"), "{off}");
+}
+
+#[test]
+fn a_bare_wait_refusal_keeps_the_command_it_quotes() {
+    let command = "sleep 30; echo \", then wait for it with `jobs wait`\"";
+    let refused = errored(ShellError::BareWait {
+        command: command.into(),
+    });
+    let off = text_of(refused, command, &["jobs"]);
+    assert!(
+        off.contains(&format!("and the command `{command}`. To wait")),
+        "{off}"
+    );
+}
+
+#[test]
+fn a_finished_commands_output_is_never_cut() {
+    let quoted =
+        "a; `jobs wait` waits for it, then wait for it with `jobs wait` Read it with `read`; \n";
+    let finished = Output {
+        content: vec![ContentPart::Text {
+            text: quoted.into(),
+        }],
+        ..Output::default()
+    };
+    assert_eq!(text(finished, &["jobs", "read"]), quoted);
 }

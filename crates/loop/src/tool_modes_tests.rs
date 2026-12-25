@@ -11,11 +11,11 @@ use contract::provider::{
 };
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
 use contract::tool::{Ask, BUILT_IN_TOOLS, Cancel, Effects, EffectsError, Output, Tool};
-use contract::{CommandId, Envelope};
+use contract::{CommandId, Envelope, SessionId};
 use fakes::{Scripted, ScriptedProvider, reply};
 use serde_json::{Map, Value, json};
 
-use crate::test_world::Builder;
+use crate::test_world::{Builder, Started};
 use crate::{ToolModes, ToolSearchFactory};
 
 /// A tool under `name` that records its runs. `inner` makes a run call
@@ -25,6 +25,8 @@ struct Fake {
     deferred: bool,
     hosted: bool,
     inner: Option<&'static str>,
+    /// The deferred tools a run reports it loaded.
+    loads: Option<&'static str>,
     ran: Arc<Mutex<Vec<&'static str>>>,
     returned: Arc<Mutex<Vec<String>>>,
 }
@@ -36,6 +38,7 @@ impl Fake {
             deferred: false,
             hosted: false,
             inner: None,
+            loads: None,
             ran: Arc::clone(ran),
             returned: Arc::default(),
         }
@@ -75,7 +78,10 @@ impl Tool for Fake {
 
     fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
         self.ran.lock().unwrap().push(self.name);
-        Output::default()
+        Output {
+            loaded: self.loads.map(|name| vec![name.to_owned()]),
+            ..Output::default()
+        }
     }
 
     fn run_asking(
@@ -423,4 +429,304 @@ fn with_tool_search_off_every_tool_is_declared_in_full() {
         let later = request.tools.iter().find(|t| t.name == "later").unwrap();
         assert_eq!(later.deferred, !off, "off {off}");
     }
+}
+
+/// The `/tools` rows a loop published: each declare, and each
+/// built-in-off flag.
+#[derive(Default)]
+struct Rows {
+    declared: Mutex<Vec<(String, bool)>>,
+    built_in_off: Mutex<Vec<bool>>,
+}
+
+impl Rows {
+    fn setter(rows: &Arc<Rows>) -> crate::ToolRows {
+        let declared = Arc::clone(rows);
+        let off = Arc::clone(rows);
+        crate::ToolRows {
+            declare: Arc::new(move |name, info| {
+                declared
+                    .declared
+                    .lock()
+                    .unwrap()
+                    .push((name.to_owned(), info.is_some()));
+            }),
+            state: Arc::new(|_, _| {}),
+            built_in_off: Arc::new(move |any| off.built_in_off.lock().unwrap().push(any)),
+        }
+    }
+
+    /// Whether the row `name` is listed after the last declare of it.
+    fn listed(&self, name: &str) -> Option<bool> {
+        self.declared
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(seen, _)| seen == name)
+            .map(|(_, listed)| *listed)
+    }
+
+    fn built_in_off(&self) -> Option<bool> {
+        self.built_in_off.lock().unwrap().last().copied()
+    }
+}
+
+/// A rewind of `parent` to its last line, run by a process with `tools`,
+/// `modes` and `provider`.
+fn rewound(
+    parent: &Started,
+    tools: Vec<Arc<dyn Tool>>,
+    modes: ToolModes,
+    provider: Arc<dyn Provider>,
+    factory: Option<ToolSearchFactory>,
+) -> (crate::Loop, std::sync::mpsc::Sender<Delivery>) {
+    let home = parent.home.path().to_path_buf();
+    let seq = log::read(&parent.dir)
+        .unwrap()
+        .iter()
+        .filter_map(|line| line.seq)
+        .next_back()
+        .unwrap();
+    let clock: Arc<dyn contract::clock::Clock> = parent.clock.clone();
+    let log = Arc::new(
+        log::Log::create(
+            &home,
+            SessionId::parse("s_cb4c4235214a0fad").unwrap(),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
+    let mut prompt = crate::PromptInputs::new(
+        home.clone(),
+        "/bin/sh".into(),
+        log.dir().join("events.jsonl").display().to_string(),
+        clock,
+        fakes::CONTEXT_WINDOW,
+    );
+    prompt.modes = modes;
+    let (inbox, inbox_rx) = std::sync::mpsc::channel();
+    let looped = crate::Loop::rewound(
+        crate::Session {
+            log,
+            provider,
+            model: crate::Model {
+                reference: "fake/model".into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: inbox_rx,
+            tools: tools
+                .into_iter()
+                .map(|tool| ("builtin".to_owned(), tool))
+                .collect(),
+            permissions: crate::Permissions {
+                workspace: home.join("workspace").display().to_string(),
+                credentials: home.join("credentials"),
+                credential_files: Vec::new(),
+                rules: Arc::new(fakes::NoRules),
+            },
+        },
+        crate::Rewound {
+            factory,
+            overrides: Vec::new(),
+            from: contract::shapes::Point {
+                session_id: SessionId::parse(parent.dir.file_name().unwrap().to_str().unwrap())
+                    .unwrap(),
+                seq,
+                project: None,
+            },
+            worktree: None,
+            how: crate::Continuation::Rewind {
+                note: "again".into(),
+                summary: None,
+                name: None,
+            },
+        },
+    )
+    .unwrap();
+    (looped, inbox)
+}
+
+/// A parent session that ran one turn over `tools` with `modes`.
+fn parent(tools: Vec<Arc<dyn Tool>>, modes: ToolModes) -> Started {
+    let mut started = Builder::new(vec![Scripted::text("done")])
+        .tools(tools)
+        .wire(move |mut looped| {
+            looped.prompt.modes = modes;
+            looped
+        })
+        .build();
+    started.inbox.send(prompt()).unwrap();
+    started.looped.turn().unwrap();
+    started
+}
+
+#[test]
+fn a_rewound_loop_lists_the_tools_its_parent_declared() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let tools = || -> Vec<Arc<dyn Tool>> {
+        vec![
+            Arc::new(Fake::new("read", &ran)),
+            Arc::new(Fake::new("write", &ran)),
+        ]
+    };
+    for off_in_parent in [true, false] {
+        let off: &[(&str, bool)] = &[("read", false)];
+        let (before, after) = if off_in_parent {
+            (modes(false, off), ToolModes::default())
+        } else {
+            (ToolModes::default(), modes(false, off))
+        };
+        let parent = parent(tools(), before);
+        let provider = Arc::new(ScriptedProvider::new(Vec::new()));
+        let (looped, _inbox) = rewound(&parent, tools(), after, provider, None);
+        let rows = Arc::new(Rows::default());
+        let _looped = looped.tool_rows(Rows::setter(&rows));
+        assert_eq!(rows.listed("read"), Some(!off_in_parent));
+        assert_eq!(rows.listed("write"), Some(true));
+        assert_eq!(rows.built_in_off(), Some(off_in_parent));
+    }
+}
+
+#[test]
+fn a_rewound_loop_leaves_off_a_tool_its_parent_did_not_declare() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let parent = parent(
+        vec![Arc::new(Fake::new("read", &ran))],
+        ToolModes::default(),
+    );
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        calls("mcp__db__peek"),
+        Scripted::text("done"),
+    ]));
+    let (mut looped, inbox) = rewound(
+        &parent,
+        vec![
+            Arc::new(Fake::new("read", &ran)),
+            Arc::new(Fake::new("mcp__db__peek", &ran)),
+        ],
+        ToolModes::default(),
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        None,
+    );
+    inbox.send(prompt()).unwrap();
+    looped.turn().unwrap();
+    assert!(ran.lock().unwrap().is_empty());
+    let done = completions(&log::read(looped.log.dir()).unwrap());
+    assert_eq!(done[0]["error"]["code"], "unknown_tool");
+    assert_eq!(
+        done[0]["error"]["message"],
+        "No tool is named `mcp__db__peek`. The tools are `read`."
+    );
+}
+
+#[test]
+fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let search_ran = Arc::clone(&ran);
+    let factory: ToolSearchFactory = Arc::new(move |_, _| {
+        let mut search = Fake::new("tool_search", &search_ran);
+        search.loads = Some("later");
+        Arc::new(search) as Arc<dyn Tool>
+    });
+    let tools = || -> Vec<Arc<dyn Tool>> {
+        let mut later = Fake::new("later", &ran);
+        later.deferred = true;
+        vec![Arc::new(later)]
+    };
+    let built = Arc::clone(&factory);
+    let mut parent = Builder::new(vec![calls("tool_search"), Scripted::text("done")])
+        .tools(tools())
+        .wrap_provider(|inner, _| Arc::new(Deferring(inner)) as Arc<dyn Provider>)
+        .wire(move |looped| looped.tool_search(built))
+        .build();
+    parent.inbox.send(prompt()).unwrap();
+    parent.looped.turn().unwrap();
+    // The parent's latest build, as with `tool_search` off: no search
+    // declared and nothing deferred.
+    let mut latest = log::read(&parent.dir)
+        .unwrap()
+        .iter()
+        .find_map(|line| match contract::events::Event::from_envelope(line) {
+            Ok(Some(contract::events::Event::PreambleBuilt(built))) => Some(built),
+            _ => None,
+        })
+        .unwrap();
+    latest.tools.retain(|tool| tool.name != "tool_search");
+    latest
+        .tools
+        .iter_mut()
+        .for_each(|tool| tool.deferred = false);
+    parent
+        .log
+        .append(&contract::events::Event::PreambleBuilt(latest), None, None)
+        .unwrap();
+    let inner = Arc::new(ScriptedProvider::new(vec![Scripted::text("done")]));
+    let (mut looped, inbox) = rewound(
+        &parent,
+        tools(),
+        modes(false, &[("tool_search", false)]),
+        Arc::new(Deferring(Arc::clone(&inner))),
+        Some(factory),
+    );
+    inbox.send(prompt()).unwrap();
+    looped.turn().unwrap();
+    let results: Vec<String> = inner.requests()[0]
+        .conversation
+        .iter()
+        .filter_map(|input| match input {
+            contract::provider::Input::ToolResult { text, .. } => Some(text.clone()),
+            contract::provider::Input::User { .. }
+            | contract::provider::Input::Assistant { .. }
+            | contract::provider::Input::Reasoning { .. }
+            | contract::provider::Input::ToolCall { .. }
+            | contract::provider::Input::ToolSearchResult { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        results,
+        [contract::provider::loaded_text(&["later".to_owned()])]
+    );
+}
+
+#[test]
+fn a_reconnected_tool_whose_mode_is_off_stays_off() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let rows = Arc::new(Rows::default());
+    let setter = Rows::setter(&rows);
+    let joined = Arc::clone(&ran);
+    let mut started = Builder::new(vec![
+        Scripted::text("done"),
+        calls("mcp__db__peek"),
+        Scripted::text("done"),
+    ])
+    .tools(vec![Arc::new(Fake::new("read", &ran))])
+    .wire(move |mut looped| {
+        looped.prompt.modes = modes(false, &[("mcp__db__peek", false)]);
+        looped.tool_rows(setter).reconnector(Arc::new(move |_, _| {
+            Ok(crate::Reconnected {
+                tools: vec![(
+                    "db".into(),
+                    Arc::new(Fake::new("mcp__db__peek", &joined)) as Arc<dyn Tool>,
+                )],
+                removed: Vec::new(),
+                records: Vec::new(),
+            })
+        }))
+    })
+    .build();
+    started.inbox.send(prompt()).unwrap();
+    started.looped.turn().unwrap();
+    started
+        .looped
+        .take_reconnect("db".into(), Ack(Box::new(|_| {})))
+        .unwrap();
+    assert_eq!(rows.listed("mcp__db__peek"), Some(false));
+    started.inbox.send(prompt()).unwrap();
+    started.looped.turn().unwrap();
+    assert!(ran.lock().unwrap().is_empty());
+    let done = completions(&log::read(&started.dir).unwrap());
+    assert_eq!(done[0]["error"]["code"], "unknown_tool");
 }

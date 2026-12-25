@@ -748,3 +748,20 @@ fn a_stale_refusal_leaves_out_read_it_first_when_read_is_off() {
     assert!(fakes::text_of(&off).ends_with("in this context.\n"));
     assert!(off.error.unwrap().message.ends_with("in this context."));
 }
+
+#[test]
+fn a_stale_refusal_keeps_the_path_it_quotes() {
+    let dir = TempDir::new("fiber-write-read-off-path");
+    let name = "a Read it first. b.txt";
+    fs::write(dir.path().join(name), "old\n").unwrap();
+    let files = Files::new(dir.path().to_path_buf());
+    let off = files.write().run_asking(
+        &fakes::tool_args(json!({"path": name, "content": "new\n"})),
+        &CancelToken::new(),
+        &Recorder::default(),
+        &crate::test_off::Off(&["read"]),
+    );
+    let message = off.error.expect("stale").message;
+    assert!(message.contains(name), "{message}");
+    assert!(message.ends_with("in this context."), "{message}");
+}

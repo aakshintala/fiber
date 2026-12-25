@@ -14,11 +14,11 @@ use contract::emit::Emit;
 use contract::jobs::{JobIdentity, JobRecord, Jobs, Opened, Opening, Stop};
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, Effect, Failure, Process};
-use contract::tool::{Ask, Bound, Cancel, Effects, Output, Tool, leave_out};
+use contract::tool::{Ask, Bound, Cancel, Effects, Output, Tool};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::error::{ShellError, ToolError};
+use crate::error::{ShellError, ToolError, bare_wait_message};
 use crate::tool_util::{cancelled_before, errored};
 
 mod background;
@@ -614,7 +614,7 @@ impl Tool for Shell {
         ask: &dyn Ask,
     ) -> Output {
         let mut output = self.confined_run(arguments, effects, cancel, emit);
-        without_off_tools(&mut output, ask);
+        without_off_tools(&mut output, arguments, ask);
         output
     }
 
@@ -1680,41 +1680,65 @@ pub(crate) fn timeout_line(timeout_ms: u64, has_pipe: bool) -> String {
     }
 }
 
-/// What a moved job's receipt and kill notice add when the job kept its
-/// timeout: how to keep a long-running process instead (`docs/tools.md`,
-/// "Moving to the background").
 /// Takes the clauses telling the model to use a tool that is off out of a
 /// job's receipt and of the bare-wait refusal (`docs/tools.md`, "Which tools
-/// the model sees"). The shell's definition and guidelines keep their bytes.
-fn without_off_tools(output: &mut Output, ask: &dyn Ask) {
+/// the model sees"). Only Fiber's own words change: the refusal is written
+/// again from the command in `arguments`, and a receipt's clauses are on the
+/// one line naming the job, never in the output it quotes. The shell's
+/// definition and guidelines keep their bytes.
+fn without_off_tools(output: &mut Output, arguments: &Map<String, Value>, ask: &dyn Ask) {
     let (jobs, read) = (!ask.is_off("jobs"), !ask.is_off("read"));
+    if !jobs {
+        without_jobs_wait(output, arguments);
+    }
     let started = output.jobs.iter().find_map(|record| match record {
-        JobRecord::Started(started) => Some(started.job_id.0.clone()),
+        JobRecord::Started(started) => Some(started.job_id.0.as_str()),
         JobRecord::DelegateStarted(_)
         | JobRecord::DelegateFinished(_)
         | JobRecord::Completed(_) => None,
     });
+    let (Some(id), Some(ContentPart::Text { text })) = (started, output.content.first_mut()) else {
+        return;
+    };
+    let Some(start) = text.find(&format!("Job {id}. Output: ")) else {
+        return;
+    };
+    let end = text[start..].find('\n').map_or(text.len(), |at| start + at);
+    let mut line = text[start..end].to_owned();
+    let mut leave_out = |clause: &str| line = line.replacen(clause, "", 1);
     if !jobs && !read {
-        leave_out(output, " Read it with `read`; `jobs wait` waits for it.");
+        leave_out(" Read it with `read`; `jobs wait` waits for it.");
     }
     if !jobs {
-        if let Some(id) = &started {
-            leave_out(output, &format!(" Stop it with `jobs stop {id}`."));
-        }
-        leave_out(
-            output,
-            " Type into it with `jobs write`; `jobs wait` waits for it.",
-        );
-        if started.is_some() {
-            leave_out(output, "; `jobs wait` waits for it");
-        }
-        leave_out(output, ", then wait for it with `jobs wait`");
+        leave_out(&format!(" Stop it with `jobs stop {id}`."));
+        leave_out(" Type into it with `jobs write`; `jobs wait` waits for it.");
+        leave_out("; `jobs wait` waits for it");
     }
-    if !read && started.is_some() {
-        leave_out(output, "Read it with `read`; ");
+    if !read {
+        leave_out("Read it with `read`; ");
+    }
+    text.replace_range(start..end, &line);
+}
+
+/// Writes a bare-wait refusal again without its `jobs wait` clause.
+fn without_jobs_wait(output: &mut Output, arguments: &Map<String, Value>) {
+    let (Some(error), Some(Value::String(command))) =
+        (output.error.as_mut(), arguments.get("command"))
+    else {
+        return;
+    };
+    if error.message != bare_wait_message(command, true) {
+        return;
+    }
+    error.message = bare_wait_message(command, false);
+    if let Some(ContentPart::Text { text }) = output.content.first_mut() {
+        *text = format!("{}\n", error.message);
     }
 }
 
+/// What a moved job's receipt and kill notice add when the job kept its
+/// timeout: how to keep a long-running process instead (`docs/tools.md`,
+/// "Moving to the background").
 pub(crate) const MOVED_JOB_HINT: &str = "To keep a long-running process such as a server, start it with `run_in_background` and no timeout, or with `detach`.";
 
 /// What a monitor stopped at its deadline says (`docs/tools.md`,

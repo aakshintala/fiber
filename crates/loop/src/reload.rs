@@ -230,10 +230,10 @@ impl Loop {
                 }
                 for (owner, tool) in &reconnected.tools {
                     let definition = tool.definition();
-                    self.tools.insert(
-                        definition.name.clone(),
-                        (owner.clone(), Arc::clone(tool), definition),
-                    );
+                    let name = definition.name.clone();
+                    self.tools
+                        .insert(name.clone(), (owner.clone(), Arc::clone(tool), definition));
+                    self.keep_off(&name);
                 }
                 for record in &reconnected.records {
                     self.write(&record_event(record), None, None)?;
@@ -248,6 +248,26 @@ impl Loop {
                 reject(ack, rejection.code, &rejection.message);
                 Ok(())
             }
+        }
+    }
+
+    /// Keeps a tool a reconnect brought in off when its mode is off and
+    /// the built preamble does not declare it: the preamble's `off` set
+    /// holds only the names registered when it was built. Its `/tools`
+    /// row, which the reconnect declared, goes too.
+    fn keep_off(&mut self, name: &str) {
+        let declared = self
+            .preamble
+            .as_ref()
+            .is_some_and(|preamble| preamble.tools.iter().any(|tool| tool.name == name));
+        if declared || (self.prompt.modes.on(name) && !self.is_off(name)) {
+            return;
+        }
+        if let Some(preamble) = self.preamble.as_mut() {
+            preamble.off.insert(name.to_owned());
+        }
+        if let Some(rows) = self.tool_rows.as_ref() {
+            (rows.declare)(name, None);
         }
     }
 

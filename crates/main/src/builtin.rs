@@ -406,6 +406,7 @@ pub(crate) fn tool_search_factory() -> r#loop::ToolSearchFactory {
 pub(crate) fn tool_rows(
     declare: doors::Declare,
     state: Arc<dyn Fn(&str, ToolState) + Send + Sync>,
+    built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
 ) -> r#loop::ToolRows {
     // The shell name from its owned definition, never a literal: `Shell::definition`
     // owns `name` in `crates/tools/src/shell.rs`, so the xtask name rules stay untouched.
@@ -427,6 +428,7 @@ pub(crate) fn tool_rows(
             }
         }),
         state,
+        built_in_off,
     }
 }
 

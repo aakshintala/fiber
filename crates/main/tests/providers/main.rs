@@ -29,6 +29,7 @@ mod model_picker_name;
 mod model_switch;
 mod models;
 mod models_hub_env;
+mod no_tools;
 mod opencode;
 mod opencode_go_store_false;
 mod placeholders;

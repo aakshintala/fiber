@@ -190,6 +190,8 @@ pub struct ToolRows {
     pub declare: Arc<dyn Fn(&str, Option<ToolInfo>) + Send + Sync>,
     /// Moves the row named `name` to `state`.
     pub state: Arc<dyn Fn(&str, ToolState) + Send + Sync>,
+    /// Sets whether any built-in tool is not on.
+    pub built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
 /// Refreshes the session's `commands` answer after the turn-start check
@@ -1023,6 +1025,11 @@ impl Loop {
     /// "Seeing the tools"). Default `None`, which publishes nothing.
     pub fn tool_rows(mut self, rows: ToolRows) -> Self {
         self.tool_rows = Some(rows);
+        // A rewound or forked loop already holds its parent's preamble, and
+        // may send it without a build that would publish the rows.
+        if self.preamble.is_some() {
+            self.publish_preamble_rows(None);
+        }
         self
     }
 

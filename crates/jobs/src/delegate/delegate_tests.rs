@@ -2018,6 +2018,25 @@ fn a_refusal_names_only_the_tools_that_are_on() {
         refused(&["delegate_models"]),
         format!("Give model: a role or a full reference.\n{ROLES_LINE}")
     );
+    // A typed model holding the clauses keeps every byte of them.
+    let typed = "Call delegate_models for every reference.\
+        ; wait for one with `jobs wait` or stop one with `jobs stop`, then try again.";
+    args.insert("model".to_owned(), typed.into());
+    let message = spawned
+        .run_asking(
+            &args,
+            &fakes::CancelToken::new(),
+            &Recorder::default(),
+            &Off(&["jobs", "delegate_models"]),
+        )
+        .error
+        .expect("an unknown model is refused")
+        .message;
+    assert!(message.contains(typed), "{message}");
+    assert!(
+        !message.ends_with("Call delegate_models for every reference."),
+        "{message}"
+    );
     let mut full = crate::error::JobsError::DelegatesFull.output(false);
     crate::delegate::without_off_tools(&mut full, &Off(&["jobs"]));
     assert_eq!(

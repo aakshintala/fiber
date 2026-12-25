@@ -424,13 +424,14 @@ impl Loop {
     /// "Seeing the tools"). A dropped search the rebuild did not declare
     /// again publishes its removal first, so `/tools` lists every declared
     /// tool and nothing else. With no setter the publication is skipped.
-    fn publish_preamble_rows(&self, dropped: Option<&str>) {
+    pub(crate) fn publish_preamble_rows(&self, dropped: Option<&str>) {
         let Some(rows) = self.tool_rows.as_ref() else {
             return;
         };
         if let Some(name) = dropped.filter(|name| !self.tools.contains_key(*name)) {
             (rows.declare)(name, None);
         }
+        (rows.built_in_off)(self.any_built_in_off());
         let deferred = self
             .preamble
             .as_ref()
@@ -466,6 +467,28 @@ impl Loop {
             );
             (rows.state)(name, state);
         }
+    }
+
+    /// Whether a built-in tool is not on. A fresh build reads the modes;
+    /// a logged preamble answers for its parent, from the built-ins
+    /// registered here that it leaves out. The log does not say whether
+    /// an unregistered search was off, so that one follows the modes.
+    fn any_built_in_off(&self) -> bool {
+        let logged = self
+            .preamble
+            .as_ref()
+            .is_some_and(|preamble| preamble.sent_tools.is_some());
+        if !logged {
+            return self.prompt.modes.any_built_in_off();
+        }
+        let search = contract::provider::TOOL_SEARCH;
+        contract::tool::BUILT_IN_TOOLS.iter().any(|name| {
+            if self.tools.contains_key(*name) {
+                self.is_off(name)
+            } else {
+                *name == search && !self.prompt.modes.on(search)
+            }
+        })
     }
 
     /// Publishes `Loaded` for every name a completed search loaded that the
