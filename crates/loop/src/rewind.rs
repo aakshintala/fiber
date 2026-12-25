@@ -445,14 +445,20 @@ impl Preamble {
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
     /// sends. `tools` is the session's own registry definitions, for
-    /// executing calls only.
+    /// executing calls only: one the logged build does not name is off.
     pub(crate) fn logged(
         built: &contract::events::PreambleBuilt,
         tools: Vec<ToolDefinition>,
     ) -> Self {
+        let declared: std::collections::BTreeSet<&str> =
+            built.tools.iter().map(|tool| tool.name.as_str()).collect();
+        let (tools, left_out): (Vec<_>, Vec<_>) = tools
+            .into_iter()
+            .partition(|tool| declared.contains(tool.name.as_str()));
         Self {
             system_prompt: built.system_prompt.clone(),
             tools,
+            off: left_out.into_iter().map(|tool| tool.name).collect(),
             deferred: Some(
                 built
                     .tools

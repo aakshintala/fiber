@@ -70,6 +70,8 @@ pub struct PromptPatch {
     /// Which registered tools the preamble sends deferred: a reload
     /// replaces them whole, so a removed key is gone.
     pub deferrals: crate::prompt::Deferrals,
+    /// Which tools are on: a reload replaces them whole.
+    pub modes: crate::prompt::ToolModes,
     /// The prompt cache lifetime.
     pub cache_lifetime: CacheLifetime,
 }
@@ -288,6 +290,7 @@ impl Loop {
         self.prompt.extension_sections = patch.extension_sections;
         self.prompt.skills_disabled = patch.skills_disabled;
         self.prompt.deferrals = patch.deferrals;
+        self.prompt.modes = patch.modes;
         self.prompt.cache_lifetime = patch.cache_lifetime;
         self.skills.reloaded(self.prompt.clone());
         let settings = prepared.settings;

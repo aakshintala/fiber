@@ -103,7 +103,7 @@ impl Loop {
         &self,
         call: &ToolCallRequested,
     ) -> Result<Checked, Box<ToolCallCompleted>> {
-        let Some((_, tool, _)) = self.tools.get(&call.name) else {
+        let Some((_, tool, _)) = self.callable(&call.name) else {
             return Err(unknown_tool(self, &call.name));
         };
         let tool = Arc::clone(tool);
@@ -393,10 +393,31 @@ fn suggestion(looped: &Loop, call: &ToolCallRequested) -> Option<String> {
     fitted
 }
 
+impl Loop {
+    /// Whether the preamble leaves `name` out; before the first build, the
+    /// configuration's own modes, which that build will read.
+    pub(crate) fn is_off(&self, name: &str) -> bool {
+        self.preamble.as_ref().map_or_else(
+            || !self.prompt.modes.on(name),
+            |preamble| preamble.off.contains(name),
+        )
+    }
+
+    /// The registered tool a call may run: none when `name` is off.
+    fn callable(&self, name: &str) -> Option<&crate::calls::Registered> {
+        self.tools.get(name).filter(|_| !self.is_off(name))
+    }
+}
+
 /// The failed completion of a call naming no registered tool, as
 /// [`Loop::checked`] words it.
 fn unknown_tool(looped: &Loop, name: &str) -> Box<ToolCallCompleted> {
-    let names: Vec<String> = looped.tools.keys().map(|n| format!("`{n}`")).collect();
+    let names: Vec<String> = looped
+        .tools
+        .keys()
+        .filter(|n| !looped.is_off(n))
+        .map(|n| format!("`{n}`"))
+        .collect();
     let exist = if names.is_empty() {
         "You have no tools.".to_owned()
     } else {
@@ -465,7 +486,7 @@ impl Loop {
         let Some((arguments, changed_by)) = started else {
             return self.checked(call).map(Prepared::from);
         };
-        let Some((_, tool, _)) = self.tools.get(&call.name) else {
+        let Some((_, tool, _)) = self.callable(&call.name) else {
             return Err(unknown_tool(self, &call.name));
         };
         let tool = Arc::clone(tool);

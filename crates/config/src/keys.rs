@@ -388,6 +388,9 @@ const fn untabbed(label: &'static str, description: &'static str) -> SettingsMet
 const YES: bool = true;
 const NO: bool = false;
 const LIFETIMES: &[&str] = &["5m", "1h"];
+/// What `tools_default` and `tools.*.mode` take (`docs/tools.md`,
+/// "Which tools the model sees").
+const TOOL_MODES: &[&str] = &["on", "off"];
 const DIAGNOSTIC_LEVELS: &[&str] = &["info", "debug"];
 
 /// Every configuration key, in the order of "Keys".
@@ -754,6 +757,24 @@ pub const KEYS: &[Key] = &[
             "Retry delay cap",
             "Milliseconds that cap one retry delay, and a wait a server asks for.",
         ),
+    ),
+    key(
+        "tools_default",
+        OneOf(TOOL_MODES),
+        NO,
+        Some("\"on\""),
+        tabbed(
+            SettingsTab::Advanced,
+            "Built-in tools",
+            "Whether built-in tools without a mode of their own are on or off.",
+        ),
+    ),
+    key(
+        "tools.*.mode",
+        OneOf(TOOL_MODES),
+        NO,
+        None,
+        untabbed("Tool mode", "Whether one tool is on or off."),
     ),
     key(
         "tools.*.max_result_bytes",

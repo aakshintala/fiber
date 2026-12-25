@@ -4821,6 +4821,7 @@ const SCREENS: [Contract; 8] = [
         &[
             "tools.*.max_result_bytes",
             "tools.*.deferred",
+            "tools.*.mode",
             "extensions.*.tools.enabled",
             "extensions.*.tools.disabled",
         ],

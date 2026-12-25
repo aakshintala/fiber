@@ -421,6 +421,7 @@ const TABBED: &[(SettingsTab, &[&str])] = &[
             "retry.initial_delay_ms",
             "retry.max_delay_ms",
             "diagnostics.level",
+            "tools_default",
         ],
     ),
 ];
@@ -733,4 +734,37 @@ fn a_positive_count_is_a_whole_number_above_zero() {
         assert_eq!(kind.accepts(&value), accepted, "{value}");
     }
     assert_eq!(kind.expected(), "a whole number above 0");
+}
+
+#[test]
+fn a_tool_mode_takes_only_on_or_off_and_a_repository_sets_neither_key() {
+    let global = crate::Source::Global("config.json".into());
+    let checked = |source: &crate::Source, text: &str| {
+        let layer: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(text).expect("the test layer parses");
+        let mut notices = Vec::new();
+        check(layer, source, &mut notices).map(|kept| (kept, notices))
+    };
+    let (kept, notices) = checked(
+        &global,
+        r#"{"tools_default": "off", "tools": {"shell": {"mode": "on"}}}"#,
+    )
+    .expect("on and off are values");
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(kept.get("tools_default"), Some(&serde_json::json!("off")));
+    for text in [
+        r#"{"tools_default": "script_only"}"#,
+        r#"{"tools": {"shell": {"mode": "script_only"}}}"#,
+        r#"{"tools": {"shell": {"mode": true}}}"#,
+    ] {
+        assert!(checked(&global, text).is_err(), "{text}");
+    }
+    let repository = crate::Source::Repository("repo/config.json".into());
+    let (kept, notices) = checked(
+        &repository,
+        r#"{"tools_default": "off", "tools": {"shell": {"mode": "on"}}}"#,
+    )
+    .expect("an ignored key is no error");
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(kept.get("tools_default").is_none());
 }

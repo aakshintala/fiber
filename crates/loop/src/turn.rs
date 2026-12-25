@@ -200,9 +200,9 @@ impl Loop {
             // The post-offer load runs only after the offer step. A reload
             // builds without it and marks that load due for the first turn.
             self.load_approved()?;
-            let large = self.construct_preamble()?;
+            let notices = self.construct_preamble()?;
             let opened = self.ensure_opening()?;
-            if let Some(notice) = large {
+            for notice in notices {
                 self.append_early(&Event::Notice(notice))?;
             }
             return Ok(opened);
@@ -213,13 +213,13 @@ impl Loop {
     /// Builds the preamble without writing an opening or running the
     /// post-offer load, so a reload can build before the first turn.
     fn build_preamble(&mut self) -> Result<(), Error> {
-        if let Some(notice) = self.construct_preamble()? {
+        for notice in self.construct_preamble()? {
             self.append_early(&Event::Notice(notice))?;
         }
         Ok(())
     }
 
-    fn construct_preamble(&mut self) -> Result<Option<contract::events::Notice>, Error> {
+    fn construct_preamble(&mut self) -> Result<Vec<contract::events::Notice>, Error> {
         // The first actual construction in the process owns the one
         // `startup.preamble` scope; a same-session rebuild stays silent.
         // The latch is marked before the build, so a construction that
@@ -273,8 +273,11 @@ impl Loop {
         // provider defers (`docs/tools.md`, "Deferral is a property of
         // the model"): the notice and the request rendering below read
         // the same value, so they cannot disagree.
-        let deferring = self.tool_search.is_some() && self.provider.defers();
-        let large = prompt::definitions_notice(&event, deferring);
+        let supported = self.tool_search.is_some() && self.provider.defers();
+        let deferring = supported && self.prompt.modes.on(contract::provider::TOOL_SEARCH);
+        let mut notices = self.prompt.modes.unknown_notices(&self.tools);
+        notices.extend(prompt::definitions_notice(&event, supported));
+        let off = self.prompt.modes.off(&self.tools);
         // The effective deferred set the requests render logged searches
         // against (`docs/tools.md`, "Tool search"): `None` is a model
         // without deferral, `Some(D)` the deferred names, empty or not.
@@ -304,6 +307,7 @@ impl Loop {
             cache_lifetime: event.cache_lifetime,
             thinking: self.prompt.thinking,
             deferred,
+            off,
         });
         #[cfg(test)]
         pause_preamble_for_test();
@@ -313,7 +317,7 @@ impl Loop {
         drop(_timer);
         #[cfg(test)]
         crate::timing_tests::preamble_exit(self.log.clock().as_ref());
-        Ok(large)
+        Ok(notices)
     }
 
     /// Writes the opening message and its notices, once per session: after
@@ -432,6 +436,10 @@ impl Loop {
             .as_ref()
             .and_then(|preamble| preamble.deferred.as_ref());
         for (name, (by, _, definition)) in &self.tools {
+            if self.is_off(name) {
+                (rows.declare)(name, None);
+                continue;
+            }
             let state = if deferred.is_some_and(|deferred| deferred.contains(name)) {
                 ToolState::Deferred
             } else {

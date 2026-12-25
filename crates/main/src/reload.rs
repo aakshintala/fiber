@@ -773,6 +773,7 @@ impl State {
         inputs.extension_sections = patch.extension_sections.clone();
         inputs.skills_disabled = patch.skills_disabled.clone();
         inputs.deferrals = patch.deferrals.clone();
+        inputs.modes = patch.modes.clone();
         inputs.cache_lifetime = patch.cache_lifetime;
         let skills = r#loop::skills(&inputs, &self.sources.workspace);
         #[cfg(test)]
