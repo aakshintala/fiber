@@ -1285,6 +1285,63 @@ fn crash(keeper: &mut Keeper) {
     drop(keeper.lifeline.take());
 }
 
+#[test]
+fn a_crash_right_after_a_request_always_ends_the_keeper() {
+    // `crash` right after a request is what most tests here do. Repeated
+    // because the lost wake-up is a race.
+    let id = SessionId("s_0123456789abcdef".into());
+    let home = serve_keeper(
+        "keeper-crash-eof",
+        id.clone(),
+        fakes::clock::FakeClock::new(),
+    );
+    for round in 0..80_000 {
+        let (mut keeper, _runtime) = serve_keeper_with(
+            "keeper-crash-eof",
+            id.clone(),
+            fakes::clock::FakeClock::new(),
+            super::Hooks::default(),
+            Some(&home),
+        );
+        let mut writer = keeper.writer.try_clone().expect("writer");
+        // A start that fails answers without running a process: its answer
+        // shows the control reader is serving and about to block again.
+        let spec = Spawn {
+            id: "none".into(),
+            program: "/nonexistent".into(),
+            args: Vec::new(),
+            cwd: std::env::temp_dir(),
+            env: Vec::new(),
+            stdin: HostStdin::Null,
+            timeout_ms: None,
+            output_cap: 1024,
+            sandbox: None,
+        };
+        serde_json::to_writer(&mut writer, &ToKeeper::Start(spec)).expect("start");
+        writer.write_all(b"\n").expect("newline");
+        assert!(matches!(
+            Deadline::after(Duration::from_secs(10)).recv_or_fail(&keeper.read, "failed"),
+            FromKeeper::Failed { .. }
+        ));
+        serde_json::to_writer(&mut writer, &ToKeeper::Stop("none".into())).expect("stop");
+        writer.write_all(b"\n").expect("newline");
+        // As `adopt_call` does: no duplicate that wrote is left open.
+        drop(writer);
+        // Sweeps a few microseconds, so the shutdown meets the reader at
+        // every point of its way back into the read.
+        for _ in 0..round % 256 {
+            std::hint::spin_loop();
+        }
+        crash(&mut keeper);
+        Deadline::after(Duration::from_secs(10))
+            .recv_or_fail(
+                &keeper.result,
+                &format!("the keeper to exit, round {round}"),
+            )
+            .expect("clean exit");
+    }
+}
+
 fn session_dir(keeper: &Keeper) -> std::path::PathBuf {
     let (_, dir) = log::find_session(keeper.home.path(), &keeper.id).expect("session dir");
     dir
