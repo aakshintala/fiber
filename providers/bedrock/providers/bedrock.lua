@@ -149,11 +149,14 @@ local function failure_line(stderr)
   return first
 end
 
--- What to set when no credential was found: under `default` the
--- environment was read too, so the message names both ways in.
+-- What to set when no credential was found. A named profile uses only its
+-- own credentials, so the advice names the profile to fix and the way out
+-- of the setting. Under `default` the environment was read too, so the
+-- message names both ways in.
 local function remedy(profile)
   if profile ~= nil then
-    return ""
+    return "; name an existing AWS profile in `providers.\"bedrock\".credential`,"
+      .. " or remove that setting and set AWS_BEARER_TOKEN_BEDROCK"
   end
   return "; set AWS_BEARER_TOKEN_BEDROCK to a Bedrock API key, or name an AWS"
     .. " profile as the credential label, `providers.\"bedrock\".credential`"
