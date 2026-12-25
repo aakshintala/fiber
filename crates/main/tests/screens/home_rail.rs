@@ -271,3 +271,55 @@ fn home_lists_live_and_exited_projects_and_keeps_the_box_at_the_bottom() {
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.wait();
 }
+
+/// A worktree session's section on Home is headed by the repository's name,
+/// not the worktree directory's (`docs/tui.md`, "The session list").
+#[test]
+fn a_worktree_session_sits_under_the_repositorys_name() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let repository = setup.workspace();
+    commit_on_main(&setup, &repository);
+    let mut ask = setup.fiber(&["ask", "--worktree", "hi"]);
+    ask.current_dir(&repository);
+    let asked = support::run_from(support::run_to_exit(
+        setup.deadline,
+        "`fiber ask --worktree` to exit",
+        ask,
+    ));
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    let id = asked.first("session_started")["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut run = Run::spawn(
+        &setup,
+        160,
+        48,
+        &["resume", &id],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+    );
+    run.wait_screen_any("the resumed session", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let home = run.write(b"/home\r");
+    let grid = run.wait_screen(home, "home listing the session", |grid| {
+        grid.contents.contains("Enter open") && grid.contents.contains("fiber/s_")
+    });
+    let name = repository.file_name().unwrap().to_str().unwrap();
+    // settled: the wait saw home's foot and the session's row.
+    let contents = grid.contents.clone();
+    drop(run);
+    let processes = support::pty::list_processes(setup.deadline.left());
+    for pid in support::pty::hub_pids(&processes, &setup.home().to_string_lossy()) {
+        fakes::kill_pid(pid, "KILL").unwrap();
+    }
+    assert!(
+        contents
+            .lines()
+            .any(|line| line.starts_with(&format!("{name} +"))),
+        "the section of session {id} is headed by the repository's name {name:?}:\n{contents}"
+    );
+}
