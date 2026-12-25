@@ -3476,6 +3476,34 @@ fn a_failed_read_keeps_the_login_with_its_message() {
 }
 
 #[test]
+fn a_rejected_key_does_not_read_as_logged_in() {
+    let fake = fake_with(vec![LoginTarget {
+        name: "acme".to_owned(),
+        kind: LoginKind::Key,
+        label: None,
+    }]);
+    let mut login = Login::open(&ctx(&fake));
+    press(&mut login, &fake, &[Key::Enter]);
+    typed(&mut login, &fake, "sk-a");
+    assert!(matches!(
+        login.key(&Key::Enter, &ctx(&fake)),
+        Act::Reviewer(_)
+    ));
+    login.wait_reviewer(LoginTicket(1), "acme".to_owned());
+    login.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Reviewer(Err(ConfigureError {
+            code: ErrorCode::AuthenticationFailed,
+            message: "Rejected key for `acme` under label `default`.".to_owned(),
+        })),
+    );
+    let screen = drawn(&login, 80, 24);
+    assert!(screen.contains("Rejected key"), "{screen}");
+    assert!(!screen.contains("Logged in"), "{screen}");
+    assert!(!screen.contains('✓'), "{screen}");
+}
+
+#[test]
 fn esc_in_preparing_and_choices_returns_to_the_rows_saving_nothing() {
     let (fake, mut login) = key_choices("acme", LoginTicket(1), choices(&["m1"], Some("m1")));
     assert!(matches!(login.key(&Key::Esc, &ctx(&fake)), Act::Stay));
