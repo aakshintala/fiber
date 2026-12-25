@@ -4964,6 +4964,17 @@ fn home_picker_typed() {
     insta::assert_snapshot!("home_picker_typed", shown);
 }
 
+/// A typed path wider than its row keeps its end in view, cut from the
+/// left with `…`.
+#[test]
+fn the_typed_picker_shows_the_end_of_a_long_path() {
+    let path = format!("/repo/{}ZZZ", "a".repeat(60));
+    let (app, _) = typing(80, 24, &path);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("› …"), "{shown}");
+    assert!(shown.contains("aaaZZZ"), "{shown}");
+}
+
 /// The typed picker's cells: the typed row's prompt in `info` with a dim
 /// cursor, the first completion barred and bold, the header and the
 /// unfocused recents dim.
