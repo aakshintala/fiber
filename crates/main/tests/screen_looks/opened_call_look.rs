@@ -185,39 +185,18 @@ fn ledger_closed(grid: &Grid) -> bool {
         .any(|row| row.contains("thought once") && row.contains('▸'))
 }
 
-/// Whether `bytes` draw the open ledger's thought row.
-fn thought_drawn(bytes: &[u8]) -> bool {
-    bytes
-        .windows(b"+ Thought: Doing".len())
-        .any(|window| window == b"+ Thought: Doing")
-}
-
 /// Opens the ledger and returns the grid with its gutter, derived from
-/// the group row. The turn's close is on screen first. Ctrl+O sent while
-/// the turn's last frame is still in flight does not draw the thought
-/// row; the bytes after that key say whether it did. When they did not,
-/// the next Ctrl+O opens the ledger and the thought row is read from the
-/// frame after that key. A ledger the settled turn already shows stays
-/// open: another Ctrl+O would close it.
+/// the group row. A ledger the settled turn already shows stays open:
+/// another Ctrl+O would close it.
 fn open_ledger(run: &mut Run, from: Mark) -> (Grid, u16) {
     let grid = run.wait_screen(from, "the settled turn", |grid| {
         grid.contents.contains("completed") && (ledger_open(grid) || ledger_closed(grid))
     });
-    let (grid, _mark) = if ledger_open(&grid) {
-        (grid, from)
+    let grid = if ledger_open(&grid) {
+        grid
     } else {
         let write_mark = run.write(b"\x0f");
-        let _frame_mark = run.wait_bytes(write_mark, FRAME_END, "the frame after Ctrl+O");
-        let output = run.output();
-        if thought_drawn(&output[write_mark.byte()..]) {
-            (
-                run.wait_screen(write_mark, "the open ledger", ledger_open),
-                write_mark,
-            )
-        } else {
-            let write_mark = run.write(b"\x0f");
-            frame_after(run, write_mark, "the open ledger", ledger_open)
-        }
+        run.wait_screen(write_mark, "the open ledger", ledger_open)
     };
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, _right) = card_edges(&grid, y, 2);
