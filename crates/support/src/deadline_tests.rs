@@ -469,7 +469,7 @@ fn recv_or_fail_ptrace_refusal_is_reported_without_calling_the_kernel() {
 fn recv_or_fail_linux_sampler_writes_attach_commands_and_clears_permission() {
     let state = Arc::new(Mutex::new(SamplerState::default()));
     let mut command = std::process::Command::new("/bin/sh");
-    command.args(["-c", "cat"]);
+    command.args(["-c", "read line; printf '%s\\n' \"$@\"", "sampler"]);
     let granted = Arc::new(AtomicBool::new(false));
     let granted_by_sampler = Arc::clone(&granted);
     let cleared = Arc::new(AtomicBool::new(false));
@@ -489,11 +489,65 @@ fn recv_or_fail_linux_sampler_writes_attach_commands_and_clears_permission() {
     );
     assert_eq!(
         result,
-        Ok("attach 1234\nthread apply all bt\ndetach\nquit\n".to_owned())
+        Ok("--batch\n--quiet\n--nx\n-ex\nshell read _\n-ex\nattach 1234\n-ex\nthread apply all bt\n-ex\ndetach\n".to_owned())
     );
     assert!(granted.load(Ordering::SeqCst));
     assert!(cleared.load(Ordering::SeqCst));
     assert!(crate::lock(&state).group.is_none());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_sampler_captures_real_held_child_stack() {
+    use std::io::{BufRead, Write};
+    if std::env::var_os("FIBER_STACK_TEST_CHILD").is_some() {
+        rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(
+            rustix::process::getppid().unwrap(),
+        ))
+        .unwrap();
+        writeln!(std::io::stdout(), "STACK_CHILD_READY").unwrap();
+        std::io::stdout().flush().unwrap();
+        let mut release = String::new();
+        std::io::stdin().read_line(&mut release).unwrap();
+        return;
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "deadline::tests::linux_sampler_captures_real_held_child_stack",
+            "--nocapture",
+        ])
+        .env("FIBER_STACK_TEST_CHILD", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+    loop {
+        let mut line = String::new();
+        assert_ne!(
+            output.read_line(&mut line).unwrap(),
+            0,
+            "child exited before ready"
+        );
+        if line.contains("STACK_CHILD_READY") {
+            break;
+        }
+    }
+    let state = Arc::new(Mutex::new(SamplerState::default()));
+    let result = sample_linux(
+        &state,
+        std::process::Command::new("gdb"),
+        child.id(),
+        |_| Ok(()),
+        || Ok(()),
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+    match result {
+        Ok(trace) => assert!(trace.contains("#0"), "{trace}"),
+        Err(note) => assert_eq!(note, "thread backtrace unavailable (gdb not found)"),
+    }
 }
 
 #[cfg(target_os = "macos")]

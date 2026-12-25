@@ -265,20 +265,30 @@ fn sample_linux(
 ) -> Result<String, String> {
     use rustix::process::Pid;
 
-    let target = target.to_string();
+    let target = format!("attach {target}");
+    command.args([
+        "--batch",
+        "--quiet",
+        "--nx",
+        "-ex",
+        "shell read _",
+        "-ex",
+        &target,
+        "-ex",
+        "thread apply all bt",
+        "-ex",
+        "detach",
+    ]);
     let sampled = run_sampler_command(state, &mut command, "gdb", move |group, child| {
         let raw = i32::try_from(group).map_err(|error| error.to_string())?;
         let pid = Pid::from_raw(raw).ok_or_else(|| "gdb has no valid process id".to_owned())?;
-        // GDB waits for commands on stdin, so ptrace permission is set before attach runs.
+        // The shell read holds GDB until the ptrace grant is in place.
         grant_ptrace(pid)?;
         let stdin = child
             .stdin
             .as_mut()
             .ok_or_else(|| "gdb did not open its command input".to_owned())?;
-        let commands = format!("attach {target}\nthread apply all bt\ndetach\nquit\n");
-        stdin
-            .write_all(commands.as_bytes())
-            .map_err(|error| error.to_string())?;
+        stdin.write_all(b"\n").map_err(|error| error.to_string())?;
         Ok(())
     });
     match (sampled, clear_ptrace()) {
@@ -315,8 +325,7 @@ pub fn child_backtrace(pid: u32) -> Option<String> {
         #[cfg(target_os = "linux")]
         {
             let state = Arc::new(Mutex::new(SamplerState::default()));
-            let mut command = std::process::Command::new("gdb");
-            command.args(["--batch", "--quiet", "--nx"]);
+            let command = std::process::Command::new("gdb");
             thread_backtrace(
                 state,
                 Deadline::after(Duration::from_secs(10)),
@@ -505,8 +514,7 @@ impl Deadline {
                     use rustix::process::{PTracer, Pid};
 
                     let state = Arc::new(Mutex::new(SamplerState::default()));
-                    let mut command = std::process::Command::new("gdb");
-                    command.args(["--batch", "--quiet", "--nx"]);
+                    let command = std::process::Command::new("gdb");
                     thread_backtrace(
                         state,
                         Deadline::after(Duration::from_secs(10)),

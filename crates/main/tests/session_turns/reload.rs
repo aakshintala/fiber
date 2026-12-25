@@ -364,9 +364,6 @@ fn panic_message(action: impl FnOnce()) -> String {
         .unwrap_or_default()
 }
 
-/// `first_line` expiry carries the #3325 dump when it holds a [`Diag`]:
-/// no live child, an empty channel on a zero deadline, a pre-filled
-/// stderr snapshot and a fixture session dir.
 #[test]
 fn timeout_report_samples_held_child() {
     if std::env::var_os("FIBER_DEADLINE_BACKTRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
@@ -390,10 +387,20 @@ fn timeout_report_samples_held_child() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(report.contains("fiber child thread backtrace:"), "{report}");
-    assert!(!report.contains("thread backtrace unavailable"), "{report}");
-    assert!(report.contains("sleep"), "{report}");
+    if !report.contains("thread backtrace unavailable (gdb not found)") {
+        assert!(!report.contains("thread backtrace unavailable"), "{report}");
+        assert!(report.contains("sleep"), "{report}");
+    } else {
+        assert!(
+            report.ends_with("thread backtrace unavailable (gdb not found)"),
+            "{report}"
+        );
+    }
 }
 
+/// `first_line` expiry carries the #3325 dump when it holds a [`Diag`]:
+/// no live child, an empty channel on a zero deadline, a pre-filled
+/// stderr snapshot and a fixture session dir.
 #[test]
 fn first_line_expiry_reports_bare_wait_text() {
     // The sender stays alive so the zero-deadline wait expires instead

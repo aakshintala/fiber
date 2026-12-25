@@ -574,12 +574,12 @@ impl Setup {
             == Some(std::ffi::OsStr::new("1"))
         {
             let parent = rustix::process::getpid();
-            // SAFETY: pre_exec only invokes the async-signal-safe prctl syscall and
-            // returns its error; it touches no shared state after fork.
             #[allow(
                 unsafe_code,
                 reason = "grant the test parent ptrace access before exec for timeout diagnostics"
             )]
+            // SAFETY: pre_exec only invokes the async-signal-safe prctl syscall and
+            // returns its error; it touches no shared state after fork.
             unsafe {
                 command.pre_exec(move || {
                     rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(parent))
