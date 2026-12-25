@@ -18,6 +18,10 @@
 //! client has been connected for `hub.idle_exit_ms`
 //! (`docs/configuration.md`); an installed hub never exits for being idle.
 
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOC: fakes::alloc::Counting = fakes::alloc::Counting;
+
 mod archive;
 mod attention;
 mod closed;

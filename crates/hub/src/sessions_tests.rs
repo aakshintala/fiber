@@ -217,6 +217,42 @@ fn ids_of(answer: &Value) -> (Vec<String>, Vec<String>) {
 }
 
 #[test]
+fn listing_does_not_copy_all_row_names() {
+    let temp = Temp::new();
+    let name = "x".repeat(8192);
+    for n in 0..100 {
+        temp.exited(n, "p", &name, None, true);
+    }
+    let feed = temp.feed();
+    feed.settled();
+    let clock: Arc<dyn Clock> = FakeClock::new();
+    let mut hub = crate::connection::Hub::new(
+        &temp.dir,
+        "0.0.0",
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        Arc::clone(&clock),
+        log::diag::Diag::new(
+            &temp.dir,
+            log::diag::Process::Hub,
+            log::diag::Level::Info,
+            Arc::clone(&clock),
+        ),
+    );
+    hub.feed = Arc::clone(&feed);
+    hub.keep_exited = 0;
+    let (result, bytes) =
+        fakes::alloc::bytes_during(|| answer(&hub, &Map::new(), clock.as_ref(), None));
+    let result = result.unwrap().unwrap();
+    assert_eq!(result["exited"].as_array().unwrap().len(), 100);
+    assert!(
+        bytes.peak() < 2_500_000,
+        "listing allocated {} bytes at peak",
+        bytes.peak()
+    );
+    feed_stop(&feed);
+}
+
+#[test]
 fn no_project_answers_every_live_status_then_every_exited_row_newest_first() {
     let mut temp = Temp::new();
     temp.running(7, "p");
