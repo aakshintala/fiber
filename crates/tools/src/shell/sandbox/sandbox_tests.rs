@@ -8801,3 +8801,24 @@ mod protected_mutant_regressions {
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_denied_folder_stays_unreadable_with_a_denied_path_inside_it() {
+    let fixture = HomeFixture::new(&["data", "data/sub/key"]);
+    let data = fixture.dir.path().join("data");
+    std::fs::create_dir_all(data.join("sub")).expect("create sub");
+    std::fs::write(data.join("secret"), "shh").expect("write secret");
+    std::fs::write(data.join("sub/key"), "k").expect("write key");
+    std::fs::write(fixture.home.join("sibling"), "ok").expect("write sibling");
+    let sibling = fixture.confined("cat sibling");
+    assert!(
+        matches!(sibling.output, super::super::command::Kept::Whole(ref bytes) if bytes == b"ok"),
+        "the sibling stays readable"
+    );
+    let secret = fixture.confined("cat ../data/secret");
+    assert!(
+        secret.status.is_some_and(|status| !status.success()),
+        "a file in the denied folder stays unreadable"
+    );
+}
