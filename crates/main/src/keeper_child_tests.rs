@@ -1410,12 +1410,12 @@ fn keeper_crashed_socket_drops_other_lines_and_keeps_running() {
     ];
     for probe in probes {
         let mut peer = await_crashed_socket(&socket);
+        peer.set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("read timeout");
         peer.write_all(&probe).expect("probe line");
         if !probe.ends_with(b"\n") {
             peer.shutdown(std::net::Shutdown::Write).expect("probe eof");
         }
-        peer.set_read_timeout(Some(Duration::from_secs(10)))
-            .expect("read timeout");
         let mut eof = Vec::new();
         peer.read_to_end(&mut eof).expect("probe read");
         assert!(
