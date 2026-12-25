@@ -314,6 +314,123 @@ fn file(krate: &str, rel: &str, source: String) -> RustFile {
     }
 }
 
+fn starts_in(krate: &str, rel: &str, source: &str) -> Vec<String> {
+    spawn_sites(&[file(krate, rel, source.to_owned())])
+}
+
+fn start_at(line: usize, method: &str) -> String {
+    format!(
+        "crates/log/src/lib.rs:{line}: `.{method}()` starts a child process: \
+         use `support::spawn::spawn`"
+    )
+}
+
+#[test]
+fn spawn_sites_reports_a_spawn_with_no_argument() {
+    // No file needs to name a command: a thread's spawn takes a closure.
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run(c: &mut C) {\n    c\n        .spawn();\n}\n"
+        ),
+        [start_at(3, "spawn")]
+    );
+}
+
+#[test]
+fn spawn_sites_reports_output_and_status_in_a_file_naming_a_process_command() {
+    for method in ["output", "status"] {
+        let source =
+            format!("use std::process::Command;\nfn run(mut c: Command) {{ c.{method}(); }}\n");
+        assert_eq!(
+            starts_in("log", "src/lib.rs", &source),
+            [start_at(2, method)],
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_reports_output_on_a_git_command_in_a_file_naming_no_command_type() {
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run() { support::git::command(\"git\").output(); }\n"
+        ),
+        [start_at(1, "output")]
+    );
+}
+
+#[test]
+fn spawn_sites_ignores_output_and_status_without_both_process_and_command() {
+    for source in [
+        "fn run(r: Response) { r.status(); b.output(); }\n",
+        "use std::process;\nfn run(r: Response) { r.status(); }\n",
+        "struct Command;\nfn run(r: Response) { r.status(); }\n",
+        "fn run(r: Response) { git(); command.status(); }\n",
+        "fn run(r: Response) { git::config(); r.status(); }\n",
+        "fn run(r: Response) { other::command(); r.status(); }\n",
+        "#[cfg(test)]\nmod t { use std::process::Command; }\nfn run(r: Response) { r.status(); }\n",
+    ] {
+        assert_eq!(
+            starts_in("log", "src/lib.rs", source),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_ignores_calls_that_start_no_process() {
+    for source in [
+        "fn run() { thread::spawn(|| work()); }\n",
+        "fn run() { spawn(); }\n",
+        "fn run(c: C) { let x = c.spawn; }\n",
+        "fn run(s: &Scope) { s.spawn(move || work()); }\n",
+        "#[cfg(test)]\nfn run(c: &mut Command) { c.spawn(); }\n",
+        "// c.spawn()\nfn run() { let text = \"c.spawn()\"; }\n",
+    ] {
+        assert_eq!(
+            starts_in("log", "src/lib.rs", source),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_skips_the_owner_the_test_support_and_files_outside_the_crates() {
+    let source = "fn run(c: &mut C) { c.spawn(); }\n";
+    for (krate, rel) in [
+        ("support", "src/spawn.rs"),
+        ("log", "src/lib_tests.rs"),
+        ("log", "tests/support/mod.rs"),
+        ("fakes", "src/watchdog.rs"),
+        ("fakes-contract", "src/lib.rs"),
+        ("xtask", "src/main.rs"),
+    ] {
+        assert_eq!(
+            starts_in(krate, rel, source),
+            Vec::<String>::new(),
+            "{krate} {rel}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_allows_the_status_fold_its_status_and_nothing_else() {
+    let source = "use std::process::Command;\nfn run(f: Fold) { f.status();\n    f.spawn(); }\n";
+    assert_eq!(
+        starts_in("loop", "src/status.rs", source),
+        [
+            "crates/loop/src/status.rs:3: `.spawn()` starts a child process: \
+          use `support::spawn::spawn`"
+        ]
+    );
+}
+
 #[test]
 fn the_line_cap_lists_a_source_file_over_800_lines() {
     let files = [

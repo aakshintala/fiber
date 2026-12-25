@@ -68,7 +68,7 @@
 //!   from models.dev, or from FILE instead of fetching
 //!   (`docs/model-routing.md`)
 //! - `release-publish-reachability [WORKFLOW]`: checks that stable and nightly publish jobs remain reachable across release trigger paths; defaults to `.github/workflows/release.yml`
-//! - `line-cap`, `unsafe-table`, `signal-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
+//! - `line-cap`, `unsafe-table`, `signal-sites`, `spawn-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
 //! - `doc-citations --print`: prints the allow table for code citations
 //!   (`xtask/doc-citations.allow`); `check-docs` fails what the table
 //!   does not list
@@ -574,6 +574,11 @@ fn run(args: &[String]) -> Result<bool, String> {
         "signal-sites" => report(
             "signal-sites",
             &rules::signal_sites(&rust_files(&workspace_members()?)?),
+            "ok",
+        ),
+        "spawn-sites" => report(
+            "spawn-sites",
+            &rules::spawn_sites(&rust_files(&workspace_members()?)?),
             "ok",
         ),
         "support-tests" => report(
