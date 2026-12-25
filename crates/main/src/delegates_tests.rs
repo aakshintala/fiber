@@ -350,6 +350,25 @@ fn a_level_the_model_does_not_take_fails_with_the_thinking_message() {
     );
 }
 
+/// A suffix that is no level name on a model that exists is a level the
+/// model does not take (`docs/delegates.md`, "Choosing a model").
+#[test]
+fn a_suffix_that_is_no_level_name_names_the_models_levels() {
+    let (root, providers, _) = stored_rig(json!({}), &["work"]);
+    let config = load(
+        &root.path().join("home"),
+        &root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=default".to_owned()],
+    );
+    let resolve = resolver(&providers, &config, "fake/m");
+    let reason = (resolve.lookup)("fiber:fake/m:ultra").unwrap_err();
+    assert!(
+        reason.contains("`ultra`") && reason.contains("takes `low`, `high`"),
+        "{reason}"
+    );
+}
+
 /// A level the model does not take refuses with the model's own levels on
 /// the first line, then the roles line, then the closest references, then
 /// the pointer: the order `ModelUnresolved` prints. The closest list is
