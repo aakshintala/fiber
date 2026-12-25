@@ -1078,6 +1078,9 @@ const PENDING_KEEP: usize = 64;
 
 /// Synchronized output's markers (DEC mode 2026): the terminal brackets
 /// every frame in them (`docs/tui.md`, "Performance").
+/// The clear a resize writes before its redraw (`crates/tui/src/screen.rs`,
+/// `Screen::resize`).
+const RESIZE_CLEAR: &[u8] = b"\x1b[J";
 pub(crate) const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
 pub(crate) const SYNC_END: &[u8] = b"\x1b[?2026l";
 /// The sync tail's kept bytes: one fewer than the markers' length, so a
@@ -1873,10 +1876,17 @@ impl Run {
 
     /// Resizes the terminal to `cols` by `rows`: the size is recorded
     /// before the signal, so the next chunk the reader takes parses at
-    /// the new size. A run with no child signals nothing.
+    /// the new size. A run with no child signals nothing and returns the
+    /// output boundary at the call. A run with a child returns
+    /// [`Run::redrawn_after`] that boundary, so a wait from the returned
+    /// mark cannot match a frame of the old size.
     #[track_caller]
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        self.shared.lock().unwrap().pending_size = Some((cols, rows));
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Mark {
+        let mark = {
+            let mut shared = self.shared.lock().unwrap();
+            shared.pending_size = Some((cols, rows));
+            shared.mark()
+        };
         (self.cols, self.rows) = (cols, rows);
         rustix::termios::tcsetwinsize(
             &*self.writer.lock().unwrap(),
@@ -1888,9 +1898,20 @@ impl Run {
             },
         )
         .unwrap();
-        if let Some(child) = self.child.as_ref() {
-            fakes::kill_pid(child.id(), "WINCH").unwrap();
-        }
+        let Some(child) = self.child.as_ref() else {
+            return mark;
+        };
+        fakes::kill_pid(child.id(), "WINCH").unwrap();
+        self.redrawn_after(mark)
+    }
+
+    /// Waits for a resize's clear at or after `from` and returns where it
+    /// ends. A frame of the old size still queued at the resize is
+    /// published before the clear, and only the redraw follows it, so a
+    /// screen wait from the returned mark sees the redraw.
+    #[track_caller]
+    pub(crate) fn redrawn_after(&mut self, from: Mark) -> Mark {
+        self.wait_bytes(from, RESIZE_CLEAR, "the resize's clear")
     }
 
     /// Stops the reader so `fiber`'s later output stays queued in the
