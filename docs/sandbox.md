@@ -275,7 +275,8 @@ grant and a file gets a file grant. The denied path itself gets nothing.
 ancestor walk and the write roots. `/dev/urandom` is readable, not writable,
 the same way: git before 2.50, as some Linux distributions ship it, reads it
 to name its temporary files, and it gives out random bytes and nothing about
-the machine or the person. No other device is granted, except the shell's
+the machine or the person. A `sandbox.deny_read` path that covers it
+withholds the read. No other device is granted, except the shell's
 inherited terminal, which keeps working.
 
 Commits keep working on main checkouts and on worktrees: the worktree's own

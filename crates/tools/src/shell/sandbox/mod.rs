@@ -536,12 +536,7 @@ pub fn prepare(
     rules.push(landlock::PathBeneath::new(null_fd, null_access));
     // Git before 2.50 reads /dev/urandom to name its temporary files, so
     // `git add` needs it. Random bytes say nothing about the machine, so
-    // grant exactly that literal, read only.
-    let urandom_fd = open_nofollow(Path::new("/dev/urandom"))?;
-    rules.push(landlock::PathBeneath::new(
-        urandom_fd,
-        landlock::AccessFs::ReadFile,
-    ));
+    // grant exactly that literal, read only, after the denies are known.
     // Deny every configured path and every resolved target, skipping no
     // entry that leads to any of them.
     let resolved_denies = resolve_denies(settings)?;
@@ -551,6 +546,14 @@ pub fn prepare(
         if let Some(target) = &deny.target {
             exclusions.push(normalize_absolute(target));
         }
+    }
+    // Landlock unions grants, so a deny of the device withholds its rule.
+    let urandom = Path::new("/dev/urandom");
+    if !exclusions.iter().any(|denied| urandom.starts_with(denied)) {
+        rules.push(landlock::PathBeneath::new(
+            open_nofollow(urandom)?,
+            landlock::AccessFs::ReadFile,
+        ));
     }
     for deny in &resolved_denies {
         add_ancestor_grants(

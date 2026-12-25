@@ -606,6 +606,19 @@ impl HomeFixture {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_denied_urandom_stays_unreadable() {
+    let dir = fixture();
+    let link = dir.path().join("random");
+    std::os::unix::fs::symlink("/dev/urandom", &link).expect("link the device");
+    for denied in [PathBuf::from("/dev/urandom"), PathBuf::from("/dev"), link] {
+        let mut fixture = HomeFixture::new(&[]);
+        fixture.settings.deny_read.push(denied.clone());
+        assert_device_refused(&fixture, "/dev/urandom");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_sibling_of_a_denied_file_stays_readable() {
     let mut fixture = HomeFixture::new(&["home/secret"]);
     std::fs::write(fixture.home.join("secret"), "shh").expect("write secret");
