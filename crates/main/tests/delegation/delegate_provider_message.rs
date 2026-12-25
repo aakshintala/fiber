@@ -61,7 +61,7 @@ fn install_url(
 
 /// Installs the parent's `pa/m` and the child's `pb/m` on
 /// `openai-responses`, and configures the parent's model and reviewer.
-fn providers(setup: &support::Setup, parent: &ProviderServer, child: &ProviderServer) {
+pub(crate) fn providers(setup: &support::Setup, parent: &ProviderServer, child: &ProviderServer) {
     install_url(setup, "pa", &parent.url(), "openai-responses", None);
     install_url(setup, "pb", &child.url(), "openai-responses", None);
     support::write_json(
@@ -72,7 +72,7 @@ fn providers(setup: &support::Setup, parent: &ProviderServer, child: &ProviderSe
 
 /// A standing allow for `delegate_spawn`, `delegate_fork` and
 /// `delegate_message`.
-fn standing_allow(setup: &support::Setup) {
+pub(crate) fn standing_allow(setup: &support::Setup) {
     std::fs::write(
         setup.home().join("rules"),
         format!(
@@ -98,12 +98,12 @@ fn slow_idle(setup: &support::Setup) {
 /// Arms the watchdog for `setup`: every child holds the test root on its
 /// command line, so a failing test leaves no child behind. First, before
 /// any fallible step.
-fn arm(setup: &support::Setup) -> SessionGuard {
+pub(crate) fn arm(setup: &support::Setup) -> SessionGuard {
     SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy())
 }
 
 /// A `delegate_spawn` call for `model`: the parent's first reply.
-fn spawn_call(model: &str) -> Value {
+pub(crate) fn spawn_call(model: &str) -> Value {
     function_call(
         "call_delegate",
         "delegate_spawn",
@@ -112,17 +112,17 @@ fn spawn_call(model: &str) -> Value {
 }
 
 /// The finished `ask` run: its exit code, stdout lines and stderr.
-struct Finished {
-    code: Option<i32>,
-    lines: Vec<Value>,
-    stderr: String,
+pub(crate) struct Finished {
+    pub(crate) code: Option<i32>,
+    pub(crate) lines: Vec<Value>,
+    pub(crate) stderr: String,
 }
 
 /// Runs `fiber ask` to its exit under the test's deadline, in its own
 /// process group with a watchdog beside it: expiry kills the group and
 /// reaps it, and the watchdog kills the group when the test dies first
 /// (`docs/testing.md`, "Running tests").
-fn run_ask(setup: &support::Setup, prompt: &str) -> Finished {
+pub(crate) fn run_ask(setup: &support::Setup, prompt: &str) -> Finished {
     fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
     let child = setup.fiber(&["ask", prompt]).spawn().unwrap();
     let group = child.id();
