@@ -407,6 +407,7 @@ impl Tool for Gated {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,
@@ -470,6 +471,7 @@ impl Tool for Asks {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -1993,6 +1995,7 @@ fn add_directory_while_an_approval_waits_is_written_and_a_later_call_sees_it() {
     let verdict = crate::permission::judge(
         "write",
         &Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Writes],
                 reversible: false,

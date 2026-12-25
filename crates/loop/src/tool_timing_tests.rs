@@ -581,6 +581,7 @@ impl ProbeTool {
             name,
             json!({"type": "object"}),
             Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,
@@ -602,6 +603,7 @@ impl ProbeTool {
             name,
             json!({"type": "object"}),
             Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Executes],
                     reversible: true,
@@ -2135,6 +2137,7 @@ fn a_credential_deny_refuses_with_one_permission_record() {
         "atlas",
         json!({"type": "object"}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -2221,6 +2224,7 @@ fn schema_failing_arguments_enter_no_phase() {
         "atlas",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -2287,6 +2291,7 @@ fn an_invalid_rewrite_never_enters_permission() {
         "atlas",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -2875,6 +2880,7 @@ fn a_resumed_credential_deny_refuses_in_its_segment() {
         "atlas",
         json!({"type": "object"}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: true,
@@ -3090,6 +3096,7 @@ fn a_resumed_schema_failure_completes_unchecked() {
         "atlas",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: true,
@@ -4116,6 +4123,7 @@ fn a_valid_rewrite_runs_rewritten_with_two_hook_lines() {
         "atlas",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -4214,6 +4222,7 @@ fn an_invalid_schema_rewrite_emits_before_only() {
         "atlas",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -4260,6 +4269,7 @@ fn an_invalid_effects_rewrite_emits_before_only() {
             "atlas",
             json!({"type": "object"}),
             Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,
@@ -5128,6 +5138,7 @@ fn an_inner_credential_deny_refuses_with_its_record() {
         "boreal",
         json!({"type": "object"}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -5203,6 +5214,7 @@ fn an_inner_schema_failure_enters_no_phase() {
         "boreal",
         json!({"type": "object", "required": ["target"]}),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -5983,6 +5995,7 @@ fn carried_hook_state_stays_with_its_already_decided_call() {
         tool: Arc::clone(tool) as Arc<dyn Tool>,
         arguments: Map::new(),
         effects: Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

@@ -411,10 +411,21 @@ pub(super) fn once(hub: UnixStream, hello: contract::HubLine) -> crate::Connect 
 /// and hands the reader back.
 #[track_caller]
 pub(super) fn command(
-    mut reader: BufReader<UnixStream>,
+    reader: BufReader<UnixStream>,
     what: &str,
 ) -> (BufReader<UnixStream>, serde_json::Value) {
-    let (reader, line) = fakes::within(what, Deadline::after(DEADLINE), move || {
+    command_by(reader, what, Deadline::after(DEADLINE))
+}
+
+/// [`command`] under `wait`, the deadline of a wait that takes several
+/// lines.
+#[track_caller]
+fn command_by(
+    mut reader: BufReader<UnixStream>,
+    what: &str,
+    wait: Deadline,
+) -> (BufReader<UnixStream>, serde_json::Value) {
+    let (reader, line) = fakes::within(what, wait, move || {
         let mut line = String::new();
         let read = reader.read_line(&mut line);
         (reader, read.map(|_| line))
@@ -426,13 +437,25 @@ pub(super) fn command(
 
 /// Answers startup `mcp_servers` progress queries with an empty snapshot,
 /// then reads the next command. The fixtures have no configured servers.
+/// One deadline covers every line: no line follows because of an answer,
+/// which nothing reads until the test's next step.
 #[track_caller]
 pub(super) fn command_past_mcp_progress(
-    mut reader: BufReader<UnixStream>,
+    reader: BufReader<UnixStream>,
     what: &str,
 ) -> (BufReader<UnixStream>, serde_json::Value) {
+    command_past_mcp_progress_by(reader, what, Deadline::after(DEADLINE))
+}
+
+/// [`command_past_mcp_progress`] under `wait`.
+#[track_caller]
+fn command_past_mcp_progress_by(
+    mut reader: BufReader<UnixStream>,
+    what: &str,
+    wait: Deadline,
+) -> (BufReader<UnixStream>, serde_json::Value) {
     loop {
-        let (mut back, value) = command(reader, what);
+        let (mut back, value) = command_by(reader, what, wait);
         if value["command"] == "mcp_servers" {
             assert!(value["session_id"].is_string());
             let accepted = crate::app::testkit::envelope_with_metadata(
@@ -467,11 +490,21 @@ pub(super) fn command_past_mcp_progress(
 /// home sends on `hub_hello` and any acknowledged MCP progress queries.
 #[track_caller]
 pub(super) fn command_past_reads(
-    mut reader: BufReader<UnixStream>,
+    reader: BufReader<UnixStream>,
     what: &str,
 ) -> (BufReader<UnixStream>, serde_json::Value) {
+    command_past_reads_by(reader, what, Deadline::after(DEADLINE))
+}
+
+/// [`command_past_reads`] under `wait`.
+#[track_caller]
+fn command_past_reads_by(
+    mut reader: BufReader<UnixStream>,
+    what: &str,
+    wait: Deadline,
+) -> (BufReader<UnixStream>, serde_json::Value) {
     loop {
-        let (back, value) = command_past_mcp_progress(reader, what);
+        let (back, value) = command_past_mcp_progress_by(reader, what, wait);
         if !matches!(
             value["command"].as_str(),
             Some("feed" | "recent" | "directories")
@@ -656,8 +689,12 @@ fn ctrl_c_twice_quits_with_zero() {
         .unwrap_or_else(|err| panic!("send: {err}"));
     // The sender stays: the loop returns on the quit, not on a closed
     // channel.
-    assert_eq!((lp.run(&rx)).expect("event loop result succeeds"), 0);
-    assert_eq!(rx.try_iter().count(), 0);
+    let (code, left) = fakes::within("the loop to quit", Deadline::after(DEADLINE), move || {
+        let code = lp.run(&rx);
+        (code, rx.try_iter().count())
+    });
+    assert_eq!(code.expect("event loop result succeeds"), 0);
+    assert_eq!(left, 0);
     drop(tx);
 }
 
@@ -716,13 +753,14 @@ fn the_hub_connection_starts_attaches_and_subscribes() {
     assert_eq!(seen(), vec!["s_aaaaaaaaaaaaaaaa".to_owned()]);
     feed(&mut lp, vec![Input::Hub(Line::Hub(accepted))]);
     assert_eq!(seen(), vec!["s_aaaaaaaaaaaaaaaa".to_owned()]);
-    let (reader, subscribe) = command_past_reads(reader, "the subscribe command");
+    let wait = Deadline::after(DEADLINE);
+    let (reader, subscribe) = command_past_reads_by(reader, "the subscribe command", wait);
     assert_eq!(subscribe["command"], "subscribe");
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(subscribe["args"]["level"], "full");
-    let (reader, asked) = command_past_reads(reader, "the commands command");
+    let (reader, asked) = command_past_reads_by(reader, "the commands command", wait);
     assert_eq!(asked["command"], "commands");
-    let (_, prompt) = command_past_reads(reader, "the first prompt");
+    let (_, prompt) = command_past_reads_by(reader, "the first prompt", wait);
     assert_eq!(prompt["command"], "prompt");
     assert_eq!(prompt["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(prompt["args"]["content"][0]["text"], "hi");
@@ -1290,10 +1328,11 @@ fn each_approval_choice_goes_to_the_hub_as_a_reply() {
             .unwrap_or_default(),
     };
     feed(&mut lp, vec![Input::Hub(Line::Hub(accepted))]);
-    let (reader, _) = command_past_reads(reader, "the subscribe command");
-    let (reader, asked) = command_past_reads(reader, "the commands command");
+    let wait = Deadline::after(DEADLINE);
+    let (reader, _) = command_past_reads_by(reader, "the subscribe command", wait);
+    let (reader, asked) = command_past_reads_by(reader, "the commands command", wait);
     assert_eq!(asked["command"], "commands");
-    let (mut reader, _) = command_past_reads(reader, "the first prompt");
+    let (mut reader, _) = command_past_reads_by(reader, "the first prompt", wait);
     feed(
         &mut lp,
         ["r_1", "r_2", "r_3", "r_4"]
@@ -1316,8 +1355,9 @@ fn each_approval_choice_goes_to_the_hub_as_a_reply() {
         serde_json::json!({"request_id": "r_3", "decision": "allow", "remember": remember("project")}),
         serde_json::json!({"request_id": "r_4", "decision": "deny", "feedback": "no"}),
     ];
+    let wait = Deadline::after(DEADLINE);
     for args in expected {
-        let (next, reply) = command_past_reads(reader, "a reply");
+        let (next, reply) = command_past_reads_by(reader, "a reply", wait);
         reader = next;
         assert_eq!(reply["command"], "reply");
         assert_eq!(reply["session_id"], "s_aaaaaaaaaaaaaaaa");
@@ -1350,10 +1390,11 @@ fn connected_loop() -> (Loop<TestBackend>, BufReader<UnixStream>) {
         .unwrap_or_default(),
     };
     feed(&mut lp, vec![Input::Hub(Line::Hub(accepted))]);
-    let (reader, _) = command_past_reads(reader, "the subscribe command");
-    let (reader, commands) = command_past_reads(reader, "the commands command");
+    let wait = Deadline::after(DEADLINE);
+    let (reader, _) = command_past_reads_by(reader, "the subscribe command", wait);
+    let (reader, commands) = command_past_reads_by(reader, "the commands command", wait);
     assert_eq!(commands["command"], "commands");
-    let (reader, prompt) = command_past_reads(reader, "the first prompt");
+    let (reader, prompt) = command_past_reads_by(reader, "the first prompt", wait);
     assert_eq!(prompt["command"], "prompt");
     (lp, reader)
 }
@@ -1397,8 +1438,9 @@ fn each_one_question_kind_goes_to_the_hub_as_a_reply() {
         serde_json::json!({"request_id": "r_m", "labels": ["a", "c"]}),
         serde_json::json!({"request_id": "r_t", "text": "hi"}),
     ];
+    let wait = Deadline::after(DEADLINE);
     for args in expected {
-        let (next, reply) = command_past_reads(reader, "a one-question reply");
+        let (next, reply) = command_past_reads_by(reader, "a one-question reply", wait);
         reader = next;
         assert_eq!(reply["command"], "reply");
         assert_eq!(reply["session_id"], "s_aaaaaaaaaaaaaaaa");
@@ -1432,8 +1474,9 @@ fn esc_on_each_one_question_kind_declines_to_the_hub() {
         &mut lp,
         (0..4).map(|_| Input::Bytes(b"\x1b".to_vec())).collect(),
     );
+    let wait = Deadline::after(DEADLINE);
     for request_id in ["r_c", "r_s", "r_m", "r_t"] {
-        let (next, reply) = command_past_reads(reader, "a declined one-question reply");
+        let (next, reply) = command_past_reads_by(reader, "a declined one-question reply", wait);
         reader = next;
         assert_eq!(reply["command"], "reply");
         assert_eq!(reply["session_id"], "s_aaaaaaaaaaaaaaaa");
@@ -1665,11 +1708,10 @@ fn hand_over_gives_the_terminal_and_its_input_to_the_program() {
             // A line typed now goes to the program, not to the paused reader.
             main.write_all(b"typed\n")
                 .unwrap_or_else(|err| panic!("write: {err}"));
-            let line = fakes::within("the program's read", Deadline::after(DEADLINE), move || {
-                let mut line = String::new();
-                BufReader::new(slave).read_line(&mut line).map(|_| line)
-            });
-            seen = Some((is_cooked(&cooked), line.unwrap_or_default()));
+            // The program's read is bounded by the hand-over's own wait.
+            let mut line = String::new();
+            let read = BufReader::new(slave).read_line(&mut line);
+            seen = Some((is_cooked(&cooked), read.map(|_| line).unwrap_or_default()));
             None
         });
         // The same title is written again after the program.
@@ -1714,13 +1756,16 @@ fn hand_over_gives_the_terminal_and_its_input_to_the_program() {
 #[test]
 fn hand_over_that_cannot_take_the_terminal_back_quits_with_one() {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
-    let mut ran = false;
-    let error = lp
-        .hand_over(|| {
+    // The handover blocks on the reader's pause with no bound of its own.
+    let (result, ran) = fakes::within("the hand-over", Deadline::after(DEADLINE), move || {
+        let mut ran = false;
+        let result = lp.hand_over(|| {
             ran = true;
             None
-        })
-        .expect_err("a missing terminal setup prevents handover");
+        });
+        (result, ran)
+    });
+    let error = result.expect_err("a missing terminal setup prevents handover");
     assert_eq!(
         error.to_string(),
         "terminal: could not take the terminal back: the terminal was never set up"
@@ -1793,6 +1838,19 @@ fn feed_within(
         drop(tx);
         let code = lp.run(&rx);
         (code, lp.app.draft())
+    })
+}
+
+/// Opens `file` in the editor on a thread with one deadline: the loop
+/// back, and the result.
+#[track_caller]
+fn open_file_within(
+    mut lp: Loop<TestBackend>,
+    file: crate::editor::OpenFile,
+) -> (Loop<TestBackend>, Result<Option<i32>, super::ExitCause>) {
+    fakes::within("the file editor", Deadline::after(DEADLINE), move || {
+        let code = lp.open_file(file);
+        (lp, code)
     })
 }
 
@@ -2007,14 +2065,14 @@ fn a_clean_file_editor_return_without_a_line_rereads_the_config_view() {
     lp.app.on_key(crate::keys::Key::Enter, now);
     assert!(lp.app.config_view_open());
     let before = seam.reads().len();
-    assert_eq!(
-        (lp.open_file(crate::editor::OpenFile {
+    let (lp, code) = open_file_within(
+        lp,
+        crate::editor::OpenFile {
             path: PathBuf::from("/w/settings.json"),
             line: None,
-        }))
-        .expect("event loop result succeeds"),
-        None
+        },
     );
+    assert_eq!(code.expect("event loop result succeeds"), None);
     assert_eq!(lp.app.notices.newest(), None);
     assert_eq!(seam.reads().len(), before + 1);
     crate::term::restore();
@@ -2066,14 +2124,14 @@ fn a_changed_file_return_while_offline_marks_the_diff_not_connected() {
         crate::app::Effect::None
     );
     assert!(lp.app.session_view_open());
-    assert_eq!(
-        (lp.open_file(crate::editor::OpenFile {
+    let (lp, code) = open_file_within(
+        lp,
+        crate::editor::OpenFile {
             path: PathBuf::from("/w/src/file-0.rs"),
             line: Some(1),
-        }))
-        .expect("event loop result succeeds"),
-        None
+        },
     );
+    assert_eq!(code.expect("event loop result succeeds"), None);
     assert_eq!(lp.app.notices.newest(), None);
     let frame = lp.app.session_view_screen(0).expect("changed-files frame");
     let text: String = frame
@@ -2485,12 +2543,13 @@ fn opening_a_row_by_key_calls_on_attach() {
     // their order or count, so collect until both kinds appear.
     let mut reader = reader;
     let mut hello_lines: Vec<serde_json::Value> = Vec::new();
+    let wait = Deadline::after(DEADLINE);
     while !(hello_lines.iter().any(|line| line["command"] == "feed")
         && hello_lines.iter().any(|line| {
             line["command"] == "recent" && line.get("args") == Some(&serde_json::json!({}))
         }))
     {
-        let (next, line) = command(reader, "a hello command");
+        let (next, line) = command_by(reader, "a hello command", wait);
         reader = next;
         hello_lines.push(line);
     }
@@ -2509,8 +2568,9 @@ fn opening_a_row_by_key_calls_on_attach() {
     feed(&mut lp, vec![Input::Hub(Line::Session(status))]);
     // The introducing status queues its project's scoped ask; no doc
     // promises its position, so collect until that kind appears.
+    let wait = Deadline::after(DEADLINE);
     let scoped = loop {
-        let (next, line) = command(reader, "the scoped command");
+        let (next, line) = command_by(reader, "the scoped command", wait);
         reader = next;
         if line["command"] == "recent" && line["args"]["project"] == "-w" {
             break line;
@@ -2580,12 +2640,13 @@ fn an_exit_sends_its_lines_then_quits() {
     // their order or count, so collect until both kinds appear.
     let mut reader = reader;
     let mut hello_lines: Vec<serde_json::Value> = Vec::new();
+    let wait = Deadline::after(DEADLINE);
     while !(hello_lines.iter().any(|line| line["command"] == "feed")
         && hello_lines.iter().any(|line| {
             line["command"] == "recent" && line.get("args") == Some(&serde_json::json!({}))
         }))
     {
-        let (next, line) = command(reader, "a hello command");
+        let (next, line) = command_by(reader, "a hello command", wait);
         reader = next;
         hello_lines.push(line);
     }
@@ -2603,7 +2664,7 @@ fn an_exit_sends_its_lines_then_quits() {
     // The introducing status queues its project's scoped ask; no doc
     // promises its position, so collect until that kind appears.
     let scoped = loop {
-        let (next, line) = command(reader, "the scoped");
+        let (next, line) = command_by(reader, "the scoped", wait);
         reader = next;
         if line["command"] == "recent" && line["args"]["project"] == "-w" {
             break line;
@@ -2626,11 +2687,12 @@ fn an_exit_sends_its_lines_then_quits() {
     );
     // The archived scoped ask rides beside the scoped one; `command_past_reads`
     // steps past both `recent` lines.
-    let (reader, subscribe) = command_past_reads(reader, "the subscribe");
+    let wait = Deadline::after(DEADLINE);
+    let (reader, subscribe) = command_past_reads_by(reader, "the subscribe", wait);
     assert_eq!(subscribe["command"], "subscribe");
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(subscribe["args"]["level"], "summary");
-    let (_, close) = command(reader, "the close");
+    let (_, close) = command_by(reader, "the close", wait);
     assert_eq!(close["command"], "close");
     assert_eq!(close["session_id"], "s_aaaaaaaaaaaaaaaa");
     assert_eq!(close["args"], serde_json::json!({"now": true}));
@@ -2703,8 +2765,9 @@ fn run_close_all_exits_at_unanswered_deadline() {
         .expect("after the press");
     assert_eq!(lp.tick.armed(), Some(deadline));
     let mut closes = Vec::new();
+    let wait = Deadline::after(DEADLINE);
     while closes.len() < 2 {
-        let (next, line) = command(reader, "a close");
+        let (next, line) = command_by(reader, "a close", wait);
         reader = next;
         if line["command"] == "close" {
             closes.push(line);
@@ -3821,6 +3884,8 @@ fn with_a_model_home_opens_as_before() {
     let clock = fakes::clock::FakeClock::new();
     let (hub, _held) =
         std::os::unix::net::UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
+    // The watcher starts before `run`.
+    let frames = watch(&pair.main, vec![b"shortcuts" as &[u8]]);
     std::thread::Builder::new()
         .name("lib-run".to_owned())
         .spawn(move || {
@@ -3841,7 +3906,6 @@ fn with_a_model_home_opens_as_before() {
         .unwrap_or_else(|err| panic!("spawn: {err}"));
     // Home draws with no picker over it: the first frame names the
     // shortcuts the picker would cover.
-    let frames = watch(&pair.main, vec![b"shortcuts" as &[u8]]);
     watched(&frames, "home at start", &Deadline::after(DEADLINE));
     quit(&mut pair, &finished, &Deadline::after(DEADLINE));
 }

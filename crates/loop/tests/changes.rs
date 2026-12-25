@@ -57,6 +57,7 @@ impl Tool for WriteAgents {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Writes],
                 reversible: true,
@@ -126,6 +127,7 @@ impl Tool for WriteHome {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Writes],
                 reversible: true,

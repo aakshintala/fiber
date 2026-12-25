@@ -819,6 +819,7 @@ impl Loop {
     /// call. The name is empty: a resend is not a call of any tool.
     fn refuse(&self, target: &Path) -> Option<String> {
         let effects = Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

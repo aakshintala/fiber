@@ -1468,6 +1468,7 @@ impl Tool for SweepTool {
 
     fn effects(&self, _arguments: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: self.declared.clone(),
             subject: None,
             prefix: None,
@@ -1653,6 +1654,7 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
             }),
             arguments: entry.arguments.clone(),
             effects: Effects {
+                deny_paths: Vec::new(),
                 declared,
                 subject: None,
                 prefix: None,
