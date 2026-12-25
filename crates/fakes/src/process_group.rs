@@ -11,7 +11,7 @@
 
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -296,8 +296,9 @@ pub(crate) const WATCHDOG_LOOKUP_WITHIN: Duration = Duration::from_secs(3);
 ///
 /// # Errors
 ///
-/// When `pgrep` cannot be run or fails, or has not exited within `bound`
-/// (`TimedOut`; the `pgrep` is killed).
+/// When `pgrep` cannot be run or fails (naming its exit status and what it
+/// wrote to stderr), or has not exited within `bound` (`TimedOut`; the
+/// `pgrep` is killed).
 ///
 /// # Panics
 ///
@@ -313,13 +314,24 @@ pub fn matching(text: &str, bound: Duration) -> io::Result<Vec<u32>> {
         .args(["-f", "--", &pattern])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()?;
-    let (status, stdout) = bounded(pgrep, "pgrep", bound)?;
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = bounded(pgrep, "pgrep", bound)?;
     // 1 is "no process matched".
     match status.code() {
         Some(0 | 1) => {}
-        _ => return Err(io::Error::other(format!("pgrep failed: {status}"))),
+        _ => {
+            let said = String::from_utf8_lossy(&stderr);
+            let said = said.trim_end();
+            let colon = if said.is_empty() { "" } else { ": " };
+            return Err(io::Error::other(format!(
+                "pgrep failed: {status}{colon}{said}"
+            )));
+        }
     }
     Ok(String::from_utf8_lossy(&stdout)
         .split_whitespace()
@@ -327,38 +339,55 @@ pub fn matching(text: &str, bound: Duration) -> io::Result<Vec<u32>> {
         .collect())
 }
 
-/// What a bounded child left: its exit status and everything it wrote to
-/// stdout.
-type Finished = (ExitStatus, Vec<u8>);
-
 /// Waits up to `deadline` on the wall clock for `child`, whose stdout is
-/// piped, to close its stdout and exit. A thread reads stdout to its end,
-/// then polls `try_wait` under a short lock, releasing it between polls, so
+/// piped, to close its stdout and exit, and returns its status with what it
+/// wrote to stdout and, when piped, stderr. A thread reads stdout to its end
+/// while a second drains stderr, so neither pipe can fill and stall the
+/// child; then the first polls `try_wait` under a short lock, releasing it between polls, so
 /// a child that closed its stdout but hangs never holds the lock. On a miss
 /// the lock is free, so the child killed here is still unreaped and its pid
 /// cannot have gone to another process; the thread then reaps it. A miss is
 /// a `TimedOut` error naming `what`.
-fn bounded(mut child: Child, what: &str, deadline: Duration) -> io::Result<Finished> {
+fn bounded(mut child: Child, what: &str, deadline: Duration) -> io::Result<Output> {
     let mut stdout = child
         .stdout
         .take()
         .ok_or_else(|| io::Error::other(format!("{what} has no piped stdout")))?;
+    let stderr = child.stderr.take();
     let child = Arc::new(Mutex::new(child));
     let reaping = Arc::clone(&child);
-    let (done, finished) = mpsc::channel::<io::Result<Finished>>();
+    let (done, finished) = mpsc::channel::<io::Result<Output>>();
     thread::spawn(move || {
+        let draining = stderr.map(|mut stderr| {
+            thread::spawn(move || {
+                let mut err = Vec::new();
+                stderr.read_to_end(&mut err).map(|_| err)
+            })
+        });
         let mut out = Vec::new();
         // `tick` never sends: holding it turns the receive below into a
         // bounded wait that holds no lock.
         let (tick, tock) = mpsc::channel::<()>();
         let result = stdout.read_to_end(&mut out).and_then(|_| {
+            let err = match draining {
+                Some(draining) => draining
+                    .join()
+                    .map_err(|_| io::Error::other("the stderr reader panicked"))??,
+                None => Vec::new(),
+            };
             loop {
                 let status = {
                     let mut child = lock(&reaping);
                     child.try_wait()
                 };
                 match status {
-                    Ok(Some(status)) => break Ok((status, out)),
+                    Ok(Some(status)) => {
+                        break Ok(Output {
+                            status,
+                            stdout: out,
+                            stderr: err,
+                        });
+                    }
                     Ok(None) => {}
                     Err(err) => break Err(err),
                 }
@@ -522,8 +551,8 @@ fn spawn_lookup(program: &str, args: &[&str]) -> io::Result<Child> {
 /// lookup itself hung and was killed. [`bounded`] reaps the killed child.
 fn read_lookup(child: Child, what: &str, deadline: Duration) -> String {
     match bounded(child, what, deadline) {
-        Ok((status, out)) if status.success() => {
-            let args = String::from_utf8_lossy(&out).trim().to_owned();
+        Ok(Output { status, stdout, .. }) if status.success() => {
+            let args = String::from_utf8_lossy(&stdout).trim().to_owned();
             if args.is_empty() {
                 GONE_ARGS.to_owned()
             } else {
@@ -553,11 +582,11 @@ pub struct ProcessRow {
 pub fn process_row(pid: u32) -> io::Result<Option<ProcessRow>> {
     let pid_text = pid.to_string();
     let child = spawn_lookup("ps", &["-o", "ppid=,pgid=,args=", "-p", &pid_text])?;
-    let (status, out) = bounded(child, "ps process row", COMMAND_LINE_DIAGNOSTIC_TIMEOUT)?;
-    if !status.success() {
+    let out = bounded(child, "ps process row", COMMAND_LINE_DIAGNOSTIC_TIMEOUT)?;
+    if !out.status.success() {
         return Ok(None);
     }
-    Ok(parse_process_row(&String::from_utf8_lossy(&out)))
+    Ok(parse_process_row(&String::from_utf8_lossy(&out.stdout)))
 }
 
 fn parse_process_row(text: &str) -> Option<ProcessRow> {
