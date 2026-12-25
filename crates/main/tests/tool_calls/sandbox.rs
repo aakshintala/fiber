@@ -105,7 +105,7 @@ fn a_confined_device_read_is_refused_through_the_binary() {
         stream(&[function_call(
             "random_1",
             "shell",
-            &json!({"command": "head -c 1 /dev/urandom | wc -c"}),
+            &json!({"command": "head -c 1 /dev/urandom >/dev/null"}),
         )]),
         stream(&[function_call(
             "write_1",
