@@ -35,7 +35,7 @@ fn loading_deadline_starts_before_source_read_and_precedes_read_error() {
                     Err(Error::TuiLua("read failed".into()))
                 } else {
                     Ok(
-                        "fiber.slot('notice', {timeout=100, render=function() return {} end})"
+                        "fiber.slot('error_line', {timeout=100, render=function() return {} end})"
                             .into(),
                     )
                 }
@@ -56,7 +56,7 @@ fn vm(source: &str) -> (Arc<FakeClock>, TuiVm) {
 /// A VM with the one slot `notice`, timeout 100 ms, drawn by `render`.
 fn notice(render: &str) -> (Arc<FakeClock>, TuiVm) {
     vm(&format!(
-        "fiber.slot('notice', {{ timeout = 100, render = function(input, width) {render} end }})"
+        "fiber.slot('error_line', {{ timeout = 100, render = function(input, width) {render} end }})"
     ))
 }
 
@@ -65,7 +65,7 @@ fn none(_: &Value, _: u16) -> Vec<Vec<Span>> {
 }
 
 fn call(vm: &mut TuiVm, input: &Value) -> Result<Vec<Vec<Span>>, Error> {
-    vm.call("notice", Some("s1"), input, 80, &none)
+    vm.call("error_line", Some("s1"), input, 80, &none)
 }
 
 /// Moves the clock by `by`, from inside a callback the VM is running:
@@ -91,7 +91,7 @@ fn call_advancing(
         tick(clock, by);
         Vec::new()
     };
-    vm.call("notice", Some("s1"), &json!({}), 80, &advance)
+    vm.call("error_line", Some("s1"), &json!({}), 80, &advance)
 }
 
 /// Runs the `raw` binding, moving the clock by `by` from inside `ticked`:
@@ -172,12 +172,12 @@ fn a_false_flag_and_an_absent_one_both_read_as_false() {
 #[test]
 fn the_slots_are_listed_with_their_timeouts() {
     let (_, vm) = vm(
-        "fiber.slot('notice', { timeout = 100, render = function() end })\n\
+        "fiber.slot('error_line', { timeout = 100, render = function() end })\n\
                       fiber.slot('card:jobs', { timeout = 250, render = function() end })",
     );
     let slots = vm.slots();
     assert_eq!(slots.get("card:jobs"), Some(&(250 * MS)));
-    assert_eq!(slots.get("notice"), Some(&(100 * MS)));
+    assert_eq!(slots.get("error_line"), Some(&(100 * MS)));
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn off_wins_over_no_slot_and_no_slot_over_shape() {
     let missing = vm.call("home", Some("s1"), &json!([1]), 80, &none);
     assert!(matches!(missing, Err(Error::TuiNoSlot(name)) if name == "home"));
     // A registered slot with a non-object input: shape.
-    let shape = vm.call("notice", Some("s1"), &json!([1]), 80, &none);
+    let shape = vm.call("error_line", Some("s1"), &json!([1]), 80, &none);
     assert!(matches!(shape, Err(Error::TuiShape(_))), "{shape:?}");
     let timed_out = call_advancing(&mut vm, &clock, 100 * MS);
     assert!(matches!(timed_out, Err(Error::TuiTimeout)));
@@ -338,7 +338,7 @@ fn off_wins_over_no_slot_and_no_slot_over_shape() {
 
 #[test]
 fn a_huge_timeout_registers_and_is_never_cut_off() {
-    let (clock, mut vm) = vm("fiber.slot('notice', { timeout = math.maxinteger, \
+    let (clock, mut vm) = vm("fiber.slot('error_line', { timeout = math.maxinteger, \
          render = function() builtin() return { { { text = 'ok' } } } end })");
     let lines = call_advancing(&mut vm, &clock, Duration::from_secs(3600)).unwrap();
     assert_eq!(text(&lines), "ok");
@@ -346,9 +346,9 @@ fn a_huge_timeout_registers_and_is_never_cut_off() {
 
 #[test]
 fn two_vms_do_not_share_globals() {
-    let (_, mut first) = vm("seen = 'one' fiber.slot('notice', { timeout = 100, \
+    let (_, mut first) = vm("seen = 'one' fiber.slot('error_line', { timeout = 100, \
                              render = function() return { { { text = seen } } } end })");
-    let (_, mut second) = vm("fiber.slot('notice', { timeout = 100, \
+    let (_, mut second) = vm("fiber.slot('error_line', { timeout = 100, \
                               render = function() return { { { text = tostring(seen) } } } end })");
     assert_eq!(text(&call(&mut first, &json!({})).unwrap()), "one");
     assert_eq!(text(&call(&mut second, &json!({})).unwrap()), "nil");
@@ -364,9 +364,9 @@ fn refused(source: &str) -> String {
 
 #[test]
 fn a_slot_without_a_timeout_is_refused_by_name() {
-    let message = refused("fiber.slot('notice', { render = function() end })");
+    let message = refused("fiber.slot('error_line', { render = function() end })");
     assert!(
-        message.contains("notice") && message.contains("timeout"),
+        message.contains("error_line") && message.contains("timeout"),
         "{message}"
     );
 }
@@ -375,17 +375,17 @@ fn a_slot_without_a_timeout_is_refused_by_name() {
 fn a_timeout_must_be_a_positive_whole_number() {
     for bad in ["0", "-1", "1.5", "'100'"] {
         let message = refused(&format!(
-            "fiber.slot('notice', {{ timeout = {bad}, render = function() end }})"
+            "fiber.slot('error_line', {{ timeout = {bad}, render = function() end }})"
         ));
         assert!(message.contains("timeout"), "{bad}: {message}");
     }
-    let (_, vm) = vm("fiber.slot('notice', { timeout = 1, render = function() end })");
-    assert_eq!(vm.slots().get("notice"), Some(&MS));
+    let (_, vm) = vm("fiber.slot('error_line', { timeout = 1, render = function() end })");
+    assert_eq!(vm.slots().get("error_line"), Some(&MS));
 }
 
 #[test]
 fn a_render_must_be_a_function() {
-    let message = refused("fiber.slot('notice', { timeout = 100, render = 'x' })");
+    let message = refused("fiber.slot('error_line', { timeout = 100, render = 'x' })");
     assert!(message.contains("render"), "{message}");
 }
 
@@ -393,6 +393,12 @@ fn a_render_must_be_a_function() {
 fn an_unknown_slot_is_refused_by_name() {
     let message = refused("fiber.slot('banner', { timeout = 100, render = function() end })");
     assert!(message.contains("banner"), "{message}");
+}
+
+#[test]
+fn the_notice_slot_is_refused_as_an_unknown_name() {
+    let message = refused("fiber.slot('notice', { timeout = 100, render = function() end })");
+    assert!(message.contains("notice"), "{message}");
 }
 
 #[test]
@@ -412,10 +418,10 @@ fn a_prefixed_slot_needs_a_suffix() {
 #[test]
 fn a_duplicate_slot_is_refused_by_name() {
     let message = refused(
-        "fiber.slot('notice', { timeout = 100, render = function() end })\n\
-         fiber.slot('notice', { timeout = 100, render = function() end })",
+        "fiber.slot('error_line', { timeout = 100, render = function() end })\n\
+         fiber.slot('error_line', { timeout = 100, render = function() end })",
     );
-    assert!(message.contains("notice"), "{message}");
+    assert!(message.contains("error_line"), "{message}");
 }
 
 #[test]
@@ -430,7 +436,7 @@ fn fiber_slot_after_load_is_a_lua_error() {
 fn a_refusal_a_pcall_swallowed_still_fails_the_load() {
     let message = refused(
         "pcall(fiber.slot, 'banner', { timeout = 100, render = function() end })\n\
-         fiber.slot('notice', { timeout = 100, render = function() end })",
+         fiber.slot('error_line', { timeout = 100, render = function() end })",
     );
     assert!(message.contains("banner"), "{message}");
 }
@@ -438,10 +444,10 @@ fn a_refusal_a_pcall_swallowed_still_fails_the_load() {
 #[test]
 fn animate_is_accepted() {
     let (_, vm) = vm(
-        "fiber.slot('notice', { timeout = 100, animate = { interval_ms = 80 }, \
+        "fiber.slot('error_line', { timeout = 100, animate = { interval_ms = 80 }, \
                       render = function() end })",
     );
-    assert!(vm.slots().contains_key("notice"));
+    assert!(vm.slots().contains_key("error_line"));
 }
 
 #[test]
@@ -494,7 +500,7 @@ fn the_session_id_reaches_the_render_and_overrides_the_input() {
     let (_, mut vm) = notice("return { { { text = input.session_id .. ':' .. input.n } } }");
     let lines = vm
         .call(
-            "notice",
+            "error_line",
             Some("s1"),
             &json!({ "n": 2, "session_id": "mine" }),
             80,
@@ -508,7 +514,7 @@ fn the_session_id_reaches_the_render_and_overrides_the_input() {
 fn the_render_receives_the_width() {
     let (_, mut vm) = notice("return { { { text = tostring(width) } } }");
     let lines = vm
-        .call("notice", Some("s1"), &json!({}), 37, &none)
+        .call("error_line", Some("s1"), &json!({}), 37, &none)
         .unwrap();
     assert_eq!(text(&lines), "37");
 }
@@ -528,7 +534,7 @@ fn builtin_returns_the_supplied_lines() {
     };
     let (_, mut vm) = notice("return builtin(input, width)");
     let lines = vm
-        .call("notice", Some("s1"), &json!({}), 80, &builtin)
+        .call("error_line", Some("s1"), &json!({}), 80, &builtin)
         .unwrap();
     assert_eq!(
         lines,
@@ -621,13 +627,14 @@ fn builtin_gets_the_original_input_and_the_width_the_render_passes() {
     };
     let (_, mut vm) = notice("return builtin({ changed = true }, width - 6)");
     let input = json!({ "name": "shell" });
-    vm.call("notice", Some("s1"), &input, 80, &builtin).unwrap();
+    vm.call("error_line", Some("s1"), &input, 80, &builtin)
+        .unwrap();
     // The table the render passed is ignored, and so is the injected
     // `session_id`; the width it passed is used.
     assert_eq!(*seen.borrow(), vec![(input.clone(), 74)]);
     let (_, mut plain) = notice("return builtin()");
     plain
-        .call("notice", Some("s1"), &input, 80, &builtin)
+        .call("error_line", Some("s1"), &input, 80, &builtin)
         .unwrap();
     assert_eq!(seen.borrow().last(), Some(&(input, 80)));
 }
@@ -635,11 +642,11 @@ fn builtin_gets_the_original_input_and_the_width_the_render_passes() {
 #[test]
 fn builtin_expires_when_the_call_ends() {
     let (_, mut vm) = vm(
-        "fiber.slot('notice', { timeout = 100, render = function() kept = builtin return {} end })\n\
+        "fiber.slot('error_line', { timeout = 100, render = function() kept = builtin return {} end })\n\
          fiber.slot('home', { timeout = 100, render = function() \
          return { { { text = tostring(pcall(kept)) } } } end })",
     );
-    vm.call("notice", Some("s1"), &json!({}), 80, &none)
+    vm.call("error_line", Some("s1"), &json!({}), 80, &none)
         .unwrap();
     let lines = vm.call("home", Some("s1"), &json!({}), 80, &none).unwrap();
     assert_eq!(text(&lines), "false");
@@ -752,20 +759,20 @@ fn a_renderer_failure_is_hook_failed_and_the_rest_are_extension_failed() {
 fn debug_names_the_extension_and_its_slots() {
     let vm = TuiVm::load(
         "acme-badge",
-        "fiber.slot('notice', { timeout = 100, render = function() end })",
+        "fiber.slot('error_line', { timeout = 100, render = function() end })",
         FakeClock::new(),
     )
     .expect("the script loads");
     let shown = format!("{vm:?}");
     assert!(shown.contains("acme-badge"), "{shown}");
-    assert!(shown.contains("notice"), "{shown}");
+    assert!(shown.contains("error_line"), "{shown}");
 }
 
 /// A VM with the one animated slot `notice`, timeout 100 ms and the raw
 /// interval 500 ms, drawn by `render`.
 fn animated(render: &str) -> (Arc<FakeClock>, TuiVm) {
     vm(&format!(
-        "fiber.slot('notice', {{ timeout = 100, animate = {{ interval_ms = 500 }}, render = function(input, width) {render} end }})"
+        "fiber.slot('error_line', {{ timeout = 100, animate = {{ interval_ms = 500 }}, render = function(input, width) {render} end }})"
     ))
 }
 
@@ -775,7 +782,7 @@ const NOW_MS: u64 = 1_720_000_000_000;
 
 /// Calls `notice` as frame `frame` at [`NOW_MS`], the seam's animated path.
 fn call_frame(vm: &mut TuiVm, input: &Value, frame: u64) -> Result<RenderOut, Error> {
-    vm.call_animated("notice", Some("s1"), input, 80, frame, NOW_MS, &none)
+    vm.call_animated("error_line", Some("s1"), input, 80, frame, NOW_MS, &none)
 }
 
 /// Calls `notice` as frame `frame` at [`NOW_MS`], moving the clock by
@@ -796,7 +803,7 @@ fn call_frame_advancing(
         Vec::new()
     };
     vm.call_animated(
-        "notice",
+        "error_line",
         Some("s1"),
         &json!({}),
         80,
@@ -821,19 +828,19 @@ fn animate_is_refused_unless_a_table_with_a_positive_whole_interval() {
         "{ }",
     ] {
         let message = refused(&format!(
-            "fiber.slot('notice', {{ timeout = 100, animate = {bad}, render = function() end }})"
+            "fiber.slot('error_line', {{ timeout = 100, animate = {bad}, render = function() end }})"
         ));
         assert!(
-            message.contains("notice") && message.contains("interval_ms"),
+            message.contains("error_line") && message.contains("interval_ms"),
             "{bad}: {message}"
         );
     }
     // At the edge one millisecond registers.
     let (_, vm) = vm(
-        "fiber.slot('notice', { timeout = 100, animate = { interval_ms = 1 }, \
+        "fiber.slot('error_line', { timeout = 100, animate = { interval_ms = 1 }, \
          render = function() end })",
     );
-    assert_eq!(vm.animate("notice"), Some(MS));
+    assert_eq!(vm.animate("error_line"), Some(MS));
 }
 
 #[test]
@@ -845,10 +852,10 @@ fn animate_with_a_key_beside_interval_ms_is_refused() {
         "{ interval_ms = 500, [1] = 2 }",
     ] {
         let message = refused(&format!(
-            "fiber.slot('notice', {{ timeout = 100, animate = {bad}, render = function() end }})"
+            "fiber.slot('error_line', {{ timeout = 100, animate = {bad}, render = function() end }})"
         ));
         assert!(
-            message.contains("notice") && message.contains("interval_ms"),
+            message.contains("error_line") && message.contains("interval_ms"),
             "{bad}: {message}"
         );
     }
@@ -859,22 +866,22 @@ fn an_interval_below_the_tick_floor_stores_the_raw_value() {
     // No error here: the adapter normalizes to the 120 ms floor at
     // registration, and the seam clamps its dues and asks.
     let (_, vm) = vm(
-        "fiber.slot('notice', { timeout = 100, animate = { interval_ms = 80 }, \
+        "fiber.slot('error_line', { timeout = 100, animate = { interval_ms = 80 }, \
          render = function() end })",
     );
-    assert_eq!(vm.animate("notice"), Some(80 * MS));
+    assert_eq!(vm.animate("error_line"), Some(80 * MS));
 }
 
 #[test]
 fn a_five_hundred_ms_interval_stores() {
     let (_, vm) = animated("return {}");
-    assert_eq!(vm.animate("notice"), Some(500 * MS));
+    assert_eq!(vm.animate("error_line"), Some(500 * MS));
 }
 
 #[test]
 fn a_slot_without_animate_stores_none() {
     let (_, vm) = notice("return {}");
-    assert_eq!(vm.animate("notice"), None);
+    assert_eq!(vm.animate("error_line"), None);
 }
 
 #[test]
@@ -909,7 +916,7 @@ fn a_plain_call_sends_no_frame_key() {
 fn an_animated_call_carries_frame_and_now() {
     let (_, mut vm) = animated("return { { { text = input.frame .. ':' .. input.now } } }");
     let out = vm
-        .call_animated("notice", Some("s1"), &json!({}), 80, 3, NOW_MS, &none)
+        .call_animated("error_line", Some("s1"), &json!({}), 80, 3, NOW_MS, &none)
         .unwrap();
     assert_eq!(out_text(&out), format!("3:{NOW_MS}"));
     assert!(out.continues);
@@ -1032,10 +1039,10 @@ fn a_sessionless_call_sends_no_session_id_key() {
     let (_, mut vm) = notice(
         "if input.session_id == nil then return {{{text='none'}}} else return {{{text=input.session_id}}} end",
     );
-    let lines = vm.call("notice", None, &json!({}), 80, &none).unwrap();
+    let lines = vm.call("error_line", None, &json!({}), 80, &none).unwrap();
     assert_eq!(text(&lines), "none");
     let lines = vm
-        .call("notice", Some("s1"), &json!({}), 80, &none)
+        .call("error_line", Some("s1"), &json!({}), 80, &none)
         .unwrap();
     assert_eq!(text(&lines), "s1");
 }
@@ -1266,8 +1273,9 @@ fn key_bindings_keep_registration_order_across_case() {
 
 #[test]
 fn fiber_slot_with_a_key_field_refuses_the_load() {
-    let message =
-        refused("fiber.slot('notice', { timeout = 100, key = 'ctrl+o', render = function() end })");
+    let message = refused(
+        "fiber.slot('error_line', { timeout = 100, key = 'ctrl+o', render = function() end })",
+    );
     assert!(message.contains("key"), "{message}");
 }
 
@@ -1385,14 +1393,14 @@ fn a_fresh_load_works_after_a_timeout() {
 /// is `body`.
 fn clicking(body: &str) -> (Arc<FakeClock>, TuiVm) {
     vm(&format!(
-        "fiber.slot('notice', {{ timeout = 100, render = function() return {{}} end, \
+        "fiber.slot('error_line', {{ timeout = 100, render = function() return {{}} end, \
          on_click = {{ timeout = 100, run = function(input) {body} end }} }})"
     ))
 }
 
 /// Runs the `notice` click handler for session `s1`.
 fn click(vm: &mut TuiVm, id: &str) -> Result<bool, Error> {
-    vm.run_click("notice", id, Some("s1")).map(handled)
+    vm.run_click("error_line", id, Some("s1")).map(handled)
 }
 
 /// Runs the `notice` click handler, moving the clock by `by` from inside
@@ -1410,14 +1418,14 @@ fn click_advancing(vm: &mut TuiVm, clock: Arc<FakeClock>, by: Duration) -> Resul
                 .unwrap(),
         )
         .unwrap();
-    vm.run_click("notice", "badge", Some("s1")).map(handled)
+    vm.run_click("error_line", "badge", Some("s1")).map(handled)
 }
 
 #[test]
 fn click_registration_matrix() {
     // A click handler registers on any slot, with no key binding involved:
     // clicks are not focus-gated.
-    for slot in ["notice", "home", "input_box", "ledger_row:shell"] {
+    for slot in ["error_line", "home", "input_box", "ledger_row:shell"] {
         let (_, mut vm) = vm(&format!(
             "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end, \
              on_click = {{ timeout = 50, run = function() return true end }} }})"
@@ -1441,10 +1449,10 @@ fn click_registration_matrix() {
         ("{ timeout = 100, run = nil }", "run"),
     ] {
         let message = refused(&format!(
-            "fiber.slot('notice', {{ timeout = 100, render = function() end, on_click = {on_click} }})"
+            "fiber.slot('error_line', {{ timeout = 100, render = function() end, on_click = {on_click} }})"
         ));
         assert!(
-            message.contains("notice") && message.contains(field),
+            message.contains("error_line") && message.contains(field),
             "{on_click}: {message}"
         );
     }
@@ -1506,7 +1514,7 @@ fn click_returns_and_wire() {
 
 #[test]
 fn click_deadline_boundary() {
-    let source = "fiber.slot('notice', { timeout = 100, render = function() return {} end, \
+    let source = "fiber.slot('error_line', { timeout = 100, render = function() return {} end, \
          on_click = { timeout = 100, run = function() ticked() return true end } })";
     let (clock, mut early) = vm(source);
     assert!(click_advancing(&mut early, clock, 99 * MS).unwrap());
@@ -1528,7 +1536,7 @@ fn click_unknown_slot() {
     assert!(!handled(vm.run_click("home", "badge", Some("s1")).unwrap()));
     let (_, mut bare) = notice("return {}");
     assert!(!handled(
-        bare.run_click("notice", "badge", Some("s1")).unwrap()
+        bare.run_click("error_line", "badge", Some("s1")).unwrap()
     ));
     assert!(click(&mut vm, "badge").unwrap());
 }
@@ -1536,18 +1544,18 @@ fn click_unknown_slot() {
 #[test]
 fn click_none_omits_field() {
     let (_, mut vm) = clicking("return input.session_id == nil and input.click == 'badge'");
-    assert!(handled(vm.run_click("notice", "badge", None).unwrap()));
+    assert!(handled(vm.run_click("error_line", "badge", None).unwrap()));
 }
 
 #[test]
 fn click_host_call_rejected() {
     let (_, mut vm) = vm(
-        "fiber.slot('notice', { timeout = 100, render = function() return {} end, \
+        "fiber.slot('error_line', { timeout = 100, render = function() return {} end, \
          on_click = { timeout = 100, run = function() coroutine.yield() end } })\n\
          fiber.slot('home', { timeout = 100, render = function() return {} end, \
          on_click = { timeout = 100, run = function() return true end } })",
     );
-    let Err(Error::TuiLua(message)) = vm.run_click("notice", "badge", Some("s1")) else {
+    let Err(Error::TuiLua(message)) = vm.run_click("error_line", "badge", Some("s1")) else {
         panic!("expected a Lua error");
     };
     assert!(message.contains("host call"), "{message}");
@@ -1615,7 +1623,7 @@ fn on_key_registration_is_optional_and_validates_its_callback() {
     }
     let (_, mut bare) = notice("return {}");
     assert!(!handled(
-        bare.run_on_key("notice", OnKeyInput::Key("ctrl+o"), Some("s1"))
+        bare.run_on_key("error_line", OnKeyInput::Key("ctrl+o"), Some("s1"))
             .unwrap()
     ));
     assert!(!handled(
@@ -2371,7 +2379,7 @@ fn focus_rejections_are_taken_once() {
 #[test]
 fn timeout_accessors_preserve_declared_bounds() {
     let (_, vm) = vm(
-        "fiber.slot('notice', { timeout = 100, render = function() return {} end, \
+        "fiber.slot('error_line', { timeout = 100, render = function() return {} end, \
          on_click = { timeout = 37, run = function() return true end } })\n\
          fiber.slot('home', { timeout = 100, render = function() return {} end })\n\
          fiber.command('do-work', { timeout = 41, run = function() end })\n\
@@ -2381,7 +2389,7 @@ fn timeout_accessors_preserve_declared_bounds() {
     assert_eq!(TuiVm::load_timeout(), crate::lua::LOAD_TIMEOUT);
     assert_eq!(
         vm.click_timeouts(),
-        std::collections::BTreeMap::from([("notice".to_owned(), Duration::from_millis(37))])
+        std::collections::BTreeMap::from([("error_line".to_owned(), Duration::from_millis(37))])
     );
     assert_eq!(
         vm.command_timeouts(),
@@ -2465,7 +2473,7 @@ fn a_click_handler_can_open_its_registered_overlay() {
 fn callback_open_tables_must_be_exact_and_name_a_registered_extension_view() {
     for body in [
         "return { open = 'view:missing', value = {} }",
-        "return { open = 'notice', value = {} }",
+        "return { open = 'error_line', value = {} }",
         "return { open = 5, value = {} }",
         "return { open = 'view:inspector' }",
         "return { open = 'view:inspector', value = false }",
@@ -2474,7 +2482,7 @@ fn callback_open_tables_must_be_exact_and_name_a_registered_extension_view() {
         "return { close = true }",
     ] {
         let source = format!(
-            "fiber.slot('view:inspector', {{ timeout = 100, render = function() return {{}} end }})\nfiber.slot('notice', {{ timeout = 100, render = function() return {{}} end }})\nfiber.command('inspect', {{ timeout = 100, run = function() {body} end }})"
+            "fiber.slot('view:inspector', {{ timeout = 100, render = function() return {{}} end }})\nfiber.slot('error_line', {{ timeout = 100, render = function() return {{}} end }})\nfiber.command('inspect', {{ timeout = 100, run = function() {body} end }})"
         );
         let (_, mut vm) = vm(&source);
         assert!(

@@ -114,9 +114,7 @@ impl crate::layout::Layout {
         let Some(conversation) = regions.get(crate::layout::Region::Conversation) else {
             return Rect::default();
         };
-        let overlay = to_u16(
-            app.conversation_overlay_rows(conversation.width, usize::from(conversation.height)),
-        );
+        let overlay = to_u16(app.conversation_overlay_rows(usize::from(conversation.height)));
         Self::conversation_body(regions, overlay)
     }
 
@@ -335,13 +333,7 @@ pub(crate) fn frame_of(app: &App, surface: Surface) -> Rect {
     if let Surface::Notice = surface {
         let mut buf = Buffer::empty(screen);
         let mut targets = Vec::new();
-        return notice_rows::overlay(
-            app,
-            area,
-            &mut buf,
-            &mut targets,
-            &notice_rows::frame_bound(app),
-        );
+        return notice_rows::overlay(app, area, &mut buf, &mut targets);
     }
     let Some(frame) = Frame::from_surface(surface) else {
         return Rect::default();
@@ -583,14 +575,8 @@ pub(crate) fn render(
     // and the loop takes what the drawn frame asked.
     app.motion().clear_wake();
     // The animation frame opens here too, on the one resident cache the
-    // conversation and notice paints draw through: open paint advances
-    // due items, and reading the dues closes the frame again. Faded and
-    // dismissed notices leave the stack first, so the prune drops their
-    // animation state before any paint can reuse it.
-    app.pages()
-        .ext
-        .cache
-        .retain_notices(&app.notices.live_ids());
+    // conversation paints draw through: open paint advances due items,
+    // and reading the dues closes the frame again.
     app.pages()
         .ext
         .cache
@@ -600,7 +586,7 @@ pub(crate) fn render(
     // including through the early returns inside the frame.
     app.pages().ext.cache.begin_click_frame();
     // Every path hands its painted animated keys to this one mark, so a
-    // painted item or notice schedules exactly one due per frame.
+    // painted item schedules exactly one due per frame.
     let (targets, painted) = render_frame(app, area, buf, pointer);
     app.pages().ext.cache.finish_click_frame(&targets);
     app.pages().ext.cache.mark_painted(&painted);
@@ -609,7 +595,7 @@ pub(crate) fn render(
 
 /// Draws `app` into `area` of `buf`, from the bottom up, like [`render`]
 /// documents, and returns the click targets in draw order with the
-/// animated item and notice keys the frame painted.
+/// animated item keys the frame painted.
 fn render_frame(
     app: &App,
     area: Rect,
@@ -642,19 +628,11 @@ fn render_frame(
             crate::swapped::draw(app, area, buf, &mut targets)
         };
         note_swapped(app, slab);
-        let slab =
-            notice_rows::overlay(app, area, buf, &mut targets, &notice_rows::frame_bound(app));
+        let slab = notice_rows::overlay(app, area, buf, &mut targets);
         // debt: five note sites stay inline; extract a shared note helper if a sixth framed surface appears.
         app.frames().note(Surface::Notice, slab);
         let mut rows_bottom = area.bottom();
-        painted.extend(notice_rows::draw(
-            app,
-            area,
-            buf,
-            &mut rows_bottom,
-            &mut targets,
-            &notice_rows::frame_bound(app),
-        ));
+        notice_rows::draw(app, area, buf, &mut rows_bottom, &mut targets);
         // The import report and the quit question take every key over
         // these views, so they draw over them too, the quit question
         // last: without it Enter would quit while the choices never show.
@@ -670,7 +648,7 @@ fn render_frame(
         return (targets, painted);
     }
     if let Some(screen) = app.home_screen() {
-        return home::render(app, &screen, area, buf, pointer);
+        return (home::render(app, &screen, area, buf, pointer), painted);
     }
     let base_layout = app.chrome().layout();
     let fallback = crate::layout::Layout::bare(area);
@@ -723,14 +701,7 @@ fn render_frame(
     let mut bottom = conversation_region.bottom();
     // The notice rows, badge and hint sit at the bottom of the
     // conversation region, above its visible text rows.
-    painted.extend(notice_rows::draw(
-        app,
-        conversation_region,
-        buf,
-        &mut bottom,
-        &mut targets,
-        &notice_rows::frame_bound(app),
-    ));
+    notice_rows::draw(app, conversation_region, buf, &mut bottom, &mut targets);
     if let Some(rect) = app
         .badge()
         .and_then(|badge| put_spans(buf, conversation_region, &mut bottom, badge_spans(&badge)))
@@ -786,13 +757,7 @@ fn render_frame(
             if app.call_view_open() {
                 marks::draw(app, conversation, buf, &mut targets, None);
             }
-            let slab = notice_rows::overlay(
-                app,
-                conversation,
-                buf,
-                &mut targets,
-                &notice_rows::frame_bound(app),
-            );
+            let slab = notice_rows::overlay(app, conversation, buf, &mut targets);
             app.frames().note(Surface::Notice, slab);
         }
         // An item view fills the conversation area with its header, the
@@ -829,13 +794,7 @@ fn render_frame(
                 footer_rows,
             );
             item::draw_footer(footer, buf, &mut targets);
-            let slab = notice_rows::overlay(
-                app,
-                content,
-                buf,
-                &mut targets,
-                &notice_rows::frame_bound(app),
-            );
+            let slab = notice_rows::overlay(app, content, buf, &mut targets);
             app.frames().note(Surface::Notice, slab);
         }
         None => {
@@ -903,13 +862,7 @@ fn render_frame(
                     }
                 },
             }
-            let slab = notice_rows::overlay(
-                app,
-                conversation,
-                buf,
-                &mut targets,
-                &notice_rows::frame_bound(app),
-            );
+            let slab = notice_rows::overlay(app, conversation, buf, &mut targets);
             app.frames().note(Surface::Notice, slab);
         }
     }
