@@ -1756,13 +1756,16 @@ fn hand_over_gives_the_terminal_and_its_input_to_the_program() {
 #[test]
 fn hand_over_that_cannot_take_the_terminal_back_quits_with_one() {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
-    let mut ran = false;
-    let error = lp
-        .hand_over(|| {
+    // The handover blocks on the reader's pause with no bound of its own.
+    let (result, ran) = fakes::within("the hand-over", Deadline::after(DEADLINE), move || {
+        let mut ran = false;
+        let result = lp.hand_over(|| {
             ran = true;
             None
-        })
-        .expect_err("a missing terminal setup prevents handover");
+        });
+        (result, ran)
+    });
+    let error = result.expect_err("a missing terminal setup prevents handover");
     assert_eq!(
         error.to_string(),
         "terminal: could not take the terminal back: the terminal was never set up"
