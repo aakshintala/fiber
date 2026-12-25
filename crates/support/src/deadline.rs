@@ -265,20 +265,30 @@ fn sample_linux(
 ) -> Result<String, String> {
     use rustix::process::Pid;
 
-    let target = target.to_string();
+    let target = format!("attach {target}");
+    command.args([
+        "--batch",
+        "--quiet",
+        "--nx",
+        "-ex",
+        "shell read _",
+        "-ex",
+        &target,
+        "-ex",
+        "thread apply all bt",
+        "-ex",
+        "detach",
+    ]);
     let sampled = run_sampler_command(state, &mut command, "gdb", move |group, child| {
         let raw = i32::try_from(group).map_err(|error| error.to_string())?;
         let pid = Pid::from_raw(raw).ok_or_else(|| "gdb has no valid process id".to_owned())?;
-        // GDB waits for commands on stdin, so ptrace permission is set before attach runs.
+        // The shell read holds GDB until the ptrace grant is in place.
         grant_ptrace(pid)?;
         let stdin = child
             .stdin
             .as_mut()
             .ok_or_else(|| "gdb did not open its command input".to_owned())?;
-        let commands = format!("attach {target}\nthread apply all bt\ndetach\nquit\n");
-        stdin
-            .write_all(commands.as_bytes())
-            .map_err(|error| error.to_string())?;
+        stdin.write_all(b"\n").map_err(|error| error.to_string())?;
         Ok(())
     });
     match (sampled, clear_ptrace()) {
@@ -305,6 +315,48 @@ fn sample_macos(
     let target = target.to_string();
     command.args([target.as_str(), "1"]);
     run_sampler_command(state, &mut command, "sample", |_, _| Ok(()))
+}
+
+/// Sample a child process after a timeout when diagnostics are enabled.
+/// On Linux the child must have granted this process ptrace permission before exec.
+pub fn child_backtrace(pid: u32) -> Option<String> {
+    let setting = std::env::var_os("FIBER_DEADLINE_BACKTRACE");
+    timeout_note(setting.as_deref(), || {
+        #[cfg(target_os = "linux")]
+        {
+            let state = Arc::new(Mutex::new(SamplerState::default()));
+            let command = std::process::Command::new("gdb");
+            thread_backtrace(
+                state,
+                Deadline::after(Duration::from_secs(10)),
+                move |state| sample_linux(&state, command, pid, |_| Ok(()), || Ok(())),
+                |group| {
+                    crate::group::signal(group, rustix::process::Signal::KILL)
+                        .map_err(|error| error.to_string())
+                },
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let state = Arc::new(Mutex::new(SamplerState::default()));
+            thread_backtrace(
+                state,
+                Deadline::after(Duration::from_secs(10)),
+                move |state| {
+                    sample_macos(&state, std::process::Command::new("/usr/bin/sample"), pid)
+                },
+                |group| {
+                    crate::group::signal(group, rustix::process::Signal::KILL)
+                        .map_err(|error| error.to_string())
+                },
+            )
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = pid;
+            "thread backtrace unavailable (unsupported platform)".into()
+        }
+    })
 }
 
 /// A test's hang guard, started at its first operation, and the per-wait
@@ -462,8 +514,7 @@ impl Deadline {
                     use rustix::process::{PTracer, Pid};
 
                     let state = Arc::new(Mutex::new(SamplerState::default()));
-                    let mut command = std::process::Command::new("gdb");
-                    command.args(["--batch", "--quiet", "--nx"]);
+                    let command = std::process::Command::new("gdb");
                     thread_backtrace(
                         state,
                         Deadline::after(Duration::from_secs(10)),

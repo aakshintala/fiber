@@ -136,7 +136,7 @@ pub(in crate::app) struct ConfigViews {
     /// The login opened automatically while completing first-run setup.
     automatic_login: bool,
     /// A command the settings screen asked to run after a home session starts.
-    after_start_command: Option<String>,
+    pub(super) after_start_command: Option<String>,
     /// The sole owner of an outstanding hub editor copy.
     copy: Option<crate::remote::RemoteCopy>,
     /// The open view.
