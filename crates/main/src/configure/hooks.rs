@@ -61,10 +61,11 @@ pub(super) fn blocking(
 
 pub(super) fn install(seam: &Seam, clock: Arc<dyn Clock>) -> Result<(), ConfigureError> {
     let request = extensions::Request::Install("hooks".to_owned());
-    let plan = extensions::plan(
+    let plan = extensions::plan_with_release_commit(
         &seam.home,
         &request,
         env!("CARGO_PKG_VERSION"),
+        cli::extension_release_commit(option_env!("FIBER_COMMIT")),
         &seam.origin,
         clock.as_ref(),
     )

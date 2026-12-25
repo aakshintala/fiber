@@ -38,6 +38,16 @@ pub struct LoginNeed {
     pub error: Option<String>,
 }
 
+/// The commit a published release requires for its own extension tag.
+/// Local builds remain unchecked even when their version matches a release.
+pub fn extension_release_commit(running_commit: Option<&str>) -> Option<&str> {
+    release_commit(option_env!("FIBER_RELEASE_BUILD"), running_commit)
+}
+
+fn release_commit<'a>(marker: Option<&str>, commit: Option<&'a str>) -> Option<&'a str> {
+    marker.and(commit).filter(|commit| !commit.is_empty())
+}
+
 /// Installs the first-party package serving a provider, without asking.
 /// The plan's binary downloads record on `debug`; `None` stays silent.
 pub fn install_first_party(
@@ -49,17 +59,42 @@ pub fn install_first_party(
     clock: &dyn Clock,
     debug: Option<Arc<dyn contract::diag::DebugLog>>,
 ) -> Result<FirstPartyInstall, CliError> {
+    install_first_party_with_commit(
+        home,
+        config,
+        provider,
+        fiber_version,
+        None,
+        origin,
+        clock,
+        debug,
+    )
+}
+
+/// Installs a provider package using the running binary's release identity.
+pub fn install_first_party_with_commit(
+    home: &Path,
+    config: &config::Config,
+    provider: &str,
+    fiber_version: &str,
+    running_commit: Option<&str>,
+    origin: &Origin,
+    clock: &dyn Clock,
+    debug: Option<Arc<dyn contract::diag::DebugLog>>,
+) -> Result<FirstPartyInstall, CliError> {
     let package =
         extensions::serving_package(provider).ok_or_else(|| CliError::NoFirstPartyPackage {
             provider: provider.to_owned(),
         })?;
-    let plan = plan_request(
+    let plan = extensions::plan_with_release_commit(
         home,
-        Request::Install(package.to_owned()),
+        &Request::Install(package.to_owned()),
         fiber_version,
+        extension_release_commit(running_commit),
         origin,
         clock,
     )
+    .map_err(CliError::from)
     .map(|plan| plan.with_diagnostics(debug))?;
     let summary = plan
         .damaged()
@@ -134,6 +169,17 @@ pub fn extension_install(
     fiber_version: &str,
     clock: &dyn Clock,
 ) -> i32 {
+    extension_install_with_commit(name_or_path, project, fiber_version, None, clock)
+}
+
+/// Installs an extension using the running binary's release identity.
+pub fn extension_install_with_commit(
+    name_or_path: &str,
+    project: bool,
+    fiber_version: &str,
+    running_commit: Option<&str>,
+    clock: &dyn Clock,
+) -> i32 {
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
     let ran = config::fiber_home_from_env()
@@ -151,11 +197,12 @@ pub fn extension_install(
             } else {
                 Request::Install(name_or_path.to_owned())
             };
-            install(
+            install_with_release_commit(
                 &home,
                 request,
                 scope.as_ref(),
                 fiber_version,
+                extension_release_commit(running_commit),
                 &Origin::github(),
                 clock,
                 Io {
@@ -456,12 +503,32 @@ fn install(
     clock: &dyn Clock,
     io: Io<'_>,
 ) -> Result<i32, CliError> {
+    install_with_release_commit(home, request, scope, fiber_version, None, origin, clock, io)
+}
+
+fn install_with_release_commit(
+    home: &Path,
+    request: Request,
+    scope: Option<&ScopedInstall>,
+    fiber_version: &str,
+    release_commit: Option<&str>,
+    origin: &Origin,
+    clock: &dyn Clock,
+    io: Io<'_>,
+) -> Result<i32, CliError> {
     let Io {
         terminal,
         input,
         err,
     } = io;
-    let plan = plan_request(home, request, fiber_version, origin, clock)?;
+    let plan = extensions::plan_with_release_commit(
+        home,
+        &request,
+        fiber_version,
+        release_commit,
+        origin,
+        clock,
+    )?;
     // The plan's binary downloads record on the one-shot writer at
     // debug; building it is best-effort and never fails the install.
     let writer = std::env::current_dir()

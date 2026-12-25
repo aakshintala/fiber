@@ -26,6 +26,18 @@ use super::{
 use crate::CliError;
 
 #[test]
+fn release_identity_requires_a_published_build_and_a_commit() {
+    assert_eq!(super::release_commit(Some("1"), Some("abc")), Some("abc"));
+    assert_eq!(super::release_commit(None, Some("abc")), None);
+    assert_eq!(super::release_commit(Some("1"), None), None);
+    assert_eq!(super::release_commit(Some("1"), Some("")), None);
+    assert_eq!(
+        super::extension_release_commit(Some("abc")),
+        super::release_commit(option_env!("FIBER_RELEASE_BUILD"), Some("abc"))
+    );
+}
+
+#[test]
 fn public_install_wrapper_propagates_project_scope() {
     const SCOPED_CHILD: &str = "FIBER_TEST_SCOPED_INSTALL_CHILD";
     if std::env::var_os(SCOPED_CHILD).is_some() {

@@ -13,11 +13,12 @@ pub(super) fn provider(
     clock: Arc<dyn Clock>,
 ) -> Result<ProviderInstall, ConfigureError> {
     let config = seam.load(workspace)?;
-    let installed = cli::install_first_party(
+    let installed = cli::install_first_party_with_commit(
         &seam.home,
         &config,
         provider,
         env!("CARGO_PKG_VERSION"),
+        option_env!("FIBER_COMMIT"),
         &seam.origin,
         clock.as_ref(),
         // First-party binaries record on the hub writer at debug; at

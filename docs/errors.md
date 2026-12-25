@@ -101,6 +101,11 @@ hub started writes the same line, and the hub passes it to the client that
 asked for the session. For `start`, the hub writes `command_accepted` before
 forwarding that pre-session line (see “Before a session exists” here).
 
+A first-party extension's own release tag that clones a different commit than
+the running published binary fails with `io_failed`. The error names the tag,
+the expected release commit and the cloned commit; nothing is installed
+(`docs/extensions.md`, "Versions").
+
 | Code | When | Exit |
 |---|---|---|
 | `usage` | the invocation or its environment is wrong: a bad flag, no prompt with stdin on a terminal, `fiber` without a tty, an empty or relative `FIBER_HOME`, `git` is not installed, `fiber ask --worktree` outside a git repository, or an unknown `--hub` name | 2 |
