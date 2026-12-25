@@ -964,6 +964,91 @@ fn accept(write: &mut UnixStream, command: &Value) {
     write.flush().unwrap();
 }
 
+fn write_session_line(write: &mut UnixStream, line: &Value) {
+    let mut bytes = serde_json::to_vec(line).unwrap();
+    bytes.push(b'\n');
+    write.write_all(&bytes).unwrap();
+    write.flush().unwrap();
+}
+
+fn read_session_command(read: &mut BufReader<UnixStream>, what: &str) -> Value {
+    let mut text = String::new();
+    let got = read
+        .read_line(&mut text)
+        .unwrap_or_else(|error| panic!("could not read {what}: {error}"));
+    assert!(got > 0, "the session socket closed before {what}");
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Serves the child side of the real-hub opening race. `reach` first probes
+/// the bound socket and closes it without a command, so skip empty probe
+/// connections. The child accepts the client's summary, then the old
+/// relay's transferred full subscribe, and replays one opening line. It
+/// rejects the client's later full raise because the transfer already
+/// established full.
+fn serve_rewind_child(
+    listener: UnixListener,
+    child: String,
+    summary_seen: mpsc::Sender<Value>,
+    transfer_seen: mpsc::Sender<Value>,
+    replay_written: mpsc::Sender<Value>,
+    full_seen: mpsc::Sender<Value>,
+) -> thread::JoinHandle<()> {
+    thread::Builder::new()
+        .name("rewind-child-session".to_owned())
+        .spawn(move || {
+            let (mut write, mut read, summary) = loop {
+                let (stream, _) = listener.accept().unwrap();
+                // macOS refuses a timeout on a socket whose peer has closed, as a finished probe's has.
+                if stream.set_read_timeout(Some(DEADLINE)).is_err() {
+                    continue;
+                }
+                let mut read = BufReader::new(stream.try_clone().unwrap());
+                let mut text = String::new();
+                let got = read.read_line(&mut text).unwrap_or(0);
+                if got == 0 {
+                    continue;
+                }
+                let summary: Value = serde_json::from_str(&text).unwrap();
+                break (stream, read, summary);
+            };
+            summary_seen.send(summary.clone()).unwrap_or(());
+            accept(&mut write, &summary);
+
+            let transfer = read_session_command(&mut read, "the transferred full subscribe");
+            transfer_seen.send(transfer.clone()).unwrap_or(());
+            accept(&mut write, &transfer);
+            let replay = json!({
+                "kind": "reviewer_disabled", "session_id": child,
+                "ts": 2, "schema_version": 1, "seq": 1, "payload": {},
+            });
+            write_session_line(&mut write, &replay);
+            replay_written.send(replay).unwrap_or(());
+
+            loop {
+                let command = read_session_command(&mut read, "the next child command");
+                match command.get("command").and_then(Value::as_str) {
+                    Some("commands") => accept(&mut write, &command),
+                    Some("subscribe") => {
+                        full_seen.send(command.clone()).unwrap_or(());
+                        let refused = json!({
+                            "kind": "command_rejected", "ts": 2, "schema_version": 1,
+                            "payload": {
+                                "command_id": command["id"],
+                                "code": "invalid_arguments",
+                                "message": "This connection is already subscribed at this level.",
+                            },
+                        });
+                        write_session_line(&mut write, &refused);
+                        return;
+                    }
+                    other => panic!("unexpected child command: {other:?}"),
+                }
+            }
+        })
+        .unwrap()
+}
+
 #[test]
 fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
     let temp = Temp::new();
@@ -1033,6 +1118,157 @@ fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
     let prompted = client.next("the prompt acknowledgement");
     assert_eq!(prompted["kind"], "command_accepted");
     assert_eq!(prompted["payload"]["command_id"], "c_p1");
+}
+
+#[test]
+fn a_rewind_transfers_full_after_child_summary_reaches_the_session() {
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let old = id(1);
+    let child = id(2);
+    write_log(
+        &temp.dir,
+        &old,
+        &workspace,
+        None,
+        &[rewound_line(&old, &child)],
+    );
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
+    let old_listener = UnixListener::bind(temp.dir.join("run").join(&old)).unwrap();
+    let child_listener = UnixListener::bind(temp.dir.join("run").join(&child)).unwrap();
+    let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
+
+    let (summary_seen_tx, summary_seen) = mpsc::channel();
+    let (transfer_seen_tx, transfer_seen) = mpsc::channel();
+    let (replay_written_tx, replay_written) = mpsc::channel();
+    let (full_seen_tx, full_seen) = mpsc::channel();
+    let child_session = serve_rewind_child(
+        child_listener,
+        child.clone(),
+        summary_seen_tx,
+        transfer_seen_tx,
+        replay_written_tx,
+        full_seen_tx,
+    );
+    let (release_old_tx, release_old) = mpsc::channel();
+    let old_session = serve_old(old_listener, old.clone(), child.clone(), release_old);
+    let mut client = Client::connect(&hub);
+    assert_eq!(client.next("hub_hello")["kind"], "hub_hello");
+
+    client.send(&json!({
+        "id": "c_sub_old", "session_id": old, "command": "subscribe", "args": {"level": "full"},
+    }));
+    assert_eq!(
+        client.next("the old full acknowledgement")["payload"]["command_id"],
+        "c_sub_old"
+    );
+    client.send(&json!({
+        "id": "c_rewind", "session_id": old, "command": "rewind", "args": {},
+    }));
+    assert_eq!(
+        client.next("the rewind event")["payload"]["new_session_id"],
+        child
+    );
+    assert_eq!(
+        client.next("the rewind acknowledgement")["payload"]["command_id"],
+        "c_rewind"
+    );
+
+    // This hook parks after the child accepts the client's summary but
+    // before the hub records or forwards that acceptance. The second
+    // channel lets the test inspect the kept level after the old relay's
+    // transfer lands, while the hook still holds the summary acceptance.
+    let (accepted_tx, accepted) = mpsc::channel();
+    let (inspect_tx, inspect) = mpsc::channel();
+    let (inspect_request_tx, inspect_request) = mpsc::channel();
+    let (resume_tx, resume) = mpsc::channel();
+    let child_for_hook = child.clone();
+    *crate::connection::lock(&hub.before_accepted) = Some(Box::new(move |buf, relays| {
+        let ack: Value = serde_json::from_slice(buf).unwrap();
+        accepted_tx.send(ack).unwrap_or(());
+        inspect_request.recv().unwrap_or(());
+        let kept = crate::connection::lock(relays).subscription(&child_for_hook);
+        inspect_tx.send(kept).unwrap_or(());
+        resume.recv().unwrap_or(());
+    }));
+
+    client.send(&json!({
+        "id": "c_sub_child_summary", "session_id": child,
+        "command": "subscribe", "args": {"level": "summary"},
+    }));
+    let summary = Deadline::after(DEADLINE)
+        .recv(&summary_seen)
+        .expect("the child's socket receives the client's summary");
+    assert_eq!(summary["command"], "subscribe");
+    assert_eq!(summary["args"]["level"], "summary");
+    let summary_ack = Deadline::after(DEADLINE)
+        .recv(&accepted)
+        .expect("the summary acceptance reaches the existing hub seam");
+    assert_eq!(summary_ack["payload"]["command_id"], "c_sub_child_summary");
+
+    // Closing the old socket runs the real relay-end follow path. The
+    // client's summary is still parked before Relays::accepted.
+    release_old_tx.send(()).unwrap();
+    old_session.join().unwrap();
+    let transfer = Deadline::after(DEADLINE)
+        .recv(&transfer_seen)
+        .expect("the child's socket receives the old full transfer");
+    assert_eq!(transfer["command"], "subscribe");
+    assert_eq!(transfer["args"]["level"], "full");
+    assert_ne!(transfer["id"], "c_sub_old", "the hub mints the transfer id");
+    assert_ne!(transfer["id"], "c_sub_child_summary");
+    let replay = Deadline::after(DEADLINE)
+        .recv(&replay_written)
+        .expect("the child writes a replay line behind the paused relay");
+    assert_eq!(replay["kind"], "reviewer_disabled");
+    assert_eq!(replay["session_id"], child);
+
+    // The old full level is now kept, but the client's summary is not.
+    // Keep the hook parked until this state has been observed.
+    inspect_request_tx.send(()).unwrap();
+    let kept = Deadline::after(DEADLINE)
+        .recv(&inspect)
+        .expect("the full transfer is kept before summary acceptance");
+    let kept = kept.expect("the child has a kept subscription");
+    assert_eq!(kept["args"]["level"], "full");
+    resume_tx.send(()).unwrap();
+
+    let visible_summary = client.next("the client's summary acknowledgement");
+    assert_eq!(visible_summary["kind"], "command_accepted");
+    assert_eq!(
+        visible_summary["payload"]["command_id"],
+        "c_sub_child_summary"
+    );
+    // `summary` does not finish the staged open. The real hub now forwards
+    // the transfer replay while the client still awaits its full raise.
+    client.send(&json!({
+        "id": "c_child_commands", "session_id": child, "command": "commands", "args": {},
+    }));
+    let visible_replay = client.next("the transferred opening replay");
+    assert_eq!(visible_replay["kind"], "reviewer_disabled");
+    assert_eq!(visible_replay["session_id"], child);
+    let commands_ack = client.next("the child commands acknowledgement");
+    assert_eq!(commands_ack["kind"], "command_accepted");
+    assert_eq!(commands_ack["payload"]["command_id"], "c_child_commands");
+
+    client.send(&json!({
+        "id": "c_child_full", "session_id": child,
+        "command": "subscribe", "args": {"level": "full"},
+    }));
+    let full_raise = Deadline::after(DEADLINE)
+        .recv(&full_seen)
+        .expect("the child receives the client's later full raise");
+    assert_eq!(full_raise["id"], "c_child_full");
+    assert_eq!(full_raise["args"]["level"], "full");
+    let refused = client.next("the already-held full refusal");
+    assert_eq!(refused["kind"], "command_rejected");
+    assert_eq!(refused["payload"]["command_id"], "c_child_full");
+    assert_eq!(refused["payload"]["code"], "invalid_arguments");
+    assert_eq!(
+        refused["payload"]["message"],
+        "This connection is already subscribed at this level."
+    );
+    child_session.join().unwrap();
 }
 
 #[test]

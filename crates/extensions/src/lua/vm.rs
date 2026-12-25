@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use contract::clock::Clock;
@@ -17,7 +18,7 @@ use serde_json::Value;
 use crate::{Error, host};
 
 use super::hub::CallbackTimeouts;
-use super::{ENTRY, GRACE, LOAD_TIMEOUT, Target, timeout_ms};
+use super::{CredentialFor, ENTRY, GRACE, LOAD_TIMEOUT, Target, timeout_ms};
 use super::{hub, schedule, setup};
 use crate::lua::{Deadline, DeclaredHooks, Hub};
 
@@ -74,6 +75,10 @@ pub(super) struct Vm {
     /// stream item can reach the stored `run`. Cleared per handle when
     /// the run's item ends.
     delegate_handles: Table,
+    /// Set while a step of a model discovery's `credential()` call runs, so
+    /// its `host.oauth` calls find nobody attached. Other callbacks run
+    /// between those steps, never inside one.
+    no_login: Arc<AtomicBool>,
 }
 
 /// One step of a callback: it returned, or it suspended on a host call.
@@ -177,6 +182,7 @@ impl Vm {
             scope: Cell::new(host::state::Scope::Other),
         });
         host::state::install(&lua, state.clone(), &failures.failure).map_err(lua_error)?;
+        let no_login = Arc::new(AtomicBool::new(false));
         let (http_tag, timer_funcs, delegate_handles) = host::install(
             &lua,
             host::HostContext {
@@ -187,7 +193,10 @@ impl Vm {
                 memory_cap: *memory_cap,
                 secrets: secrets.clone(),
             },
-            Arc::clone(browser),
+            Arc::new(crate::attend::Gated {
+                browser: Arc::clone(browser),
+                no_login: Arc::clone(&no_login),
+            }),
             Rc::clone(&entry),
             hub,
             failures.failure,
@@ -219,6 +228,7 @@ impl Vm {
             failures: failure_state,
             timer_funcs,
             delegate_handles,
+            no_login,
         };
 
         // A provider-only VM finishes the common setup with entry
@@ -396,7 +406,17 @@ impl Vm {
         timeout: Duration,
         deadline: Option<Instant>,
     ) -> Result<Step, Error> {
-        match self.poll(&thread, args, &target.to_string(), timeout, deadline)? {
+        let no_login = matches!(
+            target,
+            Target::Provider {
+                credential: Some(CredentialFor::StoredNoLogin(_)),
+                ..
+            }
+        );
+        self.no_login.store(no_login, Ordering::Relaxed);
+        let polled = self.poll(&thread, args, &target.to_string(), timeout, deadline);
+        self.no_login.store(false, Ordering::Relaxed);
+        match polled? {
             setup::Poll::Done(value) => Ok(Step::Done(self.returned(target, value)?)),
             setup::Poll::Host(request) => Ok(Step::Suspend {
                 thread,

@@ -123,6 +123,10 @@ impl Tool for Fixed {
         self.note.clone()
     }
 
+    fn compaction_note(&self, _arguments: &Map<String, Value>) -> Option<String> {
+        self.note.clone()
+    }
+
     fn requires_person_approval(&self, _arguments: &Map<String, Value>) -> bool {
         self.person_approval
     }
@@ -366,6 +370,20 @@ fn a_capped_tool_forwards_the_inner_tools_person_approval() {
     );
 
     assert!(tools[0].1.requires_person_approval(&Map::new()));
+}
+
+#[test]
+fn a_capped_tool_forwards_the_inner_tools_compaction_note() {
+    let note = "Continue with the checked work.";
+    let mut fixed = Fixed::named("compact");
+    fixed.note = Some(note.to_owned());
+    let inner = Arc::new(fixed);
+    let tools = capped(vec![wrap("compact", inner)], &caps(&[("compact", 64)]));
+
+    assert_eq!(
+        tools[0].1.compaction_note(&Map::new()).as_deref(),
+        Some(note)
+    );
 }
 
 #[test]

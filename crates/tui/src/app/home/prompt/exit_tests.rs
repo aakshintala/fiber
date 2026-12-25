@@ -1007,17 +1007,56 @@ fn close_all_replaces_an_open_delete_question_and_its_ask_still_answers() {
         .map(|row| row.key)
         .expect("exited row");
     app.focus = Some(crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)));
-    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
-    // Enter sends the delete; its ask waits for the hub.
+    let Effect::SendTracked(sents) = app.on_edit(crate::keys::Edit::Delete) else {
+        panic!("Delete starts a cascading dry run");
+    };
+    let discovery = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(discovery.len(), 1);
+    assert_eq!(discovery[0]["command"], "delete");
+    assert_eq!(
+        discovery[0]["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "dry_run": true
+        })
+    );
+    let discovery_id = discovery[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("dry-run id"))
+        .to_owned();
+    assert!(
+        app.on_line(accepted(
+            &discovery_id,
+            json!({
+                "sessions": ["s_aaaaaaaaaaaaaaaa"],
+                "held": []
+            })
+        ))
+        .is_empty()
+    );
+    assert!(app.home_question_open());
+    // Enter sends the confirmed exact-set delete; its ask waits for the hub.
     let clock = fakes::clock::FakeClock::new();
     let Effect::SendTracked(sents) = app.on_key(Key::Enter, clock.now()) else {
-        panic!("Enter deletes");
+        panic!("Enter deletes the validated set");
     };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
+    let final_delete = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(final_delete.len(), 1);
+    assert_eq!(final_delete[0]["command"], "delete");
+    assert_eq!(
+        final_delete[0]["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "expect": ["s_aaaaaaaaaaaaaaaa"]
+        })
+    );
+    let delete = final_delete[0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("delete id"))
         .to_owned();
+
     // `/close all` replaces the delete question; the delete ask survives.
     assert_eq!(app.ask_close_all(), Effect::None);
     assert!(app.quit_open());

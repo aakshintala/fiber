@@ -719,7 +719,14 @@ When two extensions register one provider name, neither provides it, a
 
 A provider may have five pieces of Lua:
 
-- `models()`, which receives `{ key, placeholders }` (`docs/model-routing.md`, "Model discovery") and discovers its models; an entry it deliberately leaves out keeps its place in the list and carries `omit_reason` with the provider's reason
+- `models()`, which receives `{ key, placeholders }` and discovers models.
+  A provider with `credential()` also receives that label's `token` and
+  `headers`. Fiber gets them through the same credential path as requests and
+  quota. Credential providers get no `key`; providers without `credential()`
+  get neither token nor headers. Model discovery never starts a login. An
+  entry it deliberately leaves out keeps its place in the list and carries
+  `omit_reason` with the provider's reason (`docs/model-routing.md`,
+  "Model discovery")
 - `quota()`, which receives `{ label, credential, key, token, headers }`,
   where `key` is the label's key (absent when the provider's token comes
   from `credential()`), and `token` and `headers` are what `credential()`
@@ -908,9 +915,11 @@ denied instead ("Testing a tool that executes").
 A call case invokes a provider function without starting a session. It requires
 `call` with `provider`, `function` and `arg`, plus exactly one of `returns` or
 `error`. The runner supports `cost`, `models`, `quota`, `login`, `credential` and
-`sign`. A `cost` return is `null` or a finite number at or above 0. `models` takes `{}`
-with an optional `key` (a string or null) and an optional `placeholders` (an object of
-strings) as its `arg`, and its return is the model list, matched as a session case's
+`sign`. A `cost` return is `null` or a finite number at or above 0. `models` takes `{}` with these optional `arg` fields: `key` (a string or
+null), `placeholders` (an object of strings), `token` (a string or null) and
+`headers` (an object of strings or null). Discovery supplies `token` and
+`headers` only for providers that register `credential()`; a call case can
+set them directly. Its return is the model list, matched as a session case's
 `expect` is: an object checks only the fields it gives, an array matches in
 full, and an expected `null` matches a missing field. An error checks its
 `code` and may also check its `message`. The case can script the same `host`

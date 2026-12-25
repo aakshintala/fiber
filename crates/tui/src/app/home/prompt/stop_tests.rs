@@ -156,7 +156,7 @@ fn stops(app: &App) -> Vec<String> {
         .filter_map(|ask| match ask {
             Ask::Stop(session) => Some(session.0.clone()),
             Ask::Keepers => None,
-            Ask::Delete(_) | Ask::Archive(_) | Ask::Import { .. } => None,
+            Ask::Delete { .. } | Ask::Archive(_) | Ask::Import { .. } => None,
         })
         .collect()
 }
@@ -410,7 +410,7 @@ fn delete_on_an_exited_or_crashed_row_still_asks_to_delete() {
             .map(|row| row.key)
             .unwrap_or_default();
         app.focus = Some(TargetId::Home(Spot::Entry(key)));
-        assert_eq!(delete(&mut app), Effect::None, "{how}");
+        answer_exited_row_delete_preview(&mut app);
         assert!(delete_open(&app), "{how}");
         assert!(!stop_open(&app), "{how}");
         assert!(!app.quit_open(), "{how}");
@@ -643,6 +643,27 @@ fn a_refused_stop_settles_its_tag() {
     assert!(stops(&app).is_empty());
 }
 
+fn answer_exited_row_delete_preview(app: &mut App) {
+    use crate::app::Waiting;
+    let lines = sent(delete(app));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["command"], "delete");
+    assert_eq!(
+        lines[0]["args"],
+        json!({"session": A, "cascade": true, "dry_run": true})
+    );
+    let preview = lines[0]["id"].as_str().unwrap_or_default().to_owned();
+    assert!(matches!(
+        app.outbox.waiting(&preview),
+        Some(Waiting::DeleteDiscovery(_))
+    ));
+    assert!(
+        app.on_line(accepted(&preview, json!({"sessions": [A], "held": []})))
+            .is_empty()
+    );
+    assert!(delete_open(app));
+}
+
 #[test]
 fn delete_answers_register_a_tag_and_settle_it() {
     use crate::app::Waiting;
@@ -658,8 +679,7 @@ fn delete_answers_register_a_tag_and_settle_it() {
         .map(|row| row.key)
         .unwrap_or_default();
     app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(delete(&mut app), Effect::None);
-    assert!(delete_open(&app));
+    answer_exited_row_delete_preview(&mut app);
     let lines = sent(press(&mut app, Key::Enter));
     let delete = lines
         .iter()
@@ -688,7 +708,7 @@ fn a_refused_delete_settles_its_tag() {
         .map(|row| row.key)
         .unwrap_or_default();
     app.focus = Some(TargetId::Home(Spot::Entry(key)));
-    assert_eq!(delete(&mut app), Effect::None);
+    answer_exited_row_delete_preview(&mut app);
     let lines = sent(press(&mut app, Key::Enter));
     let delete = lines
         .iter()
@@ -697,7 +717,11 @@ fn a_refused_delete_settles_its_tag() {
         .unwrap_or_default()
         .to_owned();
     assert_eq!(app.outbox.waiting(&delete), Some(Waiting::Delete));
-    assert!(app.on_line(rejected(&delete, "busy", "Busy.")).is_empty());
+    let out = commands(app.on_line(rejected(&delete, "busy", "Busy.")));
     assert_eq!(app.outbox.waiting(&delete), None);
+    assert!(
+        out.iter().all(|line| line["command"] != "delete"),
+        "a refusal is not retried"
+    );
     assert_eq!(app.notice(), Some("Busy."));
 }

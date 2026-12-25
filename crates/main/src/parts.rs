@@ -703,24 +703,27 @@ fn parts_inner(
     // recorded model, then configuration's `model`
     // (`docs/model-routing.md`, "Choosing the model").
     let model = settle(
-        providers
-            .choose(recorded, &config)
-            .map_err(|e| failed(e.code(), e)),
+        providers.choose(recorded, &config).map_err(|error| {
+            // Discovery's failed `credential()` left the asked provider
+            // without models: the run fails as the credential does.
+            if let Some((data, cause)) = providers.unlisted_for_credential(recorded, &config) {
+                return lua_providers::credential_failure(&data, cause);
+            }
+            let mut failure = failed(error.code(), error);
+            let notices = startup_notices
+                .iter()
+                .filter(|notice| !failure.message.contains(notice.message.as_str()))
+                .map(|notice| format!("- {}", notice.message))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !notices.is_empty() {
+                failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
+            }
+            failure
+        }),
         &extensions,
         &launch,
-    )
-    .map_err(|mut failure| {
-        let notices = startup_notices
-            .iter()
-            .filter(|notice| !failure.message.contains(notice.message.as_str()))
-            .map(|notice| format!("- {}", notice.message))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !notices.is_empty() {
-            failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
-        }
-        failure
-    })?;
+    )?;
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }

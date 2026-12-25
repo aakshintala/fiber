@@ -98,6 +98,7 @@ mod select;
 pub(crate) mod session_view_slots;
 mod session_views;
 mod status_rows;
+mod switching;
 #[cfg(test)]
 pub(crate) mod testkit;
 mod top;
@@ -297,6 +298,9 @@ pub(crate) struct App {
     /// The one clipboard image read at a time, and its ticket.
     paste: paste::Paste,
     phase: Phase,
+    /// The commands moving the terminal to another session, with the
+    /// message held for it.
+    switching: switching::Switching,
     /// The commands waiting for their answer, with the link they go out
     /// on, the lines held until the hub connects, and the written lines
     /// a reconnect sends again.
@@ -558,6 +562,7 @@ impl App {
             rejected_saw_panel_asked: false,
             delegate_rows: HashMap::new(),
             rail_state: rail::RailState::default(),
+            switching: switching::Switching::default(),
             select: select::Selection::default(),
             find: find::Find::default(),
             keyboard: keyboard::Keyboard::default(),
@@ -1165,6 +1170,7 @@ impl App {
         self.find_lost();
         self.call_view_lost();
         self.rewind_lost();
+        self.switch_link_lost();
         self.abandon_copy();
     }
 
@@ -1240,15 +1246,17 @@ impl App {
         if self.outbox.is_kept(id) {
             return;
         }
+        self.switch_failed(id);
         self.change_workspace_dropped(id);
         // A lost line settles a model, reply, steer or shell
         // wait with its entry: those register at queue time, so
-        // the entry the failure pops is theirs. A find, commands
+        // the entry the failure pops is theirs. A fork wait drops
+        // with its unwritten line, so it can be sent again. A find, commands
         // or offered-file wait has no entry to pop, so its own
         // exits settle it instead.
         if matches!(
             self.outbox.waiting(id),
-            Some(Waiting::Model | Waiting::Reply | Waiting::Steer | Waiting::Shell)
+            Some(Waiting::Model | Waiting::Reply | Waiting::Steer | Waiting::Shell | Waiting::Fork)
         ) {
             self.outbox.settled(id);
         }
@@ -2507,6 +2515,14 @@ impl App {
             | Section::Extensions(_)
             | Section::Jobs(_)
             | Section::Unknown => {}
+        }
+        // A `/fork` answered by a session no longer on screen does not
+        // move the terminal, so its wait ends here.
+        if waiting == Some(&Waiting::Fork)
+            && let Some(id) = envelope.payload.get("command_id").and_then(Value::as_str)
+        {
+            self.outbox.settled(id);
+            self.switch_abandoned(id);
         }
         send
     }

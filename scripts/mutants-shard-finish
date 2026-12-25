@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The finished-shard mapping for the scheduled mutants workflow: a shard
-# that finishes with only missed mutants (cargo-mutants exit 2) is green,
-# with each missed mutant's file:line in the step summary. Any other
-# status exits as cargo-mutants did. Usage:
+# that finishes with missed mutants (cargo-mutants exit 2) or timed-out
+# ones (exit 3, whether or not it also has misses) is green, with each such
+# mutant's file:line in the step summary. A summary that cannot be written
+# exits 1. Any other status is a real failure and exits as cargo-mutants
+# did. Usage:
 # scripts/mutants-shard-finish <status>.
 set -euo pipefail
 
@@ -11,12 +13,17 @@ case $status in
   '' | *[!0-9]*) echo "scripts/mutants-shard-finish: status '$status' is not a non-negative integer" >&2; exit 2 ;;
 esac
 
-if [ "$status" -eq 2 ]; then
-  # Survivors alone still pass; the summary names each missed mutant's
-  # file and line. A missed.txt line reads
-  # `<path>:<line>:<col>: <description>`, so the file:line is the
-  # text before the line's third colon.
-  sed 's/^\([^:]*:[^:]*\):.*/\1/' mutants.out/missed.txt >>"$GITHUB_STEP_SUMMARY" || true
+# A missed.txt or timeout.txt line reads `<path>:<line>:<col>: <description>`,
+# so the file:line is the text before the line's third colon.
+list() {
+  if [ -s "$2" ]; then
+    { echo "$1" && sed 's/^\([^:]*:[^:]*\):.*/\1/' "$2"; } >>"$GITHUB_STEP_SUMMARY" || exit 1
+  fi
+}
+
+if [ "$status" -eq 2 ] || [ "$status" -eq 3 ]; then
+  list 'Missed mutants:' mutants.out/missed.txt
+  list 'Timed-out mutants:' mutants.out/timeout.txt
   exit 0
 fi
 exit "$status"

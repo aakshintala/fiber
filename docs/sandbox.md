@@ -12,7 +12,7 @@ Vocabulary is `GLOSSARY.md`: sandbox names the feature, confined names a
 call that ran inside it, and nothing else. The rule that judges calls is
 `docs/permissions.md`, "Confinement"; the keys are
 `docs/configuration.md`, "Keys". The `confined` event marker follows the
-[surveyor ruling](https://github.com/aakshintala/fiber/issues/3027#issuecomment-6425832076).
+[ruling on #3027](https://github.com/aakshintala/fiber/issues/3027#issuecomment-6425832076).
 
 ## The rule
 
@@ -335,7 +335,7 @@ Landlock, an old kernel below ABI 2, a missing `/usr/bin/sandbox-exec` on
 macOS, or an unsupported platform — the event omits
 `confined`, calls are reviewed as today and the session says so once. A call
 declared `confined` never runs unconfined: if applying the sandbox fails at
-spawn, the call fails. The event wording is the surveyor's ruling:
+spawn, the call fails. The event wording is that ruling's:
 `confined: the call runs only inside the sandbox; if the sandbox can't be
 applied at spawn, the call fails and nothing runs.`
 

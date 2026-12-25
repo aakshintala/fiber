@@ -324,7 +324,7 @@ the path in `attention`. Long paths are cut from the left at a slash to keep
 the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row deletes that session through the hub, after asking, and the question names any session `--cascade` would add (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named, stops every running one first, then
@@ -347,6 +347,10 @@ From a read-only session, the bar adds the right-aligned secondary action
 this adds no key or slash command. Esc or a click outside cancels and returns
 to the same read-only view. ⌥0 still goes home. Enter does nothing while the
 hub link is down.
+
+When the hub accepts the fork, the terminal opens the child. An accepted fork
+whose answer names no session shows a notice. While one fork waits for its
+answer, another pick sends nothing.
 
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
@@ -561,10 +565,9 @@ cut with "…". The cards draw:
 
 - **Session status.** The title is "Session status" in bold, with the
   permission mode right-aligned in `attention`. It reads `auto` by default.
-  A `reviewer_disabled` event after the latest `fiber_started` whose
-  `resumed` is `false` changes it to `yolo`. A later `fiber_started` whose
-  `resumed` is `false` resets it to `auto`; one whose `resumed` is `true`
-  keeps the restored mode. Then the working directory;
+  A `session_started` event sets it to `auto`. A `reviewer_disabled` event
+  sets it to `yolo`, regardless of event order. `fiber_started` never changes
+  it. Then the working directory;
   "git" dim and the branch
   in `secondary`; the model in `accent`, with the thinking level
   right-aligned in `attention` and a dim "∴" after it while the model thinks.
@@ -2207,6 +2210,41 @@ shown by session views.
 - `summary_failed` shows the reason with three choices: retry, rewind without
   a summary, or cancel.
 
+A message sent between `/fork` and the switch goes to the new session, never to
+the one being left. A message is anything Enter would send to the session on
+screen as `prompt` or `steer`, so a skill, a prompt template and an MCP prompt
+count. The terminal holds one and sends it as the new session's first `prompt`.
+
+- While the fork is pending, a second message, a `!` or `!!` command, an
+  amended queued message and a slash command that sends a command to the
+  session on screen (such as `/compact`, `/name`, `/tools`, `/fork` or an
+  extension's command) are not sent. The text stays in the input box, and a
+  notice says the fork is still opening. It is still there after the switch,
+  and Enter then sends it to the new session. A command that sends that
+  session nothing, such as `/help`, works as usual.
+- If the fork is refused, the held message is sent nowhere: it goes back in
+  the input box with the refusal shown. Text typed since is kept too: the held
+  message first, a line break, then the newer text, with pasted text and images
+  intact.
+- If the connection drops while a message is held, it goes back in the box by
+  the same rule, with a notice, and is sent only when the person presses Enter
+  again. The `rewind` is still resent on reconnect, and its answer still
+  switches the terminal. While the connection is down and the fork is pending,
+  Enter holds nothing and leaves the text in the box.
+
+`/clear` ("Clearing") and `/cd` ("Moving workspace") hold a message by the
+same rules while they wait for their answer. The notice then says the new
+session is still opening, or the session is still moving. A repeated `/clear`
+or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
+which is not resent, so a dropped connection ends that wait. A resent `/cd`
+refused `duplicate_command` stays pending, since its first answer may have
+gone with the lost connection: a held message goes back in the box with a
+notice, and Enter holds and sends nothing until the move answers or the
+session leaves. When a session the person has since left answers `/fork` or
+`/cd`, the terminal does not switch, and the held message goes back in the box
+with a notice. `/rewind` needs no such rule: its view takes every Enter until
+the answer.
+
 ### Moving workspace
 
 `/cd <path>` sends `change_workspace` (`docs/invocation.md`, "Driver
@@ -2215,7 +2253,7 @@ The old session leaves as it does after a rewind: `session_left` has
 `how: exited`. No move-specific text appears. With no path, the command notes
 `/cd needs a path.` and sends nothing. When the session refuses the command, a notice
 gives the refusal's code and message, and the screen stays on the session it
-shows.
+shows. A message sent before the switch is held for the new session ("Rewind").
 
 ## Approvals and questions
 
@@ -2644,10 +2682,9 @@ status row, in every layout, and the status line after them while the panel
 is not shown ("The narrow layout"). The rule is ─ in `rule` from the
 stripe's next column to one column short of the slab's right edge. The
 status row has two sides. On the left: the working directory, then the
-permission mode in `attention`, `auto` by default. A `reviewer_disabled`
-event after the latest `fiber_started` whose `resumed` is `false` changes
-it to `yolo`. A later `fiber_started` whose `resumed` is `false` resets it
-to `auto`; one whose `resumed` is `true` keeps the restored mode.
+permission mode in `attention`, `auto` by default. A `session_started` event
+sets it to `auto`. A `reviewer_disabled` event sets it to `yolo`, regardless of
+event order. `fiber_started` never changes it.
 Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
@@ -2999,8 +3036,9 @@ and credential label, and switches the screen to it with an empty
 conversation. The new session builds its own prompt cache; nothing in the old
 session's prefix changes. The new session takes the old one's card on the
 rail, keeping its number. The terminal keeps the old session on screen until
-the hub answers with the new session's id. It sends the old session's workspace
-path unchanged.
+the hub answers with the new session's id, and holds a message sent meanwhile
+for the new session ("Rewind"). It sends the old session's workspace path
+unchanged.
 
 Before the session has built its first prompt, its credential label is the one
 its `start` named; with none named, the new session picks its credential as any

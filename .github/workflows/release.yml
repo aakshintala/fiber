@@ -425,7 +425,7 @@ jobs:
       - name: Key the Part 1 binary cache
         id: older-key
         run: |
-          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+          echo "key=older-ec56eb52a40b15a6cb190ec74dc8be28819505ba-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
       - name: Restore the Part 1 binary
         id: older-cache
         if: steps.older-key.outcome == 'success'
@@ -436,8 +436,8 @@ jobs:
       - name: Build Part 1 binary for cross-version test
         if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
         run: |
-          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
-          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          git worktree add --detach "$RUNNER_TEMP/older-source" ec56eb52a40b15a6cb190ec74dc8be28819505ba
+          time FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
           mkdir -p "$RUNNER_TEMP/older-bin"
           cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
           git worktree remove "$RUNNER_TEMP/older-source"
@@ -563,7 +563,7 @@ jobs:
       - name: Key the Part 1 binary cache
         id: older-key
         run: |
-          echo "key=older-ad0aa27eff8521eed48565b298ad7d1db611fdf9-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+          echo "key=older-ec56eb52a40b15a6cb190ec74dc8be28819505ba-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
       - name: Restore the Part 1 binary
         id: older-cache
         if: steps.older-key.outcome == 'success'
@@ -574,8 +574,8 @@ jobs:
       - name: Build Part 1 binary for cross-version test
         if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
         run: |
-          git worktree add --detach "$RUNNER_TEMP/older-source" ad0aa27eff8521eed48565b298ad7d1db611fdf9
-          time FIBER_COMMIT=ad0aa27eff8521eed48565b298ad7d1db611fdf9 cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          git worktree add --detach "$RUNNER_TEMP/older-source" ec56eb52a40b15a6cb190ec74dc8be28819505ba
+          time FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
           mkdir -p "$RUNNER_TEMP/older-bin"
           cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
           git worktree remove "$RUNNER_TEMP/older-source"

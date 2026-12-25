@@ -96,9 +96,8 @@ impl App {
         Some(lines)
     }
 
-    /// Settles a sent slash delete on reconnect, or drops a lost
-    /// discovery silently. The exact ask is removed before generic row
-    /// delete settlement can see it.
+    /// Settles a sent slash delete on reconnect. The exact ask is
+    /// removed before generic row-delete settlement can see it.
     pub(in crate::app::home::prompt) fn delete_command_disconnected(&mut self) {
         let deleting = matches!(
             self.home.questions.delete_command.state,
@@ -111,11 +110,15 @@ impl App {
             self.delete_command_delete_unknown();
             return;
         }
-        let discovering = matches!(
+        self.delete_command_discovery_lost();
+    }
+
+    /// Settles a discovery whose link ended before the preview arrived.
+    fn delete_command_discovery_lost(&mut self) {
+        if !matches!(
             self.home.questions.delete_command.state,
             State::Discovering { .. }
-        );
-        if !discovering {
+        ) {
             return;
         }
         let commands = self.delete_tag_ids(discovery_generation);
@@ -123,18 +126,27 @@ impl App {
         for command in commands {
             self.outbox.settled(&command);
         }
+        self.notices.push(
+            ErrorCode::IoFailed,
+            "Not deleted: the hub link dropped during the preview. Nothing was deleted.".to_owned(),
+        );
     }
 
-    /// Settles a stopping sequence immediately when the live hub link
-    /// drops. Waiting rows are not evidence of exit; already-left rows
-    /// remain excluded from the process's resume lines.
+    /// Settles a pending discovery or stopping sequence immediately
+    /// when the live hub link drops. Waiting rows are not evidence of
+    /// exit; already-left rows remain excluded from resume lines.
     pub(in crate::app) fn delete_command_link_lost(&mut self) {
+        if matches!(
+            self.home.questions.delete_command.state,
+            State::Discovering { .. }
+        ) {
+            self.delete_command_discovery_lost();
+            return;
+        }
         let waiting = match &self.home.questions.delete_command.state {
             State::Stopping { waiting, name, .. } => Some((waiting.clone(), name.clone())),
-            State::Idle
-            | State::Discovering { .. }
-            | State::Asked { .. }
-            | State::Deleting { .. } => None,
+            State::Idle | State::Asked { .. } | State::Deleting { .. } => None,
+            State::Discovering { .. } => None,
         };
         let Some((waiting, fallback)) = waiting else {
             return;

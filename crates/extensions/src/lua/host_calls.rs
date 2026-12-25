@@ -699,6 +699,19 @@ pub(super) fn admit<'a>(
                     }
                 }
                 Target::Provider {
+                    credential: Some(CredentialFor::StoredNoLogin(pair)),
+                    ..
+                } => {
+                    #[cfg(test)]
+                    settle_hook(target, Pause::Start);
+                    let started = oauth::lock_no_login(home, pair, deliver);
+                    drop(shared);
+                    match started {
+                        Ok(cancel) => Admitted::Started(cancel),
+                        Err(reply) => Admitted::Replied(reply),
+                    }
+                }
+                Target::Provider {
                     credential: Some(CredentialFor::Login(slot)),
                     ..
                 } => {

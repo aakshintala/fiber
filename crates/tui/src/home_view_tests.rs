@@ -1396,9 +1396,29 @@ fn an_archived_only_project_shows_its_section() {
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    // The delete question opens with the Delete key: Backspace archives
-    // an exited row.
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    // The row's cascading preview is accepted before the question opens.
+    let Effect::SendTracked(preview) = app.on_edit(Edit::Delete) else {
+        panic!("Delete starts the cascading preview");
+    };
+    assert_eq!(preview.len(), 1);
+    let preview: serde_json::Value = serde_json::from_str(&preview[0].line)
+        .unwrap_or_else(|err| panic!("{}: {err}", preview[0].line));
+    assert_eq!(preview["command"], "delete");
+    assert_eq!(preview["args"]["cascade"], true);
+    assert_eq!(preview["args"]["dry_run"], true);
+    let session = preview["args"]["session"]
+        .as_str()
+        .unwrap_or_else(|| panic!("preview session"));
+    let preview_id = preview["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("preview id"));
+    assert!(
+        app.on_line(accepted(
+            preview_id,
+            serde_json::json!({"sessions": [session], "held": []})
+        ))
+        .is_empty()
+    );
     assert_eq!(app.on_key(Key::Backspace, now), Effect::None);
     let Effect::SendTracked(delete) = app.on_key(Key::Enter, now) else {
         panic!("Enter confirms the delete");
@@ -3015,31 +3035,6 @@ fn home_with_a_focused_row() {
     insta::assert_snapshot!("home_with_a_focused_row", screen(&app, 80, 24));
 }
 
-/// A hub `command_rejected` for `id`, with `code` and `message`.
-fn refused(id: &str, code: &str, message: &str) -> Line {
-    Line::Hub(contract::HubLine {
-        kind: HubEventKind::CommandRejected,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: [
-            (
-                "command_id".to_owned(),
-                serde_json::Value::String(id.to_owned()),
-            ),
-            (
-                "code".to_owned(),
-                serde_json::Value::String(code.to_owned()),
-            ),
-            (
-                "message".to_owned(),
-                serde_json::Value::String(message.to_owned()),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    })
-}
-
 /// Stopping, accepting, and leaving flow through one screen: three live
 /// sessions, two accepted stops, and a leave for the third keep the
 /// home list drawn with no fault line.
@@ -3186,14 +3181,58 @@ fn drawn(app: &mut App) {
     app.drawn(&targets);
 }
 
-/// Opens the delete question for the only row with the Delete key:
-/// the row's ✕ archives an exited row. Every caller shows one exited
-/// row, so ↑ lands on its stop.
+/// Opens the delete question for the first exited row by accepting its
+/// cascading dry-run answer.
 fn ask_delete_first_row(app: &mut App) {
+    ask_delete_first_row_with_dependents(app, None, &[]);
+}
+
+/// Accepts the dry-run response that opens a Home-row delete question.
+fn accept_delete_preview(
+    app: &mut App,
+    effect: Effect,
+    expected_target: Option<&str>,
+    dependents: &[&str],
+) {
+    let Effect::SendTracked(sents) = effect else {
+        panic!("Delete sends the cascade preview");
+    };
+    assert_eq!(sents.len(), 1);
+    let line: serde_json::Value = serde_json::from_str(&sents[0].line)
+        .unwrap_or_else(|err| panic!("{}: {err}", sents[0].line));
+    assert_eq!(line["command"], "delete");
+    assert_eq!(line["args"]["cascade"], true);
+    assert_eq!(line["args"]["dry_run"], true);
+    let target = line["args"]["session"]
+        .as_str()
+        .unwrap_or_else(|| panic!("preview session"));
+    if let Some(expected) = expected_target {
+        assert_eq!(target, expected);
+    }
+    let id = line["id"].as_str().unwrap_or_else(|| panic!("dry-run id"));
+    let sessions: Vec<_> = std::iter::once(target)
+        .chain(dependents.iter().copied())
+        .collect();
+    assert!(
+        app.on_line(accepted(
+            id,
+            serde_json::json!({"sessions": sessions, "held": []})
+        ))
+        .is_empty()
+    );
+}
+
+/// Opens the first question after accepting its dry-run session set.
+fn ask_delete_first_row_with_dependents(
+    app: &mut App,
+    expected_target: Option<&str>,
+    dependents: &[&str],
+) {
     drawn(app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    let effect = app.on_edit(Edit::Delete);
+    accept_delete_preview(app, effect, expected_target, dependents);
 }
 
 #[test]
@@ -3327,10 +3366,8 @@ fn shift_backspace_and_delete_ask_then_delete() {
     // Shift+Backspace arrives as the same delete edit.
     let stroke =
         crate::stroke::Stroke::parse("shift+backspace").unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(
-        app.on_press(stroke, fakes::clock::FakeClock::new().now()),
-        Effect::None
-    );
+    let effect = app.on_press(stroke, fakes::clock::FakeClock::new().now());
+    accept_delete_preview(&mut app, effect, Some("s_aaaaaaaaaaaaaaaa"), &[]);
     let question = app
         .home_screen()
         .unwrap_or_else(|| panic!("home draws"))
@@ -3465,57 +3502,18 @@ fn home_cascade_question() {
     app.on_line(hello());
     app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
     app.on_line(left("s_0123456789abcdef", "exited"));
-    ask_delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let delete: serde_json::Value = serde_json::from_str(
-        sents
-            .first()
-            .map(|sent| sent.line.as_str())
-            .unwrap_or_else(|| panic!("a delete line")),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    let id = delete["id"].as_str().unwrap_or_else(|| panic!("delete id"));
-    app.on_line(refused(
-        id,
-        "session_has_dependents",
-        "Session `s_0123456789abcdef` has sessions that continue it: \
-        `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too.",
-    ));
+    ask_delete_first_row_with_dependents(
+        &mut app,
+        Some("s_0123456789abcdef"),
+        &["s_1111111111111111", "s_2222222222222222"],
+    );
     insta::assert_snapshot!("home_cascade_question", screen(&app, 80, 24));
 }
 
-/// Opens the cascade question naming `dependents`: the plain delete
-/// goes out, and the hub refuses naming them all.
+/// Opens the first question from a dry run naming `dependents`.
 fn ask_cascade(app: &mut App, root: &str, dependents: &[String]) {
-    ask_delete_first_row(app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let delete: serde_json::Value = serde_json::from_str(
-        sents
-            .first()
-            .map(|sent| sent.line.as_str())
-            .unwrap_or_else(|| panic!("a delete line")),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    let id = delete["id"].as_str().unwrap_or_else(|| panic!("delete id"));
-    let names: Vec<String> = dependents
-        .iter()
-        .map(|session| format!("`{session}`"))
-        .collect();
-    app.on_line(refused(
-        id,
-        "session_has_dependents",
-        &format!(
-            "Session `{root}` has sessions that continue it: {}. \
-            `--cascade` deletes them too.",
-            names.join(", ")
-        ),
-    ));
+    let dependents: Vec<_> = dependents.iter().map(String::as_str).collect();
+    ask_delete_first_row_with_dependents(app, Some(root), &dependents);
 }
 
 #[test]
@@ -3796,25 +3794,11 @@ fn the_cascade_question_names_the_added_sessions() {
     app.on_line(hello());
     app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
     app.on_line(left("s_0123456789abcdef", "exited"));
-    ask_delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let delete: serde_json::Value = serde_json::from_str(
-        sents
-            .first()
-            .map(|sent| sent.line.as_str())
-            .unwrap_or_else(|| panic!("a delete line")),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    let id = delete["id"].as_str().unwrap_or_else(|| panic!("delete id"));
-    app.on_line(refused(
-        id,
-        "session_has_dependents",
-        "Session `s_0123456789abcdef` has sessions that continue it: \
-        `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too.",
-    ));
+    ask_delete_first_row_with_dependents(
+        &mut app,
+        Some("s_0123456789abcdef"),
+        &["s_1111111111111111", "s_2222222222222222"],
+    );
     let drawn = screen(&app, 80, 24);
     assert!(
         drawn.contains("s_1111111111111111"),
@@ -3850,8 +3834,14 @@ fn enter_in_the_delete_question_sends_delete_naming_the_session() {
     )
     .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(line["command"], "delete");
-    assert_eq!(line["args"]["session"], "s_aaaaaaaaaaaaaaaa");
-    assert!(line["args"].get("cascade").is_none(), "no cascade");
+    assert_eq!(
+        line["args"],
+        serde_json::json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "expect": ["s_aaaaaaaaaaaaaaaa"]
+        })
+    );
 }
 
 #[test]
@@ -3921,10 +3911,7 @@ fn focus_does_not_paint_through_the_delete_question() {
     let mut buf = Buffer::empty(area);
     let targets = render(&app, area, &mut buf, None);
     app.drawn(&targets);
-    let now = fakes::clock::FakeClock::new().now();
-    // ↑ focuses the only row; Delete opens its delete question.
-    app.on_key(Key::Up, now);
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_delete_first_row(&mut app);
     assert!(
         app.home_screen()
             .unwrap_or_else(|| panic!("home draws"))

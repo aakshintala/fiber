@@ -21,9 +21,9 @@ pub(crate) mod delegates;
 pub(crate) mod quota;
 mod selection;
 
-/// The default permission mode; fresh starts reset to it, while resumed
-/// starts preserve the current mode until `reviewer_disabled`
-/// (`docs/permissions.md`, "One mode").
+/// The visible mode when the session's events do not disable the reviewer.
+/// `session_started` establishes this mode; `reviewer_disabled` selects
+/// `yolo` (`docs/permissions.md`, "One mode").
 pub(super) const PERMISSION_MODE: &str = "auto";
 
 /// The attached or open delegate's effective permission label.

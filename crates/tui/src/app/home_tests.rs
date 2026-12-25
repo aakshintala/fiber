@@ -2542,9 +2542,8 @@ fn shift_down_with_a_home_question_open_keeps_the_question() {
     drawn(&mut app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    // The Delete key arrives as the delete edit and asks: Backspace
-    // archives a focused exited row at once, so it opens no question.
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    // Delete starts with the shared dry run and opens its accepted question.
+    delete_first_row(&mut app);
     let before = question(&app);
     assert!(before.contains("Delete old work"), "{before}");
     assert_eq!(app.on_key(Key::ShiftDown, now), Effect::None);
@@ -3964,7 +3963,7 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
     // The Delete key arrives as the delete edit.
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    delete_first_row(&mut app);
     assert_eq!(
         question(&app),
         "Delete old work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -3974,7 +3973,13 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
     // key map reads it as the same delete edit.
     let stroke =
         crate::stroke::Stroke::parse("shift+backspace").unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(app.on_press(stroke, now), Effect::None);
+    let effect = app.on_press(stroke, now);
+    accept_row_delete_preview(
+        &mut app,
+        effect,
+        "s_aaaaaaaaaaaaaaaa",
+        &["s_aaaaaaaaaaaaaaaa"],
+    );
     assert_eq!(
         question(&app),
         "Delete old work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -3986,8 +3991,7 @@ fn delete_on_an_archived_row_asks() {
     let mut app = home_with_archived_row();
     drawn(&mut app);
     let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_row_delete(&mut app, key, &["s_bbbbbbbbbbbbbbbb"]);
     assert_eq!(
         question(&app),
         "Delete filed work (s_bbbbbbbbbbbbbbbb)? It cannot be undone · Enter delete · Esc keep"
@@ -4033,7 +4037,7 @@ fn delete_on_a_focused_crashed_row_asks() {
     drawn(&mut app);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(app.on_edit(crate::keys::Edit::Delete), Effect::None);
+    delete_first_row(&mut app);
     assert_eq!(
         question(&app),
         "Delete dead work (s_aaaaaaaaaaaaaaaa)? It cannot be undone · Enter delete · Esc keep"
@@ -4141,8 +4145,14 @@ fn enter_sends_delete_without_cascade() {
     let lines = commands(lines);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["command"], "delete");
-    assert_eq!(lines[0]["args"]["session"], "s_aaaaaaaaaaaaaaaa");
-    assert!(lines[0]["args"].get("cascade").is_none());
+    assert_eq!(
+        lines[0]["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "expect": ["s_aaaaaaaaaaaaaaaa"]
+        })
+    );
 }
 
 #[test]
@@ -4217,24 +4227,15 @@ fn clicking_the_drawn_cross_keeps_the_session() {
 fn clicking_the_cross_on_the_cascade_question_keeps_everything() {
     let mut app = home_with(80, 24, launch());
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too."
-        ))
-        .is_empty()
+    let key = keys(&app)[0];
+    ask_row_delete(
+        &mut app,
+        key,
+        &[
+            "s_0123456789abcdef",
+            "s_1111111111111111",
+            "s_2222222222222222",
+        ],
     );
     let (_, targets) = drawn_frame(&app);
     assert_eq!(
@@ -4413,25 +4414,17 @@ fn up_and_down_scroll_the_delete_question() {
     // offset scrolls by one row.
     app.set_size(60, 12);
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too."
-        ))
-        .is_empty()
+    let key = keys(&app)[0];
+    ask_row_delete(
+        &mut app,
+        key,
+        &[
+            "s_0123456789abcdef",
+            "s_1111111111111111",
+            "s_2222222222222222",
+        ],
     );
+    let now = fakes::clock::FakeClock::new().now();
     // Down and Up scroll the wrapped rows past the screen: Down toward
     // the later rows, holding at the last one, Up back toward the
     // first, holding at the top.
@@ -4480,7 +4473,7 @@ fn an_accepted_delete_removes_the_row_and_asks_recent_again() {
 }
 
 #[test]
-fn dependents_ask_again_naming_them_and_enter_sends_cascade_with_expect() {
+fn a_stale_delete_refusal_notes_the_row_without_asking_again() {
     let mut app = home_with(80, 24, launch());
     exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
     delete_first_row(&mut app);
@@ -4492,100 +4485,17 @@ fn dependents_ask_again_naming_them_and_enter_sends_cascade_with_expect() {
     let delete = commands(lines)[0]["id"]
         .as_str()
         .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    let message = "Session `s_0123456789abcdef` has sessions that continue it: \
-        `s_1111111111111111`, `s_2222222222222222`. `--cascade` deletes them too.";
-    assert!(
-        app.on_line(hub_refused(&delete, "session_has_dependents", message))
-            .is_empty()
-    );
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 2 sessions that continue it: \
-        s_1111111111111111, s_2222222222222222? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let lines = commands(lines);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["command"], "delete");
-    assert_eq!(
-        lines[0]["args"],
-        json!({
-            "session": "s_0123456789abcdef",
-            "cascade": true,
-            "expect": [
-                "s_0123456789abcdef",
-                "s_1111111111111111",
-                "s_2222222222222222",
-            ],
-        })
-    );
-}
-
-#[test]
-fn a_stale_cascade_asks_again_with_the_new_set() {
-    let mut app = home_with(80, 24, launch());
-    exited_row(&mut app, "s_0123456789abcdef", "fix the parser");
-    delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let delete = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("delete id"))
-        .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`. `--cascade` deletes them too."
-        ))
-        .is_empty()
-    );
-    // One other session reads singular.
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 1 session that continues it: \
-        s_1111111111111111? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let cascade = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("cascade id"))
         .to_owned();
     let message = "The sessions this delete would remove are now `s_0123456789abcdef`, \
         `s_1111111111111111`, `s_3333333333333333`. Nothing was deleted.";
     assert!(
-        app.on_line(hub_refused(&cascade, "stale_request", message))
+        app.on_line(hub_refused(&delete, "stale_request", message))
             .is_empty()
     );
-    assert_eq!(
-        question(&app),
-        "Delete fix the parser (s_0123456789abcdef) and 2 sessions that continue it: \
-        s_1111111111111111, s_3333333333333333? It cannot be undone · Enter delete all · Esc keep"
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let lines = commands(lines);
-    assert_eq!(
-        lines[0]["args"]["expect"],
-        json!([
-            "s_0123456789abcdef",
-            "s_1111111111111111",
-            "s_3333333333333333",
-        ])
-    );
+    let noted = message;
+    assert_eq!(listed(&app), [format!("○  fix the parser  {noted}")]);
+    assert_eq!(app.notice(), Some(noted));
+    assert!(app.home.questions.prompt().is_none());
 }
 
 #[test]
@@ -4654,26 +4564,9 @@ fn a_refused_cascade_delete_notes_the_row() {
         .as_str()
         .unwrap_or_else(|| panic!("delete id"))
         .to_owned();
-    assert!(
-        app.on_line(hub_refused(
-            &delete,
-            "session_has_dependents",
-            "Session `s_0123456789abcdef` has sessions that continue it: \
-            `s_1111111111111111`. `--cascade` deletes them too."
-        ))
-        .is_empty()
-    );
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    let lines: Vec<String> = sents.into_iter().map(|sent| sent.line).collect();
-    let cascade = commands(lines)[0]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("cascade id"))
-        .to_owned();
     let message = "Session `s_0123456789abcdef` is held.";
     assert!(
-        app.on_line(hub_refused(&cascade, "session_held", message))
+        app.on_line(hub_refused(&delete, "session_held", message))
             .is_empty()
     );
     assert_eq!(listed(&app), [format!("○  fix the parser  {message}")]);
@@ -5102,8 +4995,7 @@ fn an_answer_for_another_delete_keeps_the_newer_question() {
     // row; the first row's answer leaves it open.
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     let second = keys(&app)[1];
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(second)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    ask_row_delete(&mut app, second, &["s_bbbbbbbbbbbbbbbb"]);
     app.on_line(accepted(&delete, json!({})));
     assert_eq!(rows(&app), ["○  older work"]);
     assert!(
@@ -5530,12 +5422,56 @@ fn click_stop(app: &mut App) -> Effect {
     app.home_click(Spot::Stop(key))
 }
 
+/// Starts the row's cascading preview and accepts its exact session set.
+fn ask_row_delete(app: &mut App, key: u64, sessions: &[&str]) {
+    let target = app
+        .home
+        .sessions
+        .by_key(key)
+        .map(|row| row.id.0.clone())
+        .unwrap_or_else(|| panic!("row {key}"));
+    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
+    let effect = app.on_edit(Edit::Delete);
+    accept_row_delete_preview(app, effect, &target, sessions);
+    assert!(app.home_question_open(), "the delete question is open");
+}
+
+/// Accepts a row delete's cascading dry-run answer.
+fn accept_row_delete_preview(app: &mut App, effect: Effect, target: &str, sessions: &[&str]) {
+    let Effect::SendTracked(sents) = effect else {
+        panic!("Delete starts a cascading dry run");
+    };
+    let discovery = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(discovery.len(), 1);
+    assert_eq!(discovery[0]["command"], "delete");
+    assert_eq!(
+        discovery[0]["args"],
+        json!({
+            "session": target,
+            "cascade": true,
+            "dry_run": true
+        })
+    );
+    let id = discovery[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("dry-run id"));
+    assert!(
+        app.on_line(accepted(id, json!({"sessions": sessions, "held": []})))
+            .is_empty()
+    );
+}
+
 /// Opens the delete question for the first row with the Delete key,
-/// the path the key map gives it now that Backspace archives.
+/// accepting the hub's cascading dry-run answer.
 fn delete_first_row(app: &mut App) {
     let key = keys(app)[0];
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(key)));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    let target = app
+        .home
+        .sessions
+        .by_key(key)
+        .map(|row| row.id.0.clone())
+        .unwrap_or_else(|| panic!("first row"));
+    ask_row_delete(app, key, &[&target]);
 }
 
 /// One crashed `recent` row for `session`.
@@ -9135,10 +9071,373 @@ fn refuse_as_held(app: &mut App, id: &Value) -> Vec<String> {
 }
 
 #[test]
-fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
+fn a_refusal_of_either_rewind_retry_fails_the_open() {
     let mut app = attached_at(true);
     let raise = rewound_raise(&mut app);
-    assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(summary["args"]["level"], "summary");
+    assert!(
+        app.opening_session().is_some(),
+        "the summary retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+
+    assert!(
+        app.on_line(session_refused(
+            REWOUND,
+            summary["id"].as_str().unwrap_or_default(),
+            "invalid_arguments",
+            "summary retry refused",
+        ))
+        .is_empty()
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the summary refusal fails the open"
+    );
+    assert!(app.session().is_none(), "the summary refusal returns home");
+    assert!(app.notice().is_some());
+
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    let full = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(full.len(), 1);
+    let full: Value = serde_json::from_str(&full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(full["args"]["level"], "full");
+    assert!(
+        app.opening_session().is_some(),
+        "the full retry is in flight"
+    );
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+
+    assert!(
+        app.on_line(session_refused(
+            REWOUND,
+            full["id"].as_str().unwrap_or_default(),
+            "invalid_arguments",
+            "full retry refused",
+        ))
+        .is_empty()
+    );
+    assert!(
+        app.opening_session().is_none(),
+        "the full refusal fails the open"
+    );
+    assert!(app.session().is_none(), "the full refusal returns home");
+    assert!(app.notice().is_some());
+}
+
+#[test]
+fn a_rewind_keeps_child_opening_lines_across_the_tail_and_raise() {
+    let mut app = attached_at(true);
+    let child = SessionId(REWOUND.to_owned());
+    let line = |session: &str, seq, kind: &str, payload: Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+    let conversation_line = |seq, kind: &str, action: Option<&str>, payload: Value| {
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            child.clone(),
+            0,
+            Some(contract::TurnId("t_post_tail".to_owned())),
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
+    };
+
+    let opening = app.open_rewound_session(child.clone());
+    let summary: Value = serde_json::from_str(&opening[0]).unwrap_or_default();
+    assert_eq!(summary["command"], "subscribe");
+    assert_eq!(summary["args"]["level"], "summary");
+
+    let started = line(
+        REWOUND,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": OLD, "seq": 0},
+            "rewind": {"summary": null, "note": "rewound"}
+        }),
+    );
+    // The tail contains this line even when the live stream delivered it
+    // before the summary acknowledgement.
+    assert!(app.on_line(Line::Session(started.clone())).is_empty());
+
+    let commands = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(
+        commands.len(),
+        1,
+        "the summary acknowledgement releases commands"
+    );
+    let commands: Value = serde_json::from_str(&commands[0]).unwrap_or_default();
+    assert_eq!(commands["command"], "commands");
+    assert!(
+        app.on_line(session_accepted(
+            REWOUND,
+            commands["id"].as_str().unwrap_or_default(),
+        ))
+        .is_empty()
+    );
+
+    assert_eq!(app.tail_due(), Some(child.clone()), "the tail read starts");
+    assert!(app.tail_next().is_some(), "the child tail is requested");
+    let named = line(
+        REWOUND,
+        1,
+        "session_named",
+        json!({"name": "rewound child", "by": "person"}),
+    );
+    let reviewer_disabled = line(REWOUND, 2, "reviewer_disabled", json!({}));
+    for envelope in [&named, &reviewer_disabled] {
+        assert!(
+            app.on_line(Line::Session(envelope.clone())).is_empty(),
+            "the opening gate holds lines written during the tail read"
+        );
+    }
+    app.tail_lines(vec![started.clone()]);
+    let parent = app.tail_next().expect("the child history names its parent");
+    assert_eq!(parent.session_id, Some(SessionId(OLD.to_owned())));
+    app.tail_lines(vec![line(
+        OLD,
+        0,
+        "session_started",
+        json!({
+            "workspace": "/w",
+            "variables": {"path": "/usr/bin:/bin", "names": [], "source": "inherited"}
+        }),
+    )]);
+    assert!(
+        app.tail_next().is_none(),
+        "the history chain reaches its root"
+    );
+    app.install_tail();
+
+    let preamble = line(
+        REWOUND,
+        3,
+        "preamble_built",
+        json!({
+            "reason": "start", "model": "fake/m", "context_window": 100000,
+            "trigger_at": 80000, "thinking": "high", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": []
+        }),
+    );
+    assert!(
+        app.on_line(Line::Session(preamble.clone())).is_empty(),
+        "the child can finish its preamble before the raise is acknowledged"
+    );
+
+    let changed_during_raise = line(
+        REWOUND,
+        4,
+        "model_changed",
+        json!({
+            "before": {"model": "fake/m", "thinking": "high", "cache_lifetime": "5m"},
+            "after": {"model": "fake/raised", "thinking": "medium", "cache_lifetime": "5m"},
+            "source": "driver"
+        }),
+    );
+    assert!(
+        app.on_line(Line::Session(changed_during_raise.clone()))
+            .is_empty()
+    );
+
+    // The tail is already installed; these later lines are lost behind
+    // the raise gate until the retrying full replay restores them.
+    let user = conversation_line(
+        5,
+        "turn_started",
+        None,
+        json!({"input": [{"type": "message", "source": "driver",
+            "content": [{"type": "text", "text": "post-tail prompt"}]}]}),
+    );
+    let step = conversation_line(6, "step_started", None, json!({}));
+    let assistant_started = conversation_line(
+        7,
+        "assistant_message_started",
+        Some("a_post_tail"),
+        json!({}),
+    );
+    let assistant_text = conversation_line(
+        8,
+        "text_completed",
+        Some("a_post_tail"),
+        json!({"text": "post-tail reply"}),
+    );
+    let assistant_completed = conversation_line(
+        9,
+        "assistant_message_completed",
+        Some("a_post_tail"),
+        json!({"outcome": "completed"}),
+    );
+    let turn_completed =
+        conversation_line(10, "turn_completed", None, json!({"outcome": "completed"}));
+    for envelope in [
+        user.clone(),
+        step.clone(),
+        assistant_started.clone(),
+        assistant_text.clone(),
+        assistant_completed.clone(),
+        turn_completed.clone(),
+    ] {
+        assert!(app.on_line(Line::Session(envelope)).is_empty());
+    }
+    assert_eq!(app.panel_state().session_model(), None);
+    assert!(!app.panel_state().reviewer_disabled());
+
+    let raise: Value =
+        serde_json::from_str(&app.take_raise().expect("the tail installs before raise"))
+            .unwrap_or_default();
+    assert_eq!(raise["args"]["level"], "full");
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    assert_eq!(
+        retry.len(),
+        1,
+        "the held full refusal retries summary first"
+    );
+    let retry_summary: Value =
+        serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_summary["command"], "subscribe");
+    assert_eq!(retry_summary["args"]["level"], "summary");
+    assert_ne!(retry_summary["id"], raise["id"]);
+    let retry_full = app.on_line(session_accepted(
+        REWOUND,
+        retry_summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(retry_full.len(), 1, "summary acceptance raises full again");
+    let retry_full: Value =
+        serde_json::from_str(&retry_full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_full["command"], "subscribe");
+    assert_eq!(retry_full["args"]["level"], "full");
+    assert_ne!(retry_full["id"], retry_summary["id"]);
+
+    let full_accept = crate::app::testkit::envelope_with_metadata(
+        EventKind::CommandAccepted,
+        child.clone(),
+        0,
+        None,
+        None,
+        None,
+        [
+            (
+                "command_id".to_owned(),
+                Value::String(retry_full["id"].as_str().unwrap_or_default().to_owned()),
+            ),
+            ("result".to_owned(), json!({"last_seq": 10})),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert!(
+        app.on_line(Line::Session(full_accept)).is_empty(),
+        "the accepted full retry starts the replay fold at the hub boundary"
+    );
+    for envelope in [
+        started,
+        named,
+        reviewer_disabled,
+        preamble,
+        changed_during_raise,
+        user,
+        step,
+        assistant_started,
+        assistant_text,
+        assistant_completed,
+        turn_completed,
+    ] {
+        app.on_line(Line::Session(envelope));
+    }
+
+    assert!(
+        app.opening_session().is_none(),
+        "the full replay ends the gate"
+    );
+    assert_eq!(
+        app.accepted_subscribed_level(&child),
+        Some(contract::commands::SubscribeLevel::Full),
+        "the retry leaves the connection at full"
+    );
+    assert!(
+        app.panel_state().reviewer_disabled(),
+        "the replay restores reviewer mode"
+    );
+    assert_eq!(app.panel_state().session_model(), Some("fake/raised"));
+    assert_eq!(app.panel_state().thinking(), Some("medium"));
+    assert_eq!(app.title(), "rewound child · fiber");
+    let screen = screen_text(&mut app);
+    assert_eq!(
+        screen.matches("post-tail prompt").count(),
+        1,
+        r#"one user line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+    assert_eq!(
+        screen.matches("post-tail reply").count(),
+        1,
+        r#"one assistant line (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+    assert_eq!(
+        screen.matches('⟲').count(),
+        1,
+        r#"the opening is applied once (`docs/tui.md`, "Turns"; `docs/tui.md`, "Rewind")"#
+    );
+}
+
+#[test]
+fn a_rewind_held_at_full_retries_summary_then_full() {
+    let mut app = attached_at(true);
+    let raise = rewound_raise(&mut app);
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    assert_eq!(retry.len(), 1, "the refused raise starts summary retry");
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(summary["args"]["level"], "summary");
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+    assert_eq!(app.notice(), None);
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Summary),
+        "the original summary acknowledgement is still the recorded level"
+    );
+    assert!(app.opening_session().is_some(), "the retry keeps the gate");
+
+    let retry_full = app.on_line(session_accepted(
+        REWOUND,
+        summary["id"].as_str().unwrap_or_default(),
+    ));
+    assert_eq!(retry_full.len(), 1, "summary acceptance sends full retry");
+    let retry_full: Value =
+        serde_json::from_str(&retry_full[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(retry_full["args"]["level"], "full");
+    assert_eq!(
+        app.accepted_subscribed_level(&SessionId(REWOUND.to_owned())),
+        Some(contract::commands::SubscribeLevel::Summary)
+    );
+    assert!(
+        app.on_line(session_accepted(
+            REWOUND,
+            retry_full["id"].as_str().unwrap_or_default(),
+        ))
+        .is_empty()
+    );
     assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
     assert_eq!(app.notice(), None);
     assert_eq!(
@@ -9147,8 +9446,39 @@ fn a_rewind_held_at_full_counts_the_refused_raise_as_accepted() {
     );
     assert!(
         app.opening_session().is_none(),
-        "the refusal ended the gate"
+        "the full retry ends the gate"
     );
+}
+
+#[test]
+fn a_rewind_retries_only_on_the_exact_already_held_refusal() {
+    for (code, message) in [
+        (
+            "io_failed",
+            "This connection is already subscribed at this level.",
+        ),
+        (
+            "invalid_arguments",
+            "This connection is already subscribed at this level",
+        ),
+    ] {
+        let mut app = attached_at(true);
+        let raise = rewound_raise(&mut app);
+        assert!(
+            app.on_line(session_refused(
+                REWOUND,
+                raise["id"].as_str().unwrap_or_default(),
+                code,
+                message,
+            ))
+            .is_empty(),
+            "a refusal with a different code or message does not retry"
+        );
+        assert!(
+            app.session().is_none(),
+            "the ordinary refusal fails the open"
+        );
+    }
 }
 
 #[test]

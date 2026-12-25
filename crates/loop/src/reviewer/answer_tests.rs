@@ -71,11 +71,11 @@ fn the_channel_table_has_eight_cells() {
     use ToolChoiceSupport::{AutoOnly, AutoOrNone, Forced, Ignored};
     let table = [
         (First, Ignored, Prose, "auto"),
-        (First, AutoOnly, Tool(Choice::Auto), "auto"),
+        (First, AutoOnly, Prose, "auto"),
         (First, AutoOrNone, Tool(Choice::None), "none"),
         (First, Forced, Tool(Choice::None), "none"),
         (Second, Ignored, Prose, "auto"),
-        (Second, AutoOnly, Tool(Choice::Auto), "auto"),
+        (Second, AutoOnly, Prose, "auto"),
         (Second, AutoOrNone, Tool(Choice::Auto), "auto"),
         (Second, Forced, Tool(Choice::Verdict), VERDICT_TOOL),
     ];
@@ -368,7 +368,11 @@ fn an_empty_first_stage_reply_does_not_read() {
 
 #[test]
 fn a_first_stage_call_on_a_prose_channel_does_not_read_as_check() {
-    assert!(read_first_reply(&call(json!({"reason": "r", "verdict": "allow"})), PROSE).is_err());
+    let call = call(json!({"reason": "r", "verdict": "allow"}));
+    assert!(matches!(
+        read_first_reply(&call, PROSE),
+        Err(why) if why == "expected one word, `check` or `allow`"
+    ));
 }
 
 #[test]

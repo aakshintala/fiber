@@ -4,6 +4,7 @@ use contract::ErrorCode;
 use contract::commands::hub::{HubCommand, Start};
 use contract::{CommandId, SessionId};
 
+use super::switching::Switch;
 use super::{App, Effect, Kind, Sent, hub_line, session_line};
 use crate::input::Draft;
 use contract::commands::{CloseArgs, Command, SubscribeLevel};
@@ -124,6 +125,7 @@ impl App {
             None => Effect::None,
         };
         self.outbox.wait(&id, super::outbox::Waiting::ClearStart);
+        self.switch_sent(&id, old.clone(), Switch::Clear);
         self.clear.pending = Some(ClearPending {
             old,
             credential,
@@ -145,7 +147,9 @@ impl App {
             .pending
             .take_if(|_| waiting == Some(super::outbox::Waiting::ClearStart))?;
         self.outbox.settled(id);
-        Some(self.clear_started(pending, session))
+        let mut lines = self.clear_started(pending, session.clone());
+        lines.extend(self.switch_done(id, &session));
+        Some(lines)
     }
 
     /// A clear `start` was accepted: the old session's rail number moves
@@ -234,6 +238,7 @@ impl App {
         };
         self.outbox.answered(id);
         self.outbox.settled(id);
+        self.switch_failed(id);
         true
     }
 
@@ -250,6 +255,7 @@ impl App {
         self.outbox.settled(refused_id);
         self.outbox
             .wait(&retry_id, super::outbox::Waiting::ClearStart);
+        self.switch_retried(refused_id, &retry_id);
         true
     }
 }

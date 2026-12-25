@@ -787,6 +787,44 @@ pub(crate) fn lock(
     }
 }
 
+/// As [`lock`], but refuse an empty stored file before the provider callback
+/// can treat it as permission to start an interactive login.
+pub(crate) fn lock_no_login(
+    home: &Path,
+    pair: &CredentialPair,
+    deliver: &Deliver,
+) -> Result<Sender<()>, Reply> {
+    let deliver = Arc::clone(deliver);
+    let guarded: Deliver = Arc::new(move |reply| {
+        let reply = match reply {
+            Reply::Lock(Ok(Holder::File(lock))) => match lock.read() {
+                Ok(Some(_)) => Reply::Lock(Ok(Holder::File(lock))),
+                Ok(None) => Reply::Lock(Err(crate::host::LockError::Coded((
+                    contract::ErrorCode::AuthenticationFailed,
+                    "host.oauth.refresh: model discovery requires a stored credential".to_owned(),
+                )))),
+                Err(error) => Reply::Lock(Err(crate::host::LockError::Coded((
+                    contract::ErrorCode::IoFailed,
+                    format!("host.oauth.refresh: {error}"),
+                )))),
+            },
+            Reply::Http(_) => reply,
+            Reply::Ask(_) => reply,
+            Reply::Drive(_) => reply,
+            Reply::Exec(_) => reply,
+            Reply::Tool(_) => reply,
+            Reply::Model(_) => reply,
+            Reply::Delegate(_) => reply,
+            Reply::Query(_) => reply,
+            Reply::Lock(Err(_)) => reply,
+            Reply::Lock(Ok(Holder::Login(_))) => reply,
+            Reply::Slept => reply,
+        };
+        deliver(reply);
+    });
+    lock(home, pair, &guarded)
+}
+
 #[cfg(test)]
 #[path = "oauth_tests.rs"]
 mod tests;

@@ -1399,6 +1399,52 @@ fn the_offer_is_not_a_delete_question() {
 }
 
 #[test]
+fn pending_import_offer_does_not_block_hooks_offer_and_returns_after_esc() {
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut app = home(fake());
+    app.home.launch.open_at = crate::OpenAt::Session(session.clone(), None);
+    app.set_import_offer(true);
+    let lines = app.on_line(hello());
+    let subscribe = lines
+        .iter()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["command"] == "subscribe")
+        .and_then(|line| line["id"].as_str().map(str::to_owned))
+        .expect("fiber resume sends a subscribe");
+    assert_eq!(app.session(), Some(&session));
+    app.on_line(refused(&subscribe, "extension_missing", MISSING));
+    let ticket = match app.take_hooks_job().expect("the query waits") {
+        crate::install_worker::HooksJob::Query(query) => query.ticket,
+        crate::install_worker::HooksJob::Install(_) => panic!("the refusal queues names"),
+    };
+    app.on_hooks_offer_names(ticket, Ok(vec!["fmt".to_owned()]));
+    assert!(app.hooks_offer_open(), "the hooks offer owns its prompt");
+    assert!(
+        !app.import_offer_open(),
+        "the pending import waits without occupying the hooks prompt"
+    );
+    assert!(
+        !crate::view::frame_of(&app, Surface::HooksOffer).is_empty(),
+        "the hooks offer draws while import is pending"
+    );
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert!(!app.hooks_offer_open());
+    assert!(
+        app.import_offer_open(),
+        "the pending import returns to Home"
+    );
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    crate::view::render(&app, area, &mut buffer, None);
+    let shown = crate::view::text(&buffer);
+    assert!(
+        shown.contains("Claude Code") && shown.contains("Codex"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn the_wheel_over_the_offer_frame_moves_no_list() {
     let seam = fake();
     let mut app = home(Arc::clone(&seam));

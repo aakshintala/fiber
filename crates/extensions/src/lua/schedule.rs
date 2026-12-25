@@ -359,6 +359,9 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
                     deadline: p.deadline,
                     run: Run::Running,
                 };
+                if let Target::Watcher { .. } = &p.target {
+                    shared.arm_abandon_watch(name, p.id, &p.target, p.deadline);
+                }
                 return Some(Work::Resume(p, reply.unwrap_or(Reply::Slept)));
             }
             continue;
@@ -418,6 +421,7 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
             // mark, and only the finish clears it.
             if let Target::Watcher { index } = &job.target {
                 shared.watcher_busy.insert(*index);
+                shared.arm_abandon_watch(name, job.id, &job.target, deadline);
             }
             shared.calls.insert(
                 job.id,

@@ -14,6 +14,7 @@ use contract::{CommandId, Envelope, ErrorCode, Seq};
 
 use super::Rewind;
 use super::view::{EnterAction, Vis};
+use crate::app::switching::Switch;
 use crate::app::{App, Effect, Waiting, history_args, session_line};
 use crate::keys::Key;
 use crate::link::history_answer;
@@ -348,21 +349,31 @@ impl App {
             | Waiting::JobStop
             | Waiting::JobInput => return None,
         }
-        let Some(CommandResult::Rewind { new_session_id }) = accepted.result.as_ref() else {
-            return None;
+        // A session answers `/fork`'s `rewind` with `new_session_id`; the
+        // hub answers a read-only session's `fork` with `session_id`.
+        let new = match (waiting, accepted.result.as_ref()) {
+            (_, Some(CommandResult::Rewind { new_session_id })) => new_session_id.clone(),
+            (Waiting::Fork, Some(CommandResult::Start { session_id })) => session_id.clone(),
+            (Waiting::Fork, _) => {
+                self.settle_fork(&accepted.command_id.0);
+                self.switch_failed(&accepted.command_id.0);
+                self.push_notice(ErrorCode::Malformed, Self::FORK_NO_SESSION.to_owned());
+                return Some(Vec::new());
+            }
+            _ => return None,
         };
-        let new = new_session_id.clone();
         let lines = match waiting {
             Waiting::RewindSend => self.open_rewound_session(new),
             Waiting::Fork => {
                 // A new fork attachment asks commands directly; unlike a
                 // rewind, it does not replace the current conversation.
-                let lines = vec![
+                let mut lines = vec![
                     self.subscribe(&new, SubscribeLevel::Full),
                     self.ask_commands(&new),
                 ];
-                self.attach(new);
+                self.attach(new.clone());
                 self.close_session_view();
+                lines.extend(self.switch_done(&accepted.command_id.0, &new));
                 lines
             }
             Waiting::Dismiss(_)
@@ -409,9 +420,25 @@ impl App {
             | Waiting::Steer
             | Waiting::Shell => return None,
         };
-        self.outbox.settled(&accepted.command_id.0);
+        if *waiting == Waiting::Fork {
+            self.settle_fork(&accepted.command_id.0);
+        } else {
+            self.outbox.settled(&accepted.command_id.0);
+        }
         Some(lines)
     }
+
+    /// An answered fork waits for nothing and is never sent again: the
+    /// hub's `fork` names a session, so it was kept for a reconnect, and a
+    /// resend would make a second child.
+    fn settle_fork(&mut self, id: &str) {
+        self.outbox.settled(id);
+        self.outbox.answered(id);
+    }
+
+    /// The notice for an accepted fork whose answer names no child.
+    const FORK_NO_SESSION: &str =
+        "The fork was accepted, but the answer names no session. Look for it on Home.";
 
     /// Sends `/fork`'s `rewind` with `at_end`: no view opens and no
     /// cursor point is read. The pending id lives beside the rewind
@@ -432,6 +459,7 @@ impl App {
             Command::Rewind(RewindArgs::AtEnd),
         );
         self.outbox.wait(&id, Waiting::Fork);
+        self.switch_sent(&id, serving, Switch::Fork);
         Effect::Send(vec![line])
     }
 
@@ -457,7 +485,8 @@ impl App {
     /// any other code. Both the session and hub refusal paths settle
     /// through here, so retrying sends again either way.
     fn settle_fork_refusal(&mut self, id: &str, code: &ErrorCode, message: &str) {
-        self.outbox.settled(id);
+        self.settle_fork(id);
+        self.switch_failed(id);
         if *code == ErrorCode::NotStepBoundary {
             self.push_notice(
                 ErrorCode::NotStepBoundary,

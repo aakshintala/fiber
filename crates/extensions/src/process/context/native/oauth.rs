@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use contract::tool::Cancel;
 
 use crate::host::admission::CallbackContext;
+use crate::lua::CredentialFor;
 
 use super::super::WAIT_POLL;
 use super::super::{NativeHostServices, ProcessContext};
@@ -23,7 +24,7 @@ impl NativeHostServices {
         cancel: &dyn Cancel,
     ) -> Result<Option<Value>, (contract::ErrorCode, String)> {
         let _ = context;
-        if !self.browser.attended() {
+        if !self.attended_for(callback) {
             return Err((
                 contract::ErrorCode::AuthenticationFailed,
                 "host.oauth.callback needs a person to log in, and nobody is attached".to_owned(),
@@ -88,12 +89,21 @@ impl NativeHostServices {
         }
     }
 
+    /// Whether a person can answer a login step of `callback`: never for a
+    /// model discovery's `credential()` call, which starts no login
+    /// (`docs/extensions.md`, "What writing a provider looks like").
+    fn attended_for(&self, callback: &CallbackContext) -> bool {
+        !matches!(callback.credential, Some(CredentialFor::StoredNoLogin(_)))
+            && self.browser.attended()
+    }
+
     /// Runs `host.oauth.open`: shows the URL in a browser.
     pub(super) fn oauth_open(
         &self,
+        callback: &CallbackContext,
         url: &str,
     ) -> Result<Option<Value>, (contract::ErrorCode, String)> {
-        if !self.browser.attended() {
+        if !self.attended_for(callback) {
             return Err((
                 contract::ErrorCode::AuthenticationFailed,
                 "host.oauth.open needs a person to log in, and nobody is attached".to_owned(),
@@ -106,10 +116,11 @@ impl NativeHostServices {
     /// Runs `host.oauth.show`: shows the device-code to enter at the URL.
     pub(super) fn oauth_show(
         &self,
+        callback: &CallbackContext,
         url: &str,
         code: &str,
     ) -> Result<Option<Value>, (contract::ErrorCode, String)> {
-        if !self.browser.attended() {
+        if !self.attended_for(callback) {
             return Err((
                 contract::ErrorCode::AuthenticationFailed,
                 "host.oauth.show needs a person to log in, and nobody is attached".to_owned(),
@@ -156,7 +167,7 @@ impl NativeHostServices {
                     "host.oauth.poll: the callback ended".to_owned(),
                 ));
             }
-            if !self.browser.attended() {
+            if !self.attended_for(callback) {
                 return Err((
                     contract::ErrorCode::AuthenticationFailed,
                     "host.oauth.poll needs a person to log in, and nobody is attached".to_owned(),

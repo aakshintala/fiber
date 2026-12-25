@@ -43,7 +43,8 @@ a break or budget breach may exempt its bug-red legs only with an unfenced
 `## Budget breach` section; see "The merge gate" for the required measurements
 and effect. CI checks only that the section and both lines are present;
 reviewers judge the measurements. Draft and ready pull requests select
-the same jobs. The Linux arm64 test leg, `stress` and `release` run only
+the same jobs, except that a draft runs mutation testing only under the rule in
+"The merge gate". The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
 runs there and runs on a pull request when changed-file head contents contain
 `target_os`. The selection then gives `test` a macOS-only runner list. A bug
@@ -71,9 +72,11 @@ selection chose succeeded and every job it did not choose was skipped. A
 selected job that skips fails `CI`. If the selection itself fails, `CI`
 fails. On a draft pull request the verdict
 job reports as `CI (draft)`, so the required `CI` check stays pending. A
-draft selects the same jobs as a ready pull request, so marking it ready
-starts nothing new: the Linux jobs already ran, and the `bug_red` legs run
-on drafts too.
+draft selects the same jobs as a ready pull request except mutation testing:
+a draft runs it only when its head branch starts with `yard/` or it carries
+the label `mutants` (see "On every pull request that changes code"). The
+`bug_red` legs run on drafts too. Marking it ready runs the whole selection
+again at the same head, reusing a same-head mutants pass.
 The owner can merge without a green `CI` only by a break-glass merge
 (`docs/workflow.md`, "Break-glass merge").
 
@@ -252,7 +255,10 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. This is the same entry point that
+arm64 with the runner's system `/bin/bash`. Before it, the job runs
+`cargo fetch --locked` for `research/session-search`, so the offline clean in
+the session-search lockfile self-test finds its registry index; the job restores
+no Cargo cache. This is the same entry point that
 `scripts/check` uses for its script self-tests. The job triggers only on pull
 requests, never on the backstop; the backstop already runs the macOS test leg.
 The job holds one macOS slot while it runs.
@@ -453,9 +459,10 @@ On Linux x86_64 alone:
 - the built-in tool definitions within their byte budget, with each
   definition's size printed
 - mutation testing: `cargo-mutants --in-diff`, split across runners. It runs
-  on a ready pull request and on a draft pull request
-  that carries the label `mutants`, never on a push to `main`; an unlabelled draft skips it, and adding
-  the label starts a run. A ready run whose pull request number and head sha
+  on a ready pull request and on a draft pull request whose head branch starts
+  with `yard/` or that carries the label `mutants`, never on a push to `main`;
+  another unlabelled draft skips it, and adding the label starts a run. A ready
+  run whose pull request number and head sha
   match an earlier completed run on the same head, and whose every mutants
   shard in that run names the current merge parent in its job name and
   succeeded with the same shard count, reuses the pass instead of starting
@@ -463,7 +470,7 @@ On Linux x86_64 alone:
   pull request mismatch, a shard naming a different base, partial, cancelled,
   or failed shards, count mismatch, or self-match starts the shards. A reused
   run still lists the diff's mutants in the selection
-  summary, and the label rule above is unchanged. Shards start when the Linux
+  summary, and the draft rule above is unchanged. Shards start when the Linux
   x86_64 test job (`test_linux`) passes. They also start when every head test
   failure is confirmed to fail at base. In that case, every shard's nextest
   run excludes those exact test ids. A newly broken or unclassified head
@@ -516,19 +523,25 @@ On Linux x86_64 alone:
   search those logs. At most
   16 shards run at once, and a concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
-  ceil(count / 4800))` days, so each day runs 16 shards of about 300 mutants:
+  ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
+  mutants:
   the day is the days since 1970-01-01 modulo the rotation length, and its
   shards are `--shard k/T` with round-robin sharding for the 16 values of `k`
   starting at 16 times the day, where `T` is 16 times the rotation length. Each
   shard's artifact name and job summary carry its `k`, `T` and rotation day.
-  The 300-mutant target comes from run 39399082087, which listed about 28,900
-  workspace mutants and tested 18 to over 30 seconds a mutant, so 602-mutant
-  shards ran over the 300-minute step limit while 300 mutants keep a shard
-  near 150 minutes.
+  The size rests on about 54 seconds a mutant: in the runs of 19 to 24 December
+  2026, shards of about 283 mutants had a median mutation step of 255 minutes,
+  and the slowest were cut off at the 300-minute step limit. At 49,733
+  workspace mutants the rotation is 20 days of 155-mutant shards, which puts
+  the median shard near 140 minutes.
   Both baseline and shard jobs install zsh and fish for the completion tests.
   Each shard always uploads `mutants.out`, including survivors and logs. A
-  shard that finishes with only missed mutants is green: its job summary
-  lists each missed mutant's file and line, and survivors are filed after
+  shard that finishes with only missed and timed-out mutants is green: its job
+  summary lists each missed and each timed-out mutant's file and line. A mutant
+  times out when its test run passes the 120-second `--timeout`, either because
+  it loops or because no test catches it before a slow suite runs that long.
+  Any other failure, such as a failed preflight test or an out-of-memory kill,
+  is red. Survivors are filed after
   each full rotation as per-crate "kill or exempt" tickets. The
   initial job limit is a generous 360 minutes because scheduled cold-run history
   is not available; each mutation step has a 300-minute limit. This report gates
@@ -1007,7 +1020,7 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Six workflows run only on manual dispatch. They never run on a push, pull
+Seven workflows run only on manual dispatch. They never run on a push, pull
 request or schedule. Start one with `gh workflow run <file> --ref <branch>`;
 GitHub allows that only once the workflow file is on `main`.
 
@@ -1029,6 +1042,17 @@ GitHub allows that only once the workflow file is on `main`.
   x86_64 and macOS arm64 from a warm dependency cache, times an incremental
   rebuild after touching one file each in `crates/tui` and `crates/support`,
   and uploads both timing reports as artifacts (#3789, step 1).
+- `loaded-runs.yml` makes the 30 loaded runs a flaky-test fix shows
+  (`docs/testing/running.md`, "Flaky tests"). It takes a `ref`, a `package`, a
+  test `binary`, an optional `module` and a `runner`: `ubuntu-24.04` (the
+  default), `ubuntu-24.04-arm` or `macos-26`. `cargo xtask loaded-runs` builds,
+  loads that one runner with busy threads that stop when it exits, and makes
+  separate `cargo nextest run` calls until 30 count, at most 60. A run whose
+  one-minute load was below the CPU count does not count. It fails on the
+  first failed run, when the filter selects no test on that runner, and when
+  fewer than 30 runs count. The job summary names the runner and how the load
+  was made, and tables each run's CPU count, load and result. The job holds
+  only `contents: read` and stops after 240 minutes.
 - `allocator-compare.yml` compares release binaries built with the musl
   system allocator, mimalloc and glibc's allocator. It also reruns the
   mimalloc build with `MIMALLOC_PURGE_DELAY=0`; its results are comparison
@@ -1097,8 +1121,7 @@ last passing `main` commit and the release job's stored-results lookup (one
 artifact listing per commit, at most 10, and one download) are the Actions
 API calls a workflow makes to find a run; the backstop's cache pruning also
 lists and deletes cache entries.
-Agents wait on the `CI` check with `gh-ci`, never with a `gh run watch`
-loop, because such loops have tripped GitHub's Actions rate limit. `gh-ci` is
-a small `gh` wrapper that waits with few API calls; it lives in the owner's
-agent tooling ([switchyard](https://github.com/aakshintala/switchyard)), not
-in this repository.
+Agents never wait on the `CI` check with a `gh run watch` loop, because such
+loops have tripped GitHub's Actions rate limit.
+[Yard](https://github.com/aakshintala/yard) waits on `CI` for its tickets with
+few API calls; that wait lives in yard, not in this repository.

@@ -453,7 +453,7 @@ hub's machine:
 {"id":"c_fork","command":"fork","session_id":"source-session-id","args":{"workspace":"/work/new"}}
 ```
 
-The hub answers with `command_accepted` carrying `result.new_session_id`,
+The hub answers with `command_accepted` carrying `result.session_id`,
 the new child's id. The source remains unchanged; the child continues its
 history from the source's last durable line (`docs/events.md`, "Rewind").
 

@@ -337,11 +337,17 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
     assert_eq!(requests.len(), 2);
     let first = &requests[0].conversation;
     let second = &requests[1].conversation;
-    // Stage two extends the complete first-stage request with its own instruction.
+    // Stage two extends the complete first-stage request with its own instruction and call item
+    // (`docs/permissions.md`, "What it is shown"; `docs/prompt-cache.md`, "Rules for other areas").
     assert_eq!(first.len(), 4);
-    assert_eq!(second.len(), 5);
+    assert_eq!(second.len(), 6);
     assert_eq!(&second[..first.len()], &first[..]);
     assert_eq!(requests[1].previous_end, Some(first.len()));
+    assert!(user_text(&second[second.len() - 2]).starts_with("## second-pass\n"));
+    let final_call = user_text(second.last().unwrap());
+    assert!(final_call.starts_with("The reviewer must judge this"));
+    assert!(final_call.contains(r#"{"path":"b.txt"}"#));
+    assert!(!final_call.contains(r#"{"path":"a.txt"}"#));
 
     let users = user_inputs(first);
     // The call's item is the model sent it.

@@ -13,8 +13,9 @@ into tickets is not part of it. What must pass to merge is set in `docs/ci.md`,
 
 A ticket that leaves design choices open swaps out of `ready-for-agent`
 for `needs-plan` first; see `docs/agents/triage-labels.md`. Only needs-plan
-tickets get a Verifier-checked plan (aakshintala/switchyard#1262): that rule
-is decided harness-side, so fiber documents it here and builds no enforcement
+tickets get a plan before the build, checked by one advisory Verifier round.
+[Yard](https://github.com/aakshintala/yard) runs that step from Fiber's
+repository settings, so fiber documents it here and builds no enforcement
 for it.
 
 No harness is assumed. Any agent harness can fill any role below.
@@ -127,7 +128,9 @@ those.
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
   so new code needs tests in its own crate; binary-level tests in `main` do
-  not cover another crate.
+  not cover another crate. Before it pushes, a lane names the test that catches
+  each function and comparison its diff changes, and writes the missing ones
+  ("Proving a test bites" in `docs/testing/mutants.md`).
 - A pull request for a `bug` ticket lays out its red commit as "The pull
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
@@ -382,15 +385,11 @@ that no longer makes sense is closed and its work replanned.
 
 ## Merging
 
-A pull request opens as a draft and stays a draft until its review loop is
-done. A draft runs the same jobs as a ready pull request, with mutation
-testing only once it carries the `mutants` label, and its verdict reports as
-`CI (draft)`. Marking it ready runs the selection again at the same head,
-reusing a same-head mutants pass, and reports the required `CI` check
-(`docs/ci.md`, "The merge gate"). When `CI` is
-green, the full run passed on the exact head, and every review finding is
-resolved, the orchestrator squash-merges the pull request, deletes its
-branch and checks the ticket closed.
+A pull request opens ready for review, once its reviews are done, so each
+head gets one full CI run, mutation testing included (`docs/ci.md`, "The
+merge gate"). When `CI` is green, the full run passed on the exact head, and
+every review finding is resolved, the orchestrator squash-merges the pull
+request, deletes its branch and checks the ticket closed.
 
 A red nightly pauses no merges. Its red `main` bug is taken before any other ticket (below), and its fix pull request merges as soon as it is green and reviewed, like any other pull request. A red post-merge backstop pauses no merges either (`docs/ci.md`, "The backstop on `main`"): the backstop never blocks a merge.
 
@@ -416,8 +415,8 @@ Before asking the owner, the orchestrator confirms on the exact head:
 
 - `scripts/check` passes locally;
 - the review loop is done, with every finding resolved;
-- when the diff changes what a required check does, a surveyor approval
-  comment is on the pull request;
+- when the diff changes what a required check does, an approval comment
+  from Fiber's role is on the pull request;
 - the pull request body starts with `Break-glass:`, then names its ticket,
   the blocked pull requests and the defect that stops its own `CI`.
 

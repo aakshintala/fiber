@@ -103,6 +103,48 @@ fn process_started(session: &str, resumed: bool) -> Line {
     )
 }
 
+/// A new session's first event.
+fn session_started(session: &str) -> Line {
+    session_line(
+        session,
+        "session_started",
+        serde_json::json!({
+            "workspace": "/w/tree",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+        }),
+        None,
+    )
+}
+
+/// A rewound session's first event, continuing from `parent`.
+fn rewound_session_started(session: &str, parent: &str) -> Line {
+    session_line(
+        session,
+        "session_started",
+        serde_json::json!({
+            "workspace": "/w/tree",
+            "variables": {"path": "", "names": [], "source": "inherited"},
+            "forked_from": {"session_id": parent, "seq": 1},
+            "rewind": {"note": "rewound to this point"},
+        }),
+        None,
+    )
+}
+
+/// A session preamble event between reviewer mode and process start.
+fn preamble_built(session: &str) -> Line {
+    session_line(
+        session,
+        "preamble_built",
+        serde_json::json!({
+            "reason": "start", "model": "test/model", "context_window": 100_000,
+            "trigger_at": 80_000, "thinking": "off", "tool_choice": "auto",
+            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+        }),
+        None,
+    )
+}
+
 /// A `turn_started` envelope with one message.
 fn turn_started(session: &str, text: &str) -> Line {
     session_line(
@@ -143,6 +185,15 @@ fn assert_attention_label(buf: &Buffer, label: &str) {
         }
     }
     assert_eq!(rows_with_label, 2, "one label in the panel and input row");
+}
+
+/// Both visible permission-mode locations show `mode`.
+fn assert_permission_mode(app: &mut App, mode: &str) {
+    let shown = sized(app, 120, 32);
+    let other = if mode == "yolo" { "auto" } else { "yolo" };
+    assert_eq!(shown.matches(mode).count(), 2, "{shown}");
+    assert!(!shown.contains(other), "unexpected {other} mode: {shown}");
+    assert_attention_label(&buffer(app, 120, 32), mode);
 }
 
 /// A `turn_completed` envelope.
@@ -282,6 +333,82 @@ fn open_delegate_reviewer_disabled_draws_yolo_in_both_chips() {
         "open_delegate_reviewer_disabled_draws_yolo_in_both_chips",
         shown
     );
+}
+
+#[test]
+fn fork_order_delegate_child_draws_yolo_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(at(
+        "job_started",
+        None,
+        0,
+        json!({"job_id": "j_fork", "description": "review the change", "output_path": "/o"}),
+    ));
+    app.on_line(at(
+        "delegate_started",
+        Some("a_1"),
+        0,
+        json!({"job_id": "j_fork", "delegate_session_id": S_B,
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+    ));
+    let _effect = app.open_item(&contract::JobId("j_fork".to_owned()));
+    assert_eq!(
+        app.delegate_session(),
+        Some(contract::SessionId(S_B.to_owned()))
+    );
+
+    app.on_line(session_started(S_B));
+    app.on_line(session_line(S_B, "reviewer_disabled", json!({}), None));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+
+    assert_permission_mode(&mut app, "yolo");
+}
+
+#[test]
+fn rewound_child_start_draws_yolo_in_both_chips() {
+    let mut app = permission_screen_app();
+    attach(&mut app, S_B);
+    app.on_line(rewound_session_started(S_B, S_A));
+    app.on_line(session_line(
+        S_B,
+        "reviewer_disabled",
+        serde_json::json!({}),
+        None,
+    ));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+
+    assert_permission_mode(&mut app, "yolo");
+}
+
+#[test]
+fn auto_fork_draws_auto_in_both_chips() {
+    let mut app = permission_screen_app();
+    app.on_line(session_started(S_A));
+    app.on_line(preamble_built(S_A));
+    app.on_line(process_started(S_A, false));
+    assert_permission_mode(&mut app, "auto");
+}
+
+#[test]
+fn a_new_auto_session_after_yolo_draws_auto_in_both_chips() {
+    use serde_json::json;
+
+    let mut app = permission_screen_app();
+    app.on_line(session_started(S_A));
+    app.on_line(session_line(S_A, "reviewer_disabled", json!({}), None));
+    app.on_line(preamble_built(S_A));
+    app.on_line(process_started(S_A, false));
+    assert_permission_mode(&mut app, "yolo");
+
+    attach(&mut app, S_B);
+    app.on_line(session_started(S_B));
+    app.on_line(preamble_built(S_B));
+    app.on_line(process_started(S_B, false));
+    assert_permission_mode(&mut app, "auto");
 }
 
 #[test]

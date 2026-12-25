@@ -1269,3 +1269,345 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     drop(feed_watch);
     quit_pty(run, guard);
 }
+
+/// Starts a live parent that has finished its first turn, with a subscribed
+/// hub feed ready to observe real descendant sessions.
+fn launch_ready_parent(setup: &Setup) -> (support::DetachedTerminal, SessionGuard, String, Socket) {
+    scripted(setup, json!([{"text": ["parent ready"]}]));
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
+    let _ready = run.ready();
+    let hub_log = setup.home().join("logs").join("hub.log");
+    fakes::wait_until("the terminal's Hub connection", setup.deadline, move || {
+        fs::read_to_string(&hub_log).is_ok_and(|log| log.contains("client_connected"))
+    });
+    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
+    feed(&feed_watch);
+    let prompt = run.write(b"run it\r");
+    let reply = run.wait_screen(prompt, "the parent reply", |grid| {
+        grid.contents.contains("parent ready")
+    });
+    // settled: the parent-reply wait just above matched this screen.
+    assert!(reply.contents.contains("parent ready"));
+    let parent = wait_stored(setup, 1)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("the parent session started"));
+    let parent_log = session_dir(setup, &parent).join("events.jsonl");
+    fakes::wait_until("the parent turn to complete", setup.deadline, move || {
+        fs::read_to_string(&parent_log).is_ok_and(|events| events.contains("turn_completed"))
+    });
+    assert!(lock_held(setup, &parent), "the parent remains live");
+    (run, guard, parent, feed_watch)
+}
+
+/// Forks a real live child from `source` through the subscribed hub, then
+/// identifies its live feed status without depending on the command's result
+/// field names.
+fn fork_session(
+    feed_watch: &Socket,
+    command_id: &str,
+    source: &str,
+    workspace: &Path,
+    known_sessions: &[&str],
+) -> String {
+    feed_watch.send(
+        &json!({
+            "id": command_id,
+            "command": "fork",
+            "session_id": source,
+            "args": {"workspace": workspace},
+        })
+        .to_string(),
+    );
+    let mut accepted = false;
+    let mut child = None;
+    until(
+        feed_watch,
+        "the fork answer and live child status",
+        |line| {
+            if line["payload"]["command_id"] == command_id {
+                assert_eq!(line["kind"], "command_accepted", "{line}");
+                accepted = true;
+            }
+            if line["kind"] == "session_status"
+                && let Some(id) = line["session_id"].as_str()
+                && !known_sessions.contains(&id)
+            {
+                child = Some(id.to_owned());
+            }
+            accepted && child.is_some()
+        },
+    );
+    child.unwrap_or_else(|| panic!("the hub feed reports a new live child"))
+}
+
+/// `/delete` asks with the live hub's exact cascade preview. Esc removes
+/// nothing; a later Enter stops and deletes that set, including an exited
+/// child, a live child and its grandchild, but not an unrelated session.
+#[test]
+fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
+    let setup = Setup::new();
+    let (mut run, guard, parent, feed_watch) = launch_ready_parent(&setup);
+    let unrelated = "s_00000000000000e1";
+    let unrelated_dir = session(&setup, unrelated, None);
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let child = fork_session(
+        &feed_watch,
+        "c_fork_child",
+        &parent,
+        &workspace,
+        &[parent.as_str()],
+    );
+    assert!(lock_held(&setup, &child), "the child is live");
+    let grandchild = fork_session(
+        &feed_watch,
+        "c_fork_grandchild",
+        &child,
+        &workspace,
+        &[parent.as_str(), child.as_str()],
+    );
+    assert!(lock_held(&setup, &grandchild), "the grandchild is live");
+    let exited_child = "s_00000000000000d1";
+    let exited_child_dir = session(&setup, exited_child, Some(&parent));
+
+    feed_watch.send(
+        &json!({
+            "id": "c_delete_preview",
+            "command": "delete",
+            "args": {"session": parent, "cascade": true, "dry_run": true},
+        })
+        .to_string(),
+    );
+    let preview = recv_answer(
+        &feed_watch,
+        "c_delete_preview",
+        "the real hub delete preview",
+    );
+    assert_eq!(preview["kind"], "command_accepted", "{preview}");
+    let mut preview_sessions = preview["payload"]["result"]["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the hub preview names sessions: {preview}"))
+        .iter()
+        .map(|row| {
+            row.as_str()
+                .unwrap_or_else(|| panic!("preview session id: {row}"))
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    let mut expected = vec![
+        parent.clone(),
+        child.clone(),
+        grandchild.clone(),
+        exited_child.into(),
+    ];
+    preview_sessions.sort();
+    expected.sort();
+    assert_eq!(
+        preview_sessions, expected,
+        "the real hub's complete cascade"
+    );
+    let mut preview_held = preview["payload"]["result"]["held"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the hub preview names held sessions: {preview}"))
+        .iter()
+        .map(|id| {
+            id.as_str()
+                .unwrap_or_else(|| panic!("held session id: {id}"))
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    let mut expected_held = vec![parent.clone(), child.clone(), grandchild.clone()];
+    preview_held.sort();
+    expected_held.sort();
+    assert_eq!(
+        preview_held, expected_held,
+        "the real hub sees all live rows"
+    );
+
+    let request = run.write(b"/delete\r");
+    let question = run.wait_screen(request, "the real cascade question", |grid| {
+        grid.contents.contains("It cannot be undone")
+            && grid.contents.contains("delete all")
+            && expected.iter().all(|id| grid.contents.contains(id))
+            && !grid.contents.contains(unrelated)
+    });
+    for id in &expected {
+        // settled: the question wait just above checked this cascade set.
+        assert!(question.contents.contains(id), "the question names {id}");
+    }
+    let cancel = run.write(b"\x1b[27u");
+    let back = run.wait_screen(cancel, "the canceled cascade question", |grid| {
+        grid.contents.contains("parent ready") && !grid.contents.contains("It cannot be undone")
+    });
+    // settled: the cancellation wait just above matched this screen.
+    assert!(back.contents.contains("parent ready"));
+    assert!(
+        session_dir(&setup, &parent).exists(),
+        "Esc keeps the parent"
+    );
+    assert!(
+        session_dir(&setup, &child).exists(),
+        "Esc keeps the live child"
+    );
+    assert!(
+        session_dir(&setup, &grandchild).exists(),
+        "Esc keeps the live grandchild"
+    );
+    assert!(exited_child_dir.exists(), "Esc keeps the exited child");
+    assert!(unrelated_dir.exists(), "Esc keeps the unrelated session");
+    assert!(lock_held(&setup, &parent));
+    assert!(lock_held(&setup, &child));
+    assert!(lock_held(&setup, &grandchild));
+
+    let request = run.write(b"/delete\r");
+    let question = run.wait_screen(request, "the confirmed cascade question", |grid| {
+        grid.contents.contains("It cannot be undone")
+            && expected.iter().all(|id| grid.contents.contains(id))
+    });
+    for id in &expected {
+        // settled: the question wait just above checked this cascade set.
+        assert!(question.contents.contains(id), "Enter question names {id}");
+    }
+    let _confirm = run.write(b"\r");
+    let mut deleted = Vec::new();
+    let expected_events = expected.clone();
+    until(
+        &feed_watch,
+        "the exact confirmed session deletion events",
+        |line| {
+            if line["kind"] == "session_deleted"
+                && let Some(id) = line["payload"]["session_id"].as_str()
+            {
+                deleted.push(id.to_owned());
+            }
+            deleted.len() >= expected_events.len()
+        },
+    );
+    deleted.sort();
+    assert_eq!(deleted, expected, "Enter deletes exactly the previewed set");
+    for id in &expected {
+        assert!(!session_dir(&setup, id).exists(), "Enter deletes {id}");
+    }
+    assert!(
+        unrelated_dir.exists(),
+        "Enter preserves the unrelated session"
+    );
+    drop(feed_watch);
+    quit_pty(run, guard);
+}
+
+/// `fiber resume` starts with a fresh import-offer home, but `/delete`
+/// opens its question with and without a child before the live sessions close.
+#[test]
+fn resumed_delete_question_appears_with_pending_import_offer() {
+    for with_child in [false, true] {
+        let setup = Setup::new();
+        scripted(&setup, json!([{"text": ["parent ready"]}]));
+        let workspace = setup.workspace().to_string_lossy().into_owned();
+        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let hub = Arc::new(Mutex::new(None));
+        let (hub_client, hello) = support::connect_detached_hub(&setup, &hub);
+        assert_eq!(hello["kind"], "hub_hello", "the real Hub started");
+        let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
+        feed(&feed_watch);
+
+        let parent = support::start_session(&hub_client, &workspace, "run it");
+        assert_eq!(wait_stored(&setup, 1), vec![parent.clone()]);
+        let parent_id = parent.clone();
+        until(&feed_watch, "the parent's live session_status", |line| {
+            line["kind"] == "session_status" && line["session_id"] == parent_id.as_str()
+        });
+        let parent_log = session_dir(&setup, &parent).join("events.jsonl");
+        fakes::wait_until(
+            "the parent's first turn to complete",
+            setup.deadline,
+            move || {
+                fs::read_to_string(&parent_log)
+                    .is_ok_and(|events| events.contains("turn_completed"))
+            },
+        );
+        assert!(lock_held(&setup, &parent), "the parent remains live");
+
+        let child = if with_child {
+            let workspace = fs::canonicalize(setup.workspace()).unwrap();
+            let child = fork_session(
+                &feed_watch,
+                "c_resume_delete_child",
+                &parent,
+                &workspace,
+                &[parent.as_str()],
+            );
+            assert!(lock_held(&setup, &child), "the child remains live");
+            Some(child)
+        } else {
+            None
+        };
+        let mut expected = vec![parent.clone()];
+        if let Some(child) = &child {
+            expected.push(child.clone());
+        }
+
+        let receipts =
+            ["import-claude-code.json", "import-codex.json"].map(|name| setup.home().join(name));
+        assert!(
+            receipts.iter().all(|path| !path.exists()),
+            "the unseeded home has no import receipt: {receipts:?}"
+        );
+        let resume_args = ["resume", parent.as_str()];
+        let mut resumed = support::pty::Run::spawn_unseeded(&setup, COLS, ROWS, &resume_args, &[]);
+        let ready = resumed.ready();
+        resumed.wait_screen(ready, "the resumed parent", |grid| {
+            grid.contents.contains("parent ready")
+        });
+
+        let draft = resumed.write(b"/delete");
+        resumed.wait_screen(draft, "the /delete draft", |grid| {
+            grid.contents.contains("/delete")
+        });
+        let submit = resumed.write(b"\r");
+        let question = resumed.wait_screen(submit, "the resumed /delete question", |grid| {
+            grid.contents.contains("It cannot be undone")
+                && expected.iter().all(|id| grid.contents.contains(id))
+        });
+        for id in &expected {
+            // settled: the question wait just above checked this cascade set.
+            assert!(question.contents.contains(id), "the question names {id}");
+        }
+
+        let cancel = resumed.write(b"\x1b[27u");
+        resumed.wait_screen(cancel, "the canceled resumed delete question", |grid| {
+            grid.contents.contains("parent ready") && !grid.contents.contains("It cannot be undone")
+        });
+        for id in expected.iter().rev() {
+            let session_socket = Socket::connect(setup.deadline, &setup.session_socket(id));
+            support::close_session(&session_socket);
+        }
+        let mut left = Vec::new();
+        until(
+            &feed_watch,
+            "every resumed delete session to leave",
+            |line| {
+                if line["kind"] == "session_left"
+                    && let Some(id) = line["payload"]["session_id"].as_str()
+                    && expected.iter().any(|expected| expected == id)
+                    && !left.iter().any(|left_id| left_id == id)
+                {
+                    left.push(id.to_owned());
+                }
+                left.len() == expected.len()
+            },
+        );
+        left.sort();
+        expected.sort();
+        assert_eq!(left, expected, "every live session closed before cleanup");
+        drop(feed_watch);
+
+        resumed.write(b"\x03\x03\r");
+        stop_hub(&setup);
+        let output = resumed.wait();
+        assert_eq!(output.status.code(), Some(0));
+        guard.wait_gone();
+    }
+}

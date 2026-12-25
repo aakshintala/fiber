@@ -865,8 +865,8 @@ impl ProcessHostServices for NativeHostServices {
             HostOperation::OAuthCallback { port, path } => {
                 self.oauth_callback(context, callback, port, path.as_deref(), cancel)
             }
-            HostOperation::OAuthOpen { url } => self.oauth_open(&url),
-            HostOperation::OAuthShow { url, code } => self.oauth_show(&url, &code),
+            HostOperation::OAuthOpen { url } => self.oauth_open(callback, &url),
+            HostOperation::OAuthShow { url, code } => self.oauth_show(callback, &url, &code),
             HostOperation::OAuthPkcs => Self::pkcs(),
             HostOperation::OAuthPoll {
                 url,

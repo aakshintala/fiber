@@ -725,20 +725,22 @@ impl LuaExtension {
         // id with no waiter to collect it, losing its notice.
         let pushed = {
             let mut shared = self.hub.lock();
-            if !matches!(shared.phase, Phase::Ready(_)) {
-                None
+            if let Phase::Stopped(reason @ StopReason::Abandoned { .. }) = &shared.phase {
+                Err(reason.error(&self.name))
+            } else if !matches!(shared.phase, Phase::Ready(_)) {
+                Err(errors::stopped(&self.name))
             } else {
                 let asked = self.hub.clock().now();
                 let id = shared.push(Target::Watcher { index }, arg, asked);
                 shared.keep_watcher_done = Some(id);
                 drop(shared);
                 self.hub.notify();
-                Some((id, asked))
+                Ok((id, asked))
             }
         };
         let result = match pushed {
-            None => Err(errors::stopped(&self.name)),
-            Some((id, asked)) => {
+            Err(error) => Err(error),
+            Ok((id, asked)) => {
                 let target = Target::Watcher { index };
                 let mut shared = self.hub.lock();
                 loop {
@@ -906,6 +908,24 @@ impl LuaExtension {
                 name: provider.to_owned(),
                 function: "credential",
                 credential: Some(CredentialFor::Stored(pair.clone())),
+            },
+            json!({"label": pair.label, "credential": pair.credential}),
+        )
+    }
+
+    /// Runs `credential` for model discovery, refusing a missing stored value
+    /// before the provider callback can start a login.
+    pub(crate) fn provider_model_credential(
+        &self,
+        provider: &str,
+        pair: &CredentialPair,
+    ) -> Result<Value, Error> {
+        self.ensure_provider(provider)?;
+        self.call(
+            Target::Provider {
+                name: provider.to_owned(),
+                function: "credential",
+                credential: Some(CredentialFor::StoredNoLogin(pair.clone())),
             },
             json!({"label": pair.label, "credential": pair.credential}),
         )
@@ -1079,6 +1099,8 @@ impl Drop for Queued {
 pub(crate) enum CredentialFor {
     /// The session's stored credential and label.
     Stored(CredentialPair),
+    /// The session's stored credential for a refresh that must not start a login.
+    StoredNoLogin(CredentialPair),
     /// A login's result slot.
     Login(LoginSlot),
 }
@@ -1089,6 +1111,7 @@ impl std::fmt::Debug for CredentialFor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Stored(_) => f.write_str("CredentialFor::Stored(..)"),
+            Self::StoredNoLogin(_) => f.write_str("CredentialFor::StoredNoLogin(..)"),
             Self::Login(_) => f.write_str("CredentialFor::Login(..)"),
         }
     }
@@ -1257,7 +1280,7 @@ pub(crate) use host_calls::{
     Pause, pause_observed_execution, pause_settle, unpause_observed_execution, unpause_settle,
 };
 pub(crate) use hub::Hub;
-use hub::{CallbackTimeouts, Gate, Next, Phase, Shared};
+use hub::{CallbackTimeouts, Gate, Next, Phase, Shared, StopReason};
 pub(crate) use hub::{DeclaredHooks, DeclaredWatchers, HookPhase};
 #[cfg(test)]
 pub(crate) use schedule::fail_next_spawn_for;

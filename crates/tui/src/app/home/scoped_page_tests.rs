@@ -1116,7 +1116,34 @@ fn delete_fold_re_asks_both_the_scoped_and_the_archived_count() {
         &app,
         "s_aaaaaaaaaaaaaaaa",
     ))));
-    assert_eq!(app.on_edit(Edit::Delete), Effect::None);
+    let Effect::SendTracked(sents) = app.on_edit(Edit::Delete) else {
+        panic!("Delete starts a cascading dry run");
+    };
+    let discovery = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(discovery.len(), 1);
+    assert_eq!(discovery[0]["command"], "delete");
+    assert_eq!(
+        discovery[0]["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "dry_run": true
+        })
+    );
+    let discovery_id = discovery[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("dry-run id"));
+    assert!(
+        app.on_line(accepted(
+            discovery_id,
+            json!({
+                "sessions": ["s_aaaaaaaaaaaaaaaa"],
+                "held": []
+            })
+        ))
+        .is_empty()
+    );
+    assert!(app.home_question_open());
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Backspace, now), Effect::None);
     let Effect::SendTracked(delete) = app.on_key(Key::Enter, now) else {
@@ -1126,6 +1153,14 @@ fn delete_fold_re_asks_both_the_scoped_and_the_archived_count() {
     let command: Value =
         serde_json::from_str(&delete[0].line).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(command["command"], "delete");
+    assert_eq!(
+        command["args"],
+        json!({
+            "session": "s_aaaaaaaaaaaaaaaa",
+            "cascade": true,
+            "expect": ["s_aaaaaaaaaaaaaaaa"]
+        })
+    );
     let refill = answer_value(
         &mut app,
         command["id"]

@@ -529,6 +529,16 @@ pub enum Error {
         /// Lua's message.
         message: String,
     },
+    /// Model discovery's `credential()` call failed. The message carries
+    /// none of the callback's text; `cause` is for the startup failure of a
+    /// session that asked for this provider.
+    #[error("`{extension}`: model discovery could not refresh the stored credential")]
+    ModelCredential {
+        /// The extension.
+        extension: String,
+        /// The failure as the signing seam carries it.
+        cause: contract::signing::Error,
+    },
     /// The token endpoint rejected a `host.oauth.refresh`, so the function
     /// passed to it raised after a reply.
     #[error("`{extension}`: the OAuth refresh was rejected: {message}. Log in again.")]
@@ -723,6 +733,7 @@ impl Error {
             Self::ProviderMissing { .. } => ErrorCode::ExtensionMissing,
             Self::Damaged(_)
             | Self::Lua { .. }
+            | Self::ModelCredential { .. }
             | Self::UndeclaredProvider { .. }
             | Self::Timeout { .. }
             | Self::Abandoned { .. }

@@ -12,7 +12,7 @@ use fakes::MUST_SUCCEED_WITHIN;
 use std::ffi::c_int;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -22,7 +22,7 @@ use super::{CancelAndSettle, CancelOnSignal, FOREGROUND, TERMINAL, guarded};
 use crate::switch::Reads;
 use fakes::Deadline;
 use fakes::children::Ready;
-use fakes::clock::{FakeClock, SystemClock};
+use fakes::clock::{FakeClock, Miss, SystemClock};
 use support::group::GROUP_POLL;
 
 /// The deadline of each wait in these tests.
@@ -73,6 +73,10 @@ fn credential_on_thread(
 /// never parks again drives no advance. The whole wait shares `drive`.
 /// No clock call happens before the second pause arrives; every advance
 /// after that names the one parked thread and the poll instant it holds.
+/// A reap can end a marked park at any moment and let the settle finish, so
+/// an advance that finds no park moves nothing and the loop looks at `done`.
+/// `between` runs after each park is marked and before its advance, so a test
+/// can force a wake there.
 #[track_caller]
 fn finish_past_one_park<D>(
     fake: &FakeClock,
@@ -81,6 +85,7 @@ fn finish_past_one_park<D>(
     done_what: &str,
     parked_again: mpsc::Receiver<()>,
     release_again: mpsc::Sender<()>,
+    mut between: impl FnMut(),
 ) -> D {
     let mut poll = fake
         .now()
@@ -109,20 +114,7 @@ fn finish_past_one_park<D>(
         if let Ok(value) = done.try_recv() {
             return value;
         }
-        // The caller drained every bump before releasing the first pass,
-        // and each advance wakes the one waiter once, so a marked park is
-        // still held when the advance looks: only this advance can end it.
-        if let Some(mark) = fake.mark_parked(
-            poll,
-            Deadline::after(drive.left().min(Duration::from_millis(200))),
-        ) {
-            let threads = mark.threads();
-            assert!(
-                threads.len() == 1,
-                "one thread parks at the poll: {threads:?}"
-            );
-            let thread = threads.into_iter().next().expect("the one parked thread");
-            fake.advance_when_parked(Some(poll), Some(thread), GROUP_POLL, drive);
+        if advance_one_poll(fake, poll, &mut between) {
             poll = poll.checked_add(GROUP_POLL).expect("the poll is countable");
         }
         if drive.left().is_zero() {
@@ -130,6 +122,137 @@ fn finish_past_one_park<D>(
         }
         std::thread::yield_now();
     }
+}
+
+/// One step of [`finish_past_one_park`]'s drive: marks the settle parked at
+/// `poll`, runs `between`, then advances to `poll` if the settle still parks
+/// there or parks there again. `false`, with the clock unmoved, when no such
+/// park shows: a wake that is not the clock's can end the marked park, and a
+/// settle that then finished never parks again.
+#[track_caller]
+fn advance_one_poll(fake: &FakeClock, poll: Instant, between: impl FnOnce()) -> bool {
+    let Some(mark) = fake.mark_parked(poll, Deadline::after(Duration::from_millis(200))) else {
+        return false;
+    };
+    let threads = mark.threads();
+    assert!(
+        threads.len() == 1,
+        "one thread parks at the poll: {threads:?}"
+    );
+    let thread = threads.into_iter().next().expect("the one parked thread");
+    between();
+    let pause = Duration::from_millis(200);
+    match fake.try_advance_when_parked(Some(poll), Some(thread), GROUP_POLL, pause) {
+        Ok(_) => true,
+        Err(Miss::NoPark) => false,
+        Err(miss @ Miss::Mismatch { .. }) => panic!("{miss}"),
+    }
+}
+
+/// t-1723: `finish_past_one_park` with the listed leader's reap forced
+/// between its mark and its advance. The reap's bump ends the marked park,
+/// the settle drains and finishes, no later park ever arrives, and the driver
+/// still returns.
+#[test]
+fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
+    let root = fakes::TempDir::new("fiber-cancel-reap-race");
+    let ready = Ready::new(root.path());
+    let fake = FakeClock::new();
+    let clock: Arc<dyn Clock> = fake.clone();
+    let reads = Arc::new(Reads::default());
+    let releases = Arc::new(Releases {
+        spawn: Mutex::new(None),
+        reaper: Mutex::new(None),
+        settle: Mutex::new(None),
+    });
+    let script = format!("echo $$ > '{}'; exec sleep 600", ready.path().display());
+    let pre = fakes::Watchdog::matching(&ready.path().display().to_string());
+    // Held before the listed command starts its reaper: its group stays
+    // listed until the test releases it.
+    let (at_reap, is_at_reap) = mpsc::channel::<()>();
+    let (reap, reap_freed) = mpsc::channel::<()>();
+    reads.pause_at_command_reap(at_reap, reap_freed);
+    let listed = {
+        let reads = Arc::clone(&reads);
+        std::thread::spawn(move || {
+            reads.command(&mut sh(&script), Duration::from_secs(600), &SystemClock)
+        })
+    };
+    let pgid = ready.wait(fakes::Deadline::after(DEADLINE))[0];
+    let watchdog = fakes::Watchdog::group(pgid);
+    Deadline::after(DEADLINE)
+        .recv(&is_at_reap)
+        .expect("the listed command reached its reap");
+    let (entered, is_entered) = mpsc::channel::<()>();
+    let (release, freed) = mpsc::channel::<()>();
+    reads.pause_at_spawn(entered, freed);
+    *releases
+        .spawn
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(release);
+    let late = credential_on_thread(&reads, sh("sleep 30"), Duration::from_secs(30), &clock);
+    Deadline::after(DEADLINE)
+        .recv(&is_entered)
+        .expect("the spawn reached its pause");
+    let (parked, is_parked) = mpsc::channel::<()>();
+    let (resume, held) = mpsc::channel::<()>();
+    reads.pause_at_settle_park(parked, held);
+    *releases
+        .settle
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(resume);
+    let (is_fired, guard) = arm_recording(&reads, &clock, &[SIGTERM]);
+    let _release = ReleaseOnDrop(Arc::clone(&releases));
+    signal_hook::low_level::raise(SIGTERM).expect("the test's raise");
+    Deadline::after(DEADLINE)
+        .recv(&is_parked)
+        .expect("the settle reached its park");
+    let (parked_again, is_parked_again) = mpsc::channel::<()>();
+    let (resume_again, held_again) = mpsc::channel::<()>();
+    reads.pause_at_settle_park(parked_again, held_again);
+    releases.release_spawn();
+    let _late = Deadline::after(DEADLINE)
+        .recv(&late)
+        .expect("the late read");
+    releases.release_settle();
+    let now = fake.now();
+    // The driver takes the finish from a channel of its own: the hook waits
+    // for the watcher's, so the settle has finished before the advance looks.
+    let (finished, is_finished) = mpsc::channel();
+    let mut reap = Some(reap);
+    let drive = Deadline::after(DEADLINE);
+    let signal = finish_past_one_park(
+        &fake,
+        &drive,
+        &is_finished,
+        "the watcher's finish",
+        is_parked_again,
+        resume_again,
+        || {
+            let reap = reap.take().expect("the driver marks one park");
+            reap.send(()).expect("the listed command's reap");
+            let signal = Deadline::after(DEADLINE)
+                .recv(&is_fired)
+                .expect("the watcher finishes with the clock frozen");
+            finished.send(signal).expect("the driver's finish");
+        },
+    );
+    assert_eq!(signal, SIGTERM);
+    assert!(
+        reap.is_none(),
+        "the reap landed between the mark and advance"
+    );
+    assert_eq!(fake.now(), now, "the clock stays unmoved");
+    assert!(
+        fakes::group_empties(pgid, fakes::Deadline::after(DEADLINE)),
+        "the finish came after the group drained"
+    );
+    let _listed = fakes::within("the killed command", Deadline::after(DEADLINE), move || {
+        listed.join().unwrap()
+    });
+    drop(guard);
+    watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
 }
 
 /// The watcher reaches its finish only after every cancelled group is
@@ -229,6 +352,7 @@ fn the_watcher_drains_a_listed_group_before_it_finishes() {
         "the watcher's finish",
         is_parked_again,
         resume_again,
+        || {},
     );
     assert_eq!(signal, SIGTERM);
     assert!(
@@ -460,6 +584,7 @@ fn a_registered_signal_cancels_settles_and_then_finishes_with_its_number() {
         "the watcher's finish",
         is_parked_again,
         resume_again,
+        || {},
     );
     // The guard's drop joins the watcher: bounded on its own thread, so a
     // hung settle fails here instead of hanging the binary. `within` never
@@ -573,6 +698,7 @@ fn the_watcher_settles_an_in_flight_spawn_before_it_finishes() {
             "the watcher's finish",
             is_parked_again,
             resume_again,
+            || {},
         ),
         SIGTERM
     );
@@ -852,6 +978,7 @@ fn a_reapers_and_a_readers_bumps_before_the_settles_park_still_wake_it() {
         "the guard's drop",
         is_parked_again,
         resume_again,
+        || {},
     );
     let error = Deadline::after(DEADLINE)
         .recv(&finished)
@@ -1056,6 +1183,7 @@ fn terminal_watcher_run(held_for: Option<Duration>) {
         "the guard's drop",
         is_parked_again,
         resume_again,
+        || {},
     );
     let error = Deadline::after(DEADLINE)
         .recv(&finished)

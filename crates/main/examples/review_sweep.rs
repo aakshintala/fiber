@@ -257,6 +257,13 @@ fn run(argv: &[String]) -> Result<(), String> {
                         }
                     }
                 }
+                // Each row carries the src column beside its entry, so set
+                // rows and dir rows stay apart under twin ids.
+                let rows: Vec<sweep::Sourced> = entries
+                    .iter()
+                    .zip(srcs.iter())
+                    .map(|(entry, src)| sweep::Sourced { src, entry })
+                    .collect();
                 if seq {
                     let totals = sweep::sequence_totals(&entries, &outcomes, runs);
                     let groups = sweep::sequence_groups(&entries);
@@ -292,19 +299,14 @@ fn run(argv: &[String]) -> Result<(), String> {
                         );
                     }
                     println!("sequence_restarts {restarts}");
+                    print!("{}", sweep::render_run_table(&rows, &outcomes, runs));
+                    print!("{}", sweep::render_run_detail(&rows, &outcomes, runs));
                 } else if coverage_set {
                     print!(
                         "{}",
                         sweep::render_first_pass_table(&entries, &outcomes, runs)
                     );
                 } else {
-                    // Each row carries the src column beside its entry, so set
-                    // rows and dir rows stay apart under twin ids.
-                    let rows: Vec<sweep::Sourced> = entries
-                        .iter()
-                        .zip(srcs.iter())
-                        .map(|(entry, src)| sweep::Sourced { src, entry })
-                        .collect();
                     print!("{}", sweep::render_entry_table(&tallies, runs));
                     print!("{}", sweep::render_run_table(&rows, &outcomes, runs));
                     print!("{}", sweep::render_run_detail(&rows, &outcomes, runs));
