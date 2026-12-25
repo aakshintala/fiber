@@ -1262,6 +1262,9 @@ fn the_search_results_rows_match_the_doc() {
         |grid| {
             grid.contents.contains("lock two")
                 && !grid.contents.contains("Enter jumps to the match")
+                // The results view's top row names the query; the
+                // conversation's does not.
+                && !grid.rows.first().is_some_and(|row| row.contains("⌕ lock"))
         },
     );
     let close_mark = run.write(b"\x1b[27u");

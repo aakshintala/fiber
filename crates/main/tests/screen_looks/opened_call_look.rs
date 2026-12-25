@@ -234,9 +234,10 @@ fn open_call(
     target: &str,
     marker: &str,
 ) -> (Grid, Mark) {
-    let grid = run.wait_screen(from, "the open ledger", ledger_open);
-    let row = ledger_row(&grid, gutter, kind, target);
-    let click_mark = click(run, gutter + 10, row);
+    run.wait_screen(from, "the open ledger", ledger_open);
+    let click_mark = run.click_where("the ledger row", |grid| {
+        ledger_open(grid).then(|| (gutter + 10, ledger_row(grid, gutter, kind, target)))
+    });
     frame_after(run, click_mark, "the opened call", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
     })
