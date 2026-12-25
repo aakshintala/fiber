@@ -910,8 +910,15 @@ impl App {
                 None
             }
         });
+        let returned = self.launch_hold.holding();
         let mut lines = sent(self.leave());
+        // Opening the card clears the box, so a message the leave just put
+        // back there is kept past it.
+        let returned = returned.then(|| std::mem::take(&mut self.draft));
         lines.extend(sent(self.open_entry(key)));
+        if let Some(draft) = returned {
+            self.draft = draft;
+        }
         self.rail_state.reveal = Some(key);
         self.rail_state.arrival = arrival;
         Effect::Send(lines)

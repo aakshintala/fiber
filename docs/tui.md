@@ -43,8 +43,8 @@ commands".
   scrolls ("History and paging"). It never reads a log from disk, so a local
   and a remote terminal page the same way.
 
-An extension may change everything the terminal draws, through the slots in
-"Extension seams".
+An extension may change what the terminal draws, through the slots in
+"Extension seams". Fiber always draws notices itself.
 
 ## Home
 
@@ -2060,7 +2060,9 @@ The terminal shows Fiber's message as it is and never rewrites it
 Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
-right-aligned. Clicking a notice shows the whole text in an overlay.
+right-aligned. A long path in a notice is cut from the left, then within its
+last component if it must be, so the rest stays whole when it fits. Clicking a
+notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
@@ -2245,6 +2247,27 @@ session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
 with a notice. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
+
+`fiber resume <id>` and `fiber continue` hold a message for the session they
+name, from the first frame until its open is accepted or refused. Enter there
+never starts a session.
+
+- Once the open is accepted and the session's log is read, so whether a turn
+  runs is known, the held message goes to that session as Enter would send it
+  then: `prompt` when idle, `steer` during a turn.
+- A second message, a `!` or `!!` command, an amended queued message and a
+  slash command for the session stay in the box, and the notice says the
+  session is still opening. So does a slash command Fiber does not know yet,
+  since the session's own commands are known only once it opens.
+- If the open is refused, the connection drops, the session opens read only or
+  closes first, or the person leaves for home or another session, the held
+  message is sent nowhere and goes back in the box by the rule above. After a
+  dropped connection the session opens again, and Enter holds again.
+- Text typed and not entered stays in the box when the session opens, or when
+  its open is refused.
+
+`fiber` and `fiber resume` with no id name no session, so Enter there starts
+one.
 
 ### Moving workspace
 
@@ -3725,7 +3748,7 @@ Peak resident memory was 8,796 KiB, the jig's copy of the session included.
 
 ## Extension seams
 
-An extension may change everything the terminal draws. It does this through a
+An extension may change what the terminal draws. It does this through a
 TUI extension (`docs/extensions.md`, "Commands and screens"): Lua 5.4 scripts
 that run in the terminal's process. Settled by
 [TUI extension seams](https://github.com/aakshintala/fiber/issues/163).
@@ -3737,7 +3760,8 @@ Rust, and an extension may replace it or add slots of its own. The machinery
 around the slots stays the terminal's: paging, scrolling, selection, search and
 the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
-itself is a separate client of the hub, not a TUI extension.
+itself is a separate client of the hub, not a TUI extension. Notices have no
+slot: Fiber always draws them itself ("Notices").
 
 ### The slots
 Built-in Buffer views are not built yet; they are deferred to part 6b-3.
@@ -3757,7 +3781,6 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `answers` | The "you answered" rule after a question form |
 | `compaction_band` | A compaction's band |
 | `error_line` | A failed turn's ✗ line |
-| `notice` | A notice |
 | `card:<name>` | A panel card: `session`, `changed_files`, `delegates`, `jobs`, or one an extension adds. `card:quota` is not a slot: the Quota card stays built-in, and an extension reads quota through `status_rows` |
 | `working_line` | The working line |
 | `steering_queue` | The queued steering messages |
@@ -3772,8 +3795,7 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 
 A slot receives what its built-in renderer receives. Most of it comes from the
 event stream, except whether the row is open, which the person's clicks and
-keys set, and notices the terminal raises itself, such as a configuration or
-I/O failure. Chrome slots may also read outside the stream: the branch comes
+keys set. Chrome slots may also read outside the stream: the branch comes
 from `git status`, the cards follow the panel's configuration, and `spend`
 falls back to the attached spend when the session reports none. A ledger row, for example, receives the call's name,
 arguments, `changed_by`, status, exit code, duration, line count, `changes` and
@@ -3973,7 +3995,7 @@ Search query, match movement, paging and scroll position are not input fields.
 |---|---|
 | `rows` | Hook rows returned by the source query |
 
-A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. A `notice` keeps its notice target on every replacement line and its dismiss target spans those painted lines. A `notice` replacement with more lines than the notice rows left keeps its first lines in order and drops the rest, as a line too wide is cut; the rows it paints are the rows it takes, and its targets span only those. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
+A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
 
 **`turn_card`** draws a turn's card whole: its prompts, every entry, and its
 ending. A replaced card is drawn whole by the extension, so no nested slot
@@ -4076,18 +4098,6 @@ An empty `thinking_line` result draws no row and no opened body.
 | `provider` | When present, the provider's `name`, optional HTTP `status`, and `message` |
 
 For example, for a failed login, clicking any line an extension returns for this row opens the login view.
-
-**`notice`** draws a notice, in the conversation and on home. The
-terminal's own notices carry the same fields: a configuration or I/O
-failure raises the same input an extension draws.
-
-| Field | What it holds |
-|---|---|
-| `code` | The notice's registry code |
-| `text` | The notice's message |
-
-The `extension_failed` switched-off notice always draws built-in: a
-notice extension cannot hide its own switch-off failure.
 
 **`working_line`** draws the working line. It reads the session whose
 conversation is on screen: the attached session, or in a delegate's view the
@@ -4411,7 +4421,7 @@ built-in rather than drawing the row again.
 - **Each drawn item is cached** by its input and the width. Its spans name
   colour roles, which the theme resolves as the frame is written, so a theme
   change runs no renderer. A renderer runs again only when its input, the width,
-  or an on-screen animated item's or notice's frame changes ("Animation"), so an
+  or an on-screen animated item's frame changes ("Animation"), so an
   unchanged frame calls no Lua: one call per cache miss or frame advance, none on a hit.
   The cache lives with the paging window and is dropped with its pages.
   The key also includes the page's session and index, the selected extension,
@@ -4424,10 +4434,10 @@ built-in rather than drawing the row again.
   version until `/reload`; omission counts as `not loaded`. The notice names
   the TUI version and the session-half version, or `not loaded`.
   A client half with no session half, such as a layout or a ledger row for a built-in tool, draws for every session.
-- **Home has no session.** Its notices reach extensions without one: the
+- **Home has no session.** Its slots draw without one: the
   input carries no `session_id` key (Lua reads nil), never another
   session's id and never an empty one. A client-only half draws for every
-  home notice; a range-bound half stays inert without notice until the
+  slot on home; a range-bound half stays inert without notice until the
   session's first `extensions_loaded`, as on a session it has not seen.
 - **A TUI extension binds whole-screen keys with `fiber.key`.**
   `fiber.key(name, { timeout, run })` runs `run` for the key when nothing
@@ -4513,8 +4523,8 @@ handler's time is the extension author's cost, as its timers are
 
 ### Animation
 
-A renderer may declare `animate = { interval_ms }`. For every animated slot — conversation items, notices and chrome — the terminal calls it again when the frame advances, with `frame` in its input. An animated call's input also carries `now`, the time of the frame in Unix milliseconds, so a renderer can draw elapsed time or a countdown. The terminal uses one timer for all motion. It asks for a timer only
-while an animated item or notice row was painted in the previous frame.
+A renderer may declare `animate = { interval_ms }`. For every animated slot — conversation items and chrome — the terminal calls it again when the frame advances, with `frame` in its input. An animated call's input also carries `now`, the time of the frame in Unix milliseconds, so a renderer can draw elapsed time or a countdown. The terminal uses one timer for all motion. It asks for a timer only
+while an animated item was painted in the previous frame.
 Intervals below 120 ms use that floor instead.
 
 The terminal calls an item when at least one of its rows was painted in the
@@ -4533,17 +4543,6 @@ stored frame, then uses the cached lines for that width. A dropped page starts
 again at frame 0. Closed draws such as search and counts do not advance or
 schedule animation. They use stored lines when available; on a miss, they may
 cache frame 0 without changing animation state.
-
-A notice animates as a conversation item does: frame 0 is still, and later
-frames advance only while a replacement row was painted in the prior frame. An
-advanced open frame's one result both measures and draws. After fade or
-dismissal, a re-raised notice is new and starts at frame 0; its animation
-state goes when the notice does. Live notices with identical code and text
-have independent frames. The animation key is stable across page changes;
-a new per-`Screen` cache starts a live notice at frame 0. A replacement
-returning no lines stays hidden until it fades or is pruned, and never advances
-or schedules animation while hidden. An event notice's fade and a condition's
-re-evaluation are unchanged, so an animation never holds a notice on screen.
 
 An extension's own timers (`host.after`, `host.every`) are for work other than
 drawing. They wake the terminal whether or not anything is on screen, which is
@@ -4633,7 +4632,7 @@ silently falls back to the one that does.
 The terminal holds the budgets in `docs/performance.md`: its idle memory, idle
 CPU and time to first frame. The design keeps to them this way:
 
-- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item or notice on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item or notice holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
+- **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
 - **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. An earlier 15 ms per MiB target was dropped: [#5914](https://github.com/aakshintala/fiber/issues/5914) measured that caching row counts would save under 9% of the fold. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
 - **Memory follows the window, not the session,** because history is paged.
 - **A frame redraws only the rows that changed.**

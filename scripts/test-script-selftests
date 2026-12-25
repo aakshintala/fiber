@@ -22,6 +22,7 @@ for test_name in \
   measure-process-tree \
   models-catalog-pr-filter \
   nightly-install-smoke \
+  nightly-update-fixture \
   install
 do
   echo "== $test_name self-test"

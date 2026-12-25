@@ -382,6 +382,7 @@ impl App {
     /// sends it nothing. Any open completion panel closes, so a panel
     /// open before the attach cannot linger to take Esc first.
     pub(crate) fn set_unwritable(&mut self, session: SessionId, path: String) {
+        self.launch_read_only(&session);
         self.home.subs.set_unwritable(session, path);
         self.close_completion_panels();
     }
@@ -635,7 +636,9 @@ impl App {
         self.home.sessions.note(&session, message.clone());
         let attached = self.session() == Some(&session);
         self.notices.push(code, message);
-        if attached {
+        if attached && self.launch_hold.opens(&session) {
+            self.launch_refused();
+        } else if attached {
             self.go_home();
         }
         Vec::new()

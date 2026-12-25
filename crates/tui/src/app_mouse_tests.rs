@@ -436,6 +436,17 @@ fn click_home_carries_no_session() {
 /// real line, notice and interrupt candidates the observable outcome
 /// matches the no-extension baseline, and over the jobs panel the
 /// panel still opens while the error notice drains.
+/// The ids of the notices on the rows, oldest first.
+fn notice_ids(app: &App) -> Vec<usize> {
+    app.notices()
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::app::NoticeLine::Notice { id, .. } => Some(id),
+            crate::app::NoticeLine::More(_) => None,
+        })
+        .collect()
+}
+
 #[test]
 fn click_false_and_error_preserve_builtin() {
     use crate::app::Target;
@@ -474,9 +485,9 @@ fn click_false_and_error_preserve_builtin() {
     let baseline = |row: u16| {
         let mut app = attached(80, 24);
         app.push_notice(contract::ErrorCode::SkillShadowed, "kept notice".to_owned());
-        assert_eq!(app.notices.live_ids(), vec![0]);
+        assert_eq!(notice_ids(&app), vec![0]);
         let effect = click_at(&mut app, &candidates(), 0, row, 3, row);
-        (effect, app.panel_state.jobs_open(), app.notices.live_ids())
+        (effect, app.panel_state.jobs_open(), notice_ids(&app))
     };
     // A declined click over the same rows: the handler ran, and every
     // observable matches its baseline.
@@ -486,7 +497,7 @@ fn click_false_and_error_preserve_builtin() {
         app.push_notice(contract::ErrorCode::SkillShadowed, "kept notice".to_owned());
         let effect = click_at(&mut app, &over(key), 0, row, 3, row);
         assert_eq!(clicked.calls.borrow().len(), 1, "row {row}");
-        (effect, app.panel_state.jobs_open(), app.notices.live_ids())
+        (effect, app.panel_state.jobs_open(), notice_ids(&app))
     };
     for row in 0..4 {
         assert_eq!(declined(row), baseline(row), "row {row}");

@@ -1188,6 +1188,8 @@ fn journey_vendor_only_model_runs_a_turn() {
                 && shows(screen, "known")
                 && shows(screen, "vendor-only")
                 && shows(screen, "· new")
+                && !shows(screen, "refreshing…")
+                && ctx_size_drawn(screen)
         },
         || {
             format!(

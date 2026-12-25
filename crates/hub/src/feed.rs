@@ -7,7 +7,9 @@
 //! that turns to `waiting`, or a turn end that turns the session `idle`,
 //! is told to every connection's attention listener.
 //!
-//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. Only the initial
+//! The hub rescans `run/` every [`RUN_SCAN`] on its clock, and follows a
+//! session at once before passing it a `close`, so one that exits between
+//! two scans still gets its `session_left`. Only the initial
 //! scan records an eligible non-keeper refusal as crashed and removes its
 //! socket: a later refusal may be transient while a resumed session binds,
 //! so later scans leave the socket in place and retry. On a summary
@@ -29,6 +31,7 @@ use std::io::BufReader;
 #[cfg(test)]
 use std::io::Write;
 use std::net::Shutdown;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 #[cfg(test)]
@@ -172,6 +175,10 @@ pub(crate) struct Feed {
     clock: Arc<dyn Clock>,
     pub(crate) attention: Attention,
     state: Mutex<State>,
+    /// Held while a session is followed: the scanner and a `close` passing
+    /// through may want the same one, and it gets one summary connection.
+    /// Taken before the state and recent-mutation locks.
+    following: Mutex<()>,
     /// Serializes hub `archive` with `on_left`: archive holds it across
     /// its live check, log open and appends and index publication, and
     /// `on_left` across its archive-state recheck, crash-row append and
@@ -201,6 +208,11 @@ pub(crate) struct Feed {
     /// `FakeStarter` operation runs between the check and the park.
     #[cfg(test)]
     settle_pause: Mutex<Option<SettlePause>>,
+    /// Tests only: parks the scanner between choosing the sessions to
+    /// follow and following them: no outside seam lands a `close` inside
+    /// that window.
+    #[cfg(test)]
+    scan_pause: Mutex<Option<SettlePause>>,
 }
 
 /// Tests only: the handshake the listing thread runs between its `done()`
@@ -233,9 +245,18 @@ struct State {
     scanned: bool,
     /// Sessions the first scan followed that have sent no status yet.
     awaited: BTreeSet<String>,
+    /// How many followers have started: the next one's serial.
+    follows: u64,
 }
 
 impl State {
+    /// Whether another follower has replaced follower `serial` of `id`.
+    fn replaced(&self, id: &str, serial: u64) -> bool {
+        self.tracked
+            .get(id)
+            .is_some_and(|tracked| tracked.serial != serial)
+    }
+
     /// The sessions among `names` to connect to: neither followed already
     /// nor a delegate.
     fn fresh(&self, names: &BTreeSet<String>) -> Vec<String> {
@@ -272,6 +293,22 @@ impl Forgotten {
 struct Tracked {
     stream: UnixStream,
     stop: support::stoppable::Stop,
+    /// The hub passed the session a `close`: its end is told with
+    /// `session_left` even when it sent no status.
+    closing: bool,
+    /// Tells this follower from one that replaced it, whose lines and
+    /// end alone count.
+    serial: u64,
+    /// The run it connected to.
+    run: Option<RunId>,
+}
+
+/// One bind of `run/<id>`: a resumed session binds a new socket file.
+type RunId = (u64, u64, i64, i64);
+
+fn run_of(socket: &Path) -> Option<RunId> {
+    let found = fs::symlink_metadata(socket).ok()?;
+    Some((found.dev(), found.ino(), found.ctime(), found.ctime_nsec()))
 }
 
 /// A session in the feed and its latest `session_status`.
@@ -304,6 +341,7 @@ impl Feed {
             clock,
             attention,
             state: Mutex::new(State::default()),
+            following: Mutex::new(()),
             recent_mutation: Mutex::new(()),
             tick,
             _wake: wake,
@@ -313,6 +351,8 @@ impl Feed {
             probe: OnceLock::new(),
             #[cfg(test)]
             settle_pause: Mutex::new(None),
+            #[cfg(test)]
+            scan_pause: Mutex::new(None),
         }
     }
 
@@ -601,8 +641,15 @@ impl Feed {
         };
         done.into_iter().for_each(join);
         ended.into_iter().for_each(join);
+        #[cfg(test)]
+        if !fresh.is_empty()
+            && let Some(pause) = lock(&self.scan_pause).take()
+        {
+            pause.arrived.send(()).unwrap_or(());
+            assert!(pause.release.recv().is_ok(), "the scan is released");
+        }
         for id in fresh {
-            self.follow_with(id, initial_scan);
+            self.follow_with(id, initial_scan, false);
         }
         self.scanned();
         self.set_keepers(keepers);
@@ -668,22 +715,79 @@ impl Feed {
     /// evidence for a startup crash.
     #[cfg(test)]
     fn follow(self: &Arc<Self>, id: String) {
-        self.follow_with(id, false);
+        self.follow_with(id, false, false);
     }
 
-    /// Subscribes `summary` to session `id` and follows it on a thread. Only
-    /// a refusal on the initial scan may record a dead session; later scan
-    /// refusals remain retryable without changing the socket.
-    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool) {
+    /// Tests only: arms `scan_pause`. The receiver hears the scanner
+    /// arrive; the sender releases it.
+    #[cfg(test)]
+    pub(crate) fn pause_next_follows(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (arrived_tx, arrived_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *lock(&self.scan_pause) = Some(SettlePause {
+            arrived: arrived_tx,
+            release: release_rx,
+        });
+        (arrived_rx, release_tx)
+    }
+
+    /// Tests only: how many summary reader threads are parked for joining,
+    /// one per follow while its session runs and no writer has retired.
+    #[cfg(test)]
+    pub(crate) fn followers(&self) -> usize {
+        lock(&self.state).threads.len()
+    }
+
+    /// Tests only: how many of those reader threads have ended.
+    #[cfg(test)]
+    pub(crate) fn followers_ended(&self) -> usize {
+        let state = lock(&self.state);
+        state.threads.iter().filter(|t| t.is_finished()).count()
+    }
+
+    /// Follows session `id`, if no scan has yet, before the hub passes it a
+    /// `close`: an accepted close is then always followed by the session's
+    /// `session_left`, however soon it exits. False when no follower
+    /// could be secured: the `close` must not be passed on.
+    pub(crate) fn follow_before_close(self: &Arc<Self>, id: &str) -> bool {
+        self.follow_with(id.to_owned(), false, true)
+    }
+
+    /// Subscribes `summary` to session `id` and follows it on a thread,
+    /// unless it is followed already or is a delegate. `closing` marks the
+    /// follower as owing a `session_left` ([`Tracked::closing`]), and
+    /// replaces a follower of an earlier run whose end it has not read
+    /// yet. Only a refusal on the initial scan may record a dead session;
+    /// later scan refusals remain retryable without changing the socket.
+    /// True when the session is followed or is a delegate.
+    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool, closing: bool) -> bool {
+        let _following = lock(&self.following);
+        let run = run_of(&self.socket(&id));
+        {
+            let mut state = lock(&self.state);
+            if state.delegates.contains(&id) {
+                return true;
+            }
+            if let Some(tracked) = state.tracked.get_mut(&id) {
+                if !closing {
+                    return true;
+                }
+                // With no socket there is no newer run to follow.
+                if run.is_none() || tracked.run == run {
+                    tracked.closing = true;
+                    return true;
+                }
+            }
+        }
         let found = self.directory(&id);
         let stream = match self.connect_session(&id, found.as_ref()) {
             Ok(stream) => stream,
-            Err(ConnectFailure::KeeperHeld) => return,
+            Err(ConnectFailure::KeeperHeld) => return false,
             Err(ConnectFailure::Io(error)) => {
                 if initial_scan && error.kind() == std::io::ErrorKind::ConnectionRefused {
                     self.record_refused(&id, found);
                 }
-                return;
+                return false;
             }
         };
         // Where the log ended once connected: any earlier run's exit
@@ -697,10 +801,10 @@ impl Feed {
             (project, dir, from)
         });
         let Ok(shutdown) = stream.try_clone() else {
-            return;
+            return false;
         };
         let Ok((read, stop)) = support::stoppable::reader(stream) else {
-            return;
+            return false;
         };
         // A fresh id per subscribe: a session keeps every accepted
         // command id, so a repeated id is rejected `duplicate_command`.
@@ -711,32 +815,43 @@ impl Feed {
             crate::start::mint("c_hub_feed_")
         );
         if support::framing::write_line(&mut read.get_ref(), subscribe.as_bytes()).is_err() {
-            return;
+            return false;
         }
         let mut state = lock(&self.state);
-        // Only the scanner adds to `tracked`, so the scan's check still
-        // holds here.
+        // `following` is held, so the check above still holds here.
         if state.stopped {
-            return;
+            return false;
         }
         let feed = Arc::clone(self);
         let session = id.clone();
-        let spawned = thread::Builder::new()
+        let serial = state.follows;
+        state.follows = state.follows.saturating_add(1);
+        let Ok(handle) = thread::Builder::new()
             .name("hub-feed-session".to_owned())
-            .spawn(move || feed.read_session(&session, read, found));
-        if let Ok(handle) = spawned {
-            if !state.scanned {
-                state.awaited.insert(id.clone());
-            }
-            state.tracked.insert(
-                id,
-                Tracked {
-                    stream: shutdown,
-                    stop,
-                },
-            );
-            state.threads.push(handle);
+            .spawn(move || feed.read_session(&session, serial, read, found))
+        else {
+            return false;
+        };
+        if !state.scanned {
+            state.awaited.insert(id.clone());
         }
+        let earlier = state.tracked.insert(
+            id,
+            Tracked {
+                stream: shutdown,
+                stop,
+                closing,
+                serial,
+                run,
+            },
+        );
+        state.threads.push(handle);
+        drop(state);
+        if let Some(earlier) = earlier {
+            earlier.stop.stop();
+            earlier.stream.shutdown(Shutdown::Both).unwrap_or(());
+        }
+        true
     }
 
     fn record_refused(&self, id: &str, found: Option<(String, PathBuf)>) {
@@ -799,6 +914,7 @@ impl Feed {
     fn read_session(
         &self,
         id: &str,
+        serial: u64,
         read: support::stoppable::Reader,
         found: Option<(String, PathBuf, u64)>,
     ) {
@@ -811,7 +927,7 @@ impl Feed {
                     // `snapshot` concatenates stored lines with no separator,
                     // so every line kept ends in exactly one LF.
                     line.push(b'\n');
-                    if !self.on_line(id, &line, dir.as_deref()) {
+                    if !self.on_line(id, serial, &line, dir.as_deref()) {
                         read.get_ref()
                             .get_ref()
                             .shutdown(Shutdown::Both)
@@ -821,11 +937,11 @@ impl Feed {
                 }
             }
         }
-        self.on_left(id, found);
+        self.on_left(id, serial, found);
     }
 
     /// Takes one summary line. False once it shows a delegate.
-    fn on_line(&self, id: &str, bytes: &[u8], dir: Option<&Path>) -> bool {
+    fn on_line(&self, id: &str, serial: u64, bytes: &[u8], dir: Option<&Path>) -> bool {
         let Some(payload) = parse_status(bytes) else {
             return true;
         };
@@ -843,6 +959,9 @@ impl Feed {
         let mut state = lock(&self.state);
         if state.stopped {
             return true;
+        }
+        if state.replaced(id, serial) {
+            return false;
         }
         if recent::is_delegate(&payload) {
             state.tracked.remove(id);
@@ -878,7 +997,7 @@ impl Feed {
     /// directory is gone was never prompted: it exited, leaving nothing.
     /// An archived log appends no row and reinserts no rail entry: an
     /// archive that landed first owns the listing now.
-    fn on_left(&self, id: &str, found: Option<(String, PathBuf, u64)>) {
+    fn on_left(&self, id: &str, serial: u64, found: Option<(String, PathBuf, u64)>) {
         let _settle = Settle(self, id);
         // Before the recent mutex: the rewind callback can enter other
         // hub paths, so it never runs under this lock.
@@ -925,7 +1044,7 @@ impl Feed {
         // the session meanwhile, so no scan connects to it again.
         let status = {
             let state = lock(&self.state);
-            if state.stopped {
+            if state.stopped || state.replaced(id, serial) {
                 return;
             }
             state
@@ -939,15 +1058,21 @@ impl Feed {
             let _ = self.append_crashed(id, project, dir, status.as_ref());
         }
         let mut state = lock(&self.state);
-        if state.stopped {
+        if state.stopped || state.replaced(id, serial) {
             return;
         }
-        state.tracked.remove(id);
+        let closing = state
+            .tracked
+            .remove(id)
+            .is_some_and(|tracked| tracked.closing);
+        let entry = state.entries.remove(id);
+        let left = how.unwrap_or(Left::Exited);
         let mut closers = Vec::new();
-        if let Some(Entry::Running(status) | Entry::Left(status, _)) = state.entries.remove(id) {
-            let left = how.unwrap_or(Left::Exited);
+        if entry.is_some() || closing {
             let line = self.left_line(id, left);
             closers = state.fanout.broadcast(&line);
+        }
+        if let Some(Entry::Running(status) | Entry::Left(status, _)) = entry {
             let stays = match how {
                 Some(Left::Crashed) => true,
                 Some(Left::Exited) => recent::is_waiting(&status.payload),

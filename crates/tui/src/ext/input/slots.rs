@@ -139,17 +139,6 @@ pub struct ErrorLine<'a> {
     pub flat: bool,
 }
 
-/// One notice: its registry code and message.
-#[derive(Debug, Clone)]
-pub struct Notice<'a> {
-    /// Its registry code.
-    pub code: &'a str,
-    /// Its message.
-    pub text: &'a str,
-    /// The screen reader drops every style from the returned spans.
-    pub flat: bool,
-}
-
 /// A ledger row's call: the call's name, arguments, state, a form
 /// answer's suffix, and whether the screen reader drops every style.
 /// Only a terminal state carries its result fields.
@@ -354,18 +343,6 @@ impl<'a> ErrorLine<'a> {
             provider.status.hash(&mut key);
             provider.message.hash(&mut key);
         }
-        self.flat.hash(&mut key);
-        key.finish()
-    }
-}
-
-impl<'a> Notice<'a> {
-    /// The cache key over the slot and every field.
-    pub(crate) fn key(&self, slot: &str) -> u64 {
-        let mut key = DefaultHasher::new();
-        slot.hash(&mut key);
-        self.code.hash(&mut key);
-        self.text.hash(&mut key);
         self.flat.hash(&mut key);
         key.finish()
     }
