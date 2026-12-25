@@ -990,7 +990,7 @@ regenerates it and fails when the committed copy differs.
 
 ## Manually dispatched workflows
 
-Six workflows run only on manual dispatch. They never run on a push, pull
+Seven workflows run only on manual dispatch. They never run on a push, pull
 request or schedule. Start one with `gh workflow run <file> --ref <branch>`;
 GitHub allows that only once the workflow file is on `main`.
 
@@ -1012,6 +1012,17 @@ GitHub allows that only once the workflow file is on `main`.
   x86_64 and macOS arm64 from a warm dependency cache, times an incremental
   rebuild after touching one file each in `crates/tui` and `crates/support`,
   and uploads both timing reports as artifacts (#3789, step 1).
+- `loaded-runs.yml` makes the 30 loaded runs a flaky-test fix shows
+  (`docs/testing/running.md`, "Flaky tests"). It takes a `ref`, a `package`, a
+  test `binary`, an optional `module` and a `runner`: `ubuntu-24.04` (the
+  default), `ubuntu-24.04-arm` or `macos-26`. `cargo xtask loaded-runs` builds,
+  loads that one runner with busy threads that stop when it exits, and makes
+  separate `cargo nextest run` calls until 30 count, at most 60. A run whose
+  one-minute load was below the CPU count does not count. It fails on the
+  first failed run, when the filter selects no test on that runner, and when
+  fewer than 30 runs count. The job summary names the runner and how the load
+  was made, and tables each run's CPU count, load and result. The job holds
+  only `contents: read` and stops after 240 minutes.
 - `allocator-compare.yml` compares release binaries built with the musl
   system allocator, mimalloc and glibc's allocator. It also reruns the
   mimalloc build with `MIMALLOC_PURGE_DELAY=0`; its results are comparison
