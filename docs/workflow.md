@@ -230,7 +230,12 @@ A pull request that resolves an issue labelled `bug` proves its fix with a
 red commit, then green. Its first commit, the red commit, holds the test that
 reproduces the bug and any new signature or test seam that test needs, but
 not the fix. This includes added or modified `scripts/test-*` self-tests,
-which `scripts/bug-red` runs with `bash` from the red commit's tree. CI runs
+which `scripts/bug-red` runs with `bash` from the red commit's tree. Added or
+modified extension cases under `providers/*/tests/` and `extensions/*/tests/`
+run with `fiber` built from that tree, isolated from untouched cases. A refused
+case, failed package install or provider data check that prevents cases from
+running is not proof. Case steps have a 60-second deadline; a case child that
+exceeds it counts as a failure. CI runs
 the red commit's new and changed tests on Linux x86_64
 and macOS arm64. Both legs must build; at least one test must fail on at
 least one leg. A test may pass or have no match on the other leg. The head

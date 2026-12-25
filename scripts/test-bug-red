@@ -883,4 +883,61 @@ rc=0
 "$bug_red" --collect script-failed 100 >"$tmp/out-collect-script-mixed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-script-mixed.txt" >&2; fail "script-failed and nextest result disagreement exited $rc, want 1"; }
 
+# Changed extension cases use numeric results; untouched cases never count.
+cat >"$tmp/fiber-stub" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = extension-case ]; then
+  case "$(cat "$2")" in
+    refused) exit 2 ;;
+    failing) exit 1 ;;
+    hang) exec sleep 10 ;;
+    *) exit 0 ;;
+  esac
+fi
+if [ "$1" = extension ] && [ "$2" = install ]; then
+  case_file=$(find "$3/tests" -name '*.json' -type f)
+  [ "$(cat "$case_file")" != install-fails ]
+  exit $?
+fi
+case_file=$(find "$3/tests" -name '*.json' -type f)
+case "$(cat "$case_file")" in
+  blocked) echo 'provider data check failed' >&2; exit 1 ;;
+  failing|refused|install-fails|hang) echo 'FAIL a different name'; echo '0 passed, 1 failed'; exit 1 ;;
+  *) echo 'ok a different name'; echo '1 passed, 0 failed' ;;
+esac
+STUB
+chmod +x "$tmp/fiber-stub"
+export BUG_RED_FIBER_STUB="$tmp/fiber-stub" CASE_DEADLINE=1
+for verdict in failing passing refused blocked install-fails hang mixed build; do
+  repo_case="$tmp/case-$verdict"
+  new_repo "$repo_case"
+  mkdir -p "$repo_case/extensions/example/tests"
+  echo failing >"$repo_case/extensions/example/tests/untouched.json"
+  git -C "$repo_case" add .
+  git -C "$repo_case" commit -q -m untouched
+  base_case=$(git -C "$repo_case" rev-parse HEAD)
+  case "$verdict" in mixed|build) content=passing ;; *) content=$verdict ;; esac
+  echo "$content" >"$repo_case/extensions/example/tests/changed.json"
+  if [ "$verdict" = mixed ]; then
+    mkdir -p "$repo_case/crates/a/tests"
+    echo '// test' >"$repo_case/crates/a/tests/red.rs"
+  fi
+  git -C "$repo_case" add .
+  git -C "$repo_case" commit -q -m red
+  git -C "$repo_case" commit -q --allow-empty -m fix
+  : >"$tmp/output-case"
+  cd "$repo_case"
+  if [ "$verdict" = build ]; then export BUG_RED_BUILD_STATUS=1; fi
+  GITHUB_OUTPUT="$tmp/output-case" "$bug_red" --report "$base_case" HEAD >"$tmp/log-case" 2>&1 || { cat "$tmp/log-case" >&2; fail "$verdict case report failed"; }
+  unset BUG_RED_BUILD_STATUS
+  cd "$top"
+  case "$verdict" in failing|hang|mixed) expected=100 ;; passing) expected=0 ;; refused|blocked|install-fails) expected=4 ;; build) expected=101 ;; esac
+  grep -Fxq "status=$expected" "$tmp/output-case" || { cat "$tmp/log-case" "$tmp/output-case" >&2; fail "$verdict case reported wrong status"; }
+  case "$verdict" in
+    refused) grep -Fq 'refused case file' "$tmp/log-case" || fail 'refused case not explained' ;;
+    blocked) grep -Fq 'not proof' "$tmp/log-case" || fail 'provider check not explained' ;;
+    install-fails) grep -Fq 'package install failed' "$tmp/log-case" || fail 'install failure not explained' ;;
+  esac
+done
+
 echo "scripts/test-bug-red: all cases passed"
