@@ -810,6 +810,43 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     assert_eq!(record["requested"], true);
 }
 
+/// A candidate's own archives may need the stable version on its base.
+#[test]
+fn a_candidate_release_stages_an_extension_needing_its_base() {
+    let setup = Setup::new();
+    let memory = serde_json::json!({
+        "name": "github.com/aakshintala/fiber/extensions/memory",
+        "version": "0.2.1-rc.1",
+        "fiber": "0.2.1",
+        "api": 1,
+    })
+    .to_string();
+    let server = serve_version_with_commit(
+        "0.2.1-rc.1",
+        b"marker",
+        None,
+        b"docs",
+        &[("memory", &memory)],
+        "[]",
+        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#)),
+    );
+    let clock = fakes::clock::FakeClock::new();
+    stage_update(
+        &setup.home(),
+        &Target {
+            base: server.url(),
+            api: server.url(),
+            version: "0.2.1-rc.1".into(),
+            triple: TRIPLE.into(),
+        },
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
+}
+
 /// `fresh` holds only members not yet installed: the installed widget
 /// the update moves is not fresh, while the dependency its newer tag
 /// newly needs joins the plan fresh.
