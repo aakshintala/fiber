@@ -7,6 +7,9 @@ use contract::{ErrorCode, SessionId};
 use super::App;
 use crate::input::Draft;
 
+/// Why a held message was not sent when the connection ended.
+pub(super) const LINK_LOST: &str = "The connection was lost before your message was sent.";
+
 /// The command moving the terminal to another session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Switch {
@@ -86,17 +89,23 @@ impl App {
             .map(|pending| pending.switch)
     }
 
-    /// Whether a switch is pending, saying so in a notice: the caller then
-    /// sends nothing and leaves the draft as it is.
+    /// Whether a switch is pending or the launch's session is still
+    /// opening, saying so in a notice: the caller then sends nothing and
+    /// leaves the draft as it is.
     pub(super) fn refuse_while_switching(&mut self) -> bool {
         let Some(switch) = self.switch_pending() else {
-            return false;
+            return self.refuse_while_launching();
         };
+        self.notice_not_sent(switch.opening());
+        true
+    }
+
+    /// Says a message or command stayed in the box because of `wait`.
+    pub(super) fn notice_not_sent(&mut self, wait: &str) {
         self.push_notice(
             ErrorCode::Other("still_opening".to_owned()),
-            format!("Not sent: {}.", switch.opening()),
+            format!("Not sent: {wait}."),
         );
-        true
     }
 
     /// [`App::refuse_while_switching`] for the slash command `name`. A
@@ -198,15 +207,12 @@ impl App {
             .pending
             .retain(|pending| pending.switch != Switch::Clear);
         for draft in held {
-            self.return_unsent(
-                draft,
-                "The connection was lost before your message was sent.",
-            );
+            self.return_unsent(draft, LINK_LOST);
         }
     }
 
     /// Gives a held message back, saying `why` it was not sent.
-    fn return_unsent(&mut self, held: Draft, why: &str) {
+    pub(super) fn return_unsent(&mut self, held: Draft, why: &str) {
         self.give_back(held);
         self.push_notice(
             ErrorCode::Other("message_not_sent".to_owned()),
@@ -216,7 +222,7 @@ impl App {
 
     /// Puts a held message back ahead of anything typed since. A selected
     /// queued steering row gives the box back to the person's text first.
-    fn give_back(&mut self, held: Draft) {
+    pub(super) fn give_back(&mut self, held: Draft) {
         self.steering.clear(&mut self.draft);
         self.draft.put_ahead(held);
     }

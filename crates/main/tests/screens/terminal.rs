@@ -2343,6 +2343,9 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let attached = second.ready();
+    // The finished attention is broadcast only to attached terminals;
+    // ready alone does not prove that the session has opened.
+    second.wait_bytes(attached, TITLE, "the attached session's title");
     server.release_one();
     let __pty_mark_100 = first.turn_finished(__pty_mark_98);
     let _turn_one_finished = second.turn_finished(attached);

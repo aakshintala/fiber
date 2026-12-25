@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use contract::events::{EventKind, Moved, Parent};
-use contract::shapes::{Failure, Point};
+use contract::shapes::{Failure, Point, Worktree};
 use contract::{ErrorCode, SessionId};
 
 use crate::{ask_failed, failed};
@@ -59,6 +59,18 @@ fn continuation_overrides(
     let recorded = crate::resume::reviewer_mode_overrides(source.path(), recorded)
         .map_err(|error| failed(error.code(), error))?;
     Ok((recorded, notices))
+}
+
+/// The point's worktree, when a continuation in `workspace` runs in it. One
+/// that runs elsewhere, such as a fork into another workspace or a rewind to a
+/// point before a workspace move, neither shares that worktree's lock nor
+/// records it (`docs/events.md`, "Session and turn").
+fn inherited_worktree(recorded: Option<Worktree>, workspace: &Path) -> Option<Worktree> {
+    recorded.filter(|worktree| {
+        // The recorded path may reach the worktree through a symlink; the
+        // process's current directory never does.
+        std::fs::canonicalize(&worktree.path).is_ok_and(|path| workspace.starts_with(path))
+    })
 }
 
 /// The process context both session starts share: one reads for the
@@ -118,8 +130,8 @@ fn context() -> Result<Context, i32> {
 /// `session_not_found`; a fold failure carries its code; a point with no
 /// `preamble_built` before it is `invalid_arguments`, since there is no
 /// build to continue from. Each fails before any session line is written.
-/// Otherwise the child holds `doors::share` on the inherited worktree
-/// for its life and runs one turn with the `fork_task` prompt, so it
+/// Otherwise the child holds `doors::share` on the inherited worktree it
+/// runs in for its life and runs one turn with the `fork_task` prompt, so it
 /// exits when its run finishes (`docs/delegates.md`, "Lifetime").
 #[allow(
     clippy::too_many_arguments,
@@ -133,7 +145,7 @@ pub(crate) fn session_forked(
     prompt: Option<String>,
     overrides: Vec<String>,
     inherited: Vec<PathBuf>,
-    adopted: Option<contract::shapes::Worktree>,
+    adopted: Option<Worktree>,
     clock: Arc<dyn contract::clock::Clock>,
     signals: &Arc<doors::Signals>,
     process: &crate::startup::Process,
@@ -206,7 +218,16 @@ pub(crate) fn session_forked(
         }
     };
     let name = r#loop::Rewound::effective_name(from_dir.path(), from.seq, from_dir.path());
-    let worktree = folded.worktree.clone();
+    let workspace = match std::env::current_dir() {
+        Ok(workspace) => workspace,
+        Err(error) => return ask_failed(failed(ErrorCode::IoFailed, error)),
+    };
+    // A hub fork runs where the person picked, which may not be the
+    // source's worktree; a delegate fork always takes its parent's.
+    let worktree = match parent {
+        None => inherited_worktree(folded.worktree.clone(), &workspace),
+        Some(_) => folded.worktree.clone(),
+    };
     // The fork runs in the inherited worktree it did not create: it
     // shares the worktree's lock file for its life, so a recreation or
     // a removal never takes the worktree under it.
@@ -248,10 +269,6 @@ pub(crate) fn session_forked(
             }
         }
         None => None,
-    };
-    let workspace = match std::env::current_dir() {
-        Ok(workspace) => workspace,
-        Err(error) => return ask_failed(failed(ErrorCode::IoFailed, error)),
     };
     let task = parent
         .as_ref()
@@ -436,11 +453,11 @@ pub(crate) fn session_rewound(
         Ok(note) => note,
         Err(e) => return ask_failed(failed(e.code(), e)),
     };
-    let worktree = forked.worktree.clone();
+    let worktree = inherited_worktree(forked.worktree.clone(), &child_workspace);
     // The continuing process runs in the recorded worktree it did not
     // create: it shares the worktree's lock file for its life, so a
     // recreation or a removal never takes the worktree under it.
-    let _shared = match forked.worktree.as_ref() {
+    let _shared = match worktree.as_ref() {
         Some(worktree) => match doors::share(Path::new(&worktree.path)) {
             Ok(shared) => Some(shared),
             Err(failure) => return crate::session_command::report(signals, Failure::from(failure)),

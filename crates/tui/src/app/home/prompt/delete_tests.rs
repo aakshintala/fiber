@@ -2637,6 +2637,21 @@ fn resumed_delete_question_visible(pending_import: bool, sessions: &[&str], held
         Some(&session),
         "fiber resume attaches the session"
     );
+    // `/delete` waits for the open (`docs/tui.md`, "Rewind"), so both of
+    // its subscribes are accepted first.
+    let accept = |app: &mut App, subscribe: &Value| {
+        app.on_line(Line::Session(crate::app::testkit::envelope(
+            A,
+            "command_accepted",
+            json!({"command_id": subscribe["id"]}),
+        )));
+    };
+    accept(&mut app, &resume);
+    let raise = app
+        .take_raise()
+        .unwrap_or_else(|| panic!("the open raises to full"));
+    let raise: Value = serde_json::from_str(&raise).unwrap_or_else(|err| panic!("{raise}: {err}"));
+    accept(&mut app, &raise);
 
     let command = discovery(&mut app);
     assert!(answer_discovery(&mut app, &command, sessions, held).is_empty());
