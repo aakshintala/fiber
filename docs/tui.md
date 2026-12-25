@@ -99,11 +99,12 @@ row above the box ("Look", "Overlays", "Placement").
 
 - It opens browsing, under the title "Workspaces". The first row is the typed
   path, "› " in `info`, the text and the cursor, filled with the chip's
-  workspace and a trailing `/`, or `~/` while no workspace is chosen. The
-  completions sit under it, the focused one on the selection bar, then a
-  blank row, "── recents ──" dim and the recent rows, dim. With no recent rows
-  the divider is left out too. The footer is "↑↓ move · Enter open · Esc
-  closes".
+  workspace and a trailing `/`, or `~/` while no workspace is chosen. A path
+  too long for the row is cut from the left with a leading `…`, so its end and
+  the cursor stay in view. The completions sit under it, the focused one on the
+  selection bar, then a blank row, "── recents ──" dim and the recent rows,
+  dim. With no recent rows the divider is left out too. The footer is "↑↓ move
+  · Enter open · Esc closes".
 - The recent rows are one list: the launch directory, when there is one, then
   the recent workspaces from `recent.jsonl` (`docs/state.md`), the live
   sessions' workspaces then the exited ones', distinct and absolute, ten rows
