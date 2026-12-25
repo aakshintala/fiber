@@ -1873,10 +1873,16 @@ impl Run {
 
     /// Resizes the terminal to `cols` by `rows`: the size is recorded
     /// before the signal, so the next chunk the reader takes parses at
-    /// the new size. A run with no child signals nothing.
+    /// the new size. A run with no child signals nothing. The returned
+    /// mark admits no frame drawn before the call, so a wait from it
+    /// cannot match the old size's frame.
     #[track_caller]
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        self.shared.lock().unwrap().pending_size = Some((cols, rows));
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> Mark {
+        let mark = {
+            let mut shared = self.shared.lock().unwrap();
+            shared.pending_size = Some((cols, rows));
+            shared.mark()
+        };
         (self.cols, self.rows) = (cols, rows);
         rustix::termios::tcsetwinsize(
             &*self.writer.lock().unwrap(),
@@ -1891,6 +1897,7 @@ impl Run {
         if let Some(child) = self.child.as_ref() {
             fakes::kill_pid(child.id(), "WINCH").unwrap();
         }
+        mark
     }
 
     /// Stops the reader so `fiber`'s later output stays queued in the

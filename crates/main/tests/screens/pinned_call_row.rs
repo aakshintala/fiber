@@ -81,6 +81,15 @@ fn started(setup: &Setup) -> Run {
     run
 }
 
+/// Whether the wheel reached the top of the conversation with the ledger
+/// open. The ledger's rows come into view before the scroll finishes, so
+/// only the prompt above them shows the rows have stopped moving.
+fn ledger_at_top(grid: &Grid) -> bool {
+    let rows = &grid.rows;
+    rows.iter().any(|row| row.contains("+ Thought: Doing"))
+        && rows.iter().any(|row| row.contains("you "))
+}
+
 /// The ledger opened and the `read` call clicked open: the grid with
 /// the more row.
 fn opened(run: &mut Run) -> Grid {
@@ -88,14 +97,12 @@ fn opened(run: &mut Run) -> Grid {
     // The tail holds the bottom: wheel to the top so the ledger rows
     // draw on screen.
     let __pty_mark_6 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    let grid = run.wait_screen(__pty_mark_6, "the open ledger", |grid| {
-        grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
+    run.wait_screen(__pty_mark_6, "the open ledger", ledger_at_top);
+    run.click_where("the ledger row", |grid| {
+        let row = find_row(&grid.rows, "notes.txt")?;
+        let col = grid.rows[usize::from(row)].find("notes.txt")?;
+        Some((u16::try_from(col).unwrap(), row))
     });
-    let row = find_row(&grid.rows, "notes.txt").expect("the ledger row");
-    let col = grid.rows[usize::from(row)]
-        .find("notes.txt")
-        .expect("the ledger row");
-    click(run, u16::try_from(col).unwrap(), row);
     run.wait_screen(__pty_mark_6, "the opened call", |grid| {
         grid.rows
             .iter()
@@ -575,9 +582,7 @@ fn opened_ledger(run: &mut Run) -> Grid {
     // The tail holds the bottom: wheel to the top so the ledger rows
     // draw on screen.
     let __pty_mark_15 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    run.wait_screen(__pty_mark_15, "the open ledger", |grid| {
-        grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
-    });
+    run.wait_screen(__pty_mark_15, "the open ledger", ledger_at_top);
     let __pty_mark_16 = run.write(b"\x1b[F");
     run.wait_screen(__pty_mark_16, "the followed bottom", |grid| {
         grid.rows.iter().any(|row| row.contains("T0060"))
@@ -685,21 +690,20 @@ fn wheeling_up_pins_each_opened_call_in_turn() {
     // Open the ledger and both call rows, then follow the bottom.
     let __pty_mark_19 = run.write(b"\x0f");
     let __pty_mark_20 = run.write("\x1b[<64;21;11M".repeat(30).as_bytes());
-    let mut grid = run.wait_screen(__pty_mark_20, "the open ledger", |grid| {
-        grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
+    run.wait_screen(__pty_mark_20, "the open ledger", |grid| {
+        ledger_at_top(grid)
             && grid.rows.iter().any(|row| row.contains("alpha.txt"))
             && grid.rows.iter().any(|row| row.contains("bravo.txt"))
     });
     for name in ["alpha.txt", "bravo.txt"] {
-        let at = find_row(&grid.rows, name).expect("the call row");
-        let row = row_text(&grid, at);
-        click(
-            &mut run,
-            u16::try_from(row.find(name).unwrap()).unwrap(),
-            at,
-        );
-        grid = run.wait_screen(__pty_mark_20, "the opened call", |grid| {
-            grid.contents.contains("more lines")
+        run.click_where("the call row", |grid| {
+            let at = find_row(&grid.rows, name)?;
+            let col = row_text(grid, at).find(name)?;
+            Some((u16::try_from(col).unwrap(), at))
+        });
+        // This call's own output, not an earlier call's more row.
+        run.wait_screen(__pty_mark_20, "the opened call", |grid| {
+            find_row(&grid.rows, name).is_some_and(|at| row_text(grid, at + 1).contains("L0001"))
         });
     }
     let __pty_mark_21 = run.write(b"\x1b[F");

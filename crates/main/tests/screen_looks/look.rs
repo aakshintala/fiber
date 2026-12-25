@@ -1452,7 +1452,11 @@ fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
     // The finished turn the starter waited proves the session is idle
     // before the home key goes out.
     let home_write = run.write(b"\x0e");
-    let screen = run.wait_screen(home_write, "home", |s| settled(s, SettledScreen::Home));
+    // The conversation view tints that cell too: only home offers to
+    // start a session.
+    let screen = run.wait_screen(home_write, "home", |s| {
+        s.contents.contains("Enter starts a session") && settled(s, SettledScreen::Home)
+    });
     assert!(
         settled(&screen, SettledScreen::Home),
         "incomplete home screen"
