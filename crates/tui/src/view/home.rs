@@ -31,6 +31,30 @@ const PLACEHOLDER: &str = "› /? for shortcuts";
 /// The draft rows the box shows at least.
 const MIN_BOX: usize = 2;
 
+/// What each chip draws in `room` cells, two spaces between chips. The
+/// last chip drawn ends in "…" when any text is left out, also when it fits
+/// but nothing of the next one could follow it (`docs/tui.md`, "Home").
+fn chip_texts(chips: &[crate::home::Chip], mut room: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for (at, chip) in chips.iter().enumerate() {
+        let wide = width(&chip.text);
+        // The next chip needs the gap and a cell for its own "…".
+        let last = at.saturating_add(1) < chips.len() && wide.saturating_add(3) > room;
+        let text = if last && wide < room {
+            format!("{}…", chip.text)
+        } else {
+            crate::text::cut_prose_with_force(&chip.text, room, last)
+        };
+        let short = text != chip.text;
+        out.push(text);
+        if short {
+            break;
+        }
+        room = room.saturating_sub(wide.saturating_add(2));
+    }
+    out
+}
+
 fn home_foot_width(parts: &[&HomeFootPart]) -> usize {
     let mut total = 0;
     for (index, part) in parts.iter().enumerate() {
@@ -1092,7 +1116,8 @@ pub(super) fn render(
         .saturating_add(placed.inner)
         .saturating_sub(u16::from(crate::surface::box_fit(area.width)))
         .min(area.x.saturating_add(area.width));
-    for (at, chip) in screen.chips.iter().enumerate() {
+    let texts = chip_texts(&screen.chips, usize::from(box_end.saturating_sub(chip_x)));
+    for (at, (chip, text)) in screen.chips.iter().zip(&texts).enumerate() {
         if at != 0 {
             put(
                 buf,
@@ -1105,8 +1130,6 @@ pub(super) fn render(
             );
             chip_x = chip_x.saturating_add(2);
         }
-        let room = box_end.saturating_sub(chip_x);
-        let text = &crate::text::cut_prose(&chip.text, usize::from(room));
         put(
             buf,
             area,
@@ -1144,12 +1167,7 @@ pub(super) fn render(
                 });
             }
         }
-        // Nothing follows a cut chip.
-        chip_x = if *text == chip.text {
-            chip_x.saturating_add(wide)
-        } else {
-            box_end
-        };
+        chip_x = chip_x.saturating_add(wide);
     }
     let bound = super::notice_rows::frame_bound(app);
     let wall = app.rail_state().wall();

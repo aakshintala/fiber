@@ -9665,3 +9665,16 @@ fn live_rows_from_the_tenth_on_show_a_bare_number() {
     assert!(row("task9").starts_with("10 "), "{}", row("task9"));
     assert!(row("task10").starts_with("11 "), "{}", row("task10"));
 }
+
+#[test]
+fn a_refused_removal_leaves_the_other_one_handing_the_selection_on() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    let first = press_archive(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let second = press_archive(&mut app);
+    app.on_line(refused(&first, "the hub is busy"));
+    drawn(&mut app);
+    answered(&mut app, &second);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}

@@ -6504,3 +6504,25 @@ fn a_long_chip_row_is_cut_at_a_word() {
         assert!(!row.contains("sessi…"), "{row}");
     }
 }
+
+#[test]
+fn a_chip_row_that_does_not_fit_ends_in_an_ellipsis_at_every_width() {
+    // Every width, so a chip filling the box exactly and one leaving
+    // only the gap before the next are both among them.
+    for width in 30..=110 {
+        let app = home(width, 24);
+        let area = Rect::new(0, 0, width, 24);
+        let mut buf = Buffer::empty(area);
+        home_only(&app, area, &mut buf);
+        let text = crate::view::text(&buf);
+        let row = text
+            .lines()
+            .find(|row| row.contains("[w]"))
+            .unwrap_or_else(|| panic!("chip row at {width}: {text}"))
+            .trim_end();
+        assert!(
+            row.ends_with("Enter starts a session") || row.ends_with('…'),
+            "width {width}: {row}"
+        );
+    }
+}
