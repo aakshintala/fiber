@@ -54,17 +54,28 @@ The go/no-go for a stable release requires a passing install smoke on the
 nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
 preflight enforces it. It also requires hands-on QA, as follows:
 
-- In the weekly phase, stable releases are weekly, only when that week's scoped
-  pass is complete and finds no major. A week with a major is skipped, not
-  rushed. Each release also needs a complete release pass on its named commit.
+- Except for an urgent fix below, in the weekly phase stable releases are
+  weekly, only when that week's scoped pass is complete and finds no major. A
+  week with a major is skipped, not rushed. Each release also needs a complete
+  release pass on its named commit.
 - After four consecutive weekly scoped passes that are complete and find no
   major, the daily phase begins: any nightly that passes a scoped pass on what
   changed may be promoted, as often as daily. The scoped pass replaces the
   release pass as the only hands-on QA pass required.
-- An incomplete pass is not clean: it permits no release and does not count
-  toward the four. A major or an incomplete week resets the count.
+- Except for an urgent fix below, an incomplete pass is not clean: it permits
+  no release and does not count toward the four. A major or an incomplete week
+  resets the count.
 - An open major blocks release until its fix is in the named commit and the
   failing steps pass there.
+- An urgent fix for a security hole or data loss in the last stable release
+  does not wait for the week, a release pass or a scoped pass. Release it from
+  the first published nightly containing the fix, with CI and the install smoke
+  passing on that build, the failing steps passing, a try of each feature the
+  fix touches, and the standing checks. An open major still blocks it. An urgent
+  fix counts neither for nor against the four weeks; the go and release pull
+  request remain required. The release's `CHANGELOG.md` section opens with one
+  plain sentence saying it also carries other changes since the last stable
+  release, not all of them tried by hand.
 
 `docs/agents/release-qa.md` defines the passes, their coverage and a major.
 The go and release pull request above remain required; promotion is not
@@ -155,7 +166,8 @@ and what it leaves out.
 
 `CHANGELOG.md` is public product copy. Each version's section describes what a
 person can observe, under the headings Breaking changes, New features,
-Improvements, Bug fixes and Security, omitting any that are empty. Each entry
+Improvements, Bug fixes and Security, omitting any that are empty. An urgent
+fix may also open with the sentence required in "Cutting a release". Each entry
 names the change in a few words, then says what it does. Entries carry no
 pull request or issue numbers, commit hashes or contributor names, and nothing
 without a user-facing outcome, such as CI, tests or refactoring.
