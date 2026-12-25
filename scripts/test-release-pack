@@ -26,10 +26,18 @@ fake_curl() {
   done
   case $url in
     */releases/tags/*-nightly.*) route='release' ;;
+    */releases/tags/*-rc.*) route="release-${url##*/}" ;;
     */releases/tags/*) route='stable' ;;
     */releases\?per_page=100\&page=*) route="releases-${url##*page=}" ;;
-    */actions/workflows/release.yml/runs\?*) route='runs' ;;
-    */actions/runs/*/jobs\?*) route='jobs' ;;
+    */actions/workflows/release.yml/runs\?*page=1) route='runs' ;;
+    */actions/workflows/release.yml/runs\?*) route="runs-${url##*page=}" ;;
+    */actions/runs/*/jobs\?*)
+      route=${url#*/actions/runs/}
+      route="jobs-${route%%/*}-${url##*page=}"
+      # The nightly run's first page keeps the plain name.
+      [ "$route" != jobs-6202-1 ] || route='jobs'
+      ;;
+    */actions/runs/*) route="run-${url##*/}" ;;
     *)
       printf 'test-release-pack: fake curl received an unexpected URL: %s\n' "$url" >&2
       exit 2
@@ -41,6 +49,8 @@ fake_curl() {
   code=200
   if [ -f "$code_file" ]; then
     code=$(cat "$code_file")
+  elif [ ! -f "$response" ]; then
+    code=404
   fi
   if [ "$code" = transport-error ]; then
     exit 28
@@ -219,7 +229,7 @@ JSON
 JSON
   else
     cat > "$fixtures/$response_mode/jobs.json" <<JSON
-{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion"}]}
+{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion","started_at":"2026-12-23T07:00:00Z"}]}
 JSON
   fi
 }
@@ -503,6 +513,183 @@ token_releases=$(grep -c '^token release ' "$calls" || true)
 public_releases=$(grep -c '^public release ' "$calls" || true)
 [ "$token_releases" = 3 ] || fail "workflow-token release lookup ran $token_releases times, wanted 3"
 [ "$public_releases" = 3 ] || fail "public release lookup ran $public_releases times, wanted 3"
+
+# Candidate evidence: the run is the one the release page links, and the
+# smoke that started last decides over every published build of the commit.
+repo_url=https://github.com/aakshintala/fiber
+
+# candidate_build <n> <run> <smoke status> <conclusion> <start>: a published
+# candidate of the selected commit, tagged at origin.
+candidate_build() {
+  local number=$1 run=$2 status=$3 conclusion=$4 start=$5 tag body
+  tag=v1.2.3-rc.$number
+  body=$(printf 'Run: %s/actions/runs/%s/attempts/1\r\nCommit: %s' "$repo_url" "$run" "$selected")
+  git -C "$repo" tag -f "$tag" "$selected" > /dev/null
+  git -C "$repo" push -q -f origin "refs/tags/$tag"
+  jq -nc --arg tag "$tag" --arg commit "$selected" --arg body "$body" \
+    '{tag_name: $tag, draft: false, prerelease: true, target_commitish: $commit, body: $body}' \
+    > "$fixtures/token/release-$tag.json"
+  printf '{"path":".github/workflows/release.yml","event":"workflow_dispatch","head_branch":"main","head_sha":"%s","repository":{"full_name":"aakshintala/fiber"}}\n' \
+    "$unrelated" > "$fixtures/token/run-$run.json"
+  jq -nc --arg status "$status" --arg conclusion "$conclusion" --arg start "$start" \
+    '{jobs: [{name: "Candidate publish", status: "completed", conclusion: "success"},
+      {name: "Candidate install smoke", status: $status, conclusion: $conclusion,
+       started_at: (if $start == "" then null else $start end)}]}' \
+    > "$fixtures/token/jobs-$run-1.json"
+}
+
+drop_candidates() {
+  local tag
+  for tag in $(git -C "$repo" tag --list 'v1.2.3-rc.*'); do
+    git -C "$repo" tag -d "$tag" > /dev/null
+    git -C "$repo" push -q origin ":refs/tags/$tag"
+  done
+}
+
+expect_accepted() {
+  run_preflight "$valid_merge" || fail "$1 was refused: $(cat "$stderr")"
+  grep -Fqx "release-commit=$selected" "$stdout" || fail "$1 enabled no release: $(cat "$stdout")"
+}
+
+edit_json() {
+  jq "$2" "$1" > "$1.new"
+  mv "$1.new" "$1"
+}
+
+early=2026-12-23T01:00:00Z
+late=2026-12-23T09:00:00Z
+release_1=$fixtures/token/release-v1.2.3-rc.1.json
+
+# The nightly tag goes, leaving a candidate alone.
+git -C "$repo" tag -d "$nightly_tag" > /dev/null
+git -C "$repo" push -q origin ":refs/tags/$nightly_tag"
+
+one_candidate() {
+  prepare_api completed success
+  candidate_build 1 7001 "${1:-completed}" "${2:-success}" "${3-$early}"
+}
+
+one_candidate
+expect_accepted 'a candidate with a passing smoke'
+grep -Fq '/actions/runs/7001/jobs?filter=latest&per_page=100&page=1' "$calls" || fail "the linked run was not read: $(cat "$calls")"
+if grep -Fq '/actions/workflows/release.yml/runs' "$calls"; then
+  fail 'a candidate alone was looked up by head_sha'
+fi
+
+one_candidate completed failure
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+one_candidate completed timed_out
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+one_candidate completed cancelled
+expect_rejection "$valid_merge" 'candidate install smoke was cancelled'
+one_candidate completed skipped
+expect_rejection "$valid_merge" 'candidate install smoke was skipped'
+one_candidate in_progress ''
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+one_candidate queued '' ''
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+one_candidate completed success ''
+expect_rejection "$valid_merge" 'candidate install smoke has no readable start time'
+one_candidate completed success yesterday
+expect_rejection "$valid_merge" 'candidate install smoke has no readable start time'
+
+one_candidate
+edit_json "$release_1" '.draft = true'
+expect_rejection "$valid_merge" 'candidate release is a draft'
+one_candidate
+edit_json "$release_1" '.target_commitish = "main"'
+expect_rejection "$valid_merge" 'candidate release does not match the selected commit'
+for body in 'no link' 'Run: https://github.com/other/fiber/actions/runs/7001/attempts/1'; do
+  one_candidate
+  edit_json "$release_1" ".body = \"$body\""
+  expect_rejection "$valid_merge" 'links no run of aakshintala/fiber'
+done
+for body in "Run: $repo_url/actions/runs/7001" \
+  "Run: $repo_url/actions/runs/7001/attempts/1\\nRun: $repo_url/actions/runs/7002/attempts/1"; do
+  one_candidate
+  edit_json "$release_1" ".body = \"$body\""
+  expect_rejection "$valid_merge" 'malformed or ambiguous run link'
+done
+for change in '.path = ".github/workflows/ci.yml"' '.event = "push"' '.head_branch = "x"' \
+  '.repository.full_name = "other/fiber"'; do
+  one_candidate
+  edit_json "$fixtures/token/run-7001.json" "$change"
+  expect_rejection "$valid_merge" 'not a release dispatch from main'
+done
+one_candidate
+rm "$fixtures/token/run-7001.json"
+expect_rejection "$valid_merge" 'candidate publishing run is missing'
+one_candidate
+printf 'transport-error\n' > "$fixtures/token/jobs-7001-1.code"
+printf 'transport-error\n' > "$fixtures/public/jobs-7001-1.code"
+expect_rejection "$valid_merge" 'could not read candidate release evidence after retries'
+[ "$(grep -c '^token jobs-7001-1 ' "$calls")" = 3 ] || fail 'the unreadable candidate jobs were not retried'
+one_candidate
+edit_json "$fixtures/token/jobs-7001-1.json" '.jobs[0].conclusion = "failure"'
+expect_rejection "$valid_merge" 'no successful publish in its latest attempt'
+one_candidate
+edit_json "$fixtures/token/jobs-7001-1.json" 'del(.jobs[1])'
+expect_rejection "$valid_merge" 'candidate install smoke is missing'
+# The publisher and smoke on the listing's second page are found.
+one_candidate
+mv "$fixtures/token/jobs-7001-1.json" "$fixtures/token/jobs-7001-2.json"
+jq -nc '{jobs: [range(100) | {name: "Other \(.)"}]}' > "$fixtures/token/jobs-7001-1.json"
+expect_accepted 'a smoke on the second page of jobs'
+
+# A rerun: the latest attempt's listing decides.
+one_candidate completed failure
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+candidate_build 1 7001 completed success "$late"
+expect_accepted 'a rerun that passed'
+
+# Several candidates: the smoke that started last decides, in either order.
+one_candidate completed success
+candidate_build 2 7002 completed failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+candidate_build 1 7001 completed failure "$early"
+candidate_build 2 7002 completed success "$late"
+expect_accepted 'a later passing candidate'
+
+# A nightly and a candidate of one commit, in either order.
+drop_candidates
+git -C "$repo" tag "$nightly_tag" "$selected"
+git -C "$repo" push -q origin "refs/tags/$nightly_tag"
+
+# mixed <nightly conclusion> <start> <candidate conclusion or running> <start>
+mixed() {
+  prepare_api completed "$1"
+  edit_json "$fixtures/token/jobs.json" ".jobs[1].started_at = \"$2\""
+  if [ "$3" = running ]; then
+    candidate_build 1 7001 in_progress '' "$4"
+  else
+    candidate_build 1 7001 completed "$3" "$4"
+  fi
+}
+
+mixed failure "$early" success "$late"
+expect_accepted 'a candidate that passed after a failed nightly'
+mixed success "$late" failure "$early"
+expect_accepted 'a nightly that passed after a failed candidate'
+mixed success "$early" failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+mixed failure "$late" success "$early"
+expect_rejection "$valid_merge" 'nightly install smoke failed'
+mixed success "$early" running "$late"
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+mixed success "$late" failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+drop_candidates
+
+# A second page of runs holds a later nightly smoke.
+prepare_api completed success
+jq -nc --arg commit "$selected" \
+  '{workflow_runs: ([range(99) | {id: ., head_sha: "x", event: "push"}] + [{id: 6202, head_sha: $commit, event: "schedule"}])}' \
+  > "$fixtures/token/runs.json"
+jq -nc --arg commit "$selected" '{workflow_runs: [{id: 6300, head_sha: $commit, event: "schedule"}]}' \
+  > "$fixtures/token/runs-2.json"
+jq --arg late "$late" '.jobs[1].conclusion = "failure" | .jobs[1].started_at = $late' \
+  "$fixtures/token/jobs.json" > "$fixtures/token/jobs-6300-1.json"
+expect_rejection "$valid_merge" 'nightly install smoke failed'
 
 # A stable tag is an already-published release and skips the build without
 # asking for nightly evidence.
