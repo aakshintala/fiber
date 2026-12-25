@@ -7,7 +7,9 @@
 //! that turns to `waiting`, or a turn end that turns the session `idle`,
 //! is told to every connection's attention listener.
 //!
-//! The hub rescans `run/` every [`RUN_SCAN`] on its clock. Only the initial
+//! The hub rescans `run/` every [`RUN_SCAN`] on its clock, and follows a
+//! session at once before passing it a `close`, so one that exits between
+//! two scans still gets its `session_left`. Only the initial
 //! scan records an eligible non-keeper refusal as crashed and removes its
 //! socket: a later refusal may be transient while a resumed session binds,
 //! so later scans leave the socket in place and retry. On a summary
@@ -150,6 +152,10 @@ pub(crate) struct Feed {
     clock: Arc<dyn Clock>,
     pub(crate) attention: Attention,
     state: Mutex<State>,
+    /// Held while a session is followed: the scanner and a `close` passing
+    /// through may want the same one, and it gets one summary connection.
+    /// Taken before the state and recent-mutation locks.
+    following: Mutex<()>,
     /// Serializes hub `archive` with `on_left`: archive holds it across
     /// its live check, log open and appends and index publication, and
     /// `on_left` across its archive-state recheck, crash-row append and
@@ -179,6 +185,11 @@ pub(crate) struct Feed {
     /// `FakeStarter` operation runs between the check and the park.
     #[cfg(test)]
     settle_pause: Mutex<Option<SettlePause>>,
+    /// Tests only: parks the scanner between choosing the sessions to
+    /// follow and following them: no outside seam lands a `close` inside
+    /// that window.
+    #[cfg(test)]
+    scan_pause: Mutex<Option<SettlePause>>,
 }
 
 /// Tests only: the handshake the listing thread runs between its `done()`
@@ -250,6 +261,9 @@ impl Forgotten {
 struct Tracked {
     stream: UnixStream,
     stop: support::stoppable::Stop,
+    /// The hub passed the session a `close`: its end is told with
+    /// `session_left` even when it sent no status.
+    closing: bool,
 }
 
 /// A session in the feed and its latest `session_status`.
@@ -282,6 +296,7 @@ impl Feed {
             clock,
             attention,
             state: Mutex::new(State::default()),
+            following: Mutex::new(()),
             recent_mutation: Mutex::new(()),
             tick,
             _wake: wake,
@@ -291,6 +306,8 @@ impl Feed {
             probe: OnceLock::new(),
             #[cfg(test)]
             settle_pause: Mutex::new(None),
+            #[cfg(test)]
+            scan_pause: Mutex::new(None),
         }
     }
 
@@ -579,8 +596,15 @@ impl Feed {
         };
         done.into_iter().for_each(join);
         ended.into_iter().for_each(join);
+        #[cfg(test)]
+        if !fresh.is_empty()
+            && let Some(pause) = lock(&self.scan_pause).take()
+        {
+            pause.arrived.send(()).unwrap_or(());
+            assert!(pause.release.recv().is_ok(), "the scan is released");
+        }
         for id in fresh {
-            self.follow_with(id, initial_scan);
+            self.follow_with(id, initial_scan, false);
         }
         self.scanned();
         self.set_keepers(keepers);
@@ -646,13 +670,53 @@ impl Feed {
     /// evidence for a startup crash.
     #[cfg(test)]
     fn follow(self: &Arc<Self>, id: String) {
-        self.follow_with(id, false);
+        self.follow_with(id, false, false);
     }
 
-    /// Subscribes `summary` to session `id` and follows it on a thread. Only
+    /// Tests only: arms `scan_pause`. The receiver hears the scanner
+    /// arrive; the sender releases it.
+    #[cfg(test)]
+    pub(crate) fn pause_next_follows(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (arrived_tx, arrived_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *lock(&self.scan_pause) = Some(SettlePause {
+            arrived: arrived_tx,
+            release: release_rx,
+        });
+        (arrived_rx, release_tx)
+    }
+
+    /// Tests only: how many summary reader threads are parked for joining,
+    /// one per follow while its session runs and no writer has retired.
+    #[cfg(test)]
+    pub(crate) fn followers(&self) -> usize {
+        lock(&self.state).threads.len()
+    }
+
+    /// Follows session `id`, if no scan has yet, before the hub passes it a
+    /// `close`: an accepted close is then always followed by the session's
+    /// `session_left`, however soon it exits.
+    pub(crate) fn follow_before_close(self: &Arc<Self>, id: &str) {
+        self.follow_with(id.to_owned(), false, true);
+    }
+
+    /// Subscribes `summary` to session `id` and follows it on a thread,
+    /// unless it is followed already or is a delegate. `closing` marks the
+    /// follower as owing a `session_left` ([`Tracked::closing`]). Only
     /// a refusal on the initial scan may record a dead session; later scan
     /// refusals remain retryable without changing the socket.
-    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool) {
+    fn follow_with(self: &Arc<Self>, id: String, initial_scan: bool, closing: bool) {
+        let _following = lock(&self.following);
+        {
+            let mut state = lock(&self.state);
+            if state.delegates.contains(&id) {
+                return;
+            }
+            if let Some(tracked) = state.tracked.get_mut(&id) {
+                tracked.closing |= closing;
+                return;
+            }
+        }
         let found = self.directory(&id);
         let stream = match self.connect_session(&id, found.as_ref()) {
             Ok(stream) => stream,
@@ -692,8 +756,7 @@ impl Feed {
             return;
         }
         let mut state = lock(&self.state);
-        // Only the scanner adds to `tracked`, so the scan's check still
-        // holds here.
+        // `following` is held, so the check above still holds here.
         if state.stopped {
             return;
         }
@@ -711,6 +774,7 @@ impl Feed {
                 Tracked {
                     stream: shutdown,
                     stop,
+                    closing,
                 },
             );
             state.threads.push(handle);
@@ -920,12 +984,18 @@ impl Feed {
         if state.stopped {
             return;
         }
-        state.tracked.remove(id);
+        let closing = state
+            .tracked
+            .remove(id)
+            .is_some_and(|tracked| tracked.closing);
+        let entry = state.entries.remove(id);
+        let left = how.unwrap_or(Left::Exited);
         let mut closers = Vec::new();
-        if let Some(Entry::Running(status) | Entry::Left(status, _)) = state.entries.remove(id) {
-            let left = how.unwrap_or(Left::Exited);
+        if entry.is_some() || closing {
             let line = self.left_line(id, left);
             closers = state.fanout.broadcast(&line);
+        }
+        if let Some(Entry::Running(status) | Entry::Left(status, _)) = entry {
             let stays = match how {
                 Some(Left::Crashed) => true,
                 Some(Left::Exited) => recent::is_waiting(&status.payload),

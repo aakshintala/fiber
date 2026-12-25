@@ -7675,12 +7675,103 @@ fn a_close_before_the_scan_sees_the_session_is_followed_by_session_left() {
     client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
     while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
     session.close();
-    clock.advance(crate::feed::RUN_SCAN);
+    clock.advance_when_parked(
+        Some(clock.now() + crate::feed::RUN_SCAN),
+        hub.feed.scanner_thread(),
+        crate::feed::RUN_SCAN,
+        &fakes::Deadline::after(crate::testkit::DEADLINE),
+    );
     crate::testkit::await_scanner(&clock);
 
     assert_eq!(feed.next("the status")["kind"], "session_status");
     let left = feed.next("the session_left");
     assert_eq!(left["kind"], "session_left");
     assert_eq!(left["payload"]["session_id"], Value::String(id));
+    stop_within(&hub.feed);
+}
+
+/// A session that sends no status before it ends still gets its
+/// `session_left` after a `close` passed before any scan saw it.
+#[test]
+fn a_closed_session_that_sent_no_status_still_gets_its_session_left() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    session.close();
+
+    let left = feed.next("the session_left");
+    assert_eq!(left["kind"], "session_left");
+    assert_eq!(left["payload"]["session_id"], Value::String(id));
+    stop_within(&hub.feed);
+}
+
+/// A scan that chose a session before a `close` followed it follows it no
+/// second time: one summary connection and one `session_left`.
+#[test]
+fn a_scan_landing_during_a_close_leaves_one_follower() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let status = crate::fake::status("n", "/w", "idle", None);
+    session.say(&crate::fake::status_line(&id, &status));
+    let (arrived, release) = hub.feed.pause_next_follows();
+    clock.advance_when_parked(
+        Some(clock.now() + crate::feed::RUN_SCAN),
+        hub.feed.scanner_thread(),
+        crate::feed::RUN_SCAN,
+        &fakes::Deadline::after(crate::testkit::DEADLINE),
+    );
+    assert!(
+        fakes::Deadline::after(crate::testkit::DEADLINE)
+            .recv(&arrived)
+            .is_ok(),
+        "the scan chooses the session"
+    );
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    release.send(()).unwrap();
+    crate::testkit::await_scanner(&clock);
+    assert_eq!(hub.feed.followers(), 1, "one follower");
+    session.close();
+
+    assert_eq!(feed.next("the status")["kind"], "session_status");
+    assert_eq!(feed.next("the session_left")["kind"], "session_left");
+    // Nothing else was queued ahead of the next command's answer.
+    feed.send(&command("c_after", "dismiss", json!({"session": id})));
+    assert_eq!(feed.next("the refusal")["kind"], "command_rejected");
     stop_within(&hub.feed);
 }

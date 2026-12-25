@@ -194,14 +194,15 @@ fn the_summary_subscribe_is_the_documented_line() {
 
     let temp = Temp::new();
     let (feed, _) = new_feed(&temp.dir);
-    let socket = temp.dir.join("run").join(id(1));
-    let listener = UnixListener::bind(&socket).unwrap();
+    // Two sessions: one that is followed already is not followed again.
+    let listeners =
+        [id(1), id(2)].map(|id| UnixListener::bind(temp.dir.join("run").join(id)).unwrap());
     // The receive runs on a thread: a follow that never connects or
     // sends leaves the bounded wait below to fail, not a blocked test.
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut texts = Vec::new();
-        for _ in 0..2 {
+        for listener in listeners {
             let Ok((stream, _)) = listener.accept() else {
                 return;
             };
@@ -215,7 +216,7 @@ fn the_summary_subscribe_is_the_documented_line() {
         tx.send(texts).unwrap_or(());
     });
     feed.follow(id(1));
-    feed.follow(id(1));
+    feed.follow(id(2));
     let texts = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&rx)
         .expect("the hub to send two subscribes");
@@ -680,6 +681,7 @@ fn a_scan_skips_followed_sessions_and_delegates() {
         Tracked {
             stream: followed,
             stop,
+            closing: false,
         },
     );
     state.delegates.insert(id(2));
