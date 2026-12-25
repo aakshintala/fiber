@@ -1,0 +1,107 @@
+name: Loaded runs
+
+# The 30 loaded runs a flaky-test fix shows (docs/testing/running.md, "Flaky
+# tests"), on a runner nobody shares. Manual only:
+# `gh workflow run loaded-runs.yml --ref <branch> -f ref=<ref>
+# -f package=<name> -f binary=<target> [-f module=<module>] [-f runner=<label>]`.
+# Building, loading the runner and counting are `cargo xtask loaded-runs`
+# (xtask/src/loaded_runs.rs); this file only sets the runner up.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or sha to run
+        type: string
+        required: true
+      package:
+        description: Cargo package of the test
+        type: string
+        required: true
+      binary:
+        description: Test binary, as in nextest's binary(=...)
+        type: string
+        required: true
+      module:
+        description: One module of the binary; empty runs the whole binary
+        type: string
+        default: ""
+      runner:
+        description: Runner whose platform compiles the flaky tests
+        type: choice
+        options:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - macos-26
+        default: ubuntu-24.04
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  APT_OPTS: -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  loaded-runs:
+    name: Loaded runs (${{ inputs.runner }})
+    runs-on: ${{ inputs.runner }}
+    # No history: room for a cold build and 60 runs of a large binary
+    # (docs/ci.md, "Job time limits").
+    timeout-minutes: 240
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          # The cross-version stop test's binary is built from an older commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Reclaim runner disk
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /opt/az /usr/share/miniconda
+
+      - name: Install the toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-line-tables
+          save-if: false
+
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+
+      # `main`'s completion tests load bash, zsh and fish scripts.
+      - name: Install zsh and fish
+        if: inputs.package == 'main' && runner.os == 'Linux'
+        timeout-minutes: 5
+        run: scripts/install-shells
+      - name: Install fish
+        if: inputs.package == 'main' && runner.os == 'macOS'
+        run: brew install fish
+
+      # `main`'s cross-version stop test needs the Part 1 binary
+      # (docs/testing/running.md, "Running tests").
+      - name: Build the Part 1 binary
+        if: inputs.package == 'main' && runner.os == 'Linux'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ec56eb52a40b15a6cb190ec74dc8be28819505ba
+          FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          git worktree remove "$RUNNER_TEMP/older-source"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-build/debug/fiber" >> "$GITHUB_ENV"
+
+      - name: Build, load the runner and run until 30 runs count
+        env:
+          PACKAGE: ${{ inputs.package }}
+          BINARY: ${{ inputs.binary }}
+          MODULE: ${{ inputs.module }}
+          RUNNER_LABEL: ${{ inputs.runner }}
+        run: |
+          cargo xtask loaded-runs --package "$PACKAGE" --binary "$BINARY" --module "$MODULE" \
+            --runner "$RUNNER_LABEL" --summary "$GITHUB_STEP_SUMMARY"
