@@ -1575,6 +1575,23 @@ fn a_project_is_named_by_its_identity_path() {
 }
 
 #[test]
+fn a_section_takes_its_name_from_the_identity_path_not_the_project_key() {
+    let mut sessions = Sessions::default();
+    sessions.status(named_row(
+        "s_a",
+        "p",
+        "/work/app-wt",
+        Some("/work/app/.git"),
+    ));
+    let names: Vec<String> = sessions
+        .sections(None)
+        .into_iter()
+        .map(|section| section.name)
+        .collect();
+    assert_eq!(names, ["app"]);
+}
+
+#[test]
 fn two_repositories_with_one_name_gain_parent_directories() {
     let rows = vec![
         named_row("s_a", "p", "/w/one", Some("/work/a/app/.git")),

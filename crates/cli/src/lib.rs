@@ -44,6 +44,8 @@ mod mcp;
 mod mcp_login;
 mod model_lists;
 mod models;
+#[cfg(test)]
+mod project_identity_tests;
 mod prune;
 mod release;
 mod sessions;
