@@ -909,6 +909,20 @@ fn a_left_with_an_unknown_how_changes_nothing() {
     assert_eq!(rows(&app), ["✓  fix the parser"]);
 }
 
+/// A resumed session folds its log, so its first status can carry the
+/// same `since` as the one it held when it crashed. That status still
+/// means the session is live (`docs/tui.md`, "The rail").
+#[test]
+fn a_resumed_crashed_session_is_live_before_its_next_turn() {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    assert_eq!(rows(&app), ["✗  fix the parser"]);
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(rows(&app), ["✓  fix the parser"]);
+}
+
 /// A live row whose latest status accepted `close` stays on home as a
 /// CLOSING row with no ⌥N, while other live rows keep their start order
 /// and numbers (`docs/tui.md`, "The session list").
