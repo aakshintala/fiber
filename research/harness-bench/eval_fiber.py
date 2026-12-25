@@ -1,0 +1,289 @@
+"""Fiber under each tool setup, through Fiber's own settings.
+
+All tools is a fresh install: every first-party extension of this tree
+(``docs/extensions.md``, "A fresh install"). The restricted setups are
+unsupported, because Fiber has no setting that turns off a built-in tool.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import shutil
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+
+from eval_container import (
+    HERE,
+    PROMPT,
+    RUN_DIR,
+    SECRET_ENV,
+    Container,
+    HarborHarness,
+    count,
+    json_lines,
+    token_strings,
+    total,
+)
+from eval_protocol import ToolResult
+from fiber_agent import (
+    CONTAINER_BINARY_DIR,
+    CONTAINER_BINARY_PATH,
+    CONTAINER_KEEPER_PATH,
+    FIBER_BINARY_NAME,
+    FIBER_KEEPER_NAME,
+    codex_credential_source,
+    container_config_text,
+    resolve_credential_label,
+)
+
+REPO = HERE.parents[1]
+KEY_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+NO_SWITCH = (
+    "Fiber has no setting that turns off a built-in tool: docs/tui.md, the "
+    "/tools entry, 'Built-in tools have no switch: they are always declared'"
+)
+_LUA_TOKEN = (
+    r"""(?P<quoted>(["'])(?:\\.|(?!\2)[^\\\n])*\2)"""
+    r"""|--\[(?P<c>=*)\[.*?\](?P=c)\]"""
+    r"""|(?P<comment>--[^\n]*)"""
+    r"""|\[(?P<l>=*)\[(?P<long>.*?)\](?P=l)\]"""
+)
+
+
+def extension_sources() -> list[Path]:
+    """Every first-party extension a fresh install has."""
+    return sorted(
+        path.parent
+        for folder in ("providers", "extensions")
+        for path in (REPO / folder).glob("*/extension.json")
+    )
+
+
+def codex_login(env: Mapping[str, str]) -> tuple[str, Path]:
+    """The configured label and stored Codex credential of the host's Fiber."""
+    home = env.get("FIBER_HOME")
+    label = resolve_credential_label(home)
+    source = codex_credential_source(home, label=label)
+    if source.is_symlink() or not source.is_file():
+        raise RuntimeError("Fiber has no Codex login: run `fiber login codex`")
+    return label, source
+
+
+def binaries(env: Mapping[str, str]) -> list[tuple[Path, str]]:
+    directory = env.get("FIBER_BIN_DIR")
+    pairs = [
+        (FIBER_BINARY_NAME, CONTAINER_BINARY_PATH),
+        (FIBER_KEEPER_NAME, CONTAINER_KEEPER_PATH),
+    ]
+    if not directory or not Path(directory).is_absolute():
+        raise RuntimeError(
+            "set FIBER_BIN_DIR to the absolute dir holding the static fiber "
+            "and fiber-keeper built from this tree"
+        )
+    for name, _ in pairs:
+        source = Path(directory) / name
+        if source.is_symlink() or not source.is_file():
+            raise RuntimeError(f"{name} is not in FIBER_BIN_DIR")
+    return [(Path(directory) / name, target) for name, target in pairs]
+
+
+class FiberSession:
+    """Fiber in one container: `fiber ask`, then `--resume` per later turn."""
+
+    def __init__(
+        self,
+        container: Container,
+        *,
+        provider: str,
+        model: str,
+        setup: str,
+        env: Mapping[str, str],
+    ) -> None:
+        if setup != "all-tools":
+            raise ValueError(f"Fiber cannot express {setup}: {NO_SWITCH}")
+        self.container = container
+        self.provider = provider
+        self.model = model
+        self.env = env
+        self.turns = 0
+        self.session_id = ""
+        self.events: list[dict] = []
+
+    async def prepare(self) -> None:
+        box = self.container
+        uploads = binaries(self.env)
+        await box.start()
+        await box.run(f"mkdir -p {CONTAINER_BINARY_DIR}")
+        for source, target in uploads:
+            await box.environment.upload_file(source, target)
+            await box.run(f"chmod 755 {target}", root=True)
+        for source in extension_sources():
+            target = f"{RUN_DIR}/ext/{source.parent.name}/{source.name}"
+            await box.run(f"mkdir -p {target}")
+            await box.environment.upload_dir(source, target)
+            await box.run(f"{CONTAINER_BINARY_PATH} extension install {target}")
+        if self.provider == "codex":
+            await self._log_in_codex()
+        await box.put_key(self.env, KEY_ENV.get(self.provider))
+
+    async def _log_in_codex(self) -> None:
+        """Copy the one stored entry in; the label stays out of every command."""
+        box = self.container
+        label, source = codex_login(self.env)
+        stored = source.read_text(encoding="utf-8")
+        try:
+            tokens = token_strings(json.loads(stored))
+        except ValueError:
+            tokens = token_strings(stored.strip())
+        box.secrets += (label, *tokens)
+        with tempfile.TemporaryDirectory() as temp:
+            staged = Path(temp) / "credentials" / "codex"
+            staged.mkdir(parents=True)
+            shutil.copyfile(source, staged / label)
+            (Path(temp) / "config.json").write_text(
+                container_config_text(label), encoding="utf-8"
+            )
+            home = shlex.quote(f"{box.home}/.fiber")
+            await box.run(f"mkdir -p {home}")
+            await box.environment.upload_dir(Path(temp), f"{box.home}/.fiber")
+        await box.run(
+            f"chown -R {box.owner} {home} && chmod -R go-rwx {home}", root=True
+        )
+
+    def command(self) -> str:
+        resume = (
+            f"--resume {shlex.quote(self.session_id)} " if self.session_id else ""
+        )
+        out = f"{RUN_DIR}/turn-{self.turns}"
+        return (
+            f". {SECRET_ENV} && {CONTAINER_BINARY_PATH} ask "
+            f"--model {shlex.quote(self.model)} {resume}- "
+            f"< {PROMPT} > {out}.events.jsonl 2> {out}.stderr"
+        )
+
+    async def send(self, text: str) -> None:
+        box = self.container
+        self.turns += 1
+        await box.put(text, PROMPT)
+        result = await box.environment.exec(command=self.command())
+        name = f"turn-{self.turns}.stderr"
+        errors = await box.read(f"{RUN_DIR}/{name}", name)
+        if result.return_code != 0:
+            raise RuntimeError(
+                f"fiber ask exited {result.return_code}\n"
+                + "\n".join(errors.splitlines()[-10:])
+            )
+        name = f"turn-{self.turns}.events.jsonl"
+        self.events += json_lines(await box.read(f"{RUN_DIR}/{name}", name))
+        if not self.session_id:
+            self.session_id = next(
+                (e["session_id"] for e in self.events if e.get("session_id")), ""
+            )
+            if not self.session_id:
+                raise RuntimeError("fiber ask reported no session id")
+
+    async def tool_results(self) -> list[ToolResult]:
+        return tool_results(self.events)
+
+    def measures(self) -> dict:
+        return measures(self.events)
+
+
+def _durable(events: list[dict]) -> list[dict]:
+    """Each durable line once, in order."""
+    by_position = {
+        (e.get("session_id"), e["seq"]): e for e in events if "seq" in e
+    }
+    return list(by_position.values())
+
+
+def _lua_as_script(source: str) -> str:
+    """The script with comments dropped and long strings quoted.
+
+    The done check looks for quoted strings and knows no Lua.
+    """
+    def replace(match: re.Match) -> str:
+        if match["quoted"]:
+            return match["quoted"]
+        if match["long"] is not None:
+            text = match["long"].replace("\\", "\\\\").replace("`", "\\`")
+            return f"`{text}`"
+        return " "
+
+    return re.sub(_LUA_TOKEN, replace, source, flags=re.DOTALL)
+
+
+def tool_results(events: list[dict]) -> list[ToolResult]:
+    calls: dict[str, dict] = {}
+    results = []
+    for event in _durable(events):
+        payload = event.get("payload") or {}
+        action = event.get("action_id")
+        # A script's inner calls are reported through the script's result.
+        if event.get("kind") == "tool_call_requested" and not payload.get("ran_by"):
+            calls[action] = payload
+        elif event.get("kind") == "tool_call_completed" and action in calls:
+            call = calls[action]
+            arguments = call.get("repaired") or call.get("arguments")
+            name = call.get("name")
+            if name not in ("shell", "codemode") or not isinstance(arguments, dict):
+                continue
+            code_mode = name == "codemode"
+            text = arguments.get("source" if code_mode else "command")
+            if not isinstance(text, str):
+                continue
+            output = "\n".join(
+                part.get("text", "")
+                for part in payload.get("content") or []
+                if part.get("type") == "text"
+            )
+            if code_mode:
+                text = _lua_as_script(text)
+            results.append(ToolResult(text, output, code_mode))
+    return results
+
+
+def measures(events: list[dict]) -> dict:
+    """Counts and declared tools from the event log."""
+    usage: dict[str, dict] = {}
+    calls: set[str] = set()
+    declared: set[str] = set()
+    for event in _durable(events):
+        kind = event.get("kind")
+        payload = event.get("payload") or {}
+        if kind == "usage_recorded":
+            # A generation's latest line replaces its earlier one.
+            usage[payload.get("generation_id")] = payload.get("tokens") or {}
+        elif kind == "tool_call_requested" and not payload.get("ran_by"):
+            calls.add(event.get("action_id"))
+        elif kind == "preamble_built":
+            declared |= {tool["name"] for tool in payload.get("tools") or []}
+    tokens = list(usage.values())
+    return {
+        "input_tokens": total([count(t.get("input")) for t in tokens]),
+        "cache_read_tokens": total([count(t.get("cache_read")) for t in tokens]),
+        "output_tokens": total([count(t.get("output")) for t in tokens]),
+        "requests": len(usage),
+        "tool_calls": len(calls),
+        "declared_tools": tuple(sorted(declared)) or None,
+    }
+
+
+class FiberHarness(HarborHarness):
+    agent_class = "FiberEvalAgent"
+    unsupported = {"bash-only": NO_SWITCH, "code-mode-only": NO_SWITCH}
+
+    def login_missing(self, models: list[str], env: Mapping[str, str]) -> str | None:
+        try:
+            binaries(env)
+            if any(m.startswith("codex/") for m in models):
+                codex_login(env)
+        except RuntimeError as error:
+            return str(error)
+        return None
+
+
+FIBER = FiberHarness()
