@@ -268,8 +268,10 @@ fn parent_turns_finished(text: &str, expected: usize) -> bool {
 }
 
 /// Each delegate run writes one `job_completed` under its job id
-/// (`docs/delegates.md`, "Identity and resume"); each ended parent turn
-/// writes `turn_completed` (`docs/loop.md`, "Ending a turn").
+/// (`docs/delegates.md`, "Identity and resume"). Each run here starts in one
+/// parent turn and ends after that turn, so its result starts another
+/// (`docs/delegates.md`, "Results"): two `turn_completed` for each run
+/// (`docs/loop.md`, "Ending a turn").
 fn parent_run_finished(text: &str, job_id: &str, expected: usize) -> bool {
     let lines = event_lines(text);
     let completed_jobs = lines
@@ -281,7 +283,16 @@ fn parent_run_finished(text: &str, job_id: &str, expected: usize) -> bool {
             .iter()
             .filter(|line| line["kind"] == "turn_completed")
             .count()
-            >= expected
+            >= expected.saturating_mul(2)
+}
+
+/// The prompt to resume the delegate reached the parent: a `turn_started`
+/// carries its text (`docs/events.md`, "`turn_started`").
+fn has_resume_prompt(text: &str) -> bool {
+    event_lines(text).iter().any(|line| {
+        line["kind"] == "turn_started"
+            && line["payload"]["input"].to_string().contains(RESUME_MARKER)
+    })
 }
 
 /// A delegate run writes `delegate_started` after `job_started`
@@ -750,12 +761,15 @@ fn open_card_view(
     (view, click)
 }
 
+/// Starts `fiber resume` on the parent and returns once its first frame is
+/// drawn, which may be before the session opens: a prompt typed then is held
+/// for the parent (`docs/tui.md`, "Rewind").
 fn start_resumed_terminal(setup: &Setup, parent_id: &str, evidence: &mut JourneyEvidence) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &["resume", parent_id], &[]);
     let first = run.ready();
-    let attached = run.wait_screen_reporting(
+    let drawn = run.wait_screen_reporting(
         first,
-        "the parent session attached through `fiber resume`",
+        "the Session status card drawn by `fiber resume`",
         |grid| grid.contents.contains("Session status"),
         || {
             format!(
@@ -764,11 +778,7 @@ fn start_resumed_terminal(setup: &Setup, parent_id: &str, evidence: &mut Journey
             )
         },
     );
-    record_screen(
-        evidence,
-        "parent attached through `fiber resume`",
-        &attached,
-    );
+    record_screen(evidence, "first screen of `fiber resume`", &drawn);
     run
 }
 
@@ -857,6 +867,14 @@ fn run_card_case(
     );
 
     if after_first_turn {
+        // The delegate's result starts a second parent turn only when it
+        // arrives after the first one ended.
+        support::wait_for_watched_line(
+            &parent_log,
+            setup.deadline,
+            "the parent turn that started the delegate",
+            |text| parent_turns_finished(text, 1),
+        );
         child.release_one();
         support::wait_for_watched_line(
             &child_log,
@@ -867,11 +885,11 @@ fn run_card_case(
         support::wait_for_watched_line(
             &parent_log,
             setup.deadline,
-            "the first parent turn",
+            "the parent turn the first delegate result started",
             |text| parent_run_finished(text, &job_id, 1),
         );
         evidence.record(
-            "first delegate and parent turns completed before the resume",
+            "first delegate and both parent turns completed before the resume",
             &setup,
             &parent_id,
             &child_id,
@@ -889,9 +907,11 @@ fn run_card_case(
     if after_first_turn {
         let resume_prompt = format!("{RESUME_MARKER} {job_id}\r");
         active.write(resume_prompt.as_bytes());
-        assert!(
-            parent.await_requests(3, setup.deadline),
-            "the parent model received the prompt to resume its delegate"
+        support::wait_for_watched_line(
+            &parent_log,
+            setup.deadline,
+            "the prompt to resume the delegate",
+            has_resume_prompt,
         );
         support::wait_for_watched_line(
             &parent_log,
@@ -919,7 +939,7 @@ fn run_card_case(
     }
     // The parent turn's completion leaves the panel's attached-session
     // figures settled while the held delegate remains running.
-    let expected_parent_turns = if after_first_turn { 2 } else { 1 };
+    let expected_parent_turns = if after_first_turn { 3 } else { 1 };
     support::wait_for_watched_line(
         &parent_log,
         setup.deadline,

@@ -7789,12 +7789,26 @@ fn failed_resume_keeps_draft_and_loop() {
     // quit: one sender keeps the refusal first, so the follow-up runs
     // after the refusal restores the draft. Later prompts go
     // unanswered. A foreign refusal names an unknown command id on
-    // another session.
+    // another session. The prompt goes out once the open's `full`
+    // subscribe is accepted and its fold ends (`docs/tui.md`, "Rewind").
+    let last = log.last().cloned().unwrap_or_else(|| panic!("a last line"));
     let mut refused = false;
     let seen = serve(
         theirs,
         tx.clone(),
         Box::new(move |command: &serde_json::Value| {
+            if command["command"] == "subscribe" && command["args"]["level"] == "full" {
+                let accepted = line(
+                    "command_accepted",
+                    None,
+                    None,
+                    json!({"command_id": command["id"], "result": {"last_seq": last.seq}}),
+                );
+                return vec![
+                    Input::Hub(Line::Session(accepted)),
+                    Input::Hub(Line::Session(last.clone())),
+                ];
+            }
             if command["command"] != "history" {
                 if command["command"] == "prompt" && !refused {
                     refused = true;

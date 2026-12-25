@@ -2248,6 +2248,27 @@ session leaves. When a session the person has since left answers `/fork` or
 with a notice. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
+`fiber resume <id>` and `fiber continue` hold a message for the session they
+name, from the first frame until its open is accepted or refused. Enter there
+never starts a session.
+
+- Once the open is accepted and the session's log is read, so whether a turn
+  runs is known, the held message goes to that session as Enter would send it
+  then: `prompt` when idle, `steer` during a turn.
+- A second message, a `!` or `!!` command, an amended queued message and a
+  slash command for the session stay in the box, and the notice says the
+  session is still opening. So does a slash command Fiber does not know yet,
+  since the session's own commands are known only once it opens.
+- If the open is refused, the connection drops, the session opens read only or
+  closes first, or the person leaves for home or another session, the held
+  message is sent nowhere and goes back in the box by the rule above. After a
+  dropped connection the session opens again, and Enter holds again.
+- Text typed and not entered stays in the box when the session opens, or when
+  its open is refused.
+
+`fiber` and `fiber resume` with no id name no session, so Enter there starts
+one.
+
 ### Moving workspace
 
 `/cd <path>` sends `change_workspace` (`docs/invocation.md`, "Driver
