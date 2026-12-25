@@ -92,6 +92,7 @@ fn typed_model(resumed: Option<&str>, config: &Config) -> Option<String> {
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
+    credentials: Option<config::Credentials>,
     by_name: BTreeMap<String, ProviderData>,
     /// Each model left out by [`Providers::fill_placeholders`], by
     /// provider name: its id and its `model_unconfigured` message, in
@@ -493,6 +494,7 @@ impl Providers {
             |_: &str| true,
             &crate::RepositorySet::default(),
             false,
+            None,
         )
     }
 
@@ -511,6 +513,7 @@ impl Providers {
             |name: &str| crate::is_enabled(config, name),
             &crate::RepositorySet::default(),
             config::models_dev_enabled(config),
+            Some(config.credentials().clone()),
         )
     }
 
@@ -531,6 +534,7 @@ impl Providers {
             |name: &str| crate::is_enabled(config, name),
             repository,
             config::models_dev_enabled(config),
+            Some(config.credentials().clone()),
         )
     }
 
@@ -542,7 +546,7 @@ impl Providers {
         home: &Path,
         repository: &crate::RepositorySet,
     ) -> Result<(Self, Vec<Notice>), Error> {
-        Self::load_with(home, |_: &str| true, repository, false)
+        Self::load_with(home, |_: &str| true, repository, false, None)
     }
 
     /// Reads the provider table an install will put in place before committing.
@@ -581,7 +585,7 @@ impl Providers {
             ));
         }
         candidates.sort_by(|(a, _), (b, _)| a.key.cmp(&b.key));
-        Self::load_candidates(home, candidates, notices, &|_| true, false)
+        Self::load_candidates(home, candidates, notices, &|_| true, false, None)
     }
 
     fn load_with(
@@ -589,6 +593,7 @@ impl Providers {
         enabled: impl Fn(&str) -> bool,
         repository: &crate::RepositorySet,
         models_dev_enabled: bool,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
         let entries = crate::installed::read_entries(home)?;
         let mut notices = Vec::new();
@@ -620,6 +625,7 @@ impl Providers {
             notices,
             &enabled,
             models_dev_enabled,
+            credentials,
         )
     }
 
@@ -629,6 +635,7 @@ impl Providers {
         mut notices: Vec<Notice>,
         enabled: &dyn Fn(&str) -> bool,
         models_dev_enabled: bool,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
         struct ProviderInput {
             data: ProviderData,
@@ -762,7 +769,10 @@ impl Providers {
         }
         let projection_ready = projection.is_some();
         let mut prepared_for_apply = BTreeMap::new();
-        let mut providers = Self::default();
+        let mut providers = Self {
+            credentials,
+            ..Self::default()
+        };
         for CandidateLoad {
             candidate,
             staged,
@@ -871,7 +881,9 @@ impl Providers {
                         .or(metadata.as_ref()),
                     prepared.as_ref().map(|prepared| &prepared.rows),
                 );
-                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
+                let mut models = std::mem::take(&mut data.models);
+                let admitted = providers.admit(&data, &manifest.name, &mut models, None);
+                data.models = models;
                 providers.record_notices(&data.name, &admitted);
                 notices.extend(admitted);
                 // One extension's addenda are read into a local buffer
@@ -965,25 +977,26 @@ impl Providers {
     /// built-in scripted provider's model does not.
     fn admit(
         &self,
-        provider: &str,
+        data: &ProviderData,
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
     ) -> Vec<Notice> {
         combine_model_invalid(
-            provider,
-            self.admit_detailed(provider, extension, models, catalog, None),
+            &data.name,
+            self.admit_detailed(data, extension, models, catalog, None),
         )
     }
 
     fn admit_detailed(
         &self,
-        provider: &str,
+        data: &ProviderData,
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
         metadata: Option<&crate::models_dev::ProviderMetadata>,
     ) -> Vec<ProviderDiscoveryNotice> {
+        let provider = data.name.as_str();
         if let Some((home, extension_dir, enabled)) = catalog {
             *models = crate::models_dev::merge_admission(
                 home,
@@ -1009,6 +1022,13 @@ impl Providers {
             .into_iter()
             .map(ProviderDiscoveryNotice::without_model)
             .collect();
+        if provider != scripted::SCRIPTED
+            && self.credentials.as_ref().is_some_and(|credentials| {
+                !credentials.has_credential(data, &|var| std::env::var(var).ok())
+            })
+        {
+            notices.clear();
+        }
         notices.extend(leave_out_invalid_detailed(provider, extension, models));
         let empty = Vec::new();
         let listed = self
@@ -1374,8 +1394,13 @@ impl Providers {
         } else {
             None
         };
-        let admitted =
-            self.admit_detailed(&name, extension, &mut models, catalog, metadata.as_ref());
+        let admitted = self.admit_detailed(
+            &self.data(&name),
+            extension,
+            &mut models,
+            catalog,
+            metadata.as_ref(),
+        );
         let combined = combine_model_invalid(&name, admitted.clone());
         let has_invalid = combined
             .iter()
@@ -1754,7 +1779,7 @@ impl Providers {
             .find(|(_, entries)| entries.contains_key(name))
             .map(|(extension, _)| extension.clone())?;
         let mut models = models;
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(&self.data(name), &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         let mut data = self.data(name);
         data.models = models;
@@ -1873,7 +1898,7 @@ impl Providers {
             notices.extend(declared::leave_out_unlisted(name, name, &[], &mut models));
             return self.suppress_recorded(name, notices);
         };
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(&self.data(name), &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         match self.by_name.get_mut(name) {
             Some(data) => data.models = models,
