@@ -833,9 +833,9 @@ nightly's install smoke (`docs/ci.md`, "The nightly install smoke") runs after
 the publish, so its failure fails the run and leaves the published nightly in
 place.
 
-After a stable release, the release workflow writes a patch that lowers every
-ceiling in `docs/performance.md` that the release measured at less than half
-its value, to the measured value times two, and lists the changes in its job
+After a stable release, the release workflow writes a patch that lowers the
+ceilings of `measured` rows as `docs/performance.md`, "When a budget is exceeded",
+states, and lists the changes in its job
 summary. A pull request applies that patch. If the report is missing, it logs
 the absence and changes no ceilings. Nightly releases do not lower budgets.
 
