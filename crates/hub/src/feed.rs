@@ -82,6 +82,17 @@ pub(crate) fn recent_for_hub(
         }
     }
     let rows = recent::listed_from_rows(&hub.home, snapshot.into_iter().rev().collect(), project);
+    // The first unscoped page names the projects with archived sessions:
+    // it lists none of their rows, so a client learns of them only here.
+    let archived_projects: BTreeSet<String> = if before.is_none() && project.is_none() && !archived
+    {
+        rows.iter()
+            .filter(|row| row.archived && !running.contains(row.session_id.as_str()))
+            .map(|row| row.project.clone())
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
     let answer = if archived {
         recent::page_from_rows(rows, before, &running, true)
     } else {
@@ -123,7 +134,18 @@ pub(crate) fn recent_for_hub(
         Ok((page, total))
     };
     match answer {
-        Ok((rows, total)) => Ok(Some(serde_json::json!({"sessions": rows, "total": total}))),
+        Ok((rows, total)) => {
+            let mut result = serde_json::json!({"sessions": rows, "total": total});
+            if !archived_projects.is_empty()
+                && let Some(object) = result.as_object_mut()
+            {
+                object.insert(
+                    "archived_projects".to_owned(),
+                    serde_json::json!(archived_projects),
+                );
+            }
+            Ok(Some(result))
+        }
         Err(recent::PageError::UnknownBefore) => Err(Refused {
             code: ErrorCode::InvalidArguments,
             message: "`before` names no session in the list.".to_owned(),

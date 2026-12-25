@@ -606,6 +606,19 @@ impl HomeFixture {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_denied_urandom_stays_unreadable() {
+    let dir = fixture();
+    let link = dir.path().join("random");
+    std::os::unix::fs::symlink("/dev/urandom", &link).expect("link the device");
+    for denied in [PathBuf::from("/dev/urandom"), PathBuf::from("/dev"), link] {
+        let mut fixture = HomeFixture::new(&[]);
+        fixture.settings.deny_read.push(denied.clone());
+        assert_device_refused(&fixture, "/dev/urandom");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_sibling_of_a_denied_file_stays_readable() {
     let mut fixture = HomeFixture::new(&["home/secret"]);
     std::fs::write(fixture.home.join("secret"), "shh").expect("write secret");
@@ -1006,20 +1019,82 @@ fn a_repeated_parent_link_resolves_and_stays_unreadable() {
     );
 }
 
+/// Git before 2.50, as Linux distributions build it, reads /dev/urandom to
+/// name its temporary files, so a confined call reads that device.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_confined_read_of_urandom_succeeds() {
+    use super::super::command::MovePolicy;
+
+    let dir = fixture();
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).expect("create workspace");
+    let settings = workspace_settings(&dir.path().join("fiber-home"));
+    let command = "head -c 1 /dev/urandom >/dev/null";
+    let clock = fakes::clock::FakeClock::new();
+    let cancel = fakes::CancelToken::new();
+    let ran = {
+        #[cfg(target_os = "linux")]
+        {
+            execute_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &workspace,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                &settings,
+                &workspace,
+                None,
+            )
+            .expect("confined command starts")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let prepared = super::prepare(&settings, &workspace, None).expect("profile builds");
+            execute_confined_for_test(
+                Path::new("/bin/sh"),
+                command,
+                &workspace,
+                Some(Duration::from_secs(60)),
+                clock.as_ref(),
+                &cancel,
+                &fakes::Recorder::default(),
+                MovePolicy::Stay,
+                None,
+                None,
+                None,
+                support::group::alive,
+                Path::new("ps"),
+                &prepared.profile,
+                &prepared.bindings,
+            )
+            .expect("confined command starts")
+        }
+    };
+    let super::super::command::Ran::Finished(finished, _) = ran else {
+        panic!("the foreground command finishes");
+    };
+    let super::super::command::Kept::Whole(bytes) = finished.output else {
+        panic!("a silent command keeps output whole");
+    };
+    assert!(
+        finished.status.is_some_and(|status| status.success()),
+        "a confined read of /dev/urandom succeeds: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+}
+
 /// Git opens /dev/null read-write on the commit path, so the Linux profile
 /// grants exactly the device literal with read and write only: a confined
 /// commit succeeds, /dev/null stays usable both ways, and no sibling
 /// device becomes writable (writes are never granted outside the profile's
 /// roots; /dev/null is a sink, so its grant carries no information).
-#[cfg(target_os = "linux")]
-fn readable_device() -> &'static str {
-    if Path::new("/dev/zero").exists() {
-        "/dev/zero"
-    } else {
-        "/dev/urandom"
-    }
-}
-
 #[cfg(target_os = "linux")]
 fn assert_device_refused(fixture: &HomeFixture, device: &str) {
     let read = fixture.confined(&format!("head -c 1 {device}"));
@@ -1035,9 +1110,7 @@ fn assert_device_refused(fixture: &HomeFixture, device: &str) {
         output.contains("Permission denied"),
         "the refusal is reported: {output}"
     );
-    if device == "/dev/zero" {
-        assert!(!bytes.contains(&0), "no NUL device byte reaches output");
-    }
+    assert!(!bytes.contains(&0), "no NUL device byte reaches output");
     let null = fixture.confined("cat /dev/null");
     assert!(
         null.status.is_some_and(|status| status.success()),
@@ -1061,7 +1134,7 @@ fn linux_prepare_builds_a_landlock_policy() {
 #[test]
 fn a_confined_read_of_another_device_is_refused() {
     let fixture = HomeFixture::new(&[]);
-    assert_device_refused(&fixture, readable_device());
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
@@ -1069,16 +1142,18 @@ fn a_confined_read_of_another_device_is_refused() {
 fn a_confined_allow_write_of_dev_grants_no_device() {
     let mut fixture = HomeFixture::new(&[]);
     fixture.settings.allow_write.push(PathBuf::from("/dev"));
-    assert_device_refused(&fixture, readable_device());
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_confined_allow_write_beneath_dev_grants_no_device() {
     let mut fixture = HomeFixture::new(&[]);
-    let device = readable_device();
-    fixture.settings.allow_write.push(PathBuf::from(device));
-    assert_device_refused(&fixture, device);
+    fixture
+        .settings
+        .allow_write
+        .push(PathBuf::from("/dev/zero"));
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
@@ -1786,6 +1861,10 @@ fn macos_profile_denies_devices_but_keeps_null_and_pty() {
     let null = profile
         .find("(allow file-read* file-write* (literal \"/dev/null\"))")
         .expect("null reallow");
+    let urandom = profile
+        .find("(allow file-read* (literal \"/dev/urandom\"))")
+        .expect("urandom read reallow");
+    assert!(deny < urandom, "the device deny precedes the urandom read");
     let pty = profile
         .find("(allow file-ioctl (regex #\"^/dev/ttys[0-9]+$\"))")
         .expect("pty ioctl reallow");
