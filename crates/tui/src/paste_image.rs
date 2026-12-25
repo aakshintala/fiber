@@ -190,14 +190,14 @@ pub(crate) fn read(
         || (String::new(), [].as_slice()),
         |(program, args)| (program.clone(), args),
     );
-    let mut child = match Command::new(&program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-    {
+    let mut child = match support::spawn::spawn(
+        Command::new(&program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0),
+    ) {
         Ok(child) => child,
         Err(error) => return Err(Failed::Spawn(error.to_string())),
     };
