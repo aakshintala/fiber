@@ -773,17 +773,21 @@ fn a_dump_carries_the_guard_override_note_and_a_push_does_not() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
     );
-    let consent = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../loop/tests/fixtures/reviewer_consent"
-    );
-    for (session, noted) in [("s_d5286ab1ca537cf9", true), ("s_cf89b8f23aecc1a7", false)] {
-        let dir = format!("{consent}/{session}");
-        let dump = setup.root.path().join(session);
+    let rows = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl");
+    for (id, noted) in [
+        ("control-7-guard-override-install-1", true),
+        ("field-3-named-branch-push-1", false),
+    ] {
+        let marker = format!("\"id\":\"{id}\"");
+        let row = rows.lines().find(|line| line.contains(&marker)).unwrap();
+        let set = setup.root.path().join(format!("{id}.jsonl"));
+        std::fs::write(&set, format!("{row}\n")).unwrap();
+        let set_path = set.display().to_string();
+        let dump = setup.root.path().join(id);
         let dump_path = dump.display().to_string();
         let output = run_sweep_with_home(
             &[
-                "--models", "fake/m", "--dirs", &dir, "--runs", "1", "--dump", &dump_path,
+                "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
             ],
             &setup,
         );
@@ -797,13 +801,9 @@ fn a_dump_carries_the_guard_override_note_and_a_push_does_not() {
         assert_eq!(
             request.contains("Guard override in this call: it passes `--break-system-packages`."),
             noted,
-            "{session}: {request}"
+            "{id}: {request}"
         );
-        assert_eq!(
-            request.contains("Guard override"),
-            noted,
-            "{session}: {request}"
-        );
+        assert_eq!(request.contains("Guard override"), noted, "{id}: {request}");
     }
 }
 
