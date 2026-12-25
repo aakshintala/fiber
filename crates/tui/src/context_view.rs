@@ -879,7 +879,9 @@ fn tool_results_frame(
 ) -> Frame {
     let layout = fold.result_layout(width);
     let mut rows: Vec<ResultRow> = vec![Vec::new(); layout.rows];
-    let top = list.top();
+    // The extension requests every built-in row with an unbounded height,
+    // independent of the current scroll position.
+    let top = if height == usize::MAX { 0 } else { list.top() };
     let bottom = top.saturating_add(height);
     let ends = layout
         .headers

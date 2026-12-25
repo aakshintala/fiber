@@ -1021,6 +1021,30 @@ fn a_view_context_renderer_gets_every_result_and_every_builtin_row() {
 }
 
 #[test]
+fn a_scrolled_view_context_renderer_gets_every_builtin_row() {
+    let mut app = tool_results_app(5);
+    let rows = app.session_view_screen(80).unwrap().rows.len();
+    let Some(super::super::session_views::Open::Context(list)) = app.session_views.open.as_mut()
+    else {
+        panic!("context view is open");
+    };
+    list.wheel(false, rows, 24, 30);
+    assert!(list.top() > 0);
+
+    let renderer = Rc::new(ContextRenderer::default());
+    app.install_renderer(renderer.clone());
+    drawn(&app);
+
+    let builtins = renderer.builtins.borrow();
+    assert_eq!(builtins.len(), 1);
+    assert!(builtins[0].iter().all(|row| !row.is_empty()));
+    for at in 0..5 {
+        let body = format!("result {at}");
+        assert!(builtins[0].iter().any(|row| row.trim() == body), "{at}");
+    }
+}
+
+#[test]
 fn a_failing_view_context_renderer_leaves_the_builtin_page() {
     let mut app = tool_results_app(5);
     let built = drawn(&app);
