@@ -68,7 +68,15 @@ class FakeSession:
 
 
 class FakeHarness:
-    def __init__(self, turns=((PASS_LINE,),), error=None, passed=True, tokens=None):
+    only_tool = {"bash-only": "bash", "code-mode-only": "codemode"}
+
+    def __init__(
+        self, turns=((PASS_LINE,),), error=None, passed=True, tokens=None,
+        unsupported=None, declared=("bash",), lacking=None,
+    ):
+        self.unsupported = unsupported or {}
+        self.declared = declared
+        self.lacking = lacking
         self.turns = turns
         self.error = error
         self.passed = passed
@@ -76,6 +84,9 @@ class FakeHarness:
         self.specs = []
         self.sessions = []
         self.networks = []
+
+    def missing(self, models, env):
+        return self.lacking
 
     async def run_cell(self, spec):
         self.specs.append(spec)
@@ -87,7 +98,9 @@ class FakeHarness:
         self.sessions.append(session)
         drive = await eval_protocol.drive(session, spec.instruction)
         tokens = self.tokens[(len(self.specs) - 1) % len(self.tokens)]
-        return eval_kit.CellOutcome(drive, tokens, 7, 9, 2, None, self.passed)
+        return eval_kit.CellOutcome(
+            drive, tokens, 7, 9, 2, None, self.passed, self.declared
+        )
 
 
 class KitCase(unittest.TestCase):
@@ -164,18 +177,29 @@ class ChoiceTests(KitCase):
         self.assertIn("| codex/m1 | fake |", self.results())
 
     def test_unwired_or_unknown_harness_is_refused(self):
-        for name in ("pi", "fiber", "nope", "fake,pi"):
+        for name in ("pi", "nope", "fake,pi"):
             self.assert_refused("is not wired into the kit", "--harnesses", name)
 
-    def test_the_shipped_kit_wires_no_harness(self):
+    def test_the_shipped_kit_wires_pi_and_fiber_and_no_task(self):
+        self.assertEqual(list(eval_kit.HARNESSES), ["pi", "fiber"])
         done = subprocess.run(
             ["bash", str(HERE / "run.sh"), "--models", "codex/m1", "--setups",
              "bash-only", "--tasks", "bugfix", "--out", str(self.out)],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("no harness is wired", done.stderr)
+        self.assertIn("task 'bugfix' is not wired", done.stderr)
         self.assertFalse(self.out.exists())
+
+    def test_a_host_lacking_something_is_refused_before_any_cell(self):
+        harness = FakeHarness(lacking="docker is not on PATH")
+        self.assert_refused("docker is not on PATH", harnesses={"fake": harness})
+        self.assertEqual(harness.specs, [])
+
+    def test_an_anthropic_subscription_token_is_refused(self):
+        env = {"ANTHROPIC_API_KEY": "sk-ant-oat01-fake"}
+        self.assert_refused("API key only", models="anthropic/a", env=env)
+        self.assertNotIn("sk-ant-oat01-fake", self.printed)
 
     def test_run_counts_other_than_whole_numbers_from_one_are_refused(self):
         for value in ("0", "-1", "1.5", "three", "", "+2", "1_0"):
@@ -383,14 +407,15 @@ class ResultsTests(KitCase):
         self.run_kit("--runs", "2", harnesses={"fake": harness})
         text = self.results()
         self.assertIn(
-            "| Model | Harness | Setup | Task | Run | Input tokens | Cache-read tokens "
+            "| Model | Harness | Setup | Task | Run | Declared tools "
+            "| Input tokens | Cache-read tokens "
             "| Output tokens | Requests | Tool calls | Wall time (s) | Keep-going turns "
             "| Ended done | Result |",
             text,
         )
         self.assertRegex(
             text,
-            r"\| codex/m1 \| fake \| bash-only \| bugfix \| 1 \| 100 \| 7 \| 9 \| 2 "
+            r"\| codex/m1 \| fake \| bash-only \| bugfix \| 1 \| bash \| 100 \| 7 \| 9 \| 2 "
             r"\| unavailable \| [0-9.]+ \| 0 \| yes \| pass \|",
         )
         self.assertRegex(
@@ -403,6 +428,67 @@ class ResultsTests(KitCase):
         self.run_kit(harnesses={"fake": FakeHarness(passed=False)})
         self.assertIn("| 0/3 | 0.0 (0-0) |", self.results())
         self.assertNotIn("too few", self.results())
+
+
+class UnsupportedTests(KitCase):
+    REASON = "no switch for built-in tools"
+
+    def test_an_unsupported_cell_starts_nothing_and_is_no_failure(self):
+        harness = FakeHarness(
+            unsupported={"bash-only": self.REASON}, lacking="docker is missing"
+        )
+        self.assertEqual(self.run_kit(harnesses={"fake": harness}), 0, self.printed)
+        self.assertEqual(harness.specs, [])
+        self.assertFalse((self.out / "work").exists())
+        text = self.results()
+        self.assertIn(
+            "| codex/m1 | fake | bash-only | bugfix | 1 | - | - | - | - | - | - "
+            f"| - | - | - | unsupported: {self.REASON} |",
+            text,
+        )
+        self.assertIn(
+            "| codex/m1 | fake | bash-only | bugfix | unsupported | - | - | - "
+            f"| - | - | - | - | - | unsupported: {self.REASON} |",
+            text,
+        )
+        self.assertNotIn("0/", text)
+
+    def test_unsupported_cells_stay_outside_other_harnesses_counts(self):
+        both = {
+            "fake": FakeHarness(unsupported={"bash-only": self.REASON}),
+            "other": FakeHarness(),
+        }
+        self.assertEqual(self.run_kit(harnesses=both), 0, self.printed)
+        self.assertIn("| other | bash-only | bugfix | 3/3 | 1.0 (1-1) |", self.results())
+
+    def test_a_cell_runs_once_its_setup_is_supported(self):
+        harness = FakeHarness(unsupported={"bash-only": self.REASON})
+        self.run_kit(harnesses={"fake": harness})
+        harness.unsupported = {}
+        self.assertEqual(self.run_kit(harnesses={"fake": harness}), 0, self.printed)
+        self.assertEqual(len(harness.specs), 3)
+        self.assertNotIn("unsupported", self.results())
+
+
+class DeclaredToolTests(KitCase):
+    def test_a_restricted_cell_that_declared_another_tool_is_not_saved(self):
+        for declared in (("bash", "read"), ("read",)):
+            harness = FakeHarness(declared=declared)
+            self.assertEqual(self.run_kit(harnesses={"fake": harness}), 1)
+            self.assertIn("declared other tools", self.printed)
+            self.assertEqual(list((self.out / "cells").glob("*.json")), [])
+
+    def test_all_tools_may_declare_any_tool(self):
+        harness = FakeHarness(declared=("write", "bash", "bash"))
+        self.run_kit("--setups", "all-tools", harnesses={"fake": harness})
+        self.assertIn("| bash, write |", self.results())
+
+    def test_tools_that_could_not_be_read_are_unavailable(self):
+        for declared in (None, ()):
+            shutil.rmtree(self.out, ignore_errors=True)
+            harness = FakeHarness(declared=declared)
+            self.assertEqual(self.run_kit(harnesses={"fake": harness}), 0)
+            self.assertIn("| 1 | unavailable | 100 |", self.results())
 
 
 if __name__ == "__main__":

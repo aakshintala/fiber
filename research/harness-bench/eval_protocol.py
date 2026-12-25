@@ -159,6 +159,22 @@ class Drive:
     wall_seconds: float
 
 
+@dataclass(frozen=True)
+class CellOutcome:
+    """What a finished cell measured. None means the value is unavailable."""
+
+    drive: Drive
+    input_tokens: int | None
+    cache_read_tokens: int | None
+    output_tokens: int | None
+    requests: int | None
+    tool_calls: int | None
+    passed: bool
+    # Every tool name the harness sent or logged as sent, never the settings
+    # asked for.
+    declared_tools: tuple[str, ...] | None = None
+
+
 def check_passed(tool_results: Iterable[ToolResult]) -> bool:
     """Whether the newest check result in the session is a pass.
 
