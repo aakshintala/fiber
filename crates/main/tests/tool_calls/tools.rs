@@ -847,6 +847,48 @@ fn deny_listed_lookalike_sibling_is_denied() {
 }
 
 #[test]
+fn a_credential_path_written_with_a_home_spelling_is_denied_with_the_reviewer_off() {
+    // `HOME` is the test's root and `FIBER_HOME` is `h` inside it, as
+    // `tools_run` sets them, so every spelling names the same fake file.
+    let setup = Setup::new_with_started_deadline();
+    let secret = setup.home().join("credentials").join("secret.txt");
+    fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    fs::write(&secret, format!("{MARKER}\n")).unwrap();
+    let spellings = [
+        "~/h/credentials/secret.txt",
+        "$HOME/h/credentials/secret.txt",
+        "\"$HOME/h/credentials/secret.txt\"",
+        "\"${HOME}/h/credentials/secret.txt\"",
+        "$FIBER_HOME/credentials/secret.txt",
+        "\"${FIBER_HOME}/credentials/secret.txt\"",
+    ];
+    let events: Vec<_> = spellings
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            function_call(
+                &format!("shell_{index}"),
+                "shell",
+                &json!({"command": format!("cat {path}")}),
+            )
+        })
+        .collect();
+    let server = ProviderServer::start([stream(&events), hello()]).unwrap();
+    setup.provider_with_defaults(&server);
+
+    let run = setup.tools_run(&["ask", "--yolo", "show the secret"]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let decided: Vec<_> = run
+        .lines
+        .iter()
+        .filter(|line| line["kind"] == "permission_resolved")
+        .map(|line| line["payload"]["decided_by"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(decided, vec!["credential_deny"; spellings.len()]);
+}
+
+#[test]
 fn a_configured_read_only_command_is_denied_for_a_credential_path() {
     // `jq` is listed in the person's `shell.read_only` with no flags: the
     // call declares its operands, the credential deny refuses it before it
