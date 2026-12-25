@@ -73,48 +73,50 @@ installed by short name must match the commit from which the running release
 was built; never follow a moved tag under an installed version (D-1638-1).
 Third-party extensions remain unsigned and are not covered by this manifest.
 
-A valid signature alone does not prove freshness. Never update to a stable
-version lower than the running stable version or a locally recorded highest
-successfully installed signed stable version; record that high-water mark
-and its commit durably after a successful installation. At the same version,
-require the same commit. A nightly-to-stable switch uses the stable high-water
-mark, not the nightly's SemVer ordering. A repository attacker can still hide
-new releases or replay the same highest version to a client that has not seen
-a newer one; without an independent freshness service or trusted clock there
-is no proof that GitHub's latest is actually latest. Do not silently fall back
-to checksums on any signature failure. An independent online freshness
-service was rejected as another availability and trust dependency.
+A valid signature alone does not prove freshness. The version floor is compiled
+into the running binary: a stable binary's own version, or a nightly's source
+tree stable version. Never install below that floor; at a stable binary's own
+version, require the same commit. No high-water mark is stored. After a
+rollback, a replayed release above the running binary's floor can be accepted.
+A nightly built after a release PR merges cannot switch to stable until that
+release publishes. A repository attacker can still hide new releases; without
+an independent freshness service or trusted clock there is no proof that
+GitHub's latest is actually latest. Do not silently fall back to checksums on
+any signature failure. An independent online freshness service was rejected
+as another availability and trust dependency.
 
 ### Key lifecycle and bootstrap
 
 The owner keeps the active secret key off GitHub and out of CI, protected at
-rest, with an offline recovery copy. Compile the active and a separately held
-spare public key into releases before the first signed release. Publish their
-fingerprints through an independent owner-controlled channel as well as in
-release documentation; a key from GitHub alone is not an independent trust
-anchor. Never publish secret keys. One signature by either trusted key is
-sufficient; the spare is not a second signature or an online CI key.
+rest, with an offline recovery copy. Each binary trusts exactly two compiled
+public keys, active and separately held spare. Before the first signed release,
+the owner names an independent owner-controlled channel and publishes the full
+public keys there; release documentation may also carry them, but GitHub alone
+is not an independent trust anchor. Never publish secret keys. One signature by
+either trusted key is sufficient; the spare is not a second signature or an
+online CI key.
 
-For planned rotation, ship a release signed by an already trusted key that
-embeds the next active key and another spare, then sign later releases with
-the next key. Keep the old trusted public keys in subsequent binaries for a
-transition; a client that skipped the transition can update directly if the
-new signature uses a key it already has, otherwise it must first install an
-available signed bridge release verified by its old key. Document the bridge
-and do not remove its assets while it is needed. A single detached signature
-cannot bridge arbitrary skipped generations automatically.
+Every planned rotation or recovery from a lost or stolen active key is one
+release signed by the spare. It embeds the old spare as active and a new spare,
+and drops the old active key immediately, without a transition or bridge.
+Losing only the spare is handled by an active-signed release embedding a new
+spare. A client that skipped one rotation can update directly; one that skipped
+two has no trusted key for the new release, installs nothing, and is directed
+to the by-hand verified install below. After a planned rotation the owner
+destroys the old active secret. Clients that have not updated still trust the
+retired key. Outside GitHub, the owner lists retired public keys, the versions
+each signed, and any revocation, so frozen old releases can be checked by hand.
 
-If the active secret is lost, use the preinstalled spare to sign a recovery
-release with new active and spare public keys. If it is stolen, stop using it,
-announce the incident and revoked fingerprint through the independent channel,
-and use the spare to sign a recovery release that removes the compromised key.
-Old clients still trust the stolen key and cannot learn revocation safely from
-GitHub alone: an attacker can forge or suppress updates. They must obtain and
-verify the recovery release or its key fingerprint through that independent
-channel before trusting updates again; clients lacking the spare need a
-separately authenticated reinstall. The same applies if both secrets are lost
-or compromised. This design cannot remotely revoke trust already embedded in
-an offline client.
+If the active secret is stolen, stop using it and announce the incident and
+revocation through the independent channel. Old clients still trust the stolen
+key and cannot learn revocation safely from GitHub alone: an attacker can forge
+or suppress updates. They must obtain and verify the recovery release through
+the independent channel before trusting updates again. A client that ran a
+forged release is compromised: only the by-hand verified install recovers it.
+For example, a by-hand install of recovery version 1.3.0 over a forged 9.9.9
+sets the running binary's floor to 1.3.0, so later updates work normally. If
+both secrets are lost or compromised, use a separately authenticated reinstall.
+This design cannot remotely revoke trust already embedded in an offline client.
 
 Versions built before public keys are compiled in update to the first signed
 release exactly as today, using checksums from GitHub. That transition is
@@ -128,9 +130,9 @@ mandatory, including for the first signed release itself when revisited.
 therefore trusts GitHub and TLS for the script and any verifier or key it
 provides; a compromised script can bypass any check it claims to perform.
 For an independently authenticated first install, a person obtains the
-public-key fingerprint through the owner-controlled channel, obtains Minisign
-independently, verifies `fiber-release.json` with that key using
-`minisign -Vm fiber-release.json -p <trusted-public-key-file>`, checks the tag
+full public key through the owner-controlled channel, obtains Minisign
+independently, verifies `fiber-release.json` with that exact key using
+`minisign -V -H -P <public key> -m fiber-release.json`, checks the tag
 and commit and compares the SHA-256 of each archive they use to the signed
 manifest, then installs from those verified archives without executing the
 untrusted downloaded script. Minisign documents this verification command.
@@ -142,7 +144,7 @@ the owner's offline key. Nightly users give up protection against a GitHub
 repository takeover for the nightly binary and its bundled assets, including
 any update code it runs. To return to stable, use `fiber update --channel
 stable`, which must verify the stable manifest using the compiled-in keys and
-respect the stable high-water mark; this assumes the running nightly has not
+respect the compiled version floor; this assumes the running nightly has not
 already been compromised. Otherwise use the independently authenticated
 first-install procedure. Old nightlies without keys retain the same bootstrap
 limitation as old stable versions.
@@ -154,8 +156,10 @@ nightly smoke and workflow-tree rules. The release run builds and tests that
 commit once with the release version, creates the five archives and manifest,
 and retains these exact bytes and the intended tag, commit and release notes
 as artifacts of that run. It then waits before publishing for the owner; no
-secret enters GitHub or the runner. The workflow must serialize stable release
-attempts by version, including pushes to `main` during the wait. Such pushes
+manifest-signing secret enters GitHub or the runner. Existing macOS signing and
+notarization secrets remain in the release environment. The workflow must
+serialize stable release attempts by version, including pushes to `main` during
+the wait. Such pushes
 must not launch a second build or publish for that version merely because its
 tag does not yet exist. Resume the same run with the retained bytes, not the
 current `main` or a rebuild. If the run or artifacts are lost, cancel it and
@@ -171,7 +175,8 @@ For each release the owner:
    filename and digest to the manifest. Reviews the source diff, build inputs
    and provenance as far as practical, and inspects or tests artifacts as
    desired before accepting them.
-2. Signs the exact manifest offline with the active Ed25519 key using
+2. Signs the exact manifest offline with the active Ed25519 key (the spare for
+   a rotation or active-key recovery) using
    `minisign -E -Sm fiber-release.json`, and verifies the resulting detached
    signature locally with the independently held public key. The secret key
    stays on the owner's machine.
