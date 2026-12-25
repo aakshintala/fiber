@@ -430,14 +430,8 @@ impl App {
         let label_inputs: Vec<&str> = sections
             .iter()
             .map(|section| {
-                section
-                    .live
-                    .iter()
-                    .chain(&section.exited)
-                    .chain(&section.archived)
-                    .next()
-                    .map(|row| row.workspace.as_str())
-                    .filter(|workspace| !workspace.is_empty())
+                Some(section.path)
+                    .filter(|path| !path.is_empty())
                     .unwrap_or(&section.name)
             })
             .collect();

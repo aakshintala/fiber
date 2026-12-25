@@ -4971,6 +4971,41 @@ fn append_scroll_transcript(
 /// The 120 s harness kill stays the outermost bound.
 const PTY_DRAIN_WAIT: Duration = Duration::from_secs(30);
 
+/// One drain pass: `read` moves every waiting byte, then the generation the
+/// test asked for is reported drained. The request is read before the pass:
+/// one that arrives while `read` runs may follow writes this pass missed, so
+/// it waits for the next pass, which its wake byte starts. Each flag has one
+/// writer, so no update is ever lost. False when `read` failed.
+fn drain_pass(
+    want: &std::sync::atomic::AtomicU64,
+    done: &std::sync::atomic::AtomicU64,
+    read: impl FnOnce() -> bool,
+) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    let generation = want.load(SeqCst);
+    if !read() {
+        return false;
+    }
+    if generation != 0 {
+        done.store(generation, SeqCst);
+    }
+    true
+}
+
+#[test]
+fn a_drain_asked_for_during_a_pass_is_reported_by_the_next_one() {
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let want = AtomicU64::new(0);
+    let done = AtomicU64::new(0);
+    assert!(drain_pass(&want, &done, || {
+        want.store(1, SeqCst);
+        true
+    }));
+    assert_eq!(done.load(SeqCst), 0, "this pass may have missed bytes");
+    assert!(drain_pass(&want, &done, || true));
+    assert_eq!(done.load(SeqCst), 1);
+}
+
 /// The draining reader behind a test PTY master.
 ///
 /// macOS holds at most 1024 bytes in the PTY queue with no reader, so a
@@ -5023,7 +5058,6 @@ impl PtyDrain {
         let reader = std::thread::Builder::new()
             .name("pty-drain".to_owned())
             .spawn(move || {
-                use std::sync::atomic::Ordering::SeqCst;
                 let mut chunk = [0u8; 8192];
                 loop {
                     let mut fds = [
@@ -5053,30 +5087,25 @@ impl PtyDrain {
                             }
                         }
                     }
-                    // One lock hold dequeues every available byte into the
-                    // buffer: the dup is nonblocking, so read returns
-                    // instead of waiting.
-                    let mut held = match pump.lock() {
-                        Ok(held) => held,
-                        Err(_) => return,
-                    };
-                    loop {
-                        match rustix::io::read(&reader, &mut chunk) {
-                            Ok(0) => return,
-                            Ok(count) => held.extend_from_slice(&chunk[..count]),
-                            Err(rustix::io::Errno::INTR) => continue,
-                            Err(rustix::io::Errno::AGAIN) => break,
-                            Err(_) => return,
+                    let pass = drain_pass(&pump_want, &pump_done, || {
+                        // One lock hold dequeues every available byte into
+                        // the buffer: the dup is nonblocking, so read
+                        // returns instead of waiting.
+                        let Ok(mut held) = pump.lock() else {
+                            return false;
+                        };
+                        loop {
+                            match rustix::io::read(&reader, &mut chunk) {
+                                Ok(0) => return false,
+                                Ok(count) => held.extend_from_slice(&chunk[..count]),
+                                Err(rustix::io::Errno::INTR) => continue,
+                                Err(rustix::io::Errno::AGAIN) => return true,
+                                Err(_) => return false,
+                            }
                         }
-                    }
-                    drop(held);
-                    // A requested generation drains in the pass above: the
-                    // test asked only after its step's writes finished, so
-                    // this pass collected every byte the step wrote. Each
-                    // flag has one writer, so no update is ever lost.
-                    let generation = pump_want.load(SeqCst);
-                    if generation != 0 {
-                        pump_done.store(generation, SeqCst);
+                    });
+                    if !pass {
+                        return;
                     }
                 }
             })

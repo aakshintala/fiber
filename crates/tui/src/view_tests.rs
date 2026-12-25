@@ -890,14 +890,7 @@ fn column_stack(app: &App, width: u16, height: u16) -> (Buffer, Vec<crate::mouse
     super::steering_queue::draw(app, area, &mut bottom, &mut buf, &mut targets);
     super::banner::draw(app, area, &mut buf, &mut bottom);
     super::working_line::draw(app, area, &mut buf, &mut bottom, &mut targets);
-    super::notice_rows::draw(
-        app,
-        area,
-        &mut buf,
-        &mut bottom,
-        &mut targets,
-        &super::notice_rows::frame_bound(app),
-    );
+    super::notice_rows::draw(app, area, &mut buf, &mut bottom, &mut targets);
     if let Some(rect) = app
         .badge()
         .and_then(|badge| super::put_spans(&mut buf, area, &mut bottom, super::badge_spans(&badge)))
@@ -1056,52 +1049,6 @@ fn conversation_slots_replace_through_the_seam() {
         "the note toggle keeps its target: {targets:?}"
     );
     insta::assert_snapshot!("extension_slot_replaces_row", shown);
-}
-
-#[test]
-fn notice_replacement_reserves_each_painted_row() {
-    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
-    use crate::mouse::TargetId;
-    use std::rc::Rc;
-
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.push_notice(ErrorCode::IoFailed, "a read failed".to_owned());
-    let fake = Rc::new(SlotRenderer::filling(
-        &["notice"],
-        SlotScript::Replace(vec![vec![raw("first")], vec![raw("second")]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    app.set_size(80, 24);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    let shown = text(&buf);
-    assert!(
-        shown.contains("first") && shown.contains("second"),
-        "{shown}"
-    );
-    // (`docs/tui.md`, "The slots": a `notice` keeps its dismiss target on the painted lines.)
-    let rows_text: Vec<&str> = shown.lines().collect();
-    let first_y = rows_text
-        .iter()
-        .position(|row| row.contains("first"))
-        .expect("the first painted line shows");
-    let second_y = rows_text
-        .iter()
-        .position(|row| row.contains("second"))
-        .expect("the second painted line shows");
-    let dismiss = targets
-        .iter()
-        .find(|target| matches!(target.id, TargetId::DismissNotice(_)))
-        .expect("the replacement's dismiss target");
-    let top = dismiss.rect.y as usize;
-    let bottom = top + dismiss.rect.height as usize;
-    assert!(
-        top <= first_y.min(second_y) && first_y.max(second_y) < bottom,
-        "the dismiss target spans each painted line: {dismiss:?}"
-    );
 }
 
 const S_A: &str = "s_aaaaaaaaaaaaaaaa";
@@ -2978,88 +2925,18 @@ fn paint_conversation(app: &App, at: std::time::Instant, height: u16) -> Buffer 
     buf
 }
 
-/// One fake filling the animated summary slot and the notice slot. Both
-/// stamp the shared `animated-test` extension, so both draws pass the
-/// winner check, each under its own slot key.
-#[derive(Debug)]
-struct ItemAndNotice {
-    item: std::rc::Rc<crate::ext::tests::AnimatedRenderer>,
-    notice: std::rc::Rc<crate::ext::tests::AnimatedRenderer>,
-}
-
-impl crate::ext::Renderer for ItemAndNotice {
-    fn name(&self) -> &str {
-        "animated-test"
-    }
-    fn fills(&self, slot: &str) -> bool {
-        slot == "group_line" || slot == "notice"
-    }
-    fn render(
-        &self,
-        ctx: &crate::ext::SessionCtx,
-        slot: &str,
-        input: &crate::ext::Input<'_>,
-        width: u16,
-        builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
-    ) -> crate::ext::Decision {
-        if slot == "notice" {
-            self.notice.render(ctx, slot, input, width, builtin)
-        } else {
-            self.item.render(ctx, slot, input, width, builtin)
-        }
-    }
-    fn animate_interval(
-        &self,
-        ctx: &crate::ext::SessionCtx,
-        slot: &str,
-    ) -> Option<std::time::Duration> {
-        if slot == "notice" {
-            self.notice.animate_interval(ctx, slot)
-        } else {
-            self.item.animate_interval(ctx, slot)
-        }
-    }
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the frame and its wall time travel with the draw context"
-    )]
-    fn render_animated(
-        &self,
-        ctx: &crate::ext::SessionCtx,
-        slot: &str,
-        input: &crate::ext::Input<'_>,
-        width: u16,
-        frame: u64,
-        now: u64,
-        builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
-    ) -> (crate::ext::Decision, bool) {
-        if slot == "notice" {
-            self.notice
-                .render_animated(ctx, slot, input, width, frame, now, builtin)
-        } else {
-            self.item
-                .render_animated(ctx, slot, input, width, frame, now, builtin)
-        }
-    }
-}
-
 #[test]
-fn painted_item_and_notice_keys_join_the_shared_frame_mark() {
+fn painted_item_keys_join_the_shared_frame_mark() {
     use crate::ext::tests::AnimatedRenderer;
     let interval = std::time::Duration::from_millis(500);
     let mut app = empty();
     tool_turn(&mut app);
-    app.push_notice(ErrorCode::IoFailed, "x".to_owned());
     let item = std::rc::Rc::new(AnimatedRenderer::filling("group_line", interval, 3));
-    let notice = std::rc::Rc::new(AnimatedRenderer::filling("notice", interval, 1));
-    app.install_renderer(std::rc::Rc::new(ItemAndNotice {
-        item: item.clone(),
-        notice: notice.clone(),
-    }));
+    app.install_renderer(item.clone());
     let t0 = fakes::clock::FakeClock::new().origin();
     app.set_now(t0, 1_000);
-    // The frame paints both rows through the shared exit: one item key
-    // and one notice key reach the single mark, scheduling both.
+    // The frame paints the rows through the shared exit: the item keys
+    // reach the single mark.
     app.pages().ext.cache.begin_anim_frame(Some(t0), false);
     app.set_size(WIDTH, 40);
     app.settle();
@@ -3067,16 +2944,11 @@ fn painted_item_and_notice_keys_join_the_shared_frame_mark() {
     let mut buf = Buffer::empty(area);
     let (_, painted) = super::render_frame(&app, area, &mut buf, None);
     assert_eq!(item.frames.borrow().clone(), vec![0]);
-    assert_eq!(notice.frames.borrow().clone(), vec![0]);
-    // `docs/tui.md`, "Animation": painted item and notice rows alike reach the one mark.
-    assert_eq!(painted.len(), 4);
-    let mut ids: Vec<Option<usize>> = painted.iter().map(|key| key.notice_id()).collect();
-    ids.sort();
-    assert_eq!(ids, vec![None, None, None, Some(0)]);
+    // `docs/tui.md`, "Animation": painted item rows reach the one mark.
+    assert_eq!(painted.len(), 3);
     app.pages().ext.cache.mark_painted(&painted);
-    let mut dues = app.pages().ext.cache.anim_dues();
-    dues.sort();
-    assert_eq!(dues, vec![(t0, interval), (t0, interval)]);
+    let dues = app.pages().ext.cache.anim_dues();
+    assert_eq!(dues, vec![(t0, interval)]);
 }
 
 /// The animated summary's first page row and the counted total, for the
@@ -3311,9 +3183,10 @@ fn recount_ignores_a_stale_session_for_a_resident_page_index() {
         session: contract::SessionId("stale-session".into()),
         index: 0,
     };
-    let input = crate::ext::Input::Notice(crate::ext::Notice {
-        code: "io_failed",
-        text: "stale page",
+    let input = crate::ext::Input::ErrorLine(crate::ext::ErrorLine {
+        code: contract::ErrorCode::IoFailed,
+        message: "stale page",
+        provider: None,
         flat: false,
     });
     let t0 = fakes::clock::FakeClock::new().origin();
@@ -3322,7 +3195,7 @@ fn recount_ignores_a_stale_session_for_a_resident_page_index() {
         let lines = cache
             .lines_animated(
                 stale.clone(),
-                "notice",
+                "error_line",
                 "test",
                 None,
                 &input,
@@ -6574,50 +6447,6 @@ fn click_hint_gap_shifts_extension_targets_with_the_rows() {
     assert_eq!(ext.len(), 1, "{targets:?}");
     assert_eq!(ext[0].rect.y as usize, gap_y, "the target tracks its row");
     assert!(gap_y >= plain_y, "the gap only moves rows down");
-}
-
-#[test]
-fn click_notice_replacement_targets_sit_over_dismiss() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    use crate::mouse::TargetId;
-    use std::rc::Rc;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.push_notice(ErrorCode::IoFailed, "a read failed".to_owned());
-    let fake = Rc::new(SlotRenderer::filling(
-        &["notice"],
-        SlotScript::Replace(vec![vec![crate::ext::RawSpan {
-            text: "go".to_owned(),
-            click: Some("badge".to_owned()),
-            ..crate::ext::RawSpan::default()
-        }]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    let (_, targets) = pointed(&mut app, 80, 24, None);
-    let dismiss = targets
-        .iter()
-        .position(|target| matches!(target.id, TargetId::DismissNotice(_)))
-        .expect("the replacement's dismiss target");
-    let ext = targets
-        .iter()
-        .position(|target| matches!(target.id, TargetId::Extension(_)))
-        .expect("the replacement's extension target");
-    assert!(
-        ext > dismiss,
-        "the extension draws over dismiss: {targets:?}"
-    );
-    let TargetId::Extension(key) = targets[ext].id else {
-        panic!("an extension target");
-    };
-    assert_eq!(
-        app.pages().ext.cache.click_target(key),
-        Some((
-            "slot-test".to_owned(),
-            "notice".to_owned(),
-            "badge".to_owned()
-        ))
-    );
 }
 
 #[test]

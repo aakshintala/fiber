@@ -317,7 +317,8 @@ fn a_browser_success_posts_done_then_the_reviewer_result() {
     assert!(rx.try_recv().is_err(), "the held read posted early");
     gate.send(Ok(reviewer_choices(&["m1", "m2"], Some("m2"))))
         .unwrap();
-    let (ticket, step) = next(&rx, &wait);
+    let released = Deadline::after(WAIT);
+    let (ticket, step) = next(&rx, &released);
     assert_eq!(ticket, LoginTicket(6));
     match step {
         LoginStep::Reviewer(Ok(choices)) => {

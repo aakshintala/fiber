@@ -57,6 +57,7 @@ fn status(name: &str) -> SessionStatus {
         delegates: 0,
         jobs: 0,
         project: "p".into(),
+        project_path: None,
         clients: 0,
         closing: false,
         supervised: false,

@@ -480,6 +480,11 @@ pub struct SessionStatus {
     pub workspace: String,
     /// The project's key (`docs/state.md`, "Projects").
     pub project: String,
+    /// The project's identity path (`docs/state.md`, "Projects"), which
+    /// names the project for a person; the key cannot be turned back into
+    /// it. Absent from a session process that predates the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_path: Option<String>,
     /// On a delegate, the parent's `session_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<SessionId>,
