@@ -329,10 +329,10 @@ const OPENAI: Package = Package {
     ],
 };
 
-/// Codex's models: the five subscription models models.dev lists under
-/// `openai`, all on `openai-responses` with the session cache-key header.
-/// The ChatGPT backend serves a 272000-token window, not the 1050000 the
-/// OpenAI API lists, so the table pins `context_window`.
+/// Codex's subscription models from models.dev's `openai` source, all on
+/// `openai-responses` with the session cache-key header. The table pins the
+/// windows OpenAI's Codex client sets for the ChatGPT backend, rather than the
+/// OpenAI API windows listed by models.dev.
 const CODEX: Package = Package {
     path: "providers/codex/providers/codex.json",
     source: "openai",
@@ -355,6 +355,10 @@ const CODEX: Package = Package {
     every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"subscription":true}"#,
     by_protocol: &[],
     by_model: &[
+        // openai/codex@f8cc658d4616, codex-rs/models-manager/models.json.
+        ("gpt-6.1-sol", r#"{"context_window":500000}"#),
+        ("gpt-6.1-terra", r#"{"context_window":500000}"#),
+        ("gpt-6.2-sol", r#"{"context_window":500000}"#),
         // research/codex-responses-probe/raw/f-toolchoice-required.json.
         ("gpt-6-luna", CODEX_FORCED_TOOL_CHOICE),
     ],
