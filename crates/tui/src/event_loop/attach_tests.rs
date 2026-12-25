@@ -7824,7 +7824,9 @@ fn failed_resume_keeps_draft_and_loop() {
                             "message": "No such session."}),
                     );
                     // A foreign refusal settles nothing: it restores no
-                    // draft and no prompt goes out for it.
+                    // draft and no prompt goes out for it. It follows the
+                    // Enter, so the draft is empty and the follow-up is
+                    // pending when the loop reads it.
                     let foreign = line(
                         "command_rejected",
                         None,
@@ -7834,8 +7836,8 @@ fn failed_resume_keeps_draft_and_loop() {
                     );
                     return vec![
                         Input::Hub(Line::Session(rejected)),
-                        Input::Hub(Line::Session(foreign)),
                         Input::Bytes(b"\r".to_vec()),
+                        Input::Hub(Line::Session(foreign)),
                         quit(),
                     ];
                 }
