@@ -1083,15 +1083,6 @@ fn a_confined_read_of_urandom_succeeds() {
 /// device becomes writable (writes are never granted outside the profile's
 /// roots; /dev/null is a sink, so its grant carries no information).
 #[cfg(target_os = "linux")]
-fn readable_device() -> &'static str {
-    if Path::new("/dev/zero").exists() {
-        "/dev/zero"
-    } else {
-        "/dev/urandom"
-    }
-}
-
-#[cfg(target_os = "linux")]
 fn assert_device_refused(fixture: &HomeFixture, device: &str) {
     let read = fixture.confined(&format!("head -c 1 {device}"));
     assert!(
@@ -1106,9 +1097,7 @@ fn assert_device_refused(fixture: &HomeFixture, device: &str) {
         output.contains("Permission denied"),
         "the refusal is reported: {output}"
     );
-    if device == "/dev/zero" {
-        assert!(!bytes.contains(&0), "no NUL device byte reaches output");
-    }
+    assert!(!bytes.contains(&0), "no NUL device byte reaches output");
     let null = fixture.confined("cat /dev/null");
     assert!(
         null.status.is_some_and(|status| status.success()),
@@ -1132,7 +1121,7 @@ fn linux_prepare_builds_a_landlock_policy() {
 #[test]
 fn a_confined_read_of_another_device_is_refused() {
     let fixture = HomeFixture::new(&[]);
-    assert_device_refused(&fixture, readable_device());
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
@@ -1140,16 +1129,18 @@ fn a_confined_read_of_another_device_is_refused() {
 fn a_confined_allow_write_of_dev_grants_no_device() {
     let mut fixture = HomeFixture::new(&[]);
     fixture.settings.allow_write.push(PathBuf::from("/dev"));
-    assert_device_refused(&fixture, readable_device());
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_confined_allow_write_beneath_dev_grants_no_device() {
     let mut fixture = HomeFixture::new(&[]);
-    let device = readable_device();
-    fixture.settings.allow_write.push(PathBuf::from(device));
-    assert_device_refused(&fixture, device);
+    fixture
+        .settings
+        .allow_write
+        .push(PathBuf::from("/dev/zero"));
+    assert_device_refused(&fixture, "/dev/zero");
 }
 
 #[cfg(target_os = "linux")]
@@ -1857,6 +1848,10 @@ fn macos_profile_denies_devices_but_keeps_null_and_pty() {
     let null = profile
         .find("(allow file-read* file-write* (literal \"/dev/null\"))")
         .expect("null reallow");
+    let urandom = profile
+        .find("(allow file-read* (literal \"/dev/urandom\"))")
+        .expect("urandom read reallow");
+    assert!(deny < urandom, "the device deny precedes the urandom read");
     let pty = profile
         .find("(allow file-ioctl (regex #\"^/dev/ttys[0-9]+$\"))")
         .expect("pty ioctl reallow");

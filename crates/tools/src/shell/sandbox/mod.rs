@@ -534,6 +534,14 @@ pub fn prepare(
     let null_access = landlock::BitFlags::from_flag(landlock::AccessFs::ReadFile)
         .union_c(landlock::BitFlags::from_flag(landlock::AccessFs::WriteFile));
     rules.push(landlock::PathBeneath::new(null_fd, null_access));
+    // Git before 2.50 reads /dev/urandom to name its temporary files, so
+    // `git add` needs it. Random bytes say nothing about the machine, so
+    // grant exactly that literal, read only.
+    let urandom_fd = open_nofollow(Path::new("/dev/urandom"))?;
+    rules.push(landlock::PathBeneath::new(
+        urandom_fd,
+        landlock::AccessFs::ReadFile,
+    ));
     // Deny every configured path and every resolved target, skipping no
     // entry that leads to any of them.
     let resolved_denies = resolve_denies(settings)?;
@@ -729,6 +737,7 @@ fn build_profile(settings: &Settings, workspace: &Path) -> Result<Prepared, Setu
          (allow file-read* (subpath \"/\"))\n\
          (deny file-read* file-write* (regex #\"^/dev/\"))\n\
          (allow file-read* file-write* (literal \"/dev/null\"))\n\
+         (allow file-read* (literal \"/dev/urandom\"))\n\
          (allow file-ioctl (regex #\"^/dev/ttys[0-9]+$\"))\n",
     );
     for (name, root) in [
