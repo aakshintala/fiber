@@ -107,9 +107,9 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
 }
 
 /// A closed session's lock is free by the time its socket closes
-/// (`docs/state.md`, "Sockets"), which is what `fiber stop` waits for. The
-/// session's stdout stays unread until the lock is probed, so the process
-/// cannot finish exiting before the probe.
+/// (`docs/state.md`, "What each part holds"), which is what `fiber stop` waits
+/// for. The session's stdout stays unread until the lock is probed, so the
+/// process cannot finish exiting before the probe.
 #[test]
 fn a_closed_session_frees_its_lock_before_its_socket_closes() {
     let setup = Setup::new();
