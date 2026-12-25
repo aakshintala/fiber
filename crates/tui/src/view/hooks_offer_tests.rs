@@ -410,11 +410,11 @@ fn the_open_offer_excludes_its_refusal_from_both_layout_counts() {
     offer(&mut app, vec!["fmt".to_owned()]);
 
     let below_open = app.below_rows_at(80);
-    let conversation_open = app.conversation_overlay_rows(80, 24);
+    let conversation_open = app.conversation_overlay_rows(24);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
     assert_eq!(app.below_rows_at(80), below_open + 1);
-    assert_eq!(app.conversation_overlay_rows(80, 24), conversation_open + 1);
+    assert_eq!(app.conversation_overlay_rows(24), conversation_open + 1);
 }
 
 /// The hooks refusal stays visible after Esc, then hides behind the next offer.
@@ -465,8 +465,7 @@ fn missing_hooks_line_is_only_shown_after_esc() {
         app.push_notice(contract::ErrorCode::ExtensionMissing, text.to_owned());
     }
 
-    let bound = crate::view::notice_rows::frame_bound(&app);
-    let visible = app.notices.visible_lines(&bound, area.width, |code, text| {
+    let visible = app.notices.visible_lines(|code, text| {
         !app.hooks_offer_open() || !App::is_missing_hooks_refusal(code, text)
     });
     let visible_text: Vec<String> = visible

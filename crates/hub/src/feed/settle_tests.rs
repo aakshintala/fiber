@@ -242,7 +242,7 @@ fn a_status_between_the_post_scan_check_and_wait_releases_a_listing() {
     let line = status_line(&id(1), &status("n", "/w", "idle", None));
     let feeding = Arc::clone(&feed);
     thread::spawn(move || {
-        assert!(feeding.on_line(&id(1), line.as_bytes(), None));
+        assert!(feeding.on_line(&id(1), 0, line.as_bytes(), None));
     });
     await_wake(&attempt, "the status");
     release.send(()).unwrap();

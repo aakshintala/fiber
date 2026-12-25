@@ -894,11 +894,10 @@ pub(super) fn render(
     area: Rect,
     buf: &mut Buffer,
     pointer: Option<(u16, u16)>,
-) -> (Vec<Target>, Vec<super::super::ext::anim::AnimKey>) {
+) -> Vec<Target> {
     if area.is_empty() {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     }
-    let mut painted = Vec::new();
     let mut targets = Vec::new();
     let placed = layout(app, screen, area);
     if placed.logo_rows == 4 {
@@ -1250,24 +1249,11 @@ pub(super) fn render(
     }
     let rows = notice_area(&placed, area);
     bottom = rows.bottom();
-    let slab = super::notice_rows::overlay(
-        app,
-        rows,
-        buf,
-        &mut targets,
-        &super::notice_rows::frame_bound(app),
-    );
+    let slab = super::notice_rows::overlay(app, rows, buf, &mut targets);
     app.frames().note(Surface::Notice, slab);
     // The rows sit above the banner, unreserved, over the area's bottom
     // rows (`docs/tui.md`, "Notices").
-    painted.extend(super::notice_rows::draw(
-        app,
-        rows,
-        buf,
-        &mut bottom,
-        &mut targets,
-        &super::notice_rows::frame_bound(app),
-    ));
+    super::notice_rows::draw(app, rows, buf, &mut bottom, &mut targets);
     // The completion panels draw after the rows under them, so their
     // cells win, and before the quit question, which takes every key.
     // The Ctrl+R panel centres over home's whole area, as the quit
@@ -1354,7 +1340,7 @@ pub(super) fn render(
             }
         }
     }
-    (targets, painted)
+    targets
 }
 
 /// A target over each paste token's label the home box shows.
