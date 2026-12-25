@@ -80,6 +80,8 @@ impl Setup {
     }
 }
 
+/// `docs/sandbox.md`, "On both platforms": the device grants, seen through
+/// the built binary.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_confined_device_read_is_refused_through_the_binary() {
@@ -88,11 +90,7 @@ fn a_confined_device_read_is_refused_through_the_binary() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let device = if std::path::Path::new("/dev/zero").exists() {
-        "/dev/zero"
-    } else {
-        "/dev/urandom"
-    };
+    let device = "/dev/zero";
     let server = ProviderServer::start([
         stream(&[function_call(
             "device_1",
@@ -103,6 +101,16 @@ fn a_confined_device_read_is_refused_through_the_binary() {
             "null_1",
             "shell",
             &json!({"command": "cat /dev/null"}),
+        )]),
+        stream(&[function_call(
+            "random_1",
+            "shell",
+            &json!({"command": "head -c 1 /dev/urandom >/dev/null"}),
+        )]),
+        stream(&[function_call(
+            "write_1",
+            "shell",
+            &json!({"command": "echo x > /dev/urandom"}),
         )]),
         hello(),
     ])
@@ -127,6 +135,11 @@ fn a_confined_device_read_is_refused_through_the_binary() {
             "{}\n",
             json!({
                 "decision": "allow", "tool": "shell", "prefix": "cat /dev/null"
+            })
+        ) + &format!(
+            "{}\n",
+            json!({
+                "decision": "allow", "tool": "shell", "prefix": "echo x"
             })
         ),
     )
@@ -155,7 +168,7 @@ fn a_confined_device_read_is_refused_through_the_binary() {
             .find(|line| line["kind"] == "tool_call_completed" && line["action_id"] == id)
             .expect("call completed")
     };
-    let device_id = action("head -c 1");
+    let device_id = action("head -c 1 /dev/zero");
     let null_id = action("cat /dev/null");
     let device_result = completed(&device_id);
     assert_eq!(device_result["payload"]["status"], "failed");
@@ -170,6 +183,14 @@ fn a_confined_device_read_is_refused_through_the_binary() {
         "no device bytes reach output: {text}"
     );
     assert_eq!(completed(&null_id)["payload"]["status"], "completed");
+    // `/dev/urandom` is the one other device: read, never write.
+    let random = completed(&action("head -c 1 /dev/urandom"));
+    assert_eq!(random["payload"]["status"], "completed", "{random}");
+    assert_eq!(random["payload"]["details"]["exit_code"], 0, "{random}");
+    let write = completed(&action("echo x > /dev/urandom"));
+    assert_eq!(write["payload"]["status"], "failed", "{write}");
+    let text = write["payload"]["content"].to_string();
+    assert!(text.contains(refusal), "the write is refused: {text}");
 }
 
 #[test]

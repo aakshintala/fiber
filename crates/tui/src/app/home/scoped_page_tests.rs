@@ -1222,3 +1222,43 @@ fn a_held_archived_total_is_not_fanned_out_again() {
     assert_eq!(fanout_projects(&refill), ["-w"]);
     assert!(archived_projects(&refill).is_empty());
 }
+
+#[test]
+fn a_project_listed_only_as_archived_is_asked_for_once_and_shown() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    // `docs/tui.md`, "The session list": a project with only archived
+    // sessions has no row, so `archived_projects` names it. One also in
+    // the page is asked for once.
+    let fanout = answer_value(
+        &mut app,
+        &recent,
+        json!({
+            "sessions": [exited_in("s_aaaaaaaaaaaaaaaa", "a", "/w", "-w")],
+            "total": 1,
+            "archived_projects": ["-gone", "-w"],
+        }),
+    );
+    assert_eq!(fanout_projects(&fanout), ["-w", "-gone"]);
+    assert_eq!(archived_projects(&fanout), ["-w", "-gone"]);
+    let asked = fanout
+        .iter()
+        .find(|line| is_archived(line) && line["args"]["project"] == "-gone")
+        .map(line_id)
+        .unwrap_or_else(|| panic!("an archived ask: {fanout:?}"));
+    answer_value(
+        &mut app,
+        asked,
+        json!({
+            "sessions": [exited_in("s_bbbbbbbbbbbbbbbb", "b", "/gone", "-gone")],
+            "total": 1,
+        }),
+    );
+    assert!(
+        app.home
+            .sessions
+            .sections(None)
+            .iter()
+            .any(|section| section.project == "-gone")
+    );
+}
