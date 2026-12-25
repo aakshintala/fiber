@@ -219,6 +219,22 @@ fn a_refused_open_puts_the_held_message_ahead_of_newer_text() {
 }
 
 #[test]
+fn a_refused_open_the_launch_did_not_make_clears_the_box() {
+    let mut app = launched(OpenAt::Home);
+    app.on_line(hello());
+    app.on_line(status(OTHER));
+    let row = app.home.sessions.row(&SessionId(OTHER.to_owned()));
+    let key = row.map(|row| row.key).unwrap_or_default();
+    let lines = sent(app.open_entry(key));
+    let subscribes = only(&lines, "subscribe");
+    let ack = subscribes[0]["id"].as_str().unwrap_or_default().to_owned();
+    type_text(&mut app, "for that session");
+    app.on_line(refusal(&ack, "session_held"));
+    assert!(app.on_home());
+    assert_eq!(app.draft(), "");
+}
+
+#[test]
 fn text_typed_and_not_entered_survives_the_attach_and_a_refusal() {
     let mut app = resuming();
     type_text(&mut app, "half a tho");
