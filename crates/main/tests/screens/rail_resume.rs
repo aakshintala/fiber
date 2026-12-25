@@ -15,23 +15,20 @@ use std::sync::{Arc, Mutex};
 use fakes::ProviderServer;
 use serde_json::json;
 
-use crate::support::pty::{Grid, Run};
+use crate::support::pty::{Mark, Run};
 use crate::support::{
     self, SessionGuard, Setup, TRUECOLOUR, close_session, connect_hub, hello, start_session,
     write_json,
 };
 
-/// How many cards on screen read `word`.
-fn cards_reading(grid: &Grid, word: &str) -> usize {
-    grid.rows.iter().filter(|row| row.contains(word)).count()
-}
-
-/// Both sessions' cards draw, both live and idle.
-fn both_ready(grid: &Grid) -> bool {
-    grid.contents.contains("kept live")
-        && grid.contents.contains("doomed one")
-        && cards_reading(grid, "READY") == 2
-        && !grid.contents.contains("CRASHED")
+/// Waits until both sessions' cards draw, both live and idle.
+fn wait_both_ready(run: &mut Run, after: Mark, what: &str) {
+    run.wait_screen(after, what, |grid| {
+        grid.contents.contains("kept live")
+            && grid.contents.contains("doomed one")
+            && grid.rows.iter().filter(|row| row.contains("READY")).count() == 2
+            && !grid.contents.contains("CRASHED")
+    });
 }
 
 /// Leaves the terminal. Reaping it waits for the hub to exit, so the test
@@ -64,20 +61,28 @@ fn a_resumed_crashed_session_is_live_on_every_terminals_rail() {
 
     let mut watching = Run::spawn(&setup, 160, 48, &["resume", &kept], &TRUECOLOUR);
     let ready = watching.ready();
-    watching.wait_screen(ready, "both sessions idle", both_ready);
+    wait_both_ready(&mut watching, ready, "both sessions idle");
 
     support::kill_matching(setup.deadline, &doomed).unwrap();
     fakes::try_matching_exits(&doomed, setup.deadline).unwrap();
     watching.wait_screen(ready, "the crashed card", |grid| {
-        cards_reading(grid, "CRASHED") == 1
+        grid.rows
+            .iter()
+            .filter(|row| row.contains("CRASHED"))
+            .count()
+            == 1
     });
 
     // The resume runs no turn: the two replies above are all there are.
     let crashed = watching.write(b"");
     let mut resuming = Run::spawn(&setup, 160, 48, &["resume", &doomed], &TRUECOLOUR);
     let resumed = resuming.ready();
-    resuming.wait_screen(resumed, "both cards live where it was resumed", both_ready);
-    watching.wait_screen(crashed, "both cards live elsewhere", both_ready);
+    wait_both_ready(
+        &mut resuming,
+        resumed,
+        "both cards live where it was resumed",
+    );
+    wait_both_ready(&mut watching, crashed, "both cards live elsewhere");
     assert_eq!(server.requests().len(), 2, "no turn ran after the resume");
 
     for id in [&kept, &doomed] {
