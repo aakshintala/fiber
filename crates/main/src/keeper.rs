@@ -333,7 +333,7 @@ impl Host {
                     .stdout(Stdio::from(std::os::fd::OwnedFd::from(child_end)))
                     .stderr(Stdio::null());
                 support::group::detach(&mut command, false);
-                let mut child = command.spawn().map_err(|error| {
+                let mut child = support::spawn::spawn(&mut command).map_err(|error| {
                     io::Error::new(error.kind(), keeper_message(&keeper, error))
                 })?;
                 let Some(lifeline) = child.stdin.take() else {

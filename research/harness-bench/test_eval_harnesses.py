@@ -293,6 +293,14 @@ class PiSessionTests(Case):
         self.assertEqual([r.code_mode for r in results], [False, True])
         self.assertTrue(eval_protocol.check_passed(results))
 
+    def test_nested_tool_usage_counts_as_a_request(self):
+        result = pi_result("1", "codemode", "done")
+        result["message"]["usage"] = {"input": 2, "cacheRead": 3, "output": 4}
+        found = eval_pi.measures([pi_reply(), result])
+        self.assertEqual(found["requests"], 2)
+        self.assertEqual((found["input_tokens"], found["cache_read_tokens"],
+                          found["output_tokens"]), (12, 6, 9))
+
     def test_a_missing_count_is_unavailable(self):
         reply = pi_reply()
         del reply["message"]["usage"]["output"]

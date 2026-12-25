@@ -135,6 +135,8 @@ is every project on that hub. `sessions --all` lists every project.
 show no models, even with a cache. An installed but logged-out provider is
 not reported as uninstalled. Presence checks never run credential commands.
 
+`models` lists providers in name order, retaining each provider's model list order. In the text table an unknown context window or price is `-`. With `--json`, it writes one JSON object per line, in the same order, with `model` (the reference), `context_window` (tokens), `input` and `output` (US dollars per million tokens), and `default` (boolean). An unknown window or price is `null`.
+
 For a provider with presence, `models` prints its cached model list at once,
 and runs its `models()` only when it has no cached copy. A list older than
 `model_lists.refresh_after` refreshes in the background for the next run

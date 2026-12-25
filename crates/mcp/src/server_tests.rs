@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::{CallError, Server, StartError};
 use crate::rpc::{Named, TOOLS_CALL};
-use crate::test_support::{Setup, WITHIN};
+use crate::test_support::{Setup, WITHIN, silent_script};
 
 fn echo_tools() -> Value {
     json!([{
@@ -418,8 +418,8 @@ fn a_server_that_misses_its_startup_deadline_is_left_out() {
     // argv[0], so a failure below still kills the detached group.
     let marker = workspace.display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
-    let script = format!("exec -a '{quoted}' /bin/sleep 30");
+    let ready = fakes::children::Ready::new(&workspace);
+    let script = silent_script(ready.path(), &marker);
     let timeout = Duration::from_secs(5);
     let deadline = setup.fake.now().checked_add(timeout).expect("deadline");
     let clock = setup.clock();
@@ -438,6 +438,7 @@ fn a_server_that_misses_its_startup_deadline_is_left_out() {
         .expect("a silent server misses its deadline");
         done.send(error).expect("collected");
     });
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     setup
         .fake
         .advance_when_parked(Some(deadline), None, timeout, &Deadline::after(WITHIN));
@@ -1011,6 +1012,142 @@ pub(crate) fn before_signal() {
     }
 }
 
+/// What [`crate::registry::before_spawn`] runs in this test process, if
+/// anything.
+static BEFORE_SPAWN: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn before_spawn() {
+    let hook = super::lock(&BEFORE_SPAWN).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+/// Where [`crate::registry::after_late_reap`] reports, if anywhere.
+static AFTER_LATE_REAP: std::sync::Mutex<Option<mpsc::Sender<u32>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn after_late_reap(pid: u32) {
+    if let Some(tx) = super::lock(&AFTER_LATE_REAP).as_ref() {
+        tx.send(pid).unwrap_or(());
+    }
+}
+
+/// A start held before its process is started: `reached` hears the start
+/// arrive, `release` lets it go on, and `reaped` hears the pid of a child
+/// that appeared too late, once it is reaped.
+struct HeldSpawn {
+    reached: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    reaped: mpsc::Receiver<u32>,
+}
+
+/// Holds the next process start until [`HeldSpawn::release`] is sent, or
+/// [`WITHIN`] passes.
+fn hold_the_spawn() -> HeldSpawn {
+    let (reached_tx, reached) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel::<()>();
+    let (reaped_tx, reaped) = mpsc::channel();
+    let reached_tx = std::sync::Mutex::new(reached_tx);
+    let release_rx = std::sync::Mutex::new(release_rx);
+    *super::lock(&BEFORE_SPAWN) = Some(std::sync::Arc::new(move || {
+        super::lock(&reached_tx).send(()).unwrap_or(());
+        // A dropped sender, or the bound, lets the start go on.
+        match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&super::lock(&release_rx)) {
+            Ok(()) | Err(_) => {}
+        }
+    }));
+    *super::lock(&AFTER_LATE_REAP) = Some(reaped_tx);
+    HeldSpawn {
+        reached,
+        release,
+        reaped,
+    }
+}
+
+/// A silent server that never reads its input, so only a kill ends it: end
+/// of input, which the reap's wait sends, does not. Started under `timeout`,
+/// with its start held before the process is started. `marker` is its argv[0]
+/// for the caller's watchdog.
+fn starting_held(
+    setup: &Setup,
+    marker: &str,
+    timeout: Duration,
+) -> (
+    HeldSpawn,
+    mpsc::Receiver<Result<super::OpenServer, StartError>>,
+) {
+    let held = hold_the_spawn();
+    let result = starting(
+        "/bin/bash",
+        &[
+            "-c".to_owned(),
+            "exec -a \"$0\" /bin/sleep 300".to_owned(),
+            marker.to_owned(),
+        ],
+        &setup.clock(),
+        setup.dir.path(),
+        timeout,
+    );
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&held.reached)
+        .unwrap_or_else(|_| panic!("the start reaches its spawn within {WITHIN:?}"));
+    (held, result)
+}
+
+/// Lets the held start go on and checks the late child is killed and reaped.
+#[track_caller]
+fn release_and_await_the_late_reap(held: HeldSpawn) {
+    held.release.send(()).unwrap_or(());
+    let pid = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&held.reaped)
+        .unwrap_or_else(|_| panic!("the late child is reaped within {WITHIN:?}"));
+    assert!(
+        !support::group::alive(pid),
+        "the late child's group {pid} is still there"
+    );
+}
+
+#[test]
+fn a_held_spawn_ends_the_start_at_its_deadline() {
+    let setup = Setup::with_tools(&json!([]));
+    let marker = setup.dir.path().display().to_string();
+    let watchdog = fakes::Watchdog::matching(&marker);
+    let timeout = Duration::from_secs(5);
+    let deadline = setup.fake.now().checked_add(timeout).expect("deadline");
+    let (held, result) = starting_held(&setup, &marker, timeout);
+    setup.fake.advance_when_parked(
+        Some(deadline),
+        None,
+        timeout,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let outcome = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("the held start ends at its deadline within {WITHIN:?}"));
+    assert_eq!(outcome.err(), Some(StartError::Deadline));
+    release_and_await_the_late_reap(held);
+    assert!(support::group::live().is_empty());
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_stop_during_a_held_spawn_ends_the_start() {
+    let setup = Setup::with_tools(&json!([]));
+    let marker = setup.dir.path().display().to_string();
+    let watchdog = fakes::Watchdog::matching(&marker);
+    let (held, result) = starting_held(&setup, &marker, Duration::from_secs(600));
+    crate::registry::stop_every_start();
+    assert_shutdown_failed(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&result)
+            .unwrap_or_else(|_| panic!("the held start ends at the stop within {WITHIN:?}")),
+    );
+    release_and_await_the_late_reap(held);
+    assert!(support::group::live().is_empty());
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// Where [`super::before_lock`] reports, if anywhere.
 static BEFORE_LOCK: std::sync::Mutex<Option<mpsc::Sender<&'static str>>> =
     std::sync::Mutex::new(None);
@@ -1252,7 +1389,8 @@ fn starting(
 /// A server that never answers and ignores SIGTERM: `trap '' TERM` is
 /// inherited across `exec`, so `sleep` holds its stdout pipe open until it
 /// is killed. The script writes its pid to `ready` after installing the
-/// trap, so the wait below proves the trap is set before the stop signals
+/// trap and reading the client's first line, so the wait below proves the
+/// trap is set and the start's spawn has returned before the stop signals
 /// it. The workspace path rides along as argv[0], surviving the `exec`:
 /// the test arms a watchdog matching it before the start.
 fn starting_silent_ignoring(
@@ -1263,7 +1401,8 @@ fn starting_silent_ignoring(
 ) -> mpsc::Receiver<Result<super::OpenServer, StartError>> {
     let quoted = ready.display().to_string().replace('\'', "'\\''");
     let marker = workspace.display().to_string().replace('\'', "'\\''");
-    let script = format!("trap '' TERM\necho $$ > '{quoted}'\nexec -a '{marker}' sleep 300");
+    let script =
+        format!("trap '' TERM\nread -r _\necho $$ > '{quoted}'\nexec -a '{marker}' sleep 300");
     starting(
         "/bin/bash",
         &["-c".to_owned(), script],
@@ -1310,7 +1449,8 @@ fn a_stopped_start_waits_out_the_grace_before_its_kill() {
         .next()
         .expect("the ready line holds the server's pid");
     // The script writes its pid only once `trap '' TERM` is set, so the
-    // stop below cannot signal before it ignores SIGTERM.
+    // stop below cannot signal before it ignores SIGTERM, and only after
+    // the client's first line, so it cannot land while the spawn runs.
     crate::registry::stop_every_start();
     let grace = setup
         .fake
@@ -1355,8 +1495,8 @@ fn a_stopped_start_whose_server_exits_on_sigterm_returns_without_the_clock_movin
     // a failure below still kills the detached group.
     let marker = workspace.display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
-    let script = format!("exec -a '{quoted}' /bin/sleep 30");
+    let ready = fakes::children::Ready::new(&workspace);
+    let script = silent_script(ready.path(), &marker);
     let start_deadline = setup
         .fake
         .now()
@@ -1369,6 +1509,7 @@ fn a_stopped_start_whose_server_exits_on_sigterm_returns_without_the_clock_movin
         &workspace,
         Duration::from_secs(600),
     );
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     assert!(
         setup
             .fake
