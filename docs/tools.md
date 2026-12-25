@@ -60,11 +60,12 @@ judged is `docs/permissions.md`; the events themselves are `docs/events.md`.
   to know beyond its declared effects. The note is part of the one review
   request, never the system prompt or a tool definition, so the session's
   cache is untouched (`docs/permissions.md`, "What it is shown"). Only the
-  shell sets one today: when some commands in a call are read-only and
-  others are not, it names the ones that were not
-  (``Not shown read-only: `npm test` ``; "Shell", "Effects"). In the
-  reviewer item the note is its own line after the `Declared effects:` line
-  and before the rest.
+  shell sets one today, of up to two lines ("Shell", "Effects"): when some
+  commands in a call are read-only and others are not, it names the ones
+  that were not (``Not shown read-only: `npm test` ``), and when a call
+  overrides the system Python's guard, it says so (`Guard override in this
+  call: ...`). In the reviewer item the note follows the `Declared effects:`
+  line and comes before the rest.
 - Optionally: how a long result is cut, and its own size cap. By default a
   cut keeps the start; a tool may instead declare how many bytes of the
   start and of the end to keep, as the shell does.
@@ -933,6 +934,18 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   command (`docs/permissions.md`, "What it is shown"). The line is part of
   the one review request, never the system prompt or a tool definition, so
   the session's cache is untouched.
+- A call that overrides the system Python's guard gets a second line,
+  `Guard override in this call: ...`, built from fixed strings and never from
+  command text (`docs/permissions.md`, "What it is shown"). It marks a pip or
+  uv pip command that passes `--break-system-packages`, and a command that
+  sets `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` by a shell
+  assignment or `env`, unless the value is empty, `0`, `false`, `no` or
+  `off`. Wrappers such as `sudo` and `timeout` are followed to the program
+  they run. A command that does not parse, or is past 10,000 bytes, is split
+  at newlines and operators outside quotes, comments and heredoc bodies, and
+  matched by the same rules. Unmarked: other
+  guard-override flags, a command inside a quoted script (`sh -c "..."`) or
+  held in a variable, `pip config set`, and tools other than the shell.
 - `sed` is read-only with only `-n`, `-E`, `-r` and `-e`, where every
   script is addresses (line numbers, `$`, `/regex/`, ranges) followed by
   `p`. A short-flag cluster may hold only those letters, with `-e` taking
