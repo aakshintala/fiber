@@ -199,6 +199,7 @@ impl Tool for Resources {
                 })
             });
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: Hints {
                 read_only: Some(true),
                 destructive: None,

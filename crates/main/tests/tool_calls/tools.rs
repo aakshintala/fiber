@@ -849,43 +849,148 @@ fn deny_listed_lookalike_sibling_is_denied() {
 #[test]
 fn a_credential_path_written_with_a_home_spelling_is_denied_with_the_reviewer_off() {
     // `HOME` is the test's root and `FIBER_HOME` is `h` inside it, as
-    // `tools_run` sets them, so every spelling names the same fake file.
+    // `tools_run` sets them, so every spelling names the same fake files:
+    // one in the credential directory and one configured `file` source.
     let setup = Setup::new_with_started_deadline();
     let secret = setup.home().join("credentials").join("secret.txt");
-    fs::create_dir_all(secret.parent().unwrap()).unwrap();
-    fs::write(&secret, format!("{MARKER}\n")).unwrap();
-    let spellings = [
-        "~/h/credentials/secret.txt",
-        "$HOME/h/credentials/secret.txt",
-        "\"$HOME/h/credentials/secret.txt\"",
-        "\"${HOME}/h/credentials/secret.txt\"",
-        "$FIBER_HOME/credentials/secret.txt",
-        "\"${FIBER_HOME}/credentials/secret.txt\"",
+    let key = setup.home().join("keys").join("k");
+    for file in [&secret, &key] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, format!("{MARKER}\n")).unwrap();
+    }
+    let targets = [
+        (
+            "credentials/secret.txt",
+            "The call touches Fiber's credential directory.",
+        ),
+        ("keys/k", "The call touches a configured credential file."),
     ];
-    let events: Vec<_> = spellings
-        .iter()
-        .enumerate()
-        .map(|(index, path)| {
-            function_call(
-                &format!("shell_{index}"),
-                "shell",
-                &json!({"command": format!("cat {path}")}),
-            )
-        })
-        .collect();
-    let server = ProviderServer::start([stream(&events), hello()]).unwrap();
+    let mut commands = Vec::new();
+    let mut expected = Vec::new();
+    for (target, reason) in targets {
+        for spelling in [
+            format!("~/h/{target}"),
+            format!("$HOME/h/{target}"),
+            format!("\"$HOME/h/{target}\""),
+            format!("${{HOME}}/h/{target}"),
+            format!("\"${{HOME}}/h/{target}\""),
+            format!("$FIBER_HOME/{target}"),
+            format!("\"$FIBER_HOME/{target}\""),
+            format!("${{FIBER_HOME}}/{target}"),
+            format!("\"${{FIBER_HOME}}/{target}\""),
+        ] {
+            commands.push(format!("cat {spelling}"));
+            expected.push(("credential_deny".to_owned(), reason.to_owned()));
+        }
+    }
+    let server = ProviderServer::start([stream(&shell_calls(&commands)), hello()]).unwrap();
     setup.provider_with_defaults(&server);
+    write(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "providers": {"fake": {"credentials": {"work": {
+            "file": fs::canonicalize(&key).unwrap().to_str().unwrap(),
+        }}}}}),
+    );
 
     let run = setup.tools_run(&["ask", "--yolo", "show the secret"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let decided: Vec<_> = run
-        .lines
+    assert_eq!(decisions(&run), expected);
+    assert_no_marker("stdout", run.stdout.as_bytes());
+    assert_no_marker("stderr", run.stderr.as_bytes());
+}
+
+#[test]
+fn ordinary_home_spellings_still_go_to_the_reviewer_step() {
+    // With the reviewer off, `reviewer_disabled` shows the call reached
+    // that step: it neither took the read-only fast path nor met the deny.
+    let setup = Setup::new_with_started_deadline();
+    fs::create_dir_all(setup.root.path().join("project")).unwrap();
+    fs::write(setup.root.path().join("notes"), "notes\n").unwrap();
+    let commands = ["cat ~/notes", "cat \"$HOME/notes\"", "ls ~/project"].map(str::to_owned);
+    let server = ProviderServer::start([stream(&shell_calls(&commands)), hello()]).unwrap();
+    setup.provider_with_defaults(&server);
+
+    let run = setup.tools_run(&["ask", "--yolo", "read my notes"]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let decided: Vec<_> = decisions(&run).into_iter().map(|(by, _)| by).collect();
+    assert_eq!(decided, vec!["reviewer_disabled"; commands.len()]);
+}
+
+#[test]
+fn a_read_of_the_whole_home_folder_is_refused_and_says_why() {
+    // `HOME` holds Fiber home, so it holds the stored credentials.
+    let setup = Setup::new_with_started_deadline();
+    fs::create_dir_all(setup.root.path().join("project")).unwrap();
+    let commands = ["ls ~", "grep -r x $HOME", "cd ~ && ls project"].map(str::to_owned);
+    let server = ProviderServer::start([stream(&shell_calls(&commands)), hello()]).unwrap();
+    setup.provider_with_defaults(&server);
+
+    let run = setup.tools_run(&["ask", "--yolo", "look around"]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let expected = (
+        "credential_deny".to_owned(),
+        "The call touches Fiber's credential directory.".to_owned(),
+    );
+    assert_eq!(decisions(&run), vec![expected; commands.len()]);
+}
+
+#[test]
+fn fiber_home_resolves_to_the_value_the_keeper_gives_when_the_session_has_none() {
+    // With no `FIBER_HOME`, Fiber home is `$HOME/.fiber`, and the keeper
+    // sets the variable for every command it starts.
+    let setup = Setup::new_with_started_deadline();
+    let fiber_home = setup.root.path().join(".fiber");
+    let secret = fiber_home.join("credentials").join("secret.txt");
+    let commands = ["cat $FIBER_HOME/credentials/secret.txt".to_owned()];
+    let server = ProviderServer::start([stream(&shell_calls(&commands)), hello()]).unwrap();
+    setup.provider_with_defaults(&server);
+    fs::rename(setup.home(), &fiber_home).unwrap();
+    fs::create_dir_all(secret.parent().unwrap()).unwrap();
+    fs::write(&secret, format!("{MARKER}\n")).unwrap();
+    let mut command = setup.fiber(&["ask", "--yolo", "show the secret"]);
+    command
+        .current_dir(setup.workspace())
+        .env("HOME", setup.root.path())
+        .env_remove("FIBER_HOME");
+
+    let run = StdoutRun::from(support::run_to_exit(setup.deadline, "fiber ask", command));
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let decided: Vec<_> = decisions(&run).into_iter().map(|(by, _)| by).collect();
+    assert_eq!(decided, ["credential_deny"]);
+}
+
+/// One `shell` call per command, in order.
+fn shell_calls(commands: &[String]) -> Vec<Value> {
+    commands
+        .iter()
+        .enumerate()
+        .map(|(index, command)| {
+            function_call(
+                &format!("shell_{index}"),
+                "shell",
+                &json!({"command": command}),
+            )
+        })
+        .collect()
+}
+
+/// Each `permission_resolved` line's `decided_by` and reason, in order.
+fn decisions(run: &StdoutRun) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    run.lines
         .iter()
         .filter(|line| line["kind"] == "permission_resolved")
-        .map(|line| line["payload"]["decided_by"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(decided, vec!["credential_deny"; spellings.len()]);
+        .map(|line| {
+            (
+                text(&line["payload"]["decided_by"]),
+                text(&line["payload"]["reason"]),
+            )
+        })
+        .collect()
 }
 
 #[test]

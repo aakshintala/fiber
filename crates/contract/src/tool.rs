@@ -240,6 +240,11 @@ pub struct Effects {
     /// (`docs/tools.md`, "What a tool declares"). `None` is unknown;
     /// an empty list contacts no host the model chose.
     pub hosts: Option<Vec<String>>,
+    /// Paths only the credential deny reads, beside `declared.paths`: the
+    /// home spellings of a shell command whose declared effect stays
+    /// `executes` (`docs/tools.md`, "Shell", "Effects"). The log, the
+    /// reviewer, extension hooks and the approval screen never see them.
+    pub deny_paths: Vec<String>,
 }
 
 /// Why an effects function could not classify a call. Either way the call

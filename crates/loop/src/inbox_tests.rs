@@ -179,6 +179,7 @@ impl contract::tool::Tool for CommandTool {
         _: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Reads],
                 reversible: true,
