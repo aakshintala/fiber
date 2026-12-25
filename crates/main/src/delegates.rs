@@ -793,7 +793,7 @@ fn resolve_reference(
         if let Some((base, suffix)) = reference.rsplit_once(':')
             && !suffix.is_empty()
             && let Some(model) = providers.delegate_model(base)
-            && model.thinking.is_none()
+            && model.provider.name != "scripted"
             && providers
                 .switched_on(config)
                 .any(|name| name == model.provider.name)

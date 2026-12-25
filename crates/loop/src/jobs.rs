@@ -786,9 +786,9 @@ pub(crate) fn line_text(line: &JobLine) -> String {
 /// Read from the line alone, so a resume renders the same bytes.
 pub(crate) fn delegate_text(finished: &DelegateFinished) -> String {
     let mut text = if finished.text.is_empty() {
-        format!(
-            "Fiber: delegate {} finished. It wrote no final message.",
-            finished.job_id.0
+        fill(
+            message("delegate-finished-empty").trim_end(),
+            &[("job_id", finished.job_id.0.as_str())],
         )
     } else {
         fill(

@@ -3393,16 +3393,18 @@ fn restored_block_consecutive_raise_counts() {
 }
 
 #[test]
-fn restored_mixed_block_attribution_keeps_no_reviewer() {
-    let folded = fold_own(
-        "mixed-blocks",
-        &[
-            denied_by(DecidedBy::Reviewer),
-            denied_by(DecidedBy::NoReviewer),
-        ],
-    );
-    assert_eq!(folded.session_blocks, 2);
-    assert!(folded.no_reviewer_blocks);
+fn restored_block_attribution_remembers_any_block_with_no_reviewer() {
+    use DecidedBy::{NoReviewer, Reviewer};
+    for (name, deciders, no_reviewer) in [
+        ("reviewer-blocks", [Reviewer, Reviewer], false),
+        ("no-reviewer-blocks", [NoReviewer, NoReviewer], true),
+        ("reviewer-first-blocks", [Reviewer, NoReviewer], true),
+        ("no-reviewer-first-blocks", [NoReviewer, Reviewer], true),
+    ] {
+        let folded = fold_own(name, &deciders.map(denied_by));
+        assert_eq!(folded.session_blocks, 2, "{name}");
+        assert_eq!(folded.no_reviewer_blocks, no_reviewer, "{name}");
+    }
 }
 
 #[test]

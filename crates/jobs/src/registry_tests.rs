@@ -2159,6 +2159,10 @@ fn a_dropped_delegate_end_is_indeterminate_with_an_empty_finish() {
         "{}",
         answer.text
     );
+    assert!(!answer.text.contains("Final message:"), "{}", answer.text);
+    let reason = &completed.error.as_ref().unwrap().message;
+    assert!(answer.text.contains(reason.as_str()), "{}", answer.text);
+    assert!(answer.text.contains("\nOutput: "), "{}", answer.text);
     assert_eq!(completed.status, Outcome::Failed);
     assert_eq!(
         completed.error.as_ref().map(|error| error.code.clone()),
