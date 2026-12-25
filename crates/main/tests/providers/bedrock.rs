@@ -19,6 +19,8 @@ use crate::support;
 
 use fakes::{ProviderServer, Response, fingerprint};
 use serde_json::Value;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use support::{Run, Setup, run_from, run_to_exit};
 
 /// The Invoke probe's recorded reply to "Say hello in five words.".
@@ -448,4 +450,56 @@ fn an_access_denied_reply_is_fiber_s_sentence_without_fiber_login() {
         "Invalid API Key format: Delimiter ':' not found"
     );
     assert_eq!(server.requests_since(&requests_before).len(), 1);
+}
+
+#[test]
+fn a_missing_named_profile_says_what_to_change_in_the_provider_message() {
+    let setup = Setup::new();
+    let (server, host) = bedrock(&setup, PLAIN, None);
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["providers"]["bedrock"]["credential"] = "missing".into();
+    fs::write(&config_path, config.to_string()).unwrap();
+    // The AWS CLI's credentials file: without a declared source, startup
+    // fails before `credential()` runs.
+    let dot_aws = setup.root.path().join(".aws");
+    fs::create_dir(&dot_aws).unwrap();
+    fs::write(dot_aws.join("credentials"), "[other]\n").unwrap();
+    // An `aws` that knows no profile, first on `PATH`.
+    let bin = setup.root.path().join("aws-bin");
+    fs::create_dir(&bin).unwrap();
+    let aws = bin.join("aws");
+    fs::write(
+        &aws,
+        "#!/bin/sh\necho 'The config profile (missing) could not be found' >&2\nexit 255\n",
+    )
+    .unwrap();
+    fs::set_permissions(&aws, fs::Permissions::from_mode(0o700)).unwrap();
+    fakes::warm_up(&aws, &[], 255);
+    let mut path = bin.into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    let requests_before = server.mark();
+
+    let mut command = setup.fiber(&[
+        "ask",
+        "--model",
+        "bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "hi",
+    ]);
+    command.env("PATH", path).env("AWS_REGION", &host);
+    let run = run_from(run_to_exit(setup.deadline, "fiber ask", command));
+
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    let error = &run.first("fiber_exited")["payload"]["error"];
+    assert_eq!(error["code"], "credential_failed", "{error}");
+    let message = error["provider"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(
+            "name an existing AWS profile in `providers.\"bedrock\".credential`, \
+             or remove that setting and set AWS_BEARER_TOKEN_BEDROCK"
+        ),
+        "{message}"
+    );
+    assert_eq!(server.requests_since(&requests_before).len(), 0);
 }
