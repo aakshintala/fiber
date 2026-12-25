@@ -58,6 +58,8 @@ fn malformed_session_ranges_are_refused_before_copying() {
         json!({"min":"v2.0.0","before":"v2.0.0"}),
         json!({"min":"v2.0.0","before":"v1.0.0"}),
         json!({"min":"v1.0.0","before":"not-a-tag"}),
+        json!({"min":"v1.0.0-rc.1"}),
+        json!({"min":"v1.0.0","before":"v2.0.0-rc.1"}),
     ] {
         let dirs = Dirs::new("tui-range");
         let source = dirs.path("src");
@@ -820,6 +822,7 @@ fn a_record_with_a_junk_floor_is_a_bad_record() {
         "\"1.2.3.4\"".to_owned(),
         "\"\"".to_owned(),
         "\"0.0.1-nightly.2024010\"".to_owned(),
+        "\"v1.2.0-rc.1\"".to_owned(),
     ] {
         let dir = record_dir(
             &dirs.root,
@@ -897,4 +900,28 @@ fn a_record_that_cannot_be_written_fails_naming_it_and_leaves_nothing() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_candidate_runs_what_it_meets_and_no_manifest_may_require_one() {
+    let dirs = Dirs::new("candidate-requirement");
+    let source = dirs.path("src");
+    fs::create_dir_all(&source).unwrap();
+    let requires = |fiber: &str| {
+        fs::write(
+            source.join("extension.json"),
+            format!(r#"{{"name":"acme","version":"v1","fiber":"{fiber}","api":1}}"#),
+        )
+        .unwrap();
+        super::check(&source, "1.2.0-rc.1").map(|_| ())
+    };
+    requires("1.1.0").unwrap();
+    assert!(matches!(
+        requires("1.2.0"),
+        Err(crate::Error::NeedsNewerFiber { .. })
+    ));
+    assert!(matches!(
+        requires("1.2.0-rc.1"),
+        Err(crate::Error::BadVersion { .. })
+    ));
 }

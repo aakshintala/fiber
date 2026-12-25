@@ -2002,6 +2002,14 @@ fn archive_extension_manifest(name: &str, version: &str) -> String {
 }
 
 fn serve_extension_archive(version: &str, manifests: &[(&str, &str)]) -> fakes::ProviderServer {
+    serve_extension_archive_with_latest(version, manifests, &format!("/releases/tag/v{version}"))
+}
+
+fn serve_extension_archive_with_latest(
+    version: &str,
+    manifests: &[(&str, &str)],
+    latest_path: &str,
+) -> fakes::ProviderServer {
     let archive_members: Vec<_> = manifests
         .iter()
         .map(|(short, manifest)| {
@@ -2023,10 +2031,12 @@ fn serve_extension_archive(version: &str, manifests: &[(&str, &str)]) -> fakes::
     let mut latest = fakes::Response::status(302, "");
     latest
         .headers
-        .push(("location".to_owned(), format!("/releases/tag/{tag}")));
+        .push(("location".to_owned(), latest_path.to_owned()));
     let routes = [
         ("/releases/latest".to_owned(), latest),
         (format!("/releases/tag/{tag}"), ok(Vec::new())),
+        ("/releases/tag/v0.1.0".to_owned(), ok(Vec::new())),
+        ("/releases".to_owned(), ok(Vec::new())),
         (
             format!("/releases/download/{tag}/fiber-extensions.tar.gz"),
             ok(archive_bytes.clone()),
@@ -2461,4 +2471,160 @@ fn archive_extension_update_named_third_party_keeps_the_git_path() {
         .find(|item| item.name == NAME_A)
         .unwrap();
     assert_eq!(item.version, "v1.1.0");
+}
+
+#[test]
+fn stable_extension_update_without_stable_release_fails() {
+    let setup = Setup::new();
+    install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+    let manifest = archive_extension_manifest(ARCHIVE_MEMORY, "1.2.0");
+    let server =
+        serve_extension_archive_with_latest("1.2.0", &[("memory", &manifest)], "/releases");
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let clock = fakes::clock::FakeClock::new();
+    let result = super::update_from_channel(
+        &setup.home(),
+        Some("memory"),
+        ExtensionUpdateContext {
+            fiber_version: "1.2.0",
+            running_commit: Some(ARCHIVE_RELEASE_COMMIT),
+            channel: Channel::Stable,
+            bases: &bases,
+            origin: &origin,
+            clock: clock.as_ref(),
+        },
+        Io {
+            terminal: true,
+            input: &mut Unread,
+            err: &mut Vec::new(),
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(CliError::Extensions(extensions::Error::StableNoRelease))
+    ));
+}
+
+#[test]
+fn first_party_candidate_without_newer_release_is_a_silent_noop() {
+    for (name, latest, running, archive_version) in [
+        (
+            Some("memory"),
+            "/releases/tag/v0.1.0",
+            "1.2.0-rc.1",
+            "1.2.0-rc.1",
+        ),
+        (None, "/releases/tag/v0.1.0", "1.2.0-rc.1", "1.2.0-rc.1"),
+        (Some("memory"), "/releases", "1.2.0-rc.1", "1.2.0-rc.1"),
+        (None, "/releases", "1.2.0-rc.1", "1.2.0-rc.1"),
+        (
+            Some("memory"),
+            "/releases/tag/v0.2.0",
+            FIBER_VERSION,
+            "0.2.0",
+        ),
+    ] {
+        let setup = Setup::new();
+        install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+        let record = setup.home().join("extensions/memory/.fiber.json");
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+        data["version"] = "v1.2.0-rc.1".into();
+        data["floor"] = "v1.1.0".into();
+        fs::write(&record, serde_json::to_vec(&data).unwrap()).unwrap();
+        let before = fs::read(&record).unwrap();
+        let manifest = archive_extension_manifest(ARCHIVE_MEMORY, archive_version);
+        let server =
+            serve_extension_archive_with_latest(archive_version, &[("memory", &manifest)], latest);
+        let bases = ReleaseBases {
+            web: server.url(),
+            api: server.url(),
+        };
+        let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+        let clock = fakes::clock::FakeClock::new();
+        let mut err = Vec::new();
+        let result = super::update_from_channel(
+            &setup.home(),
+            name,
+            ExtensionUpdateContext {
+                fiber_version: running,
+                running_commit: Some(ARCHIVE_RELEASE_COMMIT),
+                channel: Channel::Stable,
+                bases: &bases,
+                origin: &origin,
+                clock: clock.as_ref(),
+            },
+            Io {
+                terminal: true,
+                input: &mut Unread,
+                err: &mut err,
+            },
+        );
+        assert_eq!(result.unwrap(), 0, "{}", String::from_utf8_lossy(&err));
+        assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
+        assert_eq!(fs::read(&record).unwrap(), before);
+    }
+}
+
+#[test]
+fn update_of_a_candidate_with_nothing_newer_asks_nothing_and_succeeds() {
+    let setup = Setup::new();
+    let source = setup.source(
+        "aaa",
+        &manifest(NAME_A),
+        &[provider("p", &["http://127.0.0.1:1/v1"])],
+    );
+    for args in [
+        vec!["init", "--quiet"],
+        vec!["add", "."],
+        vec!["commit", "--quiet", "-m", "release"],
+        vec!["tag", "v1.0.0"],
+    ] {
+        fakes::git::git(&source, &args);
+    }
+    let origin = Origin::new("git", move |_| format!("file://{}", source.display()));
+    let mut unread = Unread;
+    let (err, got) = run_install(
+        &setup.home(),
+        Request::Install(NAME_A.into()),
+        &origin,
+        false,
+        &mut unread,
+    );
+    assert_eq!(got.unwrap(), 0, "{err}");
+    let installed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    assert_eq!(installed.installed.len(), 1);
+    // The install as a candidate binary would have left it: newer than the
+    // repository's only tag.
+    let record = config::extensions_dir(&setup.home())
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(".fiber.json"))
+        .find(|file| file.is_file())
+        .unwrap();
+    let text = fs::read_to_string(&record).unwrap();
+    fs::write(&record, text.replace("v1.0.0", "v1.2.0-rc.1")).unwrap();
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut err = Vec::new();
+    let got = super::update_named_git(
+        &setup.home(),
+        NAME_A,
+        "1.2.0-rc.1",
+        &origin,
+        &*clock,
+        Io {
+            terminal: true,
+            input: &mut Unread,
+            err: &mut err,
+        },
+    );
+    let err = String::from_utf8(err).unwrap();
+    assert_eq!(got.unwrap(), 0, "{err}");
+    assert_eq!(err, "");
+    assert!(fs::read_to_string(&record).unwrap().contains("v1.2.0-rc.1"));
 }
