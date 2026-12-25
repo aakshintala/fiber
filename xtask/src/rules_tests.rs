@@ -364,6 +364,32 @@ fn spawn_sites_reports_output_on_a_git_command_in_a_file_naming_no_command_type(
 }
 
 #[test]
+fn spawn_sites_reports_output_on_a_git_command_imported_by_name() {
+    // No `::` comes before `git` at the call: the two that follow it make
+    // the match.
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "use support::git;\nfn run() { git::command(\"git\").output(); }\n"
+        ),
+        [start_at(2, "output")]
+    );
+}
+
+#[test]
+fn spawn_sites_names_the_line_of_the_method_not_of_its_dot() {
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run(c: &mut C) {\n    c.\n    spawn();\n}\n"
+        ),
+        [start_at(3, "spawn")]
+    );
+}
+
+#[test]
 fn spawn_sites_ignores_output_and_status_without_both_process_and_command() {
     for source in [
         "fn run(r: Response) { r.status(); b.output(); }\n",
@@ -421,12 +447,14 @@ fn spawn_sites_skips_the_owner_the_test_support_and_files_outside_the_crates() {
 
 #[test]
 fn spawn_sites_allows_the_status_fold_its_status_and_nothing_else() {
-    let source = "use std::process::Command;\nfn run(f: Fold) { f.status();\n    f.spawn(); }\n";
+    let source = "use std::process::Command;\nfn run(f: Fold) { f.status();\n    f.spawn();\n    f.output(); }\n";
     assert_eq!(
         starts_in("loop", "src/status.rs", source),
         [
             "crates/loop/src/status.rs:3: `.spawn()` starts a child process: \
-          use `support::spawn::spawn`"
+             use `support::spawn::spawn`",
+            "crates/loop/src/status.rs:4: `.output()` starts a child process: \
+             use `support::spawn::spawn`",
         ]
     );
 }

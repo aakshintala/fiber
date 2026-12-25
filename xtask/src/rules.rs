@@ -719,7 +719,7 @@ fn direct_starts(file: &RustFile) -> Result<Vec<String>, StalledCursor> {
             && ident(tokens.get(i + 3), "command")
     });
     let runs_commands = (names("process") && names("Command")) || git_command;
-    let waited = runs_commands && !STATUS_ALLOWLIST.contains(&file.path.as_str());
+    let reads_status = runs_commands && !STATUS_ALLOWLIST.contains(&file.path.as_str());
     let mut starts = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         if !punct(Some(token), '.')
@@ -730,9 +730,9 @@ fn direct_starts(file: &RustFile) -> Result<Vec<String>, StalledCursor> {
         }
         let method = if ident(tokens.get(i + 1), "spawn") {
             "spawn"
-        } else if waited && ident(tokens.get(i + 1), "output") {
+        } else if runs_commands && ident(tokens.get(i + 1), "output") {
             "output"
-        } else if waited && ident(tokens.get(i + 1), "status") {
+        } else if reads_status && ident(tokens.get(i + 1), "status") {
             "status"
         } else {
             continue;
