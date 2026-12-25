@@ -645,6 +645,32 @@ fn a_signal_exec_reply_parses_to_a_signal_end() {
 }
 
 #[test]
+fn an_exec_error_reply_parses_to_the_error_host_exec_raises() {
+    let mut value = session_case();
+    value["host"] = json!({"exec": [{"request": {"program": "aws"},
+        "reply": {"error": {"code": "not_found", "message": "host.exec: aws: missing"}}}]});
+    let Case::Session(parsed) = parse(&value).expect("error reply parses") else {
+        panic!("error reply parsed as a call case");
+    };
+    assert_eq!(
+        parsed.host.exec[0].reply,
+        Err((
+            contract::ErrorCode::NotFound,
+            "host.exec: aws: missing".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn an_exec_error_reply_takes_no_stream_or_end_key() {
+    let mut value = session_case();
+    value["host"] = json!({"exec": [{"request": {"program": "aws"},
+        "reply": {"error": {"code": "not_found", "message": "m"}, "code": 0}}]});
+    let error = case_error(&value);
+    assert!(error.contains("host.exec[1].reply"), "{error}");
+}
+
+#[test]
 fn an_exec_reply_with_both_code_and_signal_names_both_fields() {
     let mut value = session_case();
     value["host"] = json!({"exec": [{"request": {"program": "sh"},

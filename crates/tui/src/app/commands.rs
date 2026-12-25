@@ -387,14 +387,17 @@ pub(crate) static TABLE: &[CommandEntry] = &[
 ];
 
 fn run_home(app: &mut App, _rest: &str) -> Option<Effect> {
+    app.draft.clear();
     Some(app.leave_on_row())
 }
 
 fn run_new(app: &mut App, _rest: &str) -> Option<Effect> {
+    app.draft.clear();
     Some(app.leave())
 }
 
 fn run_resume(app: &mut App, _rest: &str) -> Option<Effect> {
+    app.draft.clear();
     Some(app.resume_list())
 }
 
@@ -1097,8 +1100,16 @@ impl App {
 
     /// Returns to the screen before a session: the conversation and the
     /// draft cleared, the old session left running. While a `start` waits
-    /// for its answer only the draft is cleared.
+    /// for its answer only the draft is cleared. A message held for the
+    /// launch's session goes back in the box, ahead of the text there.
     pub(super) fn go_home(&mut self) {
+        if !self.launch_left() {
+            self.clear_to_home();
+        }
+    }
+
+    /// The reset and the cleared conversation [`App::go_home`] makes.
+    pub(super) fn clear_to_home(&mut self) {
         if self.reset_session() {
             self.attached_screen_mut().clear();
         }
@@ -1315,6 +1326,10 @@ impl App {
         if self.completion.tui_conflicts.contains(name) {
             return false;
         }
+        // The session's own commands are not known until it opens.
+        if self.refuse_while_launching() {
+            return true;
+        }
         self.push_notice(
             ErrorCode::UnknownCommand,
             format!("Unknown command /{name}. Type / for the list."),
@@ -1324,7 +1339,12 @@ impl App {
 
     /// Starts the home session requested by a settings screen, using the
     /// same gates and start builder as Enter without requiring prompt text.
+    /// While the launch's session is opening it starts none.
     pub(super) fn start_session_for_settings(&mut self) -> Effect {
+        if self.refuse_while_launching() {
+            self.clear_after_start_command();
+            return Effect::None;
+        }
         if self.first_run_no_credential && self.on_home() {
             return self.open_first_run_login();
         }
@@ -1371,7 +1391,8 @@ impl App {
     /// idle, `steer` during a turn, and `shell` for a `!` command whenever
     /// attached. A draft holding an image sends its content as a prompt
     /// or `steer`, never as a built-in or a `!` command. An unknown slash
-    /// command is refused before any of that, keeping the draft.
+    /// command is refused before any of that, keeping the draft. While the
+    /// session the launch names is opening, the draft is held for it.
     pub(super) fn on_enter(&mut self) -> Effect {
         if self.unwritable().is_some() {
             return if self.draft.expand().trim().is_empty() {
@@ -1386,9 +1407,6 @@ impl App {
         if let Some(effect) = self.built_in() {
             return effect;
         }
-        if self.first_run_no_credential && self.on_home() {
-            return self.open_first_run_login();
-        }
         // In an item view Enter steers the open delegate; a `/`
         // built-in already ran above, and anything it leaves (such as
         // `/close`) falls through to the attached session.
@@ -1396,6 +1414,12 @@ impl App {
             && let Some(effect) = self.item_enter()
         {
             return effect;
+        }
+        if let Some(effect) = self.launch_enter() {
+            return effect;
+        }
+        if self.first_run_no_credential && self.on_home() {
+            return self.open_first_run_login();
         }
         let has_image = self.draft.has_image();
         let text = self.draft.expand();
@@ -1454,12 +1478,8 @@ impl App {
             (Phase::Attached { session, .. }, Some((command, send))) => {
                 (Kind::Shell, shell::command(&id, session, command, send))
             }
-            (Phase::Attached { session, busy }, None) => {
-                let (kind, command) = if *busy || self.working_line().is_some() {
-                    (Kind::Steer, Command::Steer(args))
-                } else {
-                    (Kind::Prompt, Command::Prompt(args))
-                };
+            (Phase::Attached { session, .. }, None) => {
+                let (kind, command) = self.message_command(args);
                 (
                     kind,
                     session_line(&contract::CommandId(id.clone()), session, command),
@@ -1493,6 +1513,26 @@ impl App {
             }
             None => Effect::None,
         }
+    }
+
+    /// What sends a message to the attached session: `steer` during a turn,
+    /// else `prompt`.
+    fn message_command(&self, args: ContentArgs) -> (Kind, Command) {
+        let busy = matches!(self.phase, Phase::Attached { busy: true, .. });
+        if busy || self.working_line().is_some() {
+            (Kind::Steer, Command::Steer(args))
+        } else {
+            (Kind::Prompt, Command::Prompt(args))
+        }
+    }
+
+    /// The line sending `draft` to the attached `session` as Enter would. A
+    /// rejection returns the draft to an empty box.
+    pub(super) fn message_line(&mut self, session: &SessionId, draft: Draft) -> Option<String> {
+        let id = support::mint("c_");
+        let (kind, command) = self.message_command(content_arg(&draft));
+        let line = session_line(&contract::CommandId(id.clone()), session, command);
+        self.outbox.send(id, kind, draft, line)
     }
 
     /// The first prompt of a session `start` made, carrying `draft`, sent

@@ -82,6 +82,7 @@ fn real_sessions_answer_twice_with_their_latest_summary_and_parent() {
             delegates: 0,
             jobs: 0,
             project: "p".into(),
+            project_path: None,
             clients: 0,
             closing: false,
             supervised: false,
