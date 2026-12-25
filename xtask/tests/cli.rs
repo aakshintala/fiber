@@ -2837,7 +2837,7 @@ fn ci_needs_passes_fails_and_errors() {
 #[test]
 fn flake_report_prints_one_json_line_per_unmatched_title() {
     let dir = TempDir::new("xtask-flake-report");
-    const INPUT: &str = "{\"flakes\": [{\"title\": \"Flaky tests: a\"}, {\"title\": \"Flaky tests: b\"}, {\"title\": \"Flaky tests: a\"}], \"open\": {\"ok\": true, \"issues\": [{\"number\": 7, \"title\": \"Flaky tests: b\"}]}, \"closed\": {\"ok\": true, \"issues\": [{\"number\": 9, \"title\": \"Flaky tests: a\", \"closed_at\": \"2026-10-24T11:00:00Z\"}]}, \"events\": {\"9\": {\"ok\": true, \"events\": [{\"event\": \"closed\", \"id\": 1, \"commit_id\": null, \"created_at\": \"2026-10-24T11:00:00Z\"}]}}, \"ancestry\": {}}";
+    const INPUT: &str = "{\"flakes\": [{\"title\": \"Flaky tests: a\"}, {\"title\": \"Flaky tests: b\"}, {\"title\": \"Flaky tests: a\"}], \"open\": {\"ok\": true, \"issues\": [{\"number\": 7, \"title\": \"Flaky tests: b\"}]}, \"closed\": {\"ok\": true, \"issues\": [{\"number\": 9, \"title\": \"Flaky tests: a\", \"closed_at\": \"2026-10-24T11:00:00Z\"}]}, \"events\": {\"9\": {\"ok\": true, \"events\": [{\"event\": \"closed\", \"id\": 1, \"commit_id\": null, \"created_at\": \"2026-10-24T11:00:00Z\"}]}}, \"comments\": {\"9\": {\"ok\": true, \"comments\": []}}, \"ancestry\": {}}";
     assert_eq!(
         xtask(&dir, &["flake-report"], &[], INPUT),
         (
