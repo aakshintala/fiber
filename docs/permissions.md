@@ -693,7 +693,7 @@ first-stage reply is read from text only. The compaction selection uses the
 first-stage channel and reads its numbered reply from text, so a tool-call-only
 reply does not read.
 
-The second stage asks for the sweep-selected target when the model declares it.
+The second stage asks for `medium` as its target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
 first stage's level. If no such level exists, it uses the first stage's level.
 When the model declares no levels, both stages ask for none. After its
