@@ -439,7 +439,7 @@ fn no_color_boxes_every_surface_on_the_final_frame() {
     // rail; the test waits for that rail.
     let home_mark = run.write(b"\x0e");
     run.wait_screen(home_mark, "home", |screen| {
-        screen.cell(150, 20).bg == Colour::Default
+        shows(screen, "Enter starts a session")
     });
     let _home_title = run.wait_bytes(home_mark, HOME_TITLE, "the home title");
     let again_mark = run.write(b"again\r");
