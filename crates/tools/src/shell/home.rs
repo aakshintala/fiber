@@ -13,8 +13,8 @@ use super::classify::{Outcome, outcome};
 pub(super) const HOME: &str = "HOME";
 pub(super) const FIBER_HOME: &str = "FIBER_HOME";
 
-/// The values the shell runs with. A name that is unset, empty or not UTF-8
-/// resolves nothing.
+/// The values the shell runs with. A name that is unset or not UTF-8
+/// resolves nothing; an empty value expands to nothing, as in the shell.
 pub(super) struct Home {
     home: Option<String>,
     fiber_home: Option<String>,
@@ -22,11 +22,7 @@ pub(super) struct Home {
 
 impl Home {
     pub(super) fn new(home: Option<OsString>, fiber_home: Option<OsString>) -> Home {
-        let usable = |value: Option<OsString>| {
-            value
-                .and_then(|value| value.into_string().ok())
-                .filter(|value| !value.is_empty())
-        };
+        let usable = |value: Option<OsString>| value.and_then(|value| value.into_string().ok());
         Home {
             home: usable(home),
             fiber_home: usable(fiber_home),
@@ -79,6 +75,12 @@ impl Home {
         }
         self.home.as_deref().map(|home| format!("{home}{rest}"))
     }
+}
+
+/// Whether the shell removes this word: an unquoted expansion, alone, of an
+/// empty value. A quoted one, and `~`, stay as an empty word.
+pub(super) fn removed(raw: &str, cooked: &str) -> bool {
+    cooked.is_empty() && matches!(raw, "$HOME" | "${HOME}" | "$FIBER_HOME" | "${FIBER_HOME}")
 }
 
 /// The paths only the credential deny reads for `command`: those it would

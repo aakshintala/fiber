@@ -106,11 +106,48 @@ fn what_is_not_a_listed_spelling_gives_nothing() {
 }
 
 #[test]
-fn an_unset_or_empty_value_gives_nothing() {
-    for values in [home(None, None), home(Some(""), Some(""))] {
-        for command in ["cat ~/x", "cat $HOME/x", "cat \"${FIBER_HOME}/x\""] {
-            assert!(resolve(command, &values).is_empty(), "{command}");
-        }
+fn an_unset_value_gives_nothing() {
+    let values = home(None, None);
+    for command in ["cat ~/x", "cat $HOME/x", "cat \"${FIBER_HOME}/x\""] {
+        assert!(resolve(command, &values).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn an_empty_value_resolves_as_the_shell_expands_it() {
+    let values = home(Some(""), Some(""));
+    for spelling in [
+        "~/tmp/k",
+        "$HOME/tmp/k",
+        "\"$HOME/tmp/k\"",
+        "${HOME}/tmp/k",
+        "$FIBER_HOME/tmp/k",
+        "\"${FIBER_HOME}/tmp/k\"",
+    ] {
+        assert_eq!(
+            resolve(&format!("cat {spelling}"), &values),
+            ["/tmp/k"],
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn an_unquoted_expansion_to_nothing_is_no_word() {
+    let values = home(Some(""), Some(""));
+    for command in [
+        "cat $HOME /tmp/k",
+        "cat ${FIBER_HOME} /tmp/k",
+        "cat >/dev/null $HOME /tmp/k",
+    ] {
+        assert_eq!(resolve(command, &values), ["/tmp/k"], "{command}");
+    }
+    // With the word gone the next one is the pattern, so the search reads
+    // the working directory.
+    assert_eq!(resolve("rg $HOME /tmp/k", &values), ["/work"]);
+    // Quoted, or from `~`, the word stays, empty.
+    for command in ["rg \"$HOME\" /tmp/k", "rg ~ /tmp/k"] {
+        assert_eq!(resolve(command, &values), ["/tmp/k"], "{command}");
     }
 }
 

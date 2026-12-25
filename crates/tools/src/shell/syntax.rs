@@ -19,7 +19,7 @@
 
 use tree_sitter::Node;
 
-use super::home::Home;
+use super::home::{Home, removed};
 
 /// The longest command the recogniser parses; longer calls classify with no
 /// subject. The bound keeps one classification cheap: the tree walk below is
@@ -456,6 +456,9 @@ fn cook_command(node: Node, src: &str, home: Option<&Home>) -> Option<Simple> {
             | "expansion" => {
                 seen_name = true;
                 let word = cook_word(child, src, home)?;
+                if removed(&word.raw, &word.cooked) {
+                    continue;
+                }
                 simple.tokens.push(word.raw.clone());
                 simple.words.push(word);
             }
@@ -603,6 +606,9 @@ fn push_redirect(
     simple.redirects.push(redirect);
     let mut spellings = vec![raw];
     for (extra, _) in extras {
+        if removed(&extra.raw, &extra.cooked) {
+            continue;
+        }
         spellings.push(extra.raw.clone());
         simple.words.push(Word {
             raw: extra.raw.clone(),

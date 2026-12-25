@@ -853,7 +853,9 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   the reviewer, extension hooks and the approval screen are as for any
   other call. Nothing is resolved when the command assigns `HOME` or
   `FIBER_HOME`, when the value is unset, or, unquoted, when the value holds
-  a blank or `*`, `?` or `[`.
+  a blank or `*`, `?` or `[`. An empty value is not unset: it resolves as
+  the shell expands it, so `~/x` is `/x`, and an unquoted `$HOME` or
+  `$FIBER_HOME` standing alone is no operand at all.
 - The recogniser works within four bounds: commands of at most 10,000
   bytes, `cd` chains resolving against at most 32 directories, wrappers
   nested at most 4 deep, and `.git` files of at most 512 bytes. Past any
