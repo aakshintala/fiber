@@ -225,6 +225,15 @@ fn the_longest_path_is_cut_first_and_only_as_far_as_needed() {
 }
 
 #[test]
+fn a_shorter_path_is_kept_while_the_longer_one_can_still_give_way() {
+    let message = "~/work/app/a.rs differs from /srv/app/out/reports.json";
+    assert_eq!(
+        io_row(message, 61),
+        "  ⚠ io_failed · ~/work/app/a.rs differs from …/reports.json"
+    );
+}
+
+#[test]
 fn a_quoted_path_ends_at_its_closing_quote_or_backtick() {
     for quote in ['"', '\'', '`'] {
         let message = format!("{quote}/home/someone/My Notes /old/todo.txt{quote} is unreadable");
