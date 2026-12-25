@@ -1192,7 +1192,8 @@ Every client reaches sessions through the hub, the local terminal included.
   running or waiting top-level session, across all projects. Before it passes
   a `close` to a session, the hub connects to it if it has not yet, so an
   accepted `close` is followed by that session's `session_left`, however soon
-  the session exits. When a session's
+  the session exits. If it cannot connect, it does not pass the `close` on, and
+  rejects it `io_failed`. When a session's
   socket closes, the hub sends `session_left` with `how`: `exited` when the
   log ends in `fiber_exited`, `rewound` or `moved`, otherwise `crashed`. A process
   that died cannot add itself to `recent.jsonl`, so the hub appends the

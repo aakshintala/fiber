@@ -546,7 +546,7 @@ fn a_stalled_subscriber_is_dropped_at_the_bound_and_a_live_one_keeps_every_line(
         let session = id(n as u64);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
         assert!(
-            feed.on_line(&session, line.as_bytes(), None),
+            feed.on_line(&session, 0, line.as_bytes(), None),
             "the code path takes every change"
         );
         let got = live.next("every status");
@@ -580,7 +580,7 @@ fn an_oversized_snapshot_arrives_whole_before_later_changes() {
     for n in 0..count {
         let session = id(n as u64);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
-        assert!(feed.on_line(&session, line.as_bytes(), None));
+        assert!(feed.on_line(&session, 0, line.as_bytes(), None));
         sessions.push(session);
     }
     // Subscribe while the writer cannot dequeue: the whole snapshot must
@@ -618,7 +618,7 @@ fn an_oversized_snapshot_arrives_whole_before_later_changes() {
     }
     let later = id(count as u64);
     let line = status_line(&later, &status("n", "/w", "streaming", None));
-    feed.on_line(&later, line.as_bytes(), None);
+    feed.on_line(&later, 0, line.as_bytes(), None);
     let mut text = String::new();
     read.read_line(&mut text).expect("the later change");
     let line: Value = serde_json::from_str(&text).unwrap();
@@ -658,7 +658,7 @@ fn each_subscriber_gets_its_own_id_and_unsubscribe_ends_only_that_one() {
     let session = crate::testkit::id(3);
     let line = status_line(&session, &status("n", "/w", "streaming", None));
     assert!(
-        feed.on_line(&session, line.as_bytes(), None),
+        feed.on_line(&session, 0, line.as_bytes(), None),
         "the code path takes the change"
     );
     assert_eq!(
@@ -682,6 +682,8 @@ fn a_scan_skips_followed_sessions_and_delegates() {
             stream: followed,
             stop,
             closing: false,
+            serial: 0,
+            run: None,
         },
     );
     state.delegates.insert(id(2));
@@ -1045,7 +1047,7 @@ fn a_repeated_feed_replaces_the_snapshot_without_a_new_writer() {
     // after the second acknowledgement.
     let session = id(1);
     let line = status_line(&session, &status("n", "/w", "streaming", None));
-    hub.feed.on_line(&session, line.as_bytes(), None);
+    hub.feed.on_line(&session, 0, line.as_bytes(), None);
     assert_eq!(
         next_line(&mut read, "the change")["session_id"],
         json!(session)
@@ -2147,7 +2149,7 @@ fn on_rewound_fires_once_for_a_rewound_last_line() {
     );
     let next = id(9);
     let (old, dir) = logged(&temp, 1, &rewound_last(&id(1), &next));
-    feed.on_left(&old, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
+    feed.on_left(&old, 0, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
     assert_eq!(
         seen.lock().unwrap().clone(),
         vec![(old, next)],
@@ -2184,6 +2186,7 @@ fn on_rewound_ignores_anything_but_a_rewound_last_line() {
     );
     feed.on_left(
         &exited,
+        0,
         Some(("-w-d1bb8ca354673cd5".to_owned(), exited_dir, 0)),
     );
     // A crash starts nothing.
@@ -2197,10 +2200,11 @@ fn on_rewound_ignores_anything_but_a_rewound_last_line() {
     );
     feed.on_left(
         &crashed,
+        0,
         Some(("-w-d1bb8ca354673cd5".to_owned(), crashed_dir, 0)),
     );
     // A session with no directory starts nothing.
-    feed.on_left(&id(3), None);
+    feed.on_left(&id(3), 0, None);
     assert!(
         seen.lock().unwrap().is_empty(),
         "only a rewound last line starts a session"
@@ -2252,7 +2256,7 @@ fn on_rewound_fires_once_for_a_moved_last_line() {
     );
     let next = id(9);
     let (old, dir) = logged(&temp, 1, &moved_last(&id(1), &next));
-    feed.on_left(&old, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
+    feed.on_left(&old, 0, Some(("-w-d1bb8ca354673cd5".to_owned(), dir, 0)));
     assert_eq!(
         seen.lock().unwrap().clone(),
         vec![(old, next)],
@@ -2459,7 +2463,7 @@ fn a_repeated_feed_on_a_stalled_subscriber_shuts_its_connection_and_drops_the_re
         let session = id(n);
         let line = status_line(&session, &status("n", "/w", "streaming", None));
         assert!(
-            feed.on_line(&session, line.as_bytes(), None),
+            feed.on_line(&session, 0, line.as_bytes(), None),
             "the code path takes every change"
         );
     }

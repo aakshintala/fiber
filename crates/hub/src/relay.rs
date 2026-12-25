@@ -478,10 +478,19 @@ pub(crate) fn route(
     let closing = stripped.get("command").and_then(Value::as_str) == Some("close");
     // Run before a `close` is written to the session, holding no relays
     // lock: the feed follows it first (`Feed::follow_before_close`).
-    let follow_if_closing = || {
-        if closing {
-            hub.feed.follow_before_close(session);
-        }
+    let follow_if_closing = || !closing || hub.feed.follow_before_close(session);
+    // A `close` no follower could be secured for is never passed on: its
+    // `session_left` might never come.
+    let refuse_unfollowed = |id: &CommandId| {
+        crate::retire::refuse(
+            writer,
+            hub,
+            relays,
+            session,
+            id,
+            &ErrorCode::IoFailed,
+            "The hub could not follow the session, so it did not pass the close on.",
+        );
     };
     // Both refusal classes run against a live target below. Unknown and
     // exited sessions keep their existing not-found behavior.
@@ -588,7 +597,7 @@ pub(crate) fn route(
                 return false;
             }
         }
-        follow_if_closing();
+        let followed = follow_if_closing();
         let mut held = lock(relays);
         let Some(at) = held.entries.iter().position(|entry| {
             entry.session == session && from.is_none_or(|from| entry.epoch > from)
@@ -619,6 +628,17 @@ pub(crate) fn route(
                 from,
                 admit,
             );
+            return true;
+        }
+        // A retiring relay writes nothing: what it keeps is routed again.
+        if !followed
+            && held
+                .entries
+                .get(at)
+                .is_some_and(|entry| entry.retiring.is_none())
+        {
+            drop(held);
+            refuse_unfollowed(id);
             return true;
         }
         // A new command joins the session's acknowledgement queue in
@@ -866,7 +886,10 @@ pub(crate) fn route(
             after_connect();
         }
     }
-    follow_if_closing();
+    if !follow_if_closing() {
+        refuse_unfollowed(id);
+        return;
+    }
     // The retry below sends the same subscription and command again, so
     // copies stay beside the originals: the first attach moves them.
     let retry_kept = kept.clone();
@@ -924,7 +947,10 @@ pub(crate) fn route(
                             after_resume(&stream);
                         }
                     }
-                    follow_if_closing();
+                    if !follow_if_closing() {
+                        refuse_unfollowed(id);
+                        return;
+                    }
                     match attach_inner(
                         session,
                         stream,
