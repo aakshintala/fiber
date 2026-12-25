@@ -6,6 +6,22 @@ The earlier Harbor setup notes below predate the completed #5795 and #5821 runs.
 
 This directory prepares the Harbor side of a local comparison between Fiber and Codex CLI. It contains an unattended Fiber agent adapter, a token-usage reader, and empty result tables. No trial has run, and this README does not report trial results.
 
+## Tool-setup eval kit
+
+`run.sh` works through every model, harness, tool setup, task and run:
+
+```sh
+bash research/harness-bench/run.sh --models codex/gpt-6-luna,openai/gpt-6-sol \
+  --setups all-tools,bash-only,code-mode-only --tasks TASK --runs 3 --out eval-results
+```
+
+No harness or task is wired into the kit yet, so the command refuses to start, and the kit has not been run live. Its tests use a fake agent: `python3 research/harness-bench/test_eval_kit.py`.
+
+- `--harnesses` takes a comma-separated list; without it every wired harness runs. `--runs` defaults to 3; a summary line with fewer than 3 finished runs is marked too few to compare.
+- The providers are one table in `eval_kit.py`: `codex` (subscription login), `openai` (`OPENAI_API_KEY`) and `anthropic` (`ANTHROPIC_API_KEY`). A cell gets only its provider's key and may reach only its provider's API host.
+- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the newest `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` line among the session's tool results is not a pass.
+- `--out` holds one file per finished cell and `results.md`. A rerun skips finished cells and retries failed ones.
+
 ## Scope and selected tasks
 
 The bullets below record the earlier two-task setup in issue #4697. The full-run scope for #5795 follows them.
