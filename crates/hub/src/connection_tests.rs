@@ -7644,3 +7644,43 @@ mod env_validation_tests {
         }
     }
 }
+
+/// A `close` passed before any scan saw the session is still followed by
+/// that session's `session_left` (`docs/invocation.md`, "The hub").
+#[test]
+fn a_close_before_the_scan_sees_the_session_is_followed_by_session_left() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    // The first scan sees an empty `run/`; the next waits on the clock,
+    // which this test never advances before the session is gone.
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let status = crate::fake::status("n", "/w", "idle", None);
+    session.say(&crate::fake::status_line(&id, &status));
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    session.close();
+    clock.advance(crate::feed::RUN_SCAN);
+    crate::testkit::await_scanner(&clock);
+
+    assert_eq!(feed.next("the status")["kind"], "session_status");
+    let left = feed.next("the session_left");
+    assert_eq!(left["kind"], "session_left");
+    assert_eq!(left["payload"]["session_id"], Value::String(id));
+    stop_within(&hub.feed);
+}
