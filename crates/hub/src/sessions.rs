@@ -38,15 +38,18 @@ pub(crate) fn answer(
     let live = hub.feed.live();
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
     let raw_rows = recent::read_all(&hub.home);
-    let mut snapshot = recent::newest_first(raw_rows.clone());
+    let mut snapshot = recent::newest_first(raw_rows);
     let candidates =
         recent::archive_candidates(&snapshot, project, hub.keep_exited, &running, |workspace| {
             std::fs::metadata(workspace).map(|_| ())
         });
-    for candidate in snapshot.clone() {
-        if candidates.contains(&candidate.session_id) {
-            crate::archive::try_archive_into_snapshot(hub, &candidate, &mut snapshot);
-        }
+    let selected: Vec<_> = snapshot
+        .iter()
+        .filter(|row| candidates.contains(&row.session_id))
+        .cloned()
+        .collect();
+    for candidate in selected {
+        crate::archive::try_archive_into_snapshot(hub, &candidate, &mut snapshot);
     }
     // `listed_from_rows` accepts file order and applies `newest_first` itself.
     // Keep the archive snapshot newest-first, then restore file order here.

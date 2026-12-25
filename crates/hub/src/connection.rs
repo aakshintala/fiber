@@ -2472,12 +2472,23 @@ pub(crate) fn send(
     kind: HubEventKind,
     payload: Map<String, Value>,
 ) -> bool {
-    let bytes = line(hub, kind.clone(), payload.clone());
+    let mut accounting = Map::new();
+    let key = match kind {
+        HubEventKind::StreamClosed => Some("session_id"),
+        HubEventKind::CommandAccepted | HubEventKind::CommandRejected => Some("command_id"),
+        _ => None,
+    };
+    if let Some(key) = key
+        && let Some(Value::String(id)) = payload.get(key)
+    {
+        accounting.insert(key.to_owned(), Value::String(id.clone()));
+    }
+    let bytes = line(hub, kind.clone(), payload);
     let mut guard = lock(writer);
     let written = support::framing::write_line(&mut *guard, &bytes).is_ok();
     drop(guard);
     if written {
-        hub.response_written(writer, kind, &payload);
+        hub.response_written(writer, kind, &accounting);
     }
     written
 }
