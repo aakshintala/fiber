@@ -57,6 +57,7 @@ fn base() -> Value {
         "open": {"ok": true, "issues": []},
         "closed": {"ok": true, "issues": []},
         "events": {},
+        "comments": {},
     })
 }
 
@@ -74,6 +75,7 @@ fn with_closed(input: &mut Value, issues: Vec<Value>) {
 
 fn with_events(input: &mut Value, number: u64, events: Vec<Value>) {
     input["events"][number.to_string()] = json!({"ok": true, "events": events});
+    input["comments"][number.to_string()] = json!({"ok": true, "comments": []});
 }
 
 #[test]
@@ -1275,4 +1277,83 @@ fn null_commit_close_takes_the_fix_from_the_bot_resolution_comment() {
     let out = run(&input, &[(FIX, false)]);
     assert_eq!(out.len(), 1);
     assert_eq!(action(&out[0]), "stale");
+}
+
+fn null_close_with_comment(login: &str, at: &str, body: &str) -> Value {
+    let mut input = base();
+    with_closed(
+        &mut input,
+        vec![closed_issue(9, TITLE, "2026-10-24T11:00:00Z")],
+    );
+    with_events(
+        &mut input,
+        9,
+        vec![closed_event(3, None, "2026-10-24T11:00:00Z")],
+    );
+    input["comments"]["9"] = json!({"ok": true, "comments": [{
+        "id": 1, "user": {"login": login}, "body": body, "created_at": at
+    }]});
+    input
+}
+
+#[test]
+fn null_close_with_bot_fix_reopens_when_fix_is_present() {
+    let input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    assert_eq!(action(&run(&input, &[(FIX, true)])[0]), "reopen");
+}
+
+#[test]
+fn resolution_before_latest_reopen_is_ignored() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T09:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    input["events"]["9"]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"event": "reopened", "id": 2, "created_at": "2026-10-24T10:00:00Z"}));
+    assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "reopen");
+}
+
+#[test]
+fn other_accounts_resolution_is_ignored() {
+    let input = null_close_with_comment(
+        "someone",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    assert_eq!(action(&run(&input, &[(FIX, false)])[0]), "reopen");
+}
+
+#[test]
+fn unreadable_comments_are_unknown() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T11:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    input["comments"]["9"]["ok"] = json!(false);
+    let out = run(&input, &[]);
+    assert_eq!(action(&out[0]), "unknown");
+    assert_eq!(source(&out[0]), Some("comments"));
+}
+
+#[test]
+fn newest_valid_bot_resolution_wins() {
+    let mut input = null_close_with_comment(
+        "switchyard-agents[bot]",
+        "2026-10-24T09:00:00Z",
+        &format!("Resolved by #8, merged as {FIX}."),
+    );
+    let newer = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    input["comments"]["9"]["comments"].as_array_mut().unwrap().push(json!({"id": 2, "user": {"login": "switchyard-agents[bot]"}, "body": format!("Resolved by #9, merged as {newer}."), "created_at": "2026-10-24T10:00:00Z"}));
+    assert_eq!(
+        action(&run(&input, &[(FIX, true), (newer, false)])[0]),
+        "stale"
+    );
 }

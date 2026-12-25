@@ -1353,16 +1353,16 @@ jobs:
           jq -R -s '{flakes: (split("\n") | map(select(length > 0)) | map({title: .}))}' "$titles" >"$RUNNER_TEMP/flakes.json"
           jq -n --slurpfile flakes "$RUNNER_TEMP/flakes.json" --slurpfile open "$RUNNER_TEMP/flake-lists/open.json" --slurpfile closed "$RUNNER_TEMP/flake-lists/closed.json" '{flakes: $flakes[0].flakes, open: $open[0], closed: $closed[0]}' >"$RUNNER_TEMP/flake-request-input.json"
           cargo xtask flake-report-events <"$RUNNER_TEMP/flake-request-input.json" >"$RUNNER_TEMP/numbers.txt" || exit 1
-      # Only the selected event endpoints are fetched, one raw file per
-      # issue, appended as one JSON line each. Events never pass as an
-      # argument; the ok flag is a small boolean. A failed fetch or parse
-      # appends ok false with no events.
-      - name: Fetch the events of the selected issues
+      # Fetch events and comments for selected issues, one raw file per
+      # endpoint. Listings never pass as arguments; a failed fetch or parse
+      # appends an empty listing with ok false.
+      - name: Fetch the events and comments of the selected issues
         if: steps.collate.outputs.has_flakes == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           : >"$RUNNER_TEMP/events.ndjson"
+          : >"$RUNNER_TEMP/comments.ndjson"
           while IFS= read -r number; do
             [ -n "$number" ] || continue
             events_ok=true
@@ -1374,6 +1374,15 @@ jobs:
             if ! jq -s -c --arg n "$number" --argjson ok "$events_ok" '{($n): {ok: $ok, events: (add // [] | map({event, id, commit_id, created_at}))}}' "$raw" >>"$RUNNER_TEMP/events.ndjson" 2>/dev/null; then
               printf '{"%s": {"ok": false, "events": []}}\n' "$number" >>"$RUNNER_TEMP/events.ndjson"
             fi
+            comments_ok=true
+            raw="$RUNNER_TEMP/flake-lists/comments-$number.raw"
+            if ! gh api --paginate "repos/$GH_REPO/issues/$number/comments?per_page=100" >"$raw" 2>/dev/null; then
+              comments_ok=false
+              printf '[]\n' >"$raw"
+            fi
+            if ! jq -s -c --arg n "$number" --argjson ok "$comments_ok" '{($n): {ok: $ok, comments: (add // [] | map({id, user: {login: .user.login}, body, created_at}))}}' "$raw" >>"$RUNNER_TEMP/comments.ndjson" 2>/dev/null; then
+              printf '{"%s": {"ok": false, "comments": []}}\n' "$number" >>"$RUNNER_TEMP/comments.ndjson"
+            fi
           done <"$RUNNER_TEMP/numbers.txt"
       # The decision reads files only, giving the same shape as before.
       # `cargo xtask flake-report --tested-commit` decides one JSON-lines
@@ -1384,7 +1393,8 @@ jobs:
         if: steps.collate.outputs.has_flakes == 'true'
         run: |
           jq -s 'add // {}' "$RUNNER_TEMP/events.ndjson" >"$RUNNER_TEMP/events.json"
-          jq -n --slurpfile flakes "$RUNNER_TEMP/flakes.json" --slurpfile open "$RUNNER_TEMP/flake-lists/open.json" --slurpfile closed "$RUNNER_TEMP/flake-lists/closed.json" --slurpfile events "$RUNNER_TEMP/events.json" '{flakes: $flakes[0].flakes, open: $open[0], closed: $closed[0], events: $events[0]}' >"$RUNNER_TEMP/flake-input.json"
+          jq -s 'add // {}' "$RUNNER_TEMP/comments.ndjson" >"$RUNNER_TEMP/comments.json"
+          jq -n --slurpfile flakes "$RUNNER_TEMP/flakes.json" --slurpfile open "$RUNNER_TEMP/flake-lists/open.json" --slurpfile closed "$RUNNER_TEMP/flake-lists/closed.json" --slurpfile events "$RUNNER_TEMP/events.json" --slurpfile comments "$RUNNER_TEMP/comments.json" '{flakes: $flakes[0].flakes, open: $open[0], closed: $closed[0], events: $events[0], comments: $comments[0]}' >"$RUNNER_TEMP/flake-input.json"
           report_data=$RUNNER_TEMP/flake-report-data
           mkdir -p "$report_data"
           cargo xtask flake-report --tested-commit "$GITHUB_SHA" <"$RUNNER_TEMP/flake-input.json" >"$report_data/flake-decisions.jsonl"
@@ -2424,10 +2434,10 @@ jobs:
                   ;;
                 unknown)
                   # The decision names the failed lookup: open, closed,
-                  # events or ancestry. Without one, the generic line
+                  # events, comments or ancestry. Without one, the generic line
                   # covers decisions written before the source existed.
                   case "$action_source" in
-                    open | closed | events | ancestry)
+                    open | closed | events | comments | ancestry)
                       echo "unknown $action_source: $title stays closed: the $action_source lookup failed, so nothing is filed" >> "$GITHUB_STEP_SUMMARY"
                       ;;
                     *)
