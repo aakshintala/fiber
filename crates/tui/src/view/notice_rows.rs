@@ -545,39 +545,54 @@ pub(crate) fn builtin_spans(code: &str, text: &str, width: usize) -> Vec<Vec<cra
     vec![crate::ext::spans::from_ratatui(&line.spans)]
 }
 
-/// `message` with its paths cut from the left until `excess` columns are
-/// gone, longest path first (`docs/tui.md`, "Notices"). A path keeps its
-/// last component whole, so the result can still be too wide.
+/// `message` with its paths cut until `excess` columns are gone, longest
+/// path first (`docs/tui.md`, "Notices"). Every path gives up parents, from
+/// the left, before any gives up part of its last component, which is then
+/// cut at its end down to "…". The result can still be too wide.
 fn shorten_paths(message: &str, mut excess: usize) -> String {
-    let mut paths = path_spans(message);
-    paths.sort_by_key(|span| std::cmp::Reverse(message.get(span.clone()).map(format::width)));
-    let mut cuts = Vec::new();
-    for span in paths {
-        let Some(path) = message.get(span.clone()) else {
-            continue;
-        };
-        let whole = format::width(path);
-        let trimmed = path.trim_end_matches('/');
-        let last = trimmed.rsplit('/').next().unwrap_or_default();
-        let shortest = format::width("…/") + format::width(last) + path.len() - trimmed.len();
-        let cut = crate::text::cut_path(path, whole.saturating_sub(excess).max(shortest));
-        excess = excess.saturating_sub(whole.saturating_sub(format::width(&cut)));
-        cuts.push((span, cut));
+    let mut paths: Vec<(Range<usize>, String)> = path_spans(message)
+        .into_iter()
+        .filter_map(|span| Some((span.clone(), message.get(span)?.to_owned())))
+        .collect();
+    paths.sort_by_key(|(_, path)| std::cmp::Reverse(format::width(path)));
+    for keep_last in [true, false] {
+        for (span, cut) in &mut paths {
+            if excess == 0 {
+                break;
+            }
+            let Some(path) = message.get(span.clone()) else {
+                continue;
+            };
+            // A directory's trailing slash stays after its cut name.
+            let trimmed = path.trim_end_matches('/');
+            let slashes = path.get(trimmed.len()..).unwrap_or_default();
+            let least = if keep_last {
+                let last = trimmed.rsplit('/').next().unwrap_or_default();
+                format::width("…/") + format::width(last)
+            } else {
+                format::width("…")
+            };
+            let now = format::width(cut);
+            let max = now.saturating_sub(excess + slashes.len()).max(least);
+            let shorter = format!("{}{slashes}", crate::text::cut_path(trimmed, max));
+            excess = excess.saturating_sub(now.saturating_sub(format::width(&shorter)));
+            *cut = shorter;
+        }
     }
     // Replaced from the end, so the spans still to come keep their places.
-    cuts.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    paths.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
     let mut out = message.to_owned();
-    for (span, cut) in cuts {
+    for (span, cut) in paths {
         out.replace_range(span, &cut);
     }
     out
 }
 
 /// The byte ranges of the paths in `message`. A path starts with `/` or `~/`
-/// at the start or after a space, quote or backtick. It ends at its closing
-/// quote or backtick, else at the next space, less a trailing `:`, `.` or
-/// `,`. A URL is not one, and a slash command such as `/cd` has one component,
-/// which [`shorten_paths`] never cuts.
+/// at the start or after a space, quote or backtick, and holds at least one
+/// more `/`. It ends at its closing quote or backtick, else at the next space,
+/// less a trailing `:`, `.` or `,`. A URL and a slash command such as `/cd`
+/// are not paths.
 fn path_spans(message: &str) -> Vec<Range<usize>> {
     let mut spans: Vec<Range<usize>> = Vec::new();
     let mut before = ' ';
@@ -591,15 +606,18 @@ fn path_spans(message: &str) -> Vec<Range<usize>> {
         let Some(rest) = message.get(start..) else {
             continue;
         };
-        if !rest.starts_with('/') && !rest.starts_with("~/") {
+        let Some(after) = rest.strip_prefix('/').or_else(|| rest.strip_prefix("~/")) else {
             continue;
-        }
+        };
         let closing = (opener != ' ').then(|| rest.find(opener)).flatten();
         let len = closing.unwrap_or_else(|| {
             let word = rest.split(' ').next().unwrap_or_default();
             word.strip_suffix([':', '.', ',']).unwrap_or(word).len()
         });
-        spans.push(start..start + len);
+        let root = rest.len() - after.len();
+        if rest.get(root..len).is_some_and(|more| more.contains('/')) {
+            spans.push(start..start + len);
+        }
     }
     spans
 }

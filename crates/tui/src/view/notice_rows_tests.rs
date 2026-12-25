@@ -185,9 +185,29 @@ fn slash_commands_and_urls_are_not_cut() {
 #[test]
 fn a_row_too_narrow_for_the_cut_path_is_then_cut_at_its_end() {
     let message = format!("{LOCK}: permission denied.");
+    assert_eq!(io_row(&message, 30), "  ⚠ io_failed · …: permissi…");
+}
+
+#[test]
+fn an_oversized_last_component_is_cut_so_the_reason_stays() {
+    let name = "n".repeat(70);
+    let cut = "n".repeat(41);
     assert_eq!(
-        io_row(&message, 40),
-        "  ⚠ io_failed · …/s_0123456789abcdef.…"
+        io_row(&format!("/home/{name}: permission denied."), 80),
+        format!("  ⚠ io_failed · {cut}…: permission denied.")
+    );
+    let cut = "n".repeat(40);
+    assert_eq!(
+        io_row(&format!("/home/{name}/: permission denied."), 80),
+        format!("  ⚠ io_failed · {cut}…/: permission denied.")
+    );
+}
+
+#[test]
+fn a_path_under_the_home_directory_with_one_component_is_not_cut() {
+    assert_eq!(
+        io_row("~/notes-from-the-meeting is unreadable", 40),
+        "  ⚠ io_failed · ~/notes-from-the-meet…"
     );
 }
 
@@ -225,8 +245,8 @@ fn a_directory_keeps_its_name_before_trailing_punctuation() {
         );
     }
     assert_eq!(
-        io_row("cannot write /home/someone/projects/worktrees/: denied", 40),
-        "  ⚠ io_failed · cannot write …/worktr…"
+        io_row("cannot write /home/someone/projects/worktrees/: denied", 42),
+        "  ⚠ io_failed · cannot write w…/: denied"
     );
 }
 
