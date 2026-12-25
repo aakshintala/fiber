@@ -78,6 +78,7 @@ mod images;
 mod interrupt_tests;
 pub(crate) mod items;
 mod keyboard;
+mod launch_hold;
 mod links;
 pub(crate) mod model_picker;
 #[path = "app_mouse.rs"]
@@ -301,6 +302,8 @@ pub(crate) struct App {
     /// The commands moving the terminal to another session, with the
     /// message held for it.
     switching: switching::Switching,
+    /// The launch's session while it opens, with the message held for it.
+    launch_hold: launch_hold::LaunchHold,
     /// The commands waiting for their answer, with the link they go out
     /// on, the lines held until the hub connects, and the written lines
     /// a reconnect sends again.
@@ -563,6 +566,7 @@ impl App {
             delegate_rows: HashMap::new(),
             rail_state: rail::RailState::default(),
             switching: switching::Switching::default(),
+            launch_hold: launch_hold::LaunchHold::default(),
             select: select::Selection::default(),
             find: find::Find::default(),
             keyboard: keyboard::Keyboard::default(),
@@ -886,6 +890,7 @@ impl App {
             }
             self.land_pass();
         }
+        lines.extend(self.launch_settled());
         lines
     }
 
@@ -1128,6 +1133,7 @@ impl App {
             let id = command_id.clone();
             self.fail(&id);
         }
+        self.launch_link_lost();
     }
 
     /// The hub connection ended; the loop retries it. A connection never
@@ -1171,6 +1177,7 @@ impl App {
         self.call_view_lost();
         self.rewind_lost();
         self.switch_link_lost();
+        self.launch_link_lost();
         self.abandon_copy();
     }
 

@@ -646,6 +646,7 @@ impl App {
                         }
                     }
                     HubEventKind::StreamClosed => {
+                        self.launch_stream_ended(&session);
                         self.passes.retain(|(held, pass)| {
                             held != &session || matches!(pass, Pass::Pending)
                         });
@@ -657,6 +658,7 @@ impl App {
                         }
                     }
                     HubEventKind::SessionLeft => {
+                        self.launch_stream_ended(&session);
                         self.passes.retain(|(held, pass)| {
                             held != &session || matches!(pass, Pass::Pending)
                         });

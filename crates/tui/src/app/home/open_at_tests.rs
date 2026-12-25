@@ -190,6 +190,27 @@ fn a_prompt_entered_before_a_session_launch_attaches_starts_no_other_session() {
         lines.iter().all(|line| line["command"] != "start"),
         "`fiber resume <id>` sent a `start` for a prompt typed before the attach: {lines:#?}"
     );
+    // The prompt goes to the named session once its open is accepted
+    // (`docs/tui.md`, "Rewind").
+    let subscribe = lines
+        .iter()
+        .find(|line| line["command"] == "subscribe")
+        .and_then(|line| line["id"].as_str())
+        .unwrap_or_else(|| panic!("the open's subscribe: {lines:#?}"));
+    app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", subscribe));
+    let raise = raise_line(&mut app);
+    let full = raise["id"].as_str().unwrap_or_else(|| panic!("raise id"));
+    let sent = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full)));
+    let prompts: Vec<&Value> = sent
+        .iter()
+        .filter(|line| line["command"] == "prompt")
+        .collect();
+    assert_eq!(prompts.len(), 1, "{sent:#?}");
+    assert_eq!(prompts[0]["session_id"], "s_aaaaaaaaaaaaaaaa");
+    assert_eq!(
+        prompts[0]["args"]["content"],
+        json!([{"type": "text", "text": "resume please"}])
+    );
 }
 
 #[test]
