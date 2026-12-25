@@ -58,10 +58,12 @@ pub use media::read_media;
 pub use name::session_parent;
 pub use name::{session_display_name, session_name};
 pub use read::find_session_dir;
+#[cfg(any(test, feature = "read-counts"))]
+pub use read::project_scans;
 pub use read::{
-    Injector, Lines, Scan, Watcher, complete_len_of, find_logged_session, find_logged_session_in,
-    find_session, find_session_in_project, is_archived, kind_of, last_kind, lines, lines_from,
-    read, tail_lines,
+    Injector, Lines, Projects, Scan, Watcher, complete_len_of, find_logged_session,
+    find_logged_session_in, find_session, find_session_in_project, is_archived, kind_of, last_kind,
+    lines, lines_from, read, tail_lines,
 };
 pub use resolve::activity_ts;
 pub use resolve::{most_recent, most_recent_in, opening_ts, resolve};

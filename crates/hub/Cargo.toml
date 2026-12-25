@@ -21,6 +21,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 fakes = { path = "../fakes" }
+log = { path = "../log", features = ["read-counts"] }
 
 [lints]
 workspace = true

@@ -154,6 +154,14 @@ fn walk<'a>(
     if !valid_id(id) {
         return None;
     }
+    first_holding(&sorted_projects(home)?, id, kind, matches)
+}
+
+/// `projects/` under `home` as (key, path) pairs in key order: one
+/// `read_dir`. `None` when it is unreadable.
+fn sorted_projects(home: &Path) -> Option<Vec<(String, PathBuf)>> {
+    #[cfg(any(test, feature = "read-counts"))]
+    PROJECT_SCANS.with(|count| count.set(count.get().saturating_add(1)));
     let mut projects: Vec<(String, PathBuf)> = std::fs::read_dir(home.join("projects"))
         .ok()?
         .filter_map(|entry| {
@@ -163,18 +171,40 @@ fn walk<'a>(
         })
         .collect();
     projects.sort_by(|a, b| a.0.cmp(&b.0));
-    projects.into_iter().find_map(|(key, project)| {
+    Some(projects)
+}
+
+/// The first of `projects` holding `id`, as [`walk`] chooses it.
+fn first_holding(
+    projects: &[(String, PathBuf)],
+    id: &SessionId,
+    kind: SessionPath,
+    matches: Option<&ProjectMatcher<'_>>,
+) -> Option<(String, PathBuf)> {
+    projects.iter().find_map(|(key, project)| {
         let dir = project.join("sessions").join(id.as_str());
         let held = match kind {
             SessionPath::Directory => dir.is_dir(),
             SessionPath::Logged => dir.join(EVENTS).is_file(),
             SessionPath::PlainDirectory => crate::is_plain_dir(&dir),
         };
-        if !held || matches.is_some_and(|matches| !matches(&key, &project)) {
+        if !held || matches.is_some_and(|matches| !matches(key, project)) {
             return None;
         }
-        Some((key, dir))
+        Some((key.clone(), dir))
     })
+}
+
+#[cfg(any(test, feature = "read-counts"))]
+thread_local! {
+    static PROJECT_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the calling thread has read `projects/` to find a
+/// session (`docs/testing.md`, "Work counts"). Test-only.
+#[cfg(any(test, feature = "read-counts"))]
+pub fn project_scans() -> usize {
+    PROJECT_SCANS.with(std::cell::Cell::get)
 }
 
 /// Finds session `id`'s directory under any project: its project key
@@ -203,9 +233,21 @@ pub fn find_session_in_project(
     key: &str,
     id: &SessionId,
 ) -> Option<(String, PathBuf)> {
+    if !valid_id(id) {
+        return None;
+    }
+    in_project(&sorted_projects(home)?, key, id)
+}
+
+/// [`find_session_in_project`] over an already read project list.
+fn in_project(
+    projects: &[(String, PathBuf)],
+    key: &str,
+    id: &SessionId,
+) -> Option<(String, PathBuf)> {
     let legacy = legacy_slug(key);
-    let (physical_key, dir) = walk(
-        home,
+    let (physical_key, dir) = first_holding(
+        projects,
         id,
         SessionPath::Directory,
         Some(&|physical_key, project| {
@@ -218,6 +260,34 @@ pub fn find_session_in_project(
         Some((key.to_owned(), dir))
     } else {
         Some((physical_key, dir))
+    }
+}
+
+/// `projects/`, read and sorted once, for the many lookups of one listing.
+pub struct Projects {
+    home: PathBuf,
+    /// Empty when `projects/` was unreadable.
+    listed: Vec<(String, PathBuf)>,
+}
+
+impl Projects {
+    /// Reads `home`'s `projects/` as it stands.
+    pub fn read(home: &Path) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            listed: sorted_projects(home).unwrap_or_default(),
+        }
+    }
+
+    /// As [`find_session_in_project`], through the list read at
+    /// [`Projects::read`]. The directory must exist now. A session the list
+    /// does not lead to is looked up afresh, so a project directory renamed
+    /// since hides no session.
+    pub fn find_session_in_project(&self, key: &str, id: &SessionId) -> Option<(String, PathBuf)> {
+        if !valid_id(id) {
+            return None;
+        }
+        in_project(&self.listed, key, id).or_else(|| find_session_in_project(&self.home, key, id))
     }
 }
 

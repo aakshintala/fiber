@@ -253,6 +253,19 @@ fn listing_does_not_copy_all_row_names() {
 }
 
 #[test]
+fn listing_many_rows_reads_projects_once() {
+    let temp = Temp::new();
+    for n in 0..20 {
+        temp.exited(n, "p", "n", None, true);
+    }
+    let home = temp.dir.clone();
+    let before = log::project_scans();
+    let rows = recent::listed_from_rows(&home, recent::read_all(&home), None);
+    assert_eq!(rows.len(), 20);
+    assert_eq!(log::project_scans() - before, 1);
+}
+
+#[test]
 fn no_project_answers_every_live_status_then_every_exited_row_newest_first() {
     let mut temp = Temp::new();
     temp.running(7, "p");

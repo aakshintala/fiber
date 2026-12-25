@@ -167,11 +167,13 @@ pub(crate) fn listed_from_rows(
     rows: Vec<RecentRow>,
     project: Option<&str>,
 ) -> Vec<RecentRow> {
+    let projects = log::Projects::read(home);
     newest_first(rows)
         .into_iter()
         .filter(|row| !row.delegate())
         .filter_map(|mut row| {
-            let (physical_key, _) = row.located_dir(home)?;
+            let (physical_key, _) =
+                projects.find_session_in_project(&row.project, &row.session_id)?;
             row.project = physical_key;
             Some(row)
         })

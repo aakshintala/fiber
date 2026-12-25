@@ -610,6 +610,46 @@ fn malformed_project_key_suffix_does_not_select_a_legacy_slug() {
 }
 
 #[test]
+fn a_project_list_reads_projects_once_and_resolves_as_the_single_lookup() {
+    let home = fakes::TempDir::new("log-project-list");
+    let key = "a-0123456789abcdef";
+    project(home.path(), "a", "s_aaaaaaaaaaaaaaaa", false);
+    project(home.path(), key, "s_bbbbbbbbbbbbbbbb", false);
+    let before = project_scans();
+    let projects = Projects::read(home.path());
+    for id in ["s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb"] {
+        let found = projects.find_session_in_project(key, &raw_id(id));
+        assert_eq!(found.map(|(key, _)| key).as_deref(), Some(key));
+    }
+    assert_eq!(project_scans() - before, 1);
+}
+
+#[test]
+fn a_project_list_finds_a_project_renamed_after_it_was_read() {
+    let home = fakes::TempDir::new("log-project-list-rename");
+    let id = raw_id("s_aaaaaaaaaaaaaaaa");
+    let key = "a-0123456789abcdef";
+    project(home.path(), "a", id.as_str(), false);
+    let projects = Projects::read(home.path());
+    let renamed = home.path().join("projects").join(key);
+    std::fs::rename(home.path().join("projects").join("a"), &renamed).unwrap();
+    assert_eq!(
+        projects.find_session_in_project(key, &id),
+        Some((key.to_owned(), renamed.join("sessions").join(id.as_str())))
+    );
+}
+
+#[test]
+fn a_project_list_holds_no_session_whose_directory_is_gone() {
+    let home = fakes::TempDir::new("log-project-list-gone");
+    let id = raw_id("s_aaaaaaaaaaaaaaaa");
+    project(home.path(), "a", id.as_str(), false);
+    let projects = Projects::read(home.path());
+    std::fs::remove_dir_all(home.path().join("projects").join("a")).unwrap();
+    assert_eq!(projects.find_session_in_project("a", &id), None);
+}
+
+#[test]
 fn legacy_slug_accepts_only_a_hash_suffixed_key() {
     assert_eq!(legacy_slug("a-0123456789abcdef"), Some("a"));
     assert_eq!(legacy_slug("a-b"), None);
