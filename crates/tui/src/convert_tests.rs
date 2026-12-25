@@ -64,6 +64,19 @@ fn argv(script: &std::path::Path, args: &[&std::path::Path]) -> Vec<OsString> {
     argv
 }
 
+/// Writes a line to the FIFO a fake reads, under a wall-clock deadline:
+/// the write waits for the fake to open it.
+#[track_caller]
+fn release(fifo: &std::path::Path) {
+    let fifo = fifo.to_path_buf();
+    fakes::within(
+        "the fake to open its FIFO",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || std::fs::write(&fifo, "go\n"),
+    )
+    .unwrap_or_else(|err| panic!("release: {err}"));
+}
+
 const CONVERTER_TEST_BOUND: Duration = Duration::from_millis(1);
 #[test]
 fn a_converter_holding_stdout_open_returns_an_error_at_its_bound() {
@@ -122,6 +135,8 @@ fn drains_pipes_after_the_converter_leader_exits() {
     let descendant_ready = fakes::children::Ready::new(&descendant_dir);
     let release_descendant = dir.path().join("release-descendant");
     let release_leader = dir.path().join("release-leader");
+    fakes::fifo(&release_descendant);
+    fakes::fifo(&release_leader);
     // The leader waits for release while its descendant holds stdout open.
     let body = format!(
         r#"cat "$1"
@@ -129,10 +144,10 @@ parent=$$
 (
   while kill -0 "$parent" 2>/dev/null; do sleep 0.01; done
   echo $$ > "$2"
-  while [ ! -e "$3" ]; do sleep 0.01; done
+  read -r _ < "$3"
 ) 2>/dev/null &
 echo $$ > {leader_ready}
-while [ ! -e "$4" ]; do sleep 0.01; done
+read -r _ < "$4"
 exit 0
 "#,
         leader_ready = fakes::shell_quote(leader_ready.path())
@@ -168,7 +183,7 @@ exit 0
     fake_clock
         .mark_parked(deadline, Deadline::after(MUST_SUCCEED_WITHIN))
         .expect("the converter parks while the leader is waiting");
-    std::fs::write(&release_leader, b"").unwrap();
+    release(&release_leader);
     descendant_ready.wait(Deadline::after(MUST_SUCCEED_WITHIN));
     // A fresh park after the descendant sees the leader exit proves the loop
     // did not treat one finished stream as the whole conversion.
@@ -183,7 +198,7 @@ exit 0
         matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
         "the converter waits for the descendant's stdout handle to close"
     );
-    std::fs::write(&release_descendant, b"").unwrap();
+    release(&release_descendant);
     assert_eq!(
         completion(&rx, &Deadline::after(MUST_SUCCEED_WITHIN)),
         Ok(base64::engine::general_purpose::STANDARD.encode(PNG))
