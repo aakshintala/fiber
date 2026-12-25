@@ -648,12 +648,15 @@ fn a_directory_outside_a_repository_gives_the_error() {
     let dir = fakes::TempDir::new("tui-files-bare");
     let error = match list_within(dir.path()) {
         Ok(paths) => {
-            let diagnostic = support::git::command("git")
-                .arg("-C")
-                .arg(dir.path())
-                .args(["rev-parse", "--show-toplevel", "--absolute-git-dir"])
-                .output()
-                .unwrap_or_else(|err| panic!("git rev-parse diagnostic: {err}"));
+            let root = dir.path().to_path_buf();
+            let diagnostic = within("the git rev-parse diagnostic", move || {
+                support::git::command("git")
+                    .arg("-C")
+                    .arg(&root)
+                    .args(["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+                    .output()
+            })
+            .unwrap_or_else(|err| panic!("git rev-parse diagnostic: {err}"));
             panic!(
                 "expected directory outside a repository; tempdir: {}; returned paths: {paths:?}; git rev-parse (status {}):\ntoplevel: {}\ngit dir: {}\nstderr: {}",
                 dir.path().display(),
@@ -854,8 +857,10 @@ fn a_path_search_superseded_before_it_ran_is_skipped() {
     let home = seeded(&["proj/alpha.txt", "proj/beta.txt"]);
     let (out, rx) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
+    let (entered, listing) = mpsc::channel();
     let search = Search::spawn(
         move || {
+            entered.send(()).map_err(|err| err.to_string())?;
             gate.recv().map_err(|err| err.to_string())?;
             Ok(owned(&["a.rs"]))
         },
@@ -868,6 +873,7 @@ fn a_path_search_superseded_before_it_ran_is_skipped() {
     // The workspace job holds the worker in the listing while two path
     // searches queue behind it.
     search.search(1, "a".to_owned());
+    Deadline::after(DEADLINE).recv_or_fail(&listing, "workspace listing started");
     search.search(2, "~/proj/al".to_owned());
     search.search(3, "~/proj/be".to_owned());
     release
@@ -985,15 +991,16 @@ fn bounded_list_result(
         let elapsed = clock.now().saturating_duration_since(clock.origin());
         let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
         let poll = interval.min(LIST_TEST_BOUND.saturating_sub(elapsed));
+        let left = deadline.left();
+        assert!(
+            !left.is_zero(),
+            "file listing did not finish before its deadline"
+        );
         if poll.is_zero() {
             std::thread::yield_now();
             continue;
         }
-        let pause = poll.min(deadline.left());
-        assert!(
-            !pause.is_zero(),
-            "file listing did not finish before its deadline"
-        );
+        let pause = poll.min(left);
         let expected = clock.now() + poll;
         match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
             Ok(_) => first_poll = false,
