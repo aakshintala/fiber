@@ -952,6 +952,7 @@ pub(crate) fn assemble_session(
         session_env,
         home,
         project,
+        project_path,
         workspace,
         sessions,
         repository,
@@ -1640,6 +1641,7 @@ pub(crate) fn assemble_session(
                             session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
                         let looped = session_extensions::released(looped, Arc::clone(&current));
                         looped
+                            .project_path(project_path.as_deref())
                             .diagnostics(Arc::clone(&diag))
                             .observed(observe)
                             .reviewer_observed(reviewer_observe)
@@ -2098,6 +2100,7 @@ pub(crate) fn assemble_session(
                         session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
                     let looped = session_extensions::released(looped, Arc::clone(&current));
                     looped
+                        .project_path(project_path.as_deref())
                         .diagnostics(Arc::clone(&diag))
                         .observed(observe)
                         .reviewer_observed(reviewer_observe)

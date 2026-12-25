@@ -4,7 +4,7 @@
 use super::{cannot_attach, draw, elapsed, groups, has_x, tone, word};
 use crate::app::App;
 use crate::app::rail::Spot;
-use crate::home::{Left, Row, State};
+use crate::home::{Left, Row, Section, State};
 use crate::link::Line;
 use crate::mouse::{Target, TargetId};
 use crate::stroke::{Code, Mods, Stroke};
@@ -2190,4 +2190,24 @@ fn rail_at_120_columns_disambiguates_headers_and_cuts_waiting_prose() {
             .modifier
             .contains(ratatui::style::Modifier::DIM)
     );
+}
+
+#[test]
+fn a_group_takes_its_sections_name_over_its_cards_workspace() {
+    let card = row(0, "-p", "/h/projects/-p/worktrees/s_a", 0.0, None);
+    let section = Section {
+        project: "-p",
+        name: "app".to_owned(),
+        path: "/work/app",
+        start: None,
+        live: vec![&card],
+        exited: Vec::new(),
+        shown_exited: 0,
+        total: None,
+        archived: Vec::new(),
+        shown_archived: 0,
+        archived_total: None,
+    };
+    let named = groups(&[&card], None, &[section]);
+    assert_eq!(named[0].name, "app");
 }

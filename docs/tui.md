@@ -2060,7 +2060,9 @@ The terminal shows Fiber's message as it is and never rewrites it
 Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
-right-aligned. Clicking a notice shows the whole text in an overlay.
+right-aligned. A long path in a notice is cut from the left, then within its
+last component if it must be, so the rest stays whole when it fits. Clicking a
+notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the

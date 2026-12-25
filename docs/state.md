@@ -91,6 +91,15 @@ project.
 `~/work/fiber` and its worktree `~/work/fiber-wt1` are one project. Two clones
 `~/work/fiber-clone1` and `~/work/fiber-clone2` are two projects.
 
+A project's name is the last component of its identity path. When that
+component is exactly `.git`, the name is the parent directory's. Nothing else
+is stripped: a bare `app.git` reads `app.git`, and `app/.bare` reads `.bare`.
+Outside git it is the launch directory's name. Names that collide gain parent
+directories (`docs/tui.md`, "Home"). `session_status` carries the identity
+path, and one session that carries it names its whole project. When none does,
+the name comes from a session's workspace, preferring one outside a worktree
+Fiber made.
+
 Clones are never unified. Fiber does not key by remote URL: a clone can have
 no remote, several, or a changed one. Sessions, prompt history and
 per-project standing rules are kept per project.
