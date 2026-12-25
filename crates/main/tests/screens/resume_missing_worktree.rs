@@ -418,15 +418,7 @@ fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
     assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
     fs::remove_dir_all(&gone).unwrap();
 
-    let home = || {
-        Run::spawn(
-            &setup,
-            160,
-            48,
-            &[],
-            &[("FIBER_TEST_FAKE_KEY", "sk-test")],
-        )
-    };
+    let home = || Run::spawn(&setup, 160, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     // The first home's listing archives the session.
     let mut first = home();
     first.wait_screen_any("the first home's archived line", |grid| {
@@ -440,4 +432,35 @@ fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
     drop(second);
     drop(first);
     stop_resume_hub(&setup);
+}
+
+/// The archived session's row, opened from a home in another project,
+/// shows it read only with the missing path named (`docs/tui.md`, "The
+/// session list").
+#[test]
+fn an_archived_session_with_a_gone_directory_opens_read_only_from_home() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let gone = setup.workspace().join("gone");
+    fs::create_dir(&gone).unwrap();
+    let gone = fs::canonicalize(&gone).unwrap();
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(&gone);
+    let output = run_to_exit(setup.deadline, "`fiber ask` to exit", command);
+    let asked = support::run_from(output);
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    fs::remove_dir_all(&gone).unwrap();
+
+    let mut run = Run::spawn(&setup, 240, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    let folded = run.click_where("the archived line", |grid| grid.text_at("archived · 1"));
+    run.wait_screen(folded, "the archived row", |grid| {
+        grid.contents.contains("○ hi")
+    });
+    let opened = run.click_where("the archived row", |grid| grid.text_at("○ hi"));
+    let banner = format!("`{}` no longer exists. Read only.", gone.display());
+    run.wait_screen(opened, "the read-only view naming the path", |grid| {
+        grid.contents.contains(&banner)
+    });
+    quit_read_only(&setup, run);
 }
