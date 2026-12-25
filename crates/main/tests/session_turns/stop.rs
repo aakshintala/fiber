@@ -20,7 +20,7 @@ use std::process::Child;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use fakes::ProviderServer;
+use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
@@ -104,6 +104,60 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
     );
     assert_eq!(second.session_id(), session);
     guard.wait_gone();
+}
+
+/// A closed session's lock is free by the time its socket closes
+/// (`docs/state.md`, "Sockets"), which is what `fiber stop` waits for. The
+/// session's stdout stays unread until the lock is probed, so the process
+/// cannot finish exiting before the probe.
+#[test]
+fn a_closed_session_frees_its_lock_before_its_socket_closes() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let id = "s_0123456789abcdef";
+    let workspace = setup.workspace().to_string_lossy().into_owned();
+    let mut command = setup.fiber(&["session", "--id", id, "--workspace", &workspace]);
+    command.stderr(std::process::Stdio::inherit());
+    let mut child = command.spawn().unwrap();
+    let _kill = KillGroup(child.id());
+    let _watchdog = Watchdog::group(child.id());
+    let path = setup.session_socket(id);
+    let watched = path.clone();
+    fakes::wait_until("the session socket to accept", setup.deadline, move || {
+        UnixStream::connect(&watched).is_ok()
+    });
+    let socket = Socket::connect(setup.deadline, &path);
+    socket.send(r#"{"id":"c_sub","command":"subscribe","args":{"level":"full"}}"#);
+    let ack = recv_answer(&socket, "c_sub", "the subscribe acknowledgement");
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+    // The turn's line carries the prompt, so stdout is far past what a pipe holds.
+    let text = "x".repeat(512 * 1024);
+    socket.send(&format!(
+        r#"{{"id":"c_prompt","command":"prompt","args":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#
+    ));
+    until(&socket, "the turn to end", |line| {
+        line["kind"] == "turn_completed"
+    });
+    socket.send(r#"{"id":"c_close","command":"close"}"#);
+    until_close(&socket);
+
+    let hold = log::try_hold(&session_dir(&setup, id)).unwrap();
+    let free = matches!(hold, log::Hold::Held(_));
+    drop(hold);
+    let diagnostics = session_diagnostics(&setup, id);
+    let pid = child.id();
+    let exited = child.try_wait().unwrap().is_some();
+
+    let mut stdout = child.stdout.take().unwrap();
+    thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    let status = reap(child, setup.deadline);
+    assert!(status.success(), "{status}");
+    assert!(!exited, "the unread stdout holds the process in its exit");
+    assert!(
+        free,
+        "the socket of session process {pid} closed while its lock was held: {diagnostics}"
+    );
 }
 
 #[test]
