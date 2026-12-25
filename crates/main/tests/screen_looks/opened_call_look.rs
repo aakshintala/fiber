@@ -874,3 +874,66 @@ fn open_ledger_leaves_a_ledger_an_earlier_frame_already_showed() {
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
+
+/// The key meets the turn's close: a frame the TUI drew before it read
+/// Ctrl+O reaches the reader after the key was written, and the key's own
+/// frame follows. The test plays the TUI, so the order is fixed by what it
+/// reads and writes. One Ctrl+O is all `open_ledger` may send.
+#[test]
+fn open_ledger_sends_ctrl_o_once_when_an_earlier_frame_arrives_after_the_key() {
+    use std::io::{Read, Write};
+
+    let terminal = support::pty::open(80, 24);
+    let mut tui = terminal.terminal;
+    let mut mode = rustix::termios::tcgetattr(&tui).unwrap();
+    mode.make_raw();
+    rustix::termios::tcsetattr(&tui, rustix::termios::OptionalActions::Now, &mode).unwrap();
+    let mut run = Run::attach(
+        fs::File::from(terminal.main),
+        80,
+        24,
+        support::Deadline::start(),
+    );
+
+    let frame = |status: &str, toggle: char, thought: &str| {
+        format!(
+            "\x1b[?2026h\x1b[1;1H\x1b[48;2;16;16;23m    {toggle} thought once    \x1b[0m\
+             \x1b[2;1H{thought}\x1b[3;1H{status}\x1b[?2026l"
+        )
+    };
+    let settled = frame("completed", '▸', "");
+    let earlier = frame("completed 1s", '▸', "");
+    // A frame may move the cursor over a blank cell instead of writing
+    // it, so the row is on the grid and not contiguous in the bytes.
+    let open = frame("completed 1s", '▾', "    + Thought:\x1b[1CDoing");
+    let closed = frame("completed 1s", '▸', "\x1b[2K");
+
+    let from = run.write(b"");
+    tui.write_all(settled.as_bytes()).unwrap();
+    let played = std::thread::spawn(move || {
+        let mut presses = 0;
+        let mut key = [0u8];
+        loop {
+            tui.read_exact(&mut key).unwrap();
+            match key[0] {
+                0x0f if presses == 0 => {
+                    presses = 1;
+                    tui.write_all(format!("{earlier}{open}").as_bytes())
+                        .unwrap();
+                }
+                // A second press closes the ledger. Dropping the
+                // terminal side ends the helper's wait at once.
+                0x0f => {
+                    tui.write_all(closed.as_bytes()).unwrap();
+                    return 2;
+                }
+                _ => return presses,
+            }
+        }
+    });
+
+    let (grid, _gutter) = open_ledger(&mut run, from);
+    assert!(ledger_open(&grid), "the ledger is open");
+    run.write(b"q");
+    assert_eq!(played.join().unwrap(), 1, "Ctrl+O presses");
+}
