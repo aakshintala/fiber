@@ -569,6 +569,24 @@ impl Setup {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("FIBER_DEADLINE_BACKTRACE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            let parent = rustix::process::getpid();
+            // SAFETY: pre_exec only invokes the async-signal-safe prctl syscall and
+            // returns its error; it touches no shared state after fork.
+            #[allow(
+                unsafe_code,
+                reason = "grant the test parent ptrace access before exec for timeout diagnostics"
+            )]
+            unsafe {
+                command.pre_exec(move || {
+                    rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(parent))
+                        .map_err(std::io::Error::from)
+                });
+            }
+        }
         command
     }
 
@@ -1526,11 +1544,21 @@ pub(crate) struct Socket {
 pub(crate) struct Diag {
     stderr: Arc<Mutex<String>>,
     log_dir: PathBuf,
+    pid: Option<u32>,
 }
 
 impl Diag {
     pub(crate) fn new(stderr: Arc<Mutex<String>>, log_dir: PathBuf) -> Self {
-        Self { stderr, log_dir }
+        Self {
+            stderr,
+            log_dir,
+            pid: None,
+        }
+    }
+
+    pub(crate) fn with_pid(mut self, pid: u32) -> Self {
+        self.pid = Some(pid);
+        self
     }
 
     /// The timeout message for `what` with the lines `got` so far: the old
@@ -1544,7 +1572,12 @@ impl Diag {
             .lock()
             .map(|guard| guard.clone())
             .unwrap_or_else(|poisoned| poisoned.into_inner().clone());
-        timeout_message(what, got, &stderr, &session_log_tail(&self.log_dir))
+        let mut message = timeout_message(what, got, &stderr, &session_log_tail(&self.log_dir));
+        if let Some(trace) = self.pid.and_then(::support::deadline::child_backtrace) {
+            message.push_str("\nfiber child thread backtrace:\n");
+            message.push_str(&trace);
+        }
+        message
     }
 
     /// The closed-socket message for `what` with the lines `got` so far:

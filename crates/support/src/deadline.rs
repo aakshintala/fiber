@@ -307,6 +307,49 @@ fn sample_macos(
     run_sampler_command(state, &mut command, "sample", |_, _| Ok(()))
 }
 
+/// Sample a child process after a timeout when diagnostics are enabled.
+/// On Linux the child must have granted this process ptrace permission before exec.
+pub fn child_backtrace(pid: u32) -> Option<String> {
+    let setting = std::env::var_os("FIBER_DEADLINE_BACKTRACE");
+    timeout_note(setting.as_deref(), || {
+        #[cfg(target_os = "linux")]
+        {
+            let state = Arc::new(Mutex::new(SamplerState::default()));
+            let mut command = std::process::Command::new("gdb");
+            command.args(["--batch", "--quiet", "--nx"]);
+            thread_backtrace(
+                state,
+                Deadline::after(Duration::from_secs(10)),
+                move |state| sample_linux(&state, command, pid, |_| Ok(()), || Ok(())),
+                |group| {
+                    crate::group::signal(group, rustix::process::Signal::KILL)
+                        .map_err(|error| error.to_string())
+                },
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let state = Arc::new(Mutex::new(SamplerState::default()));
+            thread_backtrace(
+                state,
+                Deadline::after(Duration::from_secs(10)),
+                move |state| {
+                    sample_macos(&state, std::process::Command::new("/usr/bin/sample"), pid)
+                },
+                |group| {
+                    crate::group::signal(group, rustix::process::Signal::KILL)
+                        .map_err(|error| error.to_string())
+                },
+            )
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = pid;
+            "thread backtrace unavailable (unsupported platform)".into()
+        }
+    })
+}
+
 /// A test's hang guard, started at its first operation, and the per-wait
 /// bounds it mints. The root's [`left`](Deadline::left) is a fresh
 /// [`WAIT`] measured at the call, capped by what remains of [`WAITS`];

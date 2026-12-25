@@ -120,11 +120,16 @@ developer machine.
 ### Timeout stack traces
 
 Set `FIBER_DEADLINE_BACKTRACE=1` on the test process to collect a stack when
-`Deadline::recv_or_fail` times out. The setting is read only after a timeout.
-Unset it, or set any other value, to keep today's panic text unchanged.
+`Deadline::recv_or_fail` times out: it samples the test process. A timeout
+reported through `Diag::report` samples its Fiber child when given a pid;
+without a pid it adds no stack. `report_closed` never samples. The setting is
+read only after a timeout, except on Linux, where test spawns read it before
+exec to grant the test parent ptrace access to the child. Unset it, or set
+any other value, to keep today's panic text unchanged.
 
-On Linux, Fiber uses `gdb` to attach to the test process and grants it ptrace
-access before the attach. On macOS, Fiber uses `/usr/bin/sample` for one
+On Linux, Fiber uses `gdb` to attach: the test process grants it ptrace
+access for self-sampling; for a child, the pre-exec grant to the parent allows
+its debugger to attach. On macOS, Fiber uses `/usr/bin/sample` for one
 second. Fiber does not install either tool. Other targets report that no
 sampler is configured.
 

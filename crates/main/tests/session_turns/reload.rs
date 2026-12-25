@@ -191,10 +191,11 @@ impl Session {
             let text = drain_stderr_to_snapshot(&mut pipe, &stderr_copy);
             tx.send(text).unwrap();
         });
-        let diag = Diag::new(Arc::clone(&stderr_snapshot), session_dir(&setup, &id));
+        let diag =
+            Diag::new(Arc::clone(&stderr_snapshot), session_dir(&setup, &id)).with_pid(child.id());
         first_line(setup.deadline, &lines, Some(&diag));
         let mut client = Socket::connect(setup.deadline, &setup.session_socket(&id));
-        client.set_diag(Diag::new(stderr_snapshot, session_dir(&setup, &id)));
+        client.set_diag(Diag::new(stderr_snapshot, session_dir(&setup, &id)).with_pid(child.id()));
         client.send(r#"{"id":"sub","command":"subscribe","args":{"level":"full"}}"#);
         // `clients` is written whenever a `full` connection attaches, with
         // no order against the startup events (`docs/events.md`): the wait
@@ -366,6 +367,33 @@ fn panic_message(action: impl FnOnce()) -> String {
 /// `first_line` expiry carries the #3325 dump when it holds a [`Diag`]:
 /// no live child, an empty channel on a zero deadline, a pre-filled
 /// stderr snapshot and a fixture session dir.
+#[test]
+fn timeout_report_samples_held_child() {
+    if std::env::var_os("FIBER_DEADLINE_BACKTRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "reload::timeout_report_samples_held_child"])
+            .env("FIBER_DEADLINE_BACKTRACE", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let setup = Setup::new();
+    let mut child = setup
+        .fiber_at(std::path::Path::new("/bin/sleep"), &["30"])
+        .spawn()
+        .unwrap();
+    let diag =
+        Diag::new(Arc::new(Mutex::new(String::new())), setup.workspace()).with_pid(child.id());
+    // The setting is supplied by the test command rather than changed in-process.
+    let report = diag.report("held child", &[]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(report.contains("fiber child thread backtrace:"), "{report}");
+    assert!(!report.contains("thread backtrace unavailable"), "{report}");
+    assert!(report.contains("sleep"), "{report}");
+}
+
 #[test]
 fn first_line_expiry_reports_bare_wait_text() {
     // The sender stays alive so the zero-deadline wait expires instead
