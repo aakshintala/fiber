@@ -1011,6 +1011,118 @@ pub(crate) fn before_signal() {
     }
 }
 
+/// What [`crate::registry::before_spawn`] runs in this test process, if
+/// anything.
+static BEFORE_SPAWN: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn before_spawn() {
+    let hook = super::lock(&BEFORE_SPAWN).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+/// Where [`crate::registry::after_late_reap`] reports, if anywhere.
+static AFTER_LATE_REAP: std::sync::Mutex<Option<mpsc::Sender<u32>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn after_late_reap(pid: u32) {
+    if let Some(tx) = super::lock(&AFTER_LATE_REAP).as_ref() {
+        tx.send(pid).unwrap_or(());
+    }
+}
+
+/// A start held before its process is started: `reached` hears the start
+/// arrive, `release` lets it go on, and `reaped` hears the pid of a child
+/// that appeared too late, once it is reaped.
+struct HeldSpawn {
+    reached: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    reaped: mpsc::Receiver<u32>,
+}
+
+/// Holds the next process start until [`HeldSpawn::release`] is sent, or
+/// [`WITHIN`] passes.
+fn hold_the_spawn() -> HeldSpawn {
+    let (reached_tx, reached) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel::<()>();
+    let (reaped_tx, reaped) = mpsc::channel();
+    let reached_tx = std::sync::Mutex::new(reached_tx);
+    let release_rx = std::sync::Mutex::new(release_rx);
+    *super::lock(&BEFORE_SPAWN) = Some(std::sync::Arc::new(move || {
+        super::lock(&reached_tx).send(()).unwrap_or(());
+        // A dropped sender, or the bound, lets the start go on.
+        match super::lock(&release_rx).recv_timeout(WITHIN) {
+            Ok(()) | Err(_) => {}
+        }
+    }));
+    *super::lock(&AFTER_LATE_REAP) = Some(reaped_tx);
+    HeldSpawn {
+        reached,
+        release,
+        reaped,
+    }
+}
+
+/// A silent server that ends at end of input, started under `timeout`, with
+/// its start held before the process is started. `marker` rides along as
+/// argv[0] for the caller's watchdog.
+fn starting_held(
+    setup: &Setup,
+    marker: &str,
+    timeout: Duration,
+) -> (
+    HeldSpawn,
+    mpsc::Receiver<Result<super::OpenServer, StartError>>,
+) {
+    let held = hold_the_spawn();
+    let result = starting(
+        "/bin/bash",
+        &[
+            "-c".to_owned(),
+            "while read -r _; do :; done".to_owned(),
+            marker.to_owned(),
+        ],
+        &setup.clock(),
+        setup.dir.path(),
+        timeout,
+    );
+    Deadline::after(WITHIN)
+        .recv(&held.reached)
+        .unwrap_or_else(|_| panic!("the start reaches its spawn within {WITHIN:?}"));
+    (held, result)
+}
+
+/// Lets the held start go on and checks the late child is killed and reaped.
+#[track_caller]
+fn release_and_await_the_late_reap(held: HeldSpawn) {
+    held.release.send(()).unwrap_or(());
+    let pid = Deadline::after(WITHIN)
+        .recv(&held.reaped)
+        .unwrap_or_else(|_| panic!("the late child is reaped within {WITHIN:?}"));
+    assert!(
+        !support::group::alive(pid),
+        "the late child's group {pid} is still there"
+    );
+}
+
+#[test]
+fn a_held_spawn_ends_the_start_at_its_deadline() {
+    let setup = Setup::with_tools(&json!([]));
+    let marker = setup.dir.path().display().to_string();
+    let watchdog = fakes::Watchdog::matching(&marker);
+    let timeout = Duration::from_secs(5);
+    let (held, result) = starting_held(&setup, &marker, timeout);
+    setup.fake.advance(timeout);
+    let outcome = Deadline::after(WITHIN)
+        .recv(&result)
+        .unwrap_or_else(|_| panic!("the held start ends at its deadline within {WITHIN:?}"));
+    assert_eq!(outcome.err(), Some(StartError::Deadline));
+    release_and_await_the_late_reap(held);
+    assert!(support::group::live().is_empty());
+    watchdog.stand_down(fakes::Deadline::after(WITHIN));
+}
+
 /// Where [`super::before_lock`] reports, if anywhere.
 static BEFORE_LOCK: std::sync::Mutex<Option<mpsc::Sender<&'static str>>> =
     std::sync::Mutex::new(None);

@@ -1,0 +1,115 @@
+//! Every spawn forks while it holds the spawn lock. The child reports its pid
+//! between fork and exec and waits there, so the parent looks at the lock
+//! while the spawn is still running.
+
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code"
+)]
+
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt as _;
+use std::process::{Child, Command};
+use std::sync::{TryLockError, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+use crate::deadline::Deadline;
+use crate::test_support::Watchdog;
+
+use super::SPAWNING;
+
+/// How long a test waits on a child before it fails.
+const WITHIN: Duration = Duration::from_secs(10);
+
+/// How long the child waits at the fork for the parent's release, in seconds:
+/// a parent that died lets the child go on and exit.
+const HELD_SECONDS: i64 = 10;
+
+/// Runs `start` on a thread with a command whose child stops between fork and
+/// exec, and reads whether the spawn lock is held while it is stopped. Returns
+/// the reaped child's `start` value and that reading.
+#[allow(
+    unsafe_code,
+    reason = "a pre_exec is the only way to stop the child between fork and exec"
+)]
+fn forks_under_the_lock<T: Send + 'static>(
+    start: impl FnOnce(&mut Command) -> (Child, T) + Send + 'static,
+) -> (T, bool) {
+    let (mut pid_read, pid_write) = std::io::pipe().expect("the pid pipe");
+    let (go_read, mut go_write) = std::io::pipe().expect("the release pipe");
+    let mut command = Command::new("true");
+    command.process_group(0);
+    // SAFETY: the closure runs in the child between fork and exec, where only
+    // async-signal-safe calls are sound. It calls only getpid, write and poll,
+    // on descriptors it owns; it takes no lock and allocates nothing, and an
+    // `io::Error` from a raw errno does not allocate either.
+    unsafe {
+        command.pre_exec(move || {
+            let pid = rustix::process::getpid().as_raw_nonzero().get();
+            rustix::io::write(&pid_write, &pid.to_ne_bytes())
+                .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+            let mut released = [PollFd::new(&go_read, PollFlags::IN)];
+            let timeout = Timespec {
+                tv_sec: HELD_SECONDS,
+                tv_nsec: 0,
+            };
+            poll(&mut released, Some(&timeout))
+                .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+            Ok(())
+        });
+    }
+    let (done, spawned) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(start(&mut command));
+    });
+
+    let (reported, pid) = mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = [0; 4];
+        let _sent = reported.send(pid_read.read_exact(&mut bytes).map(|()| bytes));
+    });
+    let pid = Deadline::after(WITHIN)
+        .recv(&pid)
+        .expect("the child reported before the deadline")
+        .expect("the child wrote its pid");
+    let pid = u32::try_from(i32::from_ne_bytes(pid)).expect("a pid is positive");
+    // The child is its own group leader by the time `pre_exec` runs.
+    let watchdog = Watchdog::group(pid);
+    let held = matches!(SPAWNING.try_lock(), Err(TryLockError::WouldBlock));
+    go_write.write_all(b"\n").expect("the child is released");
+
+    let (mut child, value) = Deadline::after(WITHIN)
+        .recv(&spawned)
+        .expect("the spawn returned before the deadline");
+    let (waited, status) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = waited.send(child.wait());
+    });
+    let status = Deadline::after(WITHIN)
+        .recv(&status)
+        .expect("the child exited before the deadline")
+        .expect("the wait succeeded");
+    assert!(status.success(), "the child exited with {status}");
+    watchdog.stand_down(Deadline::after(WITHIN));
+    (value, held)
+}
+
+#[test]
+fn a_spawn_forks_while_holding_the_spawn_lock() {
+    let ((), held) =
+        forks_under_the_lock(|command| (super::spawn(command).expect("the program starts"), ()));
+    assert!(held, "the spawn lock was free while the spawn forked");
+}
+
+#[test]
+fn a_grouped_spawn_forks_while_holding_the_spawn_lock() {
+    let (listing, held) =
+        forks_under_the_lock(|command| crate::group::spawn(command).expect("the program starts"));
+    crate::group::live().unlist(listing);
+    assert!(held, "the spawn lock was free while the spawn forked");
+}

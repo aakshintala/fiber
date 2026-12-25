@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::cache::Cached;
 use crate::elicit::Asker;
-use crate::registry::{STOPPING, before_lock, before_signal, lock};
+use crate::registry::{STOPPING, before_lock, before_signal, before_spawn, lock};
 use crate::rpc::{Outcome, encode_notification, encode_request, encode_result};
 use crate::server_json::{ListedPrompt, ListedTool, entries};
 use crate::wait::{CancelBridge, NoCancel, Shared, deadline, park};
@@ -303,6 +303,7 @@ impl Server {
         // kill in the window between the two still reaches it, through
         // the listing the spawn makes under the shared list's lock.
         support::group::detach(&mut cmd, false);
+        before_spawn();
         let (mut child, listing) = support::group::spawn(&mut cmd).map_err(|error| {
             StartError::StartFailed(format!("The server could not be started: {error}."))
         })?;
