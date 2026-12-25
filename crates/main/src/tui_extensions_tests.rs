@@ -661,7 +661,7 @@ fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
         Some(concat!(
             "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'\n",
             "string.match(text, '^%s*(.-)%s*$')\n",
-            "fiber.slot('notice',{timeout=100,render=function() return {{{text='extension'}}} end})",
+            "fiber.slot('error_line',{timeout=100,render=function() return {{{text='extension'}}} end})",
         )),
     );
     let sources = loader.sources.clone();
@@ -676,7 +676,8 @@ fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
         let loader = Loader::new(sources, clock);
         let (renderer, notices) = loader.load();
         let pending = renderer.take_pending();
-        let extension_loaded = renderer.fills_for(&ctx(None), "notice") != SlotSelection::Absent;
+        let extension_loaded =
+            renderer.fills_for(&ctx(None), "error_line") != SlotSelection::Absent;
         loaded_tx
             .send((notices, pending, extension_loaded))
             .unwrap();
@@ -698,14 +699,14 @@ fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
 
     std::fs::write(
         entry.join("tui/init.lua"),
-        "fiber.slot('notice',{timeout=100,render=function() return {{{text='clean'}}} end})",
+        "fiber.slot('error_line',{timeout=100,render=function() return {{{text='clean'}}} end})",
     )
     .unwrap();
     let clean_loader = Loader::new(loader.sources.clone(), FakeClock::new());
     let (renderer, notices) = clean_loader.load();
     assert!(notices.is_empty(), "clean load notices: {notices:?}");
     assert_eq!(
-        renderer.fills_for(&ctx(None), "notice"),
+        renderer.fills_for(&ctx(None), "error_line"),
         SlotSelection::Draw {
             extension: "stalled".into()
         }
@@ -1006,7 +1007,7 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
                 });
             });
             Ok(
-                "fiber.slot('notice',{timeout=100,render=function() return {{{text='ok'}}} end})"
+                "fiber.slot('error_line',{timeout=100,render=function() return {{{text='ok'}}} end})"
                     .to_owned(),
             )
         },
@@ -1016,7 +1017,7 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
     assert!(
         vm.call(
             std::time::Duration::from_millis(100),
-            "notice",
+            "error_line",
             None,
             &json!({}),
             80,
@@ -1071,7 +1072,7 @@ fn hanging_renderer_misses_its_deadline() {
         "slow",
         None,
         Some(concat!(
-            "fiber.slot('notice',{timeout=50,render=function(input,width) ",
+            "fiber.slot('error_line',{timeout=50,render=function(input,width) ",
             "builtin(input,width); ",
             "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
             "string.match(text,'^%s*(.-)%s*$'); ",
@@ -1095,14 +1096,15 @@ fn hanging_renderer_misses_its_deadline() {
                 let _released = release_rx.recv();
                 Vec::new()
             };
-            let input = Input::Notice(tui::ext::Notice {
-                code: "notice",
-                text: "fixture",
+            let input = Input::ErrorLine(tui::ext::ErrorLine {
+                code: contract::ErrorCode::IoFailed,
+                message: "fixture",
+                provider: None,
                 flat: false,
             });
-            let decision = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let decision = renderer.render(&ctx(None), "error_line", &input, 80, &builtin);
             let pending = renderer.take_pending();
-            let second = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let second = renderer.render(&ctx(None), "error_line", &input, 80, &builtin);
             let second_pending = renderer.take_pending();
             drop(result_tx.send((decision, pending, second, second_pending)));
         })
@@ -2228,24 +2230,12 @@ fn the_error_line_table_holds_code_message_and_provider() {
     );
 }
 
-#[test]
-fn the_notice_table_holds_code_and_text() {
-    let input = Input::Notice(tui::ext::Notice {
-        code: "io_failed",
-        text: "read failed",
-        flat: false,
-    });
-    assert_eq!(
-        input_value(&input),
-        json!({"code": "io_failed", "text": "read failed", "flat": false}),
-    );
-}
-
-/// A notice input for the sessionless adapter tests.
-fn notice_input() -> Input<'static> {
-    Input::Notice(tui::ext::Notice {
-        code: "io_failed",
-        text: "read failed",
+/// An error line input for the sessionless adapter tests.
+fn failed_input() -> Input<'static> {
+    Input::ErrorLine(tui::ext::ErrorLine {
+        code: contract::ErrorCode::IoFailed,
+        message: "read failed",
+        provider: None,
         flat: false,
     })
 }
@@ -2258,7 +2248,7 @@ fn a_sessionless_adapter_sends_no_session_id_key() {
         "a",
         None,
         Some(
-            "fiber.slot('notice',{timeout=100,render=function(input) if input.session_id == nil then return {{{text='none'}}} else return {{{text=input.session_id}}} end end})",
+            "fiber.slot('error_line',{timeout=100,render=function(input) if input.session_id == nil then return {{{text='none'}}} else return {{{text=input.session_id}}} end end})",
         ),
     );
     let (renderer, _) = loader.load();
@@ -2268,7 +2258,7 @@ fn a_sessionless_adapter_sends_no_session_id_key() {
         session_id: None,
         halves: None,
     };
-    let Decision::Draw { lines, .. } = render_slot(&*renderer, &ctx, "notice", &notice_input())
+    let Decision::Draw { lines, .. } = render_slot(&*renderer, &ctx, "error_line", &failed_input())
     else {
         panic!("a client-only renderer draws sessionless")
     };
@@ -2740,9 +2730,9 @@ fn clickable(slot: &str, body: &str) -> String {
     )
 }
 
-/// A `notice` slot whose click handler is `body`.
-fn clickable_notice(body: &str) -> String {
-    clickable("notice", body)
+/// An `error_line` slot whose click handler is `body`.
+fn clickable_error_line(body: &str) -> String {
+    clickable("error_line", body)
 }
 
 /// A slot whose focused-key handler is `body`.
@@ -2890,7 +2880,7 @@ fn click_dispatch() {
         None,
         Some(&format!(
             "{}\n fiber.key('ctrl+q', {{ timeout = 100, run = function() return true end }})",
-            clickable_notice("if input.click == 'badge' then return true end return false")
+            clickable_error_line("if input.click == 'badge' then return true end return false")
         )),
     );
     let (renderer, notices) = loader.load();
@@ -2901,11 +2891,11 @@ fn click_dispatch() {
     // A handled id stops dispatch; an unhandled id falls through to the
     // terminal with no notice.
     assert_eq!(
-        renderer.on_click(&ctx(None), "notice", "badge"),
+        renderer.on_click(&ctx(None), "error_line", "badge"),
         KeyOutcome::Handled
     );
     assert_eq!(
-        renderer.on_click(&ctx(None), "notice", "other"),
+        renderer.on_click(&ctx(None), "error_line", "other"),
         KeyOutcome::NotHandled
     );
     assert!(renderer.take_pending().is_empty());
@@ -2925,7 +2915,7 @@ fn click_error_notice_once() {
         &loader,
         "a",
         None,
-        Some(&clickable("notice", "error('boom')")),
+        Some(&clickable("error_line", "error('boom')")),
     );
     // A second slot keeps its own winner, so the wrong shape dispatches
     // too instead of suppressing on a shared slot.
@@ -2936,7 +2926,7 @@ fn click_error_notice_once() {
         // `docs/tui.md`, "When an extension fails": an erroring or
         // wrong-shaped click handler counts as not having handled it.
         assert_eq!(
-            renderer.on_click(&ctx(None), "notice", "badge"),
+            renderer.on_click(&ctx(None), "error_line", "badge"),
             KeyOutcome::NotHandled
         );
         assert_eq!(
@@ -2966,7 +2956,7 @@ fn click_error_notice_once() {
     // A hook failure leaves the VM on and deduplicated: a later failing
     // click still falls through with no new notice.
     assert_eq!(
-        renderer.on_click(&ctx(None), "notice", "badge"),
+        renderer.on_click(&ctx(None), "error_line", "badge"),
         KeyOutcome::NotHandled
     );
     assert_eq!(
@@ -2997,7 +2987,7 @@ fn click_timeout_abandons_worker() {
         &loader,
         "slow",
         None,
-        Some(&clickable_notice(concat!(
+        Some(&clickable_error_line(concat!(
             "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
             "string.match(text,'^%s*(.-)%s*$'); return true",
         ))),
@@ -3007,7 +2997,7 @@ fn click_timeout_abandons_worker() {
     // The terminal-side clock is past the deadline while the worker remains
     // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
-        renderer.on_click(&ctx(None), "notice", "badge"),
+        renderer.on_click(&ctx(None), "error_line", "badge"),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
@@ -3020,11 +3010,11 @@ fn click_timeout_abandons_worker() {
     // Off until reload: selection drops the VM, and a later click stays
     // silent with no second notice.
     assert_eq!(
-        renderer.fills_for(&ctx(None), "notice"),
+        renderer.fills_for(&ctx(None), "error_line"),
         SlotSelection::Absent
     );
     assert_eq!(
-        renderer.on_click(&ctx(None), "notice", "badge"),
+        renderer.on_click(&ctx(None), "error_line", "badge"),
         KeyOutcome::NotHandled
     );
     assert!(renderer.take_pending().is_empty());
@@ -3037,25 +3027,29 @@ fn click_inert_and_conflict() {
         &loader,
         "ranged",
         Some(json!({"min":"v1.0.0"})),
-        Some(&clickable_notice("return true")),
+        Some(&clickable_error_line("return true")),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
     // An inert session keeps the built-in: the handler would answer
     // handled, so not-handled proves it never ran.
     assert_eq!(
-        renderer.on_click(&ctx(Some(vec![])), "notice", "badge"),
+        renderer.on_click(&ctx(Some(vec![])), "error_line", "badge"),
         KeyOutcome::NotHandled
     );
     assert_eq!(
-        renderer.on_click(&ctx(Some(vec![("ranged", "v1.0.0")])), "notice", "badge"),
+        renderer.on_click(
+            &ctx(Some(vec![("ranged", "v1.0.0")])),
+            "error_line",
+            "badge"
+        ),
         KeyOutcome::Handled
     );
     package(
         &loader,
         "rival",
         None,
-        Some(&clickable_notice("return true")),
+        Some(&clickable_error_line("return true")),
     );
     let (renderer, _) = loader.load();
     // Both contend once the ranged half loads: neither handler runs.
@@ -3064,7 +3058,7 @@ fn click_inert_and_conflict() {
         // `docs/tui.md`, "When two extensions want one slot": two
         // extensions drawing one slot suppress, and neither handler runs.
         assert_eq!(
-            renderer.on_click(&loaded, "notice", "badge"),
+            renderer.on_click(&loaded, "error_line", "badge"),
             KeyOutcome::NotHandled
         );
     }
@@ -3081,7 +3075,7 @@ fn click_home_no_session() {
         &loader,
         "a",
         None,
-        Some(&clickable_notice(
+        Some(&clickable_error_line(
             "return input.session_id == nil and input.click == 'badge'",
         )),
     );
@@ -3093,7 +3087,7 @@ fn click_home_no_session() {
         halves: None,
     };
     assert_eq!(
-        renderer.on_click(&home, "notice", "badge"),
+        renderer.on_click(&home, "error_line", "badge"),
         KeyOutcome::Handled
     );
     assert!(renderer.take_pending().is_empty());
@@ -5218,7 +5212,7 @@ fn focus_without_registration_is_silent() {
         &loader,
         "a",
         None,
-        Some("fiber.slot('notice', {timeout=100, render=function() return {} end})"),
+        Some("fiber.slot('error_line', {timeout=100, render=function() return {} end})"),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
