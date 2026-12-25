@@ -6,8 +6,11 @@
 # `scripts/test-nightly-install-smoke` can drive it against a stub `fiber`.
 #
 # Usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>
+#        scripts/nightly-install-smoke identity <version> <commit>
 #
-# <version> is the bare nightly version, such as 1.1.0-nightly.20261211.
+# <version> is the bare nightly version, such as 1.1.0-nightly.20261211, or a
+# candidate's, such as 1.2.0-rc.1. `identity` is the candidate's extra check:
+# `fiber --version` names that version and the commit it was built from.
 # Exit 0 prints `nightly-install-smoke: <check>: ok`; exit 1 prints the
 # reason on stderr; a bad argument exits 2. The script never relies on
 # `PATH`: the installer's `--no-path` leaves it alone, so it runs
@@ -18,19 +21,27 @@ set -euo pipefail
 # hold it, so an echo of the arguments cannot satisfy the check.
 marker=20005945
 
+usage() {
+  echo "usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version> | identity <version> <commit>" >&2
+  exit 2
+}
+
 check=${1:-}
 version=${2:-}
+commit=
 case $check in
-  install | extension | doctor | shell) ;;
-  *)
-    echo "usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>" >&2
-    exit 2
+  install | extension | doctor | shell) [ "$#" -eq 2 ] || usage ;;
+  identity)
+    [ "$#" -eq 3 ] || usage
+    commit=$3
+    case $commit in
+      *[!0-9a-f]* | '') usage ;;
+    esac
+    [ "${#commit}" -eq 40 ] || usage
     ;;
+  *) usage ;;
 esac
-if [ -z "$version" ] || [ "$#" -ne 2 ]; then
-  echo "usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>" >&2
-  exit 2
-fi
+[ -n "$version" ] || usage
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 bin="$HOME/.local/bin"
@@ -108,6 +119,14 @@ check_install() {
       printf '%s' "$seen" | grep -Fxq -- "$want" || fail "no row for $want"
     done
   done
+}
+
+# `fiber --version` prints the first seven characters of its commit.
+check_identity() {
+  local line want
+  want="fiber $version (${commit:0:7})"
+  line=$(fiber --version 2>&1) || fail "fiber --version exited non-zero: $line"
+  [ "$line" = "$want" ] || fail "fiber --version printed '$line', not '$want'"
 }
 
 check_extension() {

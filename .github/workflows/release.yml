@@ -1302,6 +1302,68 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release-pack candidate-cleanup "$VERSION"
 
+  candidate-install-smoke:
+    name: Candidate install smoke
+    needs: [candidate-preflight, candidate-publish]
+    if: always() && needs.candidate-preflight.result == 'success' && needs.candidate-publish.result == 'success'
+    runs-on: ubuntu-24.04
+    # A clean image: no Fiber home, no terminal, and none of the runner's tools.
+    container: ubuntu:24.04
+    # The nightly smoke's bound (docs/ci.md, "Job time limits").
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
+    steps:
+      - name: Install what the installer and the checks need
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          apt-get $APT_OPTS install -y --no-install-recommends ca-certificates curl git jq python3
+      # The checkout is the candidate's own commit: the checks read the
+      # first-party extension set from its tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate-preflight.outputs.release-commit }}
+          persist-credentials: false
+      - name: Install the published candidate
+        env:
+          DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -e "$HOME/.fiber" ]; then
+            echo "nightly-install-smoke: $HOME/.fiber exists: the container is not clean." >&2
+            exit 1
+          fi
+          if ( : </dev/tty ) 2>/dev/null; then
+            echo "nightly-install-smoke: /dev/tty opens: the container has a terminal." >&2
+            exit 1
+          fi
+          bash scripts/install-candidate "$VERSION" --no-path -- --model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --reviewer-model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --no-hub
+      - name: Check the version and commit
+        run: bash scripts/nightly-install-smoke identity "$VERSION" "$RELEASE_COMMIT"
+      - name: Check both binaries and the extensions
+        run: bash scripts/nightly-install-smoke install "$VERSION"
+      - name: Check a first-party extension installs
+        run: bash scripts/nightly-install-smoke extension "$VERSION"
+      - name: Check the doctor
+        env:
+          DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
+        run: bash scripts/nightly-install-smoke doctor "$VERSION"
+      - name: Check a tool call runs
+        run: bash scripts/nightly-install-smoke shell "$VERSION"
+      - name: Report the candidate's smoke result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: printf 'Candidate `%s`, built from `%s`, install smoke result `%s`.\n' "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+
   nightly-update-check:
     name: Nightly update check
     needs: [nightly-preflight, nightly-publish]
