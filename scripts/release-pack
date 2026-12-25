@@ -56,6 +56,7 @@
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
 #   rehearsal-target <tree> <github-sha>
+#   candidate-preflight <tree> <event> <ref> <commit> <version>
 #   parse-time-l <file>
 #   parse-footprint <file>
 set -euo pipefail
@@ -557,6 +558,74 @@ EOF
   printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
+# Prints the number of every release candidate of $1 among the names on
+# stdin: tag names such as `v1.2.0-rc.10`.
+candidate_numbers() {
+  local prefix="v$1-rc." name number
+  while IFS= read -r name; do
+    case $name in
+      "$prefix"*) number=${name#"$prefix"} ;;
+      *) continue ;;
+    esac
+    [[ "$number" =~ ^(0|[1-9][0-9]*)$ ]] || continue
+    [ "${#number}" -le 15 ] || fail "$name numbers past what a candidate can follow."
+    printf '%s\n' "$number"
+  done
+}
+
+# Validates a candidate dispatch before anything builds, and picks its
+# version: the base version $5 with the next `-rc.<n>` after every candidate
+# tag and Release of that base. Drafts count wherever the token lists them.
+candidate_preflight() {
+  [ "$#" -eq 5 ] || fail "usage: release-pack candidate-preflight <tree> <event> <ref> <commit> <version>." 2
+  local tree=$1 event=$2 ref=$3 selected=$4 version=$5
+  local tags release_tags numbers number highest=0 repo api_root api_temp page count result
+  [ "$event" = workflow_dispatch ] || fail "a candidate is built only by a manual dispatch."
+  [ "$ref" = refs/heads/main ] || fail "a candidate is dispatched from main, not $ref."
+  [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "candidate commit is not a full 40-character lowercase commit id."
+  [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    fail "a candidate version is three dot-separated numbers, not ${version:-empty}."
+  [ -d "$tree" ] || fail "$tree is not a release tree."
+  git -C "$tree" cat-file -e "$selected^{commit}" 2> /dev/null || fail "candidate commit does not exist: $selected."
+  git -C "$tree" merge-base --is-ancestor "$selected" HEAD 2> /dev/null || fail "candidate commit is not on main: $selected."
+  git -C "$tree" diff --quiet "$selected" HEAD -- .github/workflows/ ||
+    fail "candidate commit has different or unreadable .github/workflows/ files from main; name a commit at or after the last workflow change."
+
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version-rc.*") ||
+    fail "could not list tags at origin."
+  tags=$(printf '%s\n' "$tags" | awk '{ sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2 }')
+  if printf '%s\n' "$tags" | grep -Fxq -- "v$version"; then
+    fail "v$version is already released."
+  fi
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
+  api_root="https://api.github.com/repos/$repo"
+  api_temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-release-candidate.XXXXXX") || fail "could not create release preflight scratch."
+  # shellcheck disable=SC2064 # the scratch path is fixed when the trap is set
+  trap "rm -rf '$api_temp'" EXIT
+  refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
+
+  release_tags=
+  page=1
+  while :; do
+    [ "$page" -le 100 ] || fail "the release list is longer than 100 pages."
+    result=0
+    api_read_json "$api_root/releases?per_page=100&page=$page" \
+      'type == "array" and all(.[]; .tag_name | type == "string")' "$api_temp/releases.json" || result=$?
+    [ "$result" -eq 0 ] || fail "could not list releases after retries."
+    release_tags=$release_tags$(jq -r '.[].tag_name' "$api_temp/releases.json")$'\n'
+    count=$(jq length "$api_temp/releases.json")
+    [ "$count" -eq 100 ] || break
+    page=$((page + 1))
+  done
+
+  numbers=$(printf '%s\n%s\n' "$tags" "$release_tags" | candidate_numbers "$version")
+  for number in $numbers; do
+    [ "$number" -le "$highest" ] || highest=$number
+  done
+  printf 'candidate-version=%s-rc.%s\nrelease-commit=%s\n' "$version" "$((highest + 1))" "$selected"
+}
+
 # Prints the nightly pre-release version for the fiber crate in the tree at
 # $1, for the YYYYMMDD date $2. A bad tree, version or date fails naming
 # the fault.
@@ -830,6 +899,7 @@ case $command in
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
   rehearsal-target) rehearsal_target "$@" ;;
   stable-preflight) stable_preflight "$@" ;;
+  candidate-preflight) candidate_preflight "$@" ;;
   parse-time-l) parse_time_l "$@" ;;
   parse-footprint) parse_footprint "$@" ;;
   *) fail "unknown command $command." 2 ;;

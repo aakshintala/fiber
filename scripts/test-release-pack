@@ -27,6 +27,7 @@ fake_curl() {
   case $url in
     */releases/tags/*-nightly.*) route='release' ;;
     */releases/tags/*) route='stable' ;;
+    */releases\?per_page=100\&page=*) route="releases-${url##*page=}" ;;
     */actions/workflows/release.yml/runs\?*) route='runs' ;;
     */actions/runs/*/jobs\?*) route='jobs' ;;
     *)
@@ -572,6 +573,98 @@ grep -Fq 'refusing to delete a release this run did not create' "$stderr" ||
 if grep -Fq 'release delete' "$gh_calls"; then
   fail 'rehearsal cleanup deleted a mismatched release target'
 fi
+
+# A candidate at the current commit is not a nightly and cannot suppress one.
+needed=$(printf '%s refs/tags/v1.3.0-rc.1\n' "$selected" |
+  bash "$top/scripts/release-pack" nightly-needed "$selected")
+[ "$needed" = publish ] || fail "candidate suppressed nightly: $needed"
+
+# Candidate preflight runs on main's checkout. The workflow-changing commit is
+# main's head, so a commit behind that change is refused.
+git -C "$repo" checkout -q --detach "$valid_merge"
+main_commit=$valid_merge
+
+prepare_candidate_api() {
+  rm -rf "$fixtures"
+  mkdir -p "$fixtures/token" "$fixtures/public"
+  printf '404\n' > "$fixtures/token/stable.code"
+  printf '404\n' > "$fixtures/public/stable.code"
+  printf '[]\n' > "$fixtures/token/releases-1.json"
+  : > "$calls"
+}
+
+run_candidate() {
+  env \
+    PATH="$tmp/bin:$PATH" \
+    GH_TOKEN=fixture-token-do-not-print \
+    GITHUB_REPOSITORY=aakshintala/fiber \
+    RELEASE_PACK_TEST_FIXTURES="$fixtures" \
+    RELEASE_PACK_TEST_CALLS="$calls" \
+    bash "$top/scripts/release-pack" candidate-preflight "$repo" "$@" \
+    > "$stdout" 2> "$stderr"
+}
+
+expect_candidate() {
+  want=$1
+  shift
+  run_candidate workflow_dispatch refs/heads/main "$@" || fail "candidate preflight refused $*: $(cat "$stderr")"
+  grep -Fqx "candidate-version=$want" "$stdout" || fail "candidate preflight did not pick $want: $(cat "$stdout")"
+  grep -Fqx "release-commit=$1" "$stdout" || fail "candidate preflight lost the commit: $(cat "$stdout")"
+}
+
+expect_candidate_rejection() {
+  reason=$1
+  shift
+  if run_candidate "$@"; then
+    fail "candidate preflight accepted $*"
+  fi
+  grep -Fq "$reason" "$stderr" || fail "candidate refusal did not say '$reason': $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "candidate refusal wrote output that could enable a build: $(cat "$stdout")"
+}
+
+prepare_candidate_api
+dispatch='workflow_dispatch refs/heads/main'
+# shellcheck disable=SC2086 # dispatch is two words
+{
+  expect_candidate_rejection 'only by a manual dispatch' push refs/heads/main "$selected" 1.4.0
+  expect_candidate_rejection 'dispatched from main' workflow_dispatch refs/heads/other "$selected" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch "${selected%?}" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch main 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch '' 1.4.0
+  expect_candidate_rejection 'does not exist' $dispatch 0000000000000000000000000000000000000000 1.4.0
+  expect_candidate_rejection 'not on main' $dispatch "$unrelated" 1.4.0
+  for bad in '' v1.4.0 1.4 1.4.0-rc.1 01.4.0 '1.4.0 '; do
+    expect_candidate_rejection 'three dot-separated numbers' $dispatch "$selected" "$bad"
+  done
+  # v1.2.3 was tagged above: that version is released.
+  expect_candidate_rejection 'already released' $dispatch "$selected" 1.2.3
+  git -C "$repo" checkout -q --detach "$workflow_diff_merge"
+  expect_candidate_rejection '.github/workflows/' $dispatch "$selected" 1.4.0
+  git -C "$repo" checkout -q --detach "$main_commit"
+
+  prepare_candidate_api
+  write_stable_response token false
+  expect_candidate_rejection 'already published' $dispatch "$selected" 1.4.0
+
+  prepare_candidate_api
+  rm "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+  printf '{"message":"no"}\n' > "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+}
+
+prepare_candidate_api
+expect_candidate 1.4.0-rc.1 "$selected" 1.4.0
+for tag in v1.4.0-rc.2 v1.4.0-rc.9 v1.5.0-rc.30; do
+  git -C "$repo" tag "$tag" "$selected"
+  git -C "$repo" push -q origin "refs/tags/$tag"
+done
+expect_candidate 1.4.0-rc.10 "$selected" 1.4.0
+# A release or draft holds its number with or without a tag, on any page.
+jq -nc '[range(100) | {tag_name: "v0.\(.).0"}]' > "$fixtures/token/releases-1.json"
+printf '[{"tag_name":"v1.4.0-rc.10","draft":true},{"tag_name":"v1.4.0-rc.x"}]\n' > "$fixtures/token/releases-2.json"
+expect_candidate 1.4.0-rc.11 "$selected" 1.4.0
+grep -Fq 'releases?per_page=100&page=2' "$calls" || fail 'candidate numbering did not read the second page'
 
 bash "$top/scripts/test-release-stamp-version"
 printf 'test-release-pack: PASS\n'

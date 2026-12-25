@@ -25,6 +25,11 @@ mkdir "$tmp/bin" "$tmp/home"
 cat >"$tmp/list.json" <<'EOF'
 [
   {
+    "tag_name": "v9.0.0-rc.1",
+    "draft": false,
+    "prerelease": true
+  },
+  {
     "tag_name": "v1.1.0-nightly.20261211",
     "draft": false,
     "prerelease": true

@@ -118,5 +118,12 @@ release_metadata=$(awk '
 release_metadata_tables=$(grep -c '^\[package\.metadata\.release\]$' "$tmp/crates/main/Cargo.toml")
 [ "$release_metadata_tables" = 1 ] || fail "stable stamping wrote $release_metadata_tables release metadata tables"
 
+# A candidate stamps its `-rc.<n>` version and the commit it was built from.
+if ! (cd "$tmp" && bash "$top/scripts/release-stamp-version" 1.4.0-rc.10 "$release_commit"); then
+  fail "release-stamp-version rejected a candidate version"
+fi
+grep -Fqx 'version = "1.4.0-rc.10"' "$tmp/crates/main/Cargo.toml" || fail "Cargo.toml lost the candidate version"
+grep -Fqx "commit = \"$release_commit\"" "$tmp/crates/main/Cargo.toml" || fail "release metadata lost the candidate commit"
+
 printf 'test-release-stamp-version: stamped %s first-party manifests and preserved Cargo versions; stable source %s after %s\n' \
   "$manifest_count" "$release_metadata" "$previous_release_commit"
