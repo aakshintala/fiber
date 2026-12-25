@@ -118,10 +118,20 @@ pub fn project_of(
     home: &Path,
     workspace: &Path,
 ) -> Result<(PathBuf, ::config::ProjectKey), CliError> {
-    let project = worktree::project(workspace);
-    let sessions = log::sessions_dir(home, &project);
-    let key = project_key_for_identity(&project)?;
+    let (_, sessions, key) = identified_project_of(home, workspace)?;
     Ok((sessions, key))
+}
+
+/// [`project_of`] with the resolved identity path first, for a caller that
+/// records it.
+pub fn identified_project_of(
+    home: &Path,
+    workspace: &Path,
+) -> Result<(PathBuf, PathBuf, ::config::ProjectKey), CliError> {
+    let identity = worktree::project(workspace);
+    let sessions = log::sessions_dir(home, &identity);
+    let key = project_key_for_identity(&identity)?;
+    Ok((identity, sessions, key))
 }
 
 fn failed(code: ErrorCode, e: impl Display) -> Failure {

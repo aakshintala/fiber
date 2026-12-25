@@ -376,6 +376,8 @@ pub struct Loop {
     /// item with the source session's workspace (`docs/testing.md`,
     /// "Jigs").
     pub workspace_label: String,
+    /// The project's identity path, for `session_status`.
+    project_path: Option<String>,
     /// Whether a person can answer an approval; `false` for `fiber ask`.
     answerable: bool,
     /// The session's MCP prompt rows and how to run one, if `main`
@@ -869,6 +871,7 @@ impl Loop {
             no_model_noticed: false,
             turn_blocked: None,
             workspace_label: permissions.workspace,
+            project_path: None,
             // A supervised session is driven by a program: nothing in
             // its life re-enables answering (`docs/permissions.md`,
             // "Supervised sessions").
@@ -939,6 +942,14 @@ impl Loop {
     pub fn budget(mut self, usd: Option<f64>) -> Self {
         self.budget = usd;
         lock(&self.spend_trip).set_budget(usd);
+        self
+    }
+
+    /// Names the project's identity path (`docs/state.md`, "Projects") on
+    /// every `session_status`.
+    #[must_use]
+    pub fn project_path(mut self, path: &std::path::Path) -> Self {
+        self.project_path = Some(path.to_string_lossy().into_owned());
         self
     }
 

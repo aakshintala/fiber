@@ -21,6 +21,34 @@ pub(crate) struct ProjectLabel {
     pub(crate) dim: bool,
 }
 
+/// The path that names a project, from its rows (`docs/state.md`,
+/// "Projects"): the first identity path any row carries, a final `.git`
+/// dropped. With none, the first workspace outside a worktree Fiber made,
+/// then the first workspace at all.
+pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &'a str {
+    let identity = rows
+        .clone()
+        .find_map(|row| row.status.as_ref()?.project_path.as_deref())
+        .map(|path| {
+            path.strip_suffix("/.git")
+                .filter(|parent| !parent.is_empty())
+                .unwrap_or(path)
+        });
+    let mut workspaces = rows.filter(|row| !row.workspace.is_empty());
+    identity
+        .or_else(|| {
+            workspaces
+                .clone()
+                .find(|row| {
+                    let made = format!("/projects/{}/worktrees/", row.project);
+                    !row.workspace.contains(&made)
+                })
+                .or_else(|| workspaces.next())
+                .map(|row| row.workspace.as_str())
+        })
+        .unwrap_or_default()
+}
+
 /// The basename followed by parent components from nearest to farthest.
 fn project_label_at_depth(components: &[&str], depth: usize) -> String {
     components
@@ -989,6 +1017,9 @@ pub(crate) struct Sessions {
 pub(crate) struct Section<'a> {
     pub(crate) project: &'a str,
     pub(crate) name: String,
+    /// The path the header's label comes from: the project's identity
+    /// path, else a row's workspace; empty when no row has either.
+    pub(crate) path: &'a str,
     pub(crate) start: Option<u64>,
     pub(crate) live: Vec<&'a Row>,
     pub(crate) exited: Vec<&'a Row>,
@@ -1041,7 +1072,7 @@ impl Sessions {
             {
                 continue;
             }
-            let live = self
+            let live: Vec<&Row> = self
                 .feed
                 .iter()
                 .filter(|r| r.project == row.project && r.left != Some(Left::Exited))
@@ -1063,12 +1094,6 @@ impl Sessions {
                 .into_iter()
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
-            let name = std::path::Path::new(&row.workspace)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&row.project)
-                .to_owned();
             let total = self.totals.get(&row.project).copied();
             let archived: Vec<&Row> = self
                 .archived
@@ -1081,9 +1106,17 @@ impl Sessions {
                 0
             };
             let archived_total = self.archived_totals.get(&row.project).copied();
+            let path = project_path(live.iter().chain(&exited).chain(&archived).copied());
+            let name = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&row.project)
+                .to_owned();
             sections.push(Section {
                 project: &row.project,
                 name,
+                path,
                 start,
                 live,
                 exited,

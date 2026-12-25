@@ -31,6 +31,8 @@ pub(crate) struct Parts {
     pub(crate) sessions: PathBuf,
     pub(crate) workspace: PathBuf,
     pub(crate) project: config::ProjectKey,
+    /// The project's identity path (`docs/state.md`, "Projects").
+    pub(crate) project_path: PathBuf,
     pub(crate) provider: Arc<dyn Provider>,
     /// Builds the session's observed model calls; `None` calls the
     /// provider directly.
@@ -419,7 +421,7 @@ fn parts_inner(
     let session_env = launch
         .as_ref()
         .map_or_else(Vec::new, |launch| launch.env.clone());
-    let (sessions, project) = ::cli::project_of(&home, &workspace)?;
+    let (project_path, sessions, project) = ::cli::identified_project_of(&home, &workspace)?;
     let (config, diag, mut startup_notices) = load_configuration(
         &home,
         &workspace,
@@ -989,6 +991,7 @@ fn parts_inner(
         home,
         workspace,
         project,
+        project_path,
         repository,
         provider,
         observe,
