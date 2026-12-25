@@ -123,6 +123,25 @@ impl Web {
             drained: AtomicBool::new(drained),
         })
     }
+
+    /// A drained websocket and the TCP peer that reads its frames: a test
+    /// outside this module drives `pump_lines` and sees what it sends.
+    #[allow(clippy::unwrap_used, reason = "a test fake; a failure is the test's")]
+    pub(crate) fn with_peer() -> (Arc<Web>, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let control = server.try_clone().unwrap();
+        let web = Arc::new(Web {
+            sink: Mutex::new(Sink {
+                stream: server,
+                closed: false,
+            }),
+            control,
+            drained: AtomicBool::new(true),
+        });
+        (web, peer)
+    }
 }
 
 /// Writes one close frame and marks the sink closed, once: every path that
@@ -542,7 +561,7 @@ fn one_line(message: &str) -> Vec<u8> {
 /// Sends pair lines as text messages: one frame per line, without its
 /// newline. Ends at EOF or a failed send, with close 1000 unless one was
 /// sent, then shuts the pair and the TCP stream down.
-fn pump_lines(web: &Arc<Web>, bridge: UnixStream) {
+pub(crate) fn pump_lines(web: &Arc<Web>, bridge: UnixStream) {
     let mut read = BufReader::new(bridge);
     loop {
         match support::framing::read_line(&mut read, support::framing::MAX_LINE) {
