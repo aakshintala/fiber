@@ -2045,8 +2045,11 @@ hosted and Fiber search. The memory extension text and docs line remain even
 when `read`, `write` or `edit` is off; memory has its own switch.
 
 Requests without tools omit tool fields rather than sending empty lists. Past
-calls and results remain in the log and conversation; where a protocol refuses
-history containing tool blocks without tools, they are sent as text instead.
+calls and results remain in the log and conversation. With no tool declared,
+every protocol sends each past call and result as text naming the tool, its
+arguments and its result: `bedrock-converse` refuses tool blocks without tools
+(`docs/model-routing.md`, "Bedrock Converse wire facts"), and nothing records
+that another protocol accepts them.
 Past hosted-search blocks are omitted when hosted search is no longer declared.
 
 ### Deferral is a property of the model

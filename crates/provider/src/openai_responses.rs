@@ -205,8 +205,10 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         "input".into(),
         Value::Array(input(endpoint, request, deferring)),
     );
-    body.insert("tools".into(), Value::Array(tools));
-    body.insert("tool_choice".into(), tool_choice(request));
+    if !tools.is_empty() {
+        body.insert("tools".into(), Value::Array(tools));
+        body.insert("tool_choice".into(), tool_choice(request));
+    }
     body.insert("prompt_cache_key".into(), json!(request.cache_key));
     // OpenAI offers one cache lifetime, so `cache_lifetime` is not sent, and
     // its cache has no markers (`docs/prompt-cache.md`, "Cache lifetime").
@@ -319,11 +321,25 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             | Input::ToolSearchResult { .. } => None,
         })
         .collect();
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     request
         .conversation
         .iter()
         .enumerate()
         .filter_map(|(index, input)| match input {
+            input
+                if names.is_some()
+                    && matches!(
+                        input,
+                        Input::ToolCall { .. }
+                            | Input::ToolResult { .. }
+                            | Input::ToolSearchResult { .. }
+                    ) =>
+            {
+                names
+                    .as_ref()
+                    .and_then(|names| text_item(endpoint, request, input, names))
+            }
             Input::User { text, images } => {
                 let prepared = crate::images::prepare(
                     text,
@@ -439,6 +455,55 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             }
         })
         .collect()
+}
+
+/// A call or result as a plain message, for a request that declares no
+/// tool; `None` for any other input.
+fn text_item(
+    endpoint: &Endpoint,
+    request: &ModelRequest,
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+) -> Option<Value> {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let result = |line: String, images, pdfs| {
+        let prepared = crate::images::prepare(
+            &line,
+            images,
+            pdfs,
+            &request.media,
+            endpoint.text_only,
+            crate::images::PdfForm::Native,
+        );
+        json!({ "role": "user", "content": output(prepared) })
+    };
+    match input {
+        Input::ToolCall { call, model, .. } => Some(json!({
+            "role": "assistant",
+            "content": crate::wire::call_line(model, &call.name, &call.arguments),
+        })),
+        Input::ToolSearchResult { action_id, loaded } => Some(result(
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[],
+            &[],
+        )),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => Some(result(
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images,
+            pdfs,
+        )),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => None,
+    }
 }
 
 /// A `function_call_output`'s `output`: the plain text when no image or PDF

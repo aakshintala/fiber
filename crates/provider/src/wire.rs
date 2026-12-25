@@ -2,7 +2,10 @@
 //! a tool call's argument text (`docs/events.md`, `tool_call_requested`,
 //! `arguments`) and encoding a model id into a URL path.
 
-use contract::provider::ToolDefinition;
+use std::collections::BTreeMap;
+
+use contract::ActionId;
+use contract::provider::{Input, ModelRequest, ToolDefinition};
 use serde_json::{Map, Value};
 
 /// The string at `key`, or `""`.
@@ -41,6 +44,49 @@ pub(crate) fn sorted_by_name(tools: &[ToolDefinition]) -> Vec<&ToolDefinition> {
     let mut sorted: Vec<&ToolDefinition> = tools.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     sorted
+}
+
+/// Whether the request declares no tool, so its past calls and results go
+/// as text: Bedrock refuses them otherwise, and nothing settles the other
+/// protocols (`docs/tools.md`, "Which tools the model sees"). A rewound
+/// build's sent list decides over `tools`.
+pub(crate) fn declares_no_tool(request: &ModelRequest) -> bool {
+    request
+        .sent_tools
+        .as_ref()
+        .map_or(request.tools.is_empty(), Vec::is_empty)
+}
+
+/// Each call's tool name, by its action.
+pub(crate) fn call_names(request: &ModelRequest) -> BTreeMap<&ActionId, &str> {
+    request
+        .conversation
+        .iter()
+        .filter_map(|input| match input {
+            Input::ToolCall {
+                action_id, call, ..
+            } => Some((action_id, call.name.as_str())),
+            Input::User { .. }
+            | Input::Assistant { .. }
+            | Input::Reasoning { .. }
+            | Input::ToolResult { .. }
+            | Input::ToolSearchResult { .. } => None,
+        })
+        .collect()
+}
+
+/// A call as plain text: who made it, the tool and its arguments.
+pub(crate) fn call_line(model: &str, name: &str, arguments: &Value) -> String {
+    let arguments = arguments
+        .as_str()
+        .map_or_else(|| arguments.to_string(), str::to_owned);
+    format!("{model} called the tool {name} with arguments {arguments}")
+}
+
+/// A call's result as plain text: the tool and what it returned.
+pub(crate) fn result_line(name: &str, is_error: bool, text: &str) -> String {
+    let outcome = if is_error { "failed" } else { "returned" };
+    format!("The tool {name} {outcome}:\n{text}")
 }
 
 /// `text` as one URL path segment: every byte outside RFC 3986's unreserved
