@@ -994,8 +994,8 @@ fn identity_write_finish_at_the_exact_second_bound_cancels_without_waiting_again
     );
 }
 
-/// A clean close must never be recorded as a crash, even when the hub's
-/// connection ends after the readers stop and before `fiber_exited`.
+/// A clean close must never be recorded as a crash when the hub's summary
+/// connection arrives after the readers stop and before `fiber_exited`.
 #[test]
 fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
     use super::close;
@@ -1083,39 +1083,54 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
     )
     .unwrap();
 
-    let mut left = None;
+    let mut forwarding = None;
     session
         .run(Vec::new(), Arc::new(|| false), |_inbox| {
-            // An answered connection leaves the accept thread waiting in
-            // `accept` again, so it takes the hub's connection next.
-            let mut probe = UnixStream::connect(home.path().join("run").join(&id.0)).unwrap();
-            probe.set_read_timeout(Some(wait)).unwrap();
-            writeln!(
-                probe,
-                r#"{{"id":"c_probe","command":"subscribe","args":{{"level":"summary"}}}}"#
-            )
-            .unwrap();
-            BufReader::new(probe)
-                .lines()
-                .next()
-                .expect("the session answers")
-                .expect("a session line");
+            // Establish the relay before quiescing, but not the hub's summary
+            // follower: the frozen scanner cannot discover this session.
+            writeln!(client, r#"{{"id":"c_probe","command":"subscribe","session_id":"{}","args":{{"level":"summary"}}}}"#, id.0).unwrap();
+            read_until(&|line| line.to_string().contains("c_probe"));
 
-            // The forced order: the readers are stopped, `fiber_exited` is
-            // not yet written, and only now does the hub's connection reach
-            // the session.
             session.quiesce();
+            // Observe the summary subscription on a one-connection socket
+            // proxy. Reading its line proves the hub has already captured the
+            // log offset from which it will classify this run's exit. No
+            // elapsed time decides when the exit marker may be appended.
+            let socket = home.path().join("run").join(&id.0);
+            let backing = home.path().join("run/backing");
+            std::fs::rename(&socket, &backing).unwrap();
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let (connected_tx, connected) = std::sync::mpsc::channel();
+            forwarding = Some(std::thread::spawn(move || {
+                let (mut hub, _) = listener.accept().unwrap();
+                hub.set_read_timeout(Some(wait)).unwrap();
+                let mut line = String::new();
+                BufReader::new(hub.try_clone().unwrap()).read_line(&mut line).unwrap();
+                assert!(line.contains("c_hub_feed_"), "the summary connection: {line}");
+                let mut target = UnixStream::connect(backing).unwrap();
+                target.set_read_timeout(Some(wait)).unwrap();
+                target.write_all(line.as_bytes()).unwrap();
+                connected_tx.send(()).unwrap();
+                match std::io::copy(&mut target, &mut hub) {
+                    Ok(_) => {}
+                    // An unread subscription may be reset when close drops
+                    // the held socket. Either EOF or reset ends the proxy;
+                    // the hub must still classify from the durable log.
+                    Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+                    Err(error) => panic!("forwarding the summary: {error}"),
+                }
+                hub.shutdown(std::net::Shutdown::Both).unwrap();
+            }));
             writeln!(
                 client,
                 r#"{{"id":"c_close","command":"close","session_id":"{}"}}"#,
                 id.0
             )
             .unwrap();
-            left = Some(read_until(&|line| line["kind"] == "session_left"));
+            fakes::Deadline::after(wait).recv(&connected).expect("the hub connected after quiesce");
             Ok(())
         })
         .expect("the session serves");
-    let left = left.unwrap();
 
     log.append(
         &contract::events::Event::FiberExited(contract::events::FiberExited {
@@ -1143,7 +1158,13 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
     )
     .expect("closing the session succeeds");
 
+    forwarding.unwrap().join().unwrap();
+    let left = read_until(&|line| line["kind"] == "session_left");
+    assert_eq!(left["payload"]["how"], "exited", "{left}");
     let rows = std::fs::read_to_string(home.path().join("recent.jsonl")).unwrap();
+    let newest: serde_json::Value = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+    assert_eq!(newest["session_id"], id.0);
+    assert_eq!(newest["how"], "exited", "{rows}");
     assert!(
         !left.to_string().contains("crashed") && !rows.contains("crashed"),
         "a cleanly closed session is recorded as crashed:\nsession_left: {left}\nrecent.jsonl:\n{rows}"
