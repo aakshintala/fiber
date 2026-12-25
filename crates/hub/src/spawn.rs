@@ -282,7 +282,7 @@ fn spawn(id: &SessionId, mut command: Command) -> std::io::Result<Box<dyn Starte
     // The child starts first, then the drain thread takes it: a thread
     // that never starts leaves the child behind, so it is killed and
     // reaped here.
-    let child = command.spawn()?;
+    let child = support::spawn::spawn(&mut command)?;
     #[cfg(test)]
     let reading = support::lock(&DRAIN_READING)
         .take_if(|(wanted, _)| *wanted == *id)
