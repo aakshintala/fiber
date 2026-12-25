@@ -271,3 +271,145 @@ fn home_lists_live_and_exited_projects_and_keeps_the_box_at_the_bottom() {
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.wait();
 }
+
+/// A worktree session's section on Home is headed by the repository's name,
+/// not the worktree directory's (`docs/tui.md`, "The session list").
+#[test]
+fn a_worktree_session_sits_under_the_repositorys_name() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let repository = setup.workspace();
+    commit_on_main(&setup, &repository);
+    let mut ask = setup.fiber(&["ask", "--worktree", "hi"]);
+    ask.current_dir(&repository);
+    let asked = support::run_from(support::run_to_exit(
+        setup.deadline,
+        "`fiber ask --worktree` to exit",
+        ask,
+    ));
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+    let id = asked.first("session_started")["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut run = Run::spawn(
+        &setup,
+        160,
+        48,
+        &["resume", &id],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+    );
+    run.wait_screen_any("the resumed session", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let home = run.write(b"/home\r");
+    let grid = run.wait_screen(home, "home listing the session", |grid| {
+        grid.contents.contains("Enter open") && grid.contents.contains("fiber/s_")
+    });
+    let name = repository.file_name().unwrap().to_str().unwrap();
+    // settled: the wait saw home's foot and the session's row.
+    let contents = grid.contents.clone();
+    drop(run);
+    let processes = support::pty::list_processes(setup.deadline.left());
+    for pid in support::pty::hub_pids(&processes, &setup.home().to_string_lossy()) {
+        fakes::kill_pid(pid, "KILL").unwrap();
+    }
+    assert!(
+        contents
+            .lines()
+            .any(|line| line.starts_with(&format!("{name} +"))),
+        "the section of session {id} is headed by the repository's name {name:?}:\n{contents}"
+    );
+}
+
+/// An ordinary session and a worktree session of one repository share one
+/// project key and one section, whichever starts first.
+fn one_section_for_both_kinds(worktree_first: bool) {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let repository = setup.workspace();
+    commit_on_main(&setup, &repository);
+    let mut starts: [&[&str]; 2] = [&["ask", "ordinary"], &["ask", "--worktree", "isolated"]];
+    if worktree_first {
+        starts.reverse();
+    }
+    let ids = starts.map(|args| {
+        let mut ask = setup.fiber(args);
+        ask.current_dir(&repository);
+        let asked = support::run_from(support::run_to_exit(
+            setup.deadline,
+            "`fiber ask` to exit",
+            ask,
+        ));
+        assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+        asked.first("session_started")["session_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let recent = fs::read_to_string(setup.home().join("recent.jsonl")).unwrap();
+    let keys: Vec<Value> = ids
+        .iter()
+        .map(|id| {
+            recent
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|row| row["session_id"] == id.as_str())
+                .expect("the session's recent row")["project"]
+                .clone()
+        })
+        .collect();
+    assert_eq!(keys[0], keys[1], "one project key");
+
+    // A clean worktree goes with its session's exit, and home leaves out an
+    // exited session with no workspace, so the worktree session is the one
+    // resumed.
+    let worktree = &ids[usize::from(!worktree_first)];
+    let mut run = Run::spawn(
+        &setup,
+        160,
+        48,
+        &["resume", worktree],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+    );
+    run.wait_screen_any("the resumed session", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    let home = run.write(b"/home\r");
+    let grid = run.wait_screen(home, "home listing both sessions", |grid| {
+        grid.contents.contains("Enter open")
+            && grid.contents.contains("ordinary")
+            && grid.contents.contains("isolated")
+    });
+    // settled: the wait saw home's foot and both sessions' rows.
+    let contents = grid.contents.clone();
+    drop(run);
+    let processes = support::pty::list_processes(setup.deadline.left());
+    for pid in support::pty::hub_pids(&processes, &setup.home().to_string_lossy()) {
+        fakes::kill_pid(pid, "KILL").unwrap();
+    }
+    let name = repository.file_name().unwrap().to_str().unwrap();
+    // A section head is the only line that starts in the first column with
+    // its count of live or exited sessions after a `+`.
+    let heads: Vec<&str> = contents
+        .lines()
+        .filter(|line| !line.starts_with(' ') && line.contains(" +  "))
+        .collect();
+    assert!(
+        matches!(heads.as_slice(), [head] if head.starts_with(&format!("{name} +"))),
+        "one section named {name:?} holds both: {heads:?}\n{contents}"
+    );
+}
+
+#[test]
+fn an_ordinary_then_a_worktree_session_share_the_repositorys_section() {
+    one_section_for_both_kinds(false);
+}
+
+#[test]
+fn a_worktree_then_an_ordinary_session_share_the_repositorys_section() {
+    one_section_for_both_kinds(true);
+}

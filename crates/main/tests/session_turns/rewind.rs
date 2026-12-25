@@ -1947,6 +1947,96 @@ fn a_rewind_keeps_the_worktree_for_the_next_session() {
     hubbed.finish();
 }
 
+/// A child moved out of its parent's worktree can rewind to a point before
+/// the move: the new session runs in the moved workspace, so it records no
+/// worktree (`docs/events.md`, "Session and turn").
+#[test]
+fn a_rewind_to_a_point_before_a_move_records_no_worktree() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+    let elsewhere = setup.workspace().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let repo = setup.workspace().to_string_lossy().into_owned();
+    let old = "s_7222222222222222";
+
+    let mut session = setup.fiber(&["session", "--id", old, "--workspace", &repo, "--worktree"]);
+    session.current_dir(setup.workspace());
+    let mut child = session.spawn().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let first: String = support::bounded(setup.deadline, "the session's first line", move || {
+        use std::io::BufRead;
+        let mut read = std::io::BufReader::new(stdout);
+        let mut line = String::new();
+        read.read_line(&mut line).unwrap();
+        line
+    });
+    let started: Value = serde_json::from_str(first.trim_end()).unwrap();
+    let worktree = started["payload"]["worktree"]["path"]
+        .as_str()
+        .expect("the session runs in a worktree")
+        .to_owned();
+    let sessions_guard = SessionGuard::arm(setup.deadline, &worktree);
+
+    let hubbed = Hubbed::new(&setup);
+    let client = hubbed.client();
+    client.send(&subscribe_line("c8_sub", old));
+    until_ack(client, "the subscribe acknowledgement", "c8_sub");
+    hubbed.prompt("c8_p1", old, "hi");
+    client.send(&command(
+        "c8_mv",
+        Some(old),
+        "change_workspace",
+        json!({"path": elsewhere.to_string_lossy()}),
+    ));
+    let ack = until(client, "the move's answer", |line| {
+        line["payload"]["command_id"] == "c8_mv" && line["payload"].get("result").is_some()
+    });
+    let moved = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(client, "the moved session's fiber_started", |line| {
+        line["session_id"] == moved && line["kind"] == "fiber_started"
+    });
+    // The moved session's process keeps the worktree path on its command
+    // line, so only the old session's own exit is waited for here.
+    support::bounded(setup.deadline, "the old session to exit", move || {
+        child.wait().unwrap();
+    });
+
+    let old_log = session_log(&setup, old);
+    let point = turn_starts(&old_log)[0] - 1;
+    client.send(&rewind(
+        "c8_rw",
+        &moved,
+        json!({"from_session_id": old, "seq": point}),
+    ));
+    let ack = until_ack(client, "the rewind acknowledgement", "c8_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(client, "the new session's fiber_started", |line| {
+        line["session_id"] == next && line["kind"] == "fiber_started"
+    });
+    let new_log = session_log(&setup, &next);
+    assert_eq!(
+        new_log[0]["payload"]["workspace"].as_str().unwrap(),
+        elsewhere.canonicalize().unwrap().to_string_lossy()
+    );
+    assert!(
+        new_log[0]["payload"].get("worktree").is_none(),
+        "{new_log:?}"
+    );
+
+    hubbed.close("c8_close_moved", &moved, None);
+    hubbed.close("c8_close_next", &next, None);
+    sessions_guard.wait_gone();
+    hubbed.finish();
+}
+
 #[test]
 fn a_rewind_inherits_a_compaction_by_position() {
     // A compaction completed in the old session applies to a rewind at or

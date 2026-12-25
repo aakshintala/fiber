@@ -4,6 +4,8 @@
 //! rest. Each notice row carries its registry code, and ✕ on its last
 //! cell dismisses it. The rows are untinted.
 
+use std::ops::Range;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -417,14 +419,92 @@ fn plain_message(code: &contract::ErrorCode, text: &str) -> bool {
 }
 
 /// An ordinary notice's row `width` cells: "  ⚠ " and `code` in
-/// `attention`, " · " and the message dim, cut with one "…" so the text
-/// ends before the closing blank, and "✕" dim in the last column. A
+/// `attention`, " · " and the message dim, its paths shortened and then its
+/// end cut with one "…" so the text ends before the closing blank, and "✕"
+/// dim in the last column. A
 /// documented plain-message notice omits the warning, code and separator.
 /// A newline in the message draws as a space.
 #[cfg(test)]
 fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
     let code = contract::ErrorCode::from_name(code);
     notice_row_and_copy(&code, text, width).0
+}
+
+/// `message` with its paths cut until `excess` columns are gone, longest
+/// path first (`docs/tui.md`, "Notices"). Every path gives up parents, from
+/// the left, before any gives up part of its last component, which is then
+/// cut at its end down to "…". The result can still be too wide.
+fn shorten_paths(message: &str, mut excess: usize) -> String {
+    let mut paths: Vec<(Range<usize>, String)> = path_spans(message)
+        .into_iter()
+        .filter_map(|span| Some((span.clone(), message.get(span)?.to_owned())))
+        .collect();
+    paths.sort_by_key(|(_, path)| std::cmp::Reverse(format::width(path)));
+    for keep_last in [true, false] {
+        for (span, cut) in &mut paths {
+            if excess == 0 {
+                break;
+            }
+            let Some(path) = message.get(span.clone()) else {
+                continue;
+            };
+            // A directory's trailing slash stays after its cut name.
+            let trimmed = path.trim_end_matches('/');
+            let slashes = path.get(trimmed.len()..).unwrap_or_default();
+            let least = if keep_last {
+                let last = trimmed.rsplit('/').next().unwrap_or_default();
+                format::width("…/") + format::width(last)
+            } else {
+                format::width("…")
+            };
+            let now = format::width(cut);
+            let max = now.saturating_sub(excess + slashes.len()).max(least);
+            let shorter = format!("{}{slashes}", crate::text::cut_path(trimmed, max));
+            excess = excess.saturating_sub(now.saturating_sub(format::width(&shorter)));
+            *cut = shorter;
+        }
+    }
+    // Replaced from the end, so the spans still to come keep their places.
+    paths.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    let mut out = message.to_owned();
+    for (span, cut) in paths {
+        out.replace_range(span, &cut);
+    }
+    out
+}
+
+/// The byte ranges of the paths in `message`. A path starts with `/` or `~/`
+/// at the start or after a space, quote or backtick, and holds at least one
+/// more `/`. It ends at its closing quote or backtick, else at the next space,
+/// less a trailing `:`, `.` or `,`. A URL and a slash command such as `/cd`
+/// are not paths.
+fn path_spans(message: &str) -> Vec<Range<usize>> {
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    let mut before = ' ';
+    for (start, ch) in message.char_indices() {
+        let opener = std::mem::replace(&mut before, ch);
+        // A quoted path may hold a space and a `/`: that is still one path.
+        let inside = spans.last().is_some_and(|span| span.contains(&start));
+        if inside || !matches!(opener, ' ' | '"' | '\'' | '`') {
+            continue;
+        }
+        let Some(rest) = message.get(start..) else {
+            continue;
+        };
+        let Some(after) = rest.strip_prefix('/').or_else(|| rest.strip_prefix("~/")) else {
+            continue;
+        };
+        let closing = (opener != ' ').then(|| rest.find(opener)).flatten();
+        let len = closing.unwrap_or_else(|| {
+            let word = rest.split(' ').next().unwrap_or_default();
+            word.strip_suffix([':', '.', ',']).unwrap_or(word).len()
+        });
+        let root = rest.len() - after.len();
+        if rest.get(root..len).is_some_and(|more| more.contains('/')) {
+            spans.push(start..start + len);
+        }
+    }
+    spans
 }
 
 /// A notice's drawn row with the text a copy reads: the head and the
@@ -447,6 +527,10 @@ fn notice_row_and_copy(
     // The cells before the closing blank and ✕.
     let room = width.saturating_sub(2);
     let head_width = format::width(&head);
+    let tail = shorten_paths(
+        &tail,
+        (head_width + format::width(&tail)).saturating_sub(room),
+    );
     let tail_width = format::width(&tail);
     let (head, tail, copied) = if head_width + tail_width <= room {
         let fill = room - head_width - tail_width;

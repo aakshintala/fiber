@@ -68,11 +68,18 @@ pub(crate) fn groups<'a>(
     let labels: Vec<&str> = projects
         .iter()
         .map(|project| {
-            cards
+            sections
                 .iter()
-                .find(|card| card.project == **project)
-                .map(|card| card.workspace.as_str())
-                .unwrap_or_default()
+                .find(|section| section.project == *project)
+                .map(|section| section.path)
+                .unwrap_or_else(|| {
+                    crate::home::project_path(
+                        cards
+                            .iter()
+                            .copied()
+                            .filter(|card| card.project == **project),
+                    )
+                })
         })
         .collect();
     let labels = crate::home::project_labels(&labels);

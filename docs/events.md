@@ -589,6 +589,7 @@ subscribes, at either level, is sent the latest.
 | `named` | boolean | no | true when `name` comes from `session_named`, except when the first prompt replaces a provisional `by: fork` name; absent means false |
 | `workspace` | string | yes | the workspace path |
 | `project` | string | yes | the project's key (`docs/state.md`, "Projects") |
+| `project_path` | string | no | the project's identity path, which names the project for a person (`docs/state.md`, "Projects"); absent from an older session process, and outside git when that path ends in `.git`, which would read as git's shared directory |
 | `parent` | string | no | on a delegate, the parent's `session_id` |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 | `model` | string | yes | the model reference in use |

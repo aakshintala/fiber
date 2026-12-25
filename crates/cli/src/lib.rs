@@ -44,6 +44,8 @@ mod mcp;
 mod mcp_login;
 mod model_lists;
 mod models;
+#[cfg(test)]
+mod project_identity_tests;
 mod prune;
 mod release;
 mod sessions;
@@ -118,10 +120,23 @@ pub fn project_of(
     home: &Path,
     workspace: &Path,
 ) -> Result<(PathBuf, ::config::ProjectKey), CliError> {
-    let project = worktree::project(workspace);
-    let sessions = log::sessions_dir(home, &project);
-    let key = project_key_for_identity(&project)?;
+    let (_, sessions, key) = identified_project_of(home, workspace)?;
     Ok((sessions, key))
+}
+
+/// [`project_of`] with the identity path to record first. That path is
+/// `None` outside git when its last component is `.git`, which would read as
+/// git's shared directory and name the project after its parent
+/// (`docs/state.md`, "Projects").
+pub fn identified_project_of(
+    home: &Path,
+    workspace: &Path,
+) -> Result<(Option<PathBuf>, PathBuf, ::config::ProjectKey), CliError> {
+    let project = worktree::resolve_project(workspace);
+    let sessions = log::sessions_dir(home, &project.path);
+    let key = project_key_for_identity(&project.path)?;
+    let named = project.in_repository || !project.path.ends_with(".git");
+    Ok((named.then_some(project.path), sessions, key))
 }
 
 fn failed(code: ErrorCode, e: impl Display) -> Failure {

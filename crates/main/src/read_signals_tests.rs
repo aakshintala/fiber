@@ -190,7 +190,9 @@ fn a_reap_between_the_mark_and_the_advance_leaves_no_park_to_advance() {
         .spawn
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = Some(release);
-    let late = credential_on_thread(&reads, sh("sleep 30"), Duration::from_secs(30), &clock);
+    // Keep the late group to one process: an orphaned sleep could remain a
+    // zombie until its new parent reaps it, without waking the frozen clock.
+    let late = credential_on_thread(&reads, sh("exec sleep 30"), Duration::from_secs(30), &clock);
     Deadline::after(DEADLINE)
         .recv(&is_entered)
         .expect("the spawn reached its pause");
