@@ -3506,6 +3506,15 @@ fn a_rejected_key_does_not_read_as_logged_in() {
         "{screen}"
     );
     insta::assert_snapshot!("login_key_rejected_80x24", screen);
+    // The error-coloured glyphs are the heading alone: the message stays plain.
+    let (buf, _) = overlaid(&login, 80, 24);
+    let red: String = buf
+        .content()
+        .iter()
+        .filter(|cell| cell.fg == Role::Error.color() && cell.symbol() != " ")
+        .map(|cell| cell.symbol())
+        .collect();
+    assert_eq!(red, "Storedthekey,butacmerejectedit.");
 }
 
 #[test]
