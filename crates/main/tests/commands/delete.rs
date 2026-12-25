@@ -1628,7 +1628,7 @@ impl Drop for HeldScan {
     }
 }
 
-pub(crate) fn hold_scan(setup: &Setup) -> HeldScan {
+fn hold_scan(setup: &Setup) -> HeldScan {
     let id = "s_00000000000000f1";
     let dir = setup
         .home()
