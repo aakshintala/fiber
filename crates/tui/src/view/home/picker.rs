@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::format::cut;
 use crate::home::{Spot, TypedScreen};
 use crate::mouse::{Target, TargetId};
-use crate::text::to_u16;
+use crate::text::{cut_left, to_u16};
 use crate::theme::Role;
 use crate::view::{completions, overlay};
 
@@ -208,7 +208,7 @@ pub(super) fn draw_typed_picker(
                 body.push(overlay::Row {
                     spans: vec![
                         Span::styled("› ".to_owned(), info),
-                        Span::raw(cut(&typed.text, text)),
+                        Span::raw(cut_left(&typed.text, text)),
                         Span::styled(symbol, style),
                     ],
                     right: Vec::new(),

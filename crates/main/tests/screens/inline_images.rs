@@ -381,11 +381,11 @@ fn follow_click_journey(miss_first_follow_click: bool) {
         grid.contents.contains(&caption)
     });
     let placeholder = run.wait_bytes(__pty_mark_9, PLACEHOLDER, "the followed grid");
-    let __pty_mark_10 = run.wait_bytes(placeholder, FRAME_END, "the followed frame");
-    run.resize(80, 24);
-    let placeholder = run.wait_bytes(__pty_mark_10, PLACEHOLDER, "the recounted grid");
+    run.wait_bytes(placeholder, FRAME_END, "the followed frame");
+    let resized = run.resize(80, 24);
+    let placeholder = run.wait_bytes(resized, PLACEHOLDER, "the recounted grid");
     run.wait_bytes(placeholder, FRAME_END, "the recounted frame");
-    run.wait_screen(from, "the clickable caption", |grid| {
+    run.wait_screen(resized, "the clickable caption", |grid| {
         grid.rows.iter().any(|row| row.contains(&caption))
     });
     let __pty_mark_12 = run.click_where("the image caption", |grid| grid.text_at(&caption));
@@ -424,7 +424,6 @@ fn follow_click_journey(miss_first_follow_click: bool) {
     // session's text-only turn.
     let __pty_mark_14 = run.write(b"\x1b[27u");
     let __pty_mark_15 = run.write(b"second");
-    run.wait_bytes(__pty_mark_15, b"second", "the input box echo");
     run.wait_screen(__pty_mark_15, "the box holds the prompt", |grid| {
         grid.contents.contains("second")
     });
