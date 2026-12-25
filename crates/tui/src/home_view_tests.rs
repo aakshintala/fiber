@@ -4964,6 +4964,99 @@ fn home_picker_typed() {
     insta::assert_snapshot!("home_picker_typed", shown);
 }
 
+/// A typed path wider than its row keeps its end in view, cut from the
+/// left with `…`.
+#[test]
+fn the_typed_picker_shows_the_end_of_a_long_path() {
+    let path = format!("/repo/{}ZZZ", "a".repeat(60));
+    let (app, _) = typing(80, 24, &path);
+    let shown = screen(&app, 80, 24);
+    assert!(shown.contains("› …"), "{shown}");
+    assert!(shown.contains("aaaZZZ"), "{shown}");
+}
+
+/// An app with the picker typing `path`, which starts `~/`: the
+/// workspace picker on home, or the fork picker over a read-only session.
+/// The fork picker starts its typed row at `~/`.
+fn typing_in(fork: bool, width: u16, path: &str) -> App {
+    if !fork {
+        return typing(width, 24, path).0;
+    }
+    let mut app = crate::app::testkit::attached(width, 24);
+    app.set_unwritable(
+        contract::SessionId(crate::app::testkit::SESSION.to_owned()),
+        "/missing".to_owned(),
+    );
+    open_cleared(&mut app);
+    let rest = path.strip_prefix("~/").expect("a path under `~/`");
+    type_path(&mut app, rest);
+    app
+}
+
+/// The typed row's text between `› ` and the drawn cursor, which must
+/// follow it directly.
+fn typed_row(app: &App, width: u16) -> String {
+    use ratatui::style::Modifier;
+
+    let area = Rect::new(0, 0, width, 24);
+    let mut buf = Buffer::empty(area);
+    render(app, area, &mut buf, None);
+    for y in 0..area.height {
+        let cells: Vec<_> = (0..width).map(|x| &buf[(x, y)]).collect();
+        let Some(prompt) = cells.iter().position(|cell| cell.symbol() == "›") else {
+            continue;
+        };
+        let Some(cursor) = cells
+            .iter()
+            .position(|cell| cell.style().add_modifier.contains(Modifier::REVERSED))
+        else {
+            continue;
+        };
+        return cells[prompt + 2..cursor]
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+    }
+    panic!("the typed row draws:\n{}", screen(app, width, 24));
+}
+
+/// In both pickers at 80 and 160 columns, a typed path wider than its
+/// row keeps its end and the cursor in view, also after Backspace; one
+/// that fits, or exactly fills the row, is drawn whole.
+#[test]
+fn both_typed_pickers_keep_the_end_of_the_path_in_view() {
+    // The row holds 48 columns of path at both widths.
+    let fits = "~/repo/fi".to_owned();
+    let fills = format!("~/{}", "f".repeat(46));
+    let one_over = format!("~/{}", "f".repeat(47));
+    let long_name = format!("~/{}ZZZ", "a".repeat(60));
+    let deep = format!("~/{}projects/-home-u-fiber-.git-ZZZ", "d/".repeat(20));
+    for fork in [false, true] {
+        for width in [80, 160] {
+            let row = |path: &str| typed_row(&typing_in(fork, width, path), width);
+            let at = format!("fork {fork}, width {width}");
+            assert_eq!(row(&fits), fits, "{at}");
+            assert_eq!(row(&fills), fills, "{at}");
+            assert_eq!(row(&one_over), format!("…{}", "f".repeat(47)), "{at}");
+            assert_eq!(row(&long_name), format!("…{}ZZZ", "a".repeat(44)), "{at}");
+            let shown = row(&deep);
+            assert!(shown.starts_with('…'), "{at}: {shown}");
+            assert!(shown.ends_with("-fiber-.git-ZZZ"), "{at}: {shown}");
+
+            let mut app = typing_in(fork, width, &long_name);
+            let now = fakes::clock::FakeClock::new().now();
+            for _ in 0..3 {
+                app.on_key(Key::Backspace, now);
+            }
+            assert_eq!(
+                typed_row(&app, width),
+                format!("…{}", "a".repeat(47)),
+                "{at}"
+            );
+        }
+    }
+}
+
 /// The typed picker's cells: the typed row's prompt in `info` with a dim
 /// cursor, the first completion barred and bold, the header and the
 /// unfocused recents dim.
@@ -5069,8 +5162,8 @@ fn the_typed_picker_row_styles() {
 }
 
 /// The typed row keeps its drawn cursor on a narrow screen: at 40
-/// columns a 34-column path fills the overlay's 36 content columns,
-/// and the cursor cell still draws after the cut text.
+/// columns a 34-column path is one wider than the row holds, and the
+/// cursor cell still draws after the cut text.
 #[test]
 fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
     let path = format!("/{}", "a".repeat(33));
@@ -5088,7 +5181,7 @@ fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
     let shown = screen(&app, 40, 24);
     let y = shown
         .lines()
-        .position(|line| line.contains("› /a"))
+        .position(|line| line.contains("› …a"))
         .and_then(|row| u16::try_from(row).ok())
         .unwrap_or_else(|| panic!("the typed row draws: {shown}"));
     let x = (0..40)
