@@ -1130,6 +1130,23 @@ fn a_held_spawn_ends_the_start_at_its_deadline() {
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
+#[test]
+fn a_stop_during_a_held_spawn_ends_the_start() {
+    let setup = Setup::with_tools(&json!([]));
+    let marker = setup.dir.path().display().to_string();
+    let watchdog = fakes::Watchdog::matching(&marker);
+    let (held, result) = starting_held(&setup, &marker, Duration::from_secs(600));
+    crate::registry::stop_every_start();
+    assert_shutdown_failed(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&result)
+            .unwrap_or_else(|_| panic!("the held start ends at the stop within {WITHIN:?}")),
+    );
+    release_and_await_the_late_reap(held);
+    assert!(support::group::live().is_empty());
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 /// Where [`super::before_lock`] reports, if anywhere.
 static BEFORE_LOCK: std::sync::Mutex<Option<mpsc::Sender<&'static str>>> =
     std::sync::Mutex::new(None);
