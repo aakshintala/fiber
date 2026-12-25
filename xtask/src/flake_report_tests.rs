@@ -1253,3 +1253,26 @@ fn flake_titles_dedupes_files_in_first_seen_order() {
     );
     assert!(std::fs::remove_dir_all(&dir).is_ok());
 }
+
+#[test]
+fn null_commit_close_takes_the_fix_from_the_bot_resolution_comment() {
+    let mut input = base();
+    with_closed(
+        &mut input,
+        vec![closed_issue(9, TITLE, "2026-10-24T11:00:00Z")],
+    );
+    with_events(
+        &mut input,
+        9,
+        vec![closed_event(1, None, "2026-10-24T11:00:00Z")],
+    );
+    input["comments"]["9"] = json!({"ok": true, "comments": [{
+        "id": 1,
+        "user": {"login": "switchyard-agents[bot]"},
+        "body": format!("<!-- yard:resolution t-1 -->\n\nResolved by #8, merged as {FIX}."),
+        "created_at": "2026-10-24T11:00:00Z",
+    }]});
+    let out = run(&input, &[(FIX, false)]);
+    assert_eq!(out.len(), 1);
+    assert_eq!(action(&out[0]), "stale");
+}
