@@ -3504,6 +3504,33 @@ fn hub_on(temp: &Temp, clock: &Arc<fakes::clock::FakeClock>) -> Hub {
 }
 
 #[test]
+fn sending_a_large_answer_does_not_copy_its_payload() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let (near, far) = UnixStream::pair().unwrap();
+    near.set_write_timeout(Some(DEADLINE)).unwrap();
+    far.set_read_timeout(Some(DEADLINE)).unwrap();
+    let drained = thread::spawn(move || drain_to_eof(far).unwrap());
+    let writer = Arc::new(Mutex::new(near));
+    // Many strings, each too small for the counting allocator to follow:
+    // 8 MiB held once, and 16 MiB if a copy is alive beside the line.
+    let rows: Vec<Value> = (0..1000).map(|_| Value::from("x".repeat(8192))).collect();
+    let mut payload = Map::new();
+    payload.insert("command_id".to_owned(), Value::from("c_1"));
+    payload.insert("result".to_owned(), Value::from(rows));
+    let (written, bytes) =
+        fakes::alloc::bytes_during(|| send(&writer, &hub, HubEventKind::CommandAccepted, payload));
+    assert!(written);
+    drop(writer);
+    assert!(drained.join().unwrap().len() > 8_192_000);
+    assert!(
+        bytes.peak() < 12_000_000,
+        "sending allocated {} bytes at peak",
+        bytes.peak()
+    );
+}
+
+#[test]
 fn the_idle_timer_starts_when_the_open_count_reaches_zero() {
     let temp = Temp::new();
     let clock = fakes::clock::FakeClock::new();
