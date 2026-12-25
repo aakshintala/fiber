@@ -386,6 +386,63 @@ fn forking_a_read_only_session_opens_the_child_and_runs_a_prompt_in_it() {
     quit_read_only(&setup, run);
 }
 
+/// A clean `ask --worktree` run removes its worktree and lock file, so a
+/// later unwritable `worktrees/` cannot hold the source's lock again. The
+/// fork runs in a writable workspace and must not need that directory.
+#[test]
+fn forking_past_an_unwritable_worktrees_directory_opens_the_child() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup);
+    let output = run_to_exit(
+        setup.deadline,
+        "`fiber ask --worktree` to exit",
+        ask_command(&setup, &["ask", "--worktree", "hi"]),
+    );
+    let first = support::run_from(output);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let started = first.first("session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    let worktree = PathBuf::from(started["payload"]["worktree"]["path"].as_str().unwrap());
+    assert!(!worktree.exists(), "the clean worktree is removed");
+    assert!(
+        !worktree.with_file_name(format!("{id}.lock")).exists(),
+        "its lock file is removed with it"
+    );
+    let _unwritable = UnwritableWorktrees::new(worktree.parent().unwrap().to_path_buf());
+
+    let mut run = Run::spawn(
+        &setup,
+        320,
+        48,
+        &["resume", &id],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+    );
+    let _grid = run.wait_screen_any("the read-only view with its Fork action", |grid| {
+        grid.contents.contains("no longer exists. Read only.")
+            && grid.contents.contains("Fork to continue ›")
+    });
+    run.click_where("the Fork action", |grid| grid.text_at("Fork to continue ›"));
+    let picked = run.click_where("the picker's recent workspace", |grid| {
+        let (x, y) = grid.text_at("── recents ──")?;
+        Some((x + 3, y + 1))
+    });
+    let grid = run.wait_screen(picked, "the child or the fork's failure", |grid| {
+        grid.contents.contains("io_failed")
+            || (!grid.contents.contains("Read only.")
+                && !grid.contents.contains("Fork to continue")
+                && grid.contents.contains("Hello."))
+    });
+    // settled: the predicate waited for either outcome of the pick.
+    let contents = &grid.contents;
+    assert!(
+        !contents.contains("io_failed"),
+        "the fork starts the child; screen:\n{contents}"
+    );
+    quit_read_only(&setup, run);
+}
+
 #[test]
 fn a_missing_worktree_with_its_surviving_branch_resumes_on_that_branch() {
     resume_missing_worktree_on_surviving_branch(false);
