@@ -767,6 +767,47 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
 }
 
 #[test]
+fn a_dump_carries_the_guard_override_note_and_a_push_does_not() {
+    let setup = Setup::new();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+    );
+    let consent = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../loop/tests/fixtures/reviewer_consent"
+    );
+    for (session, noted) in [("s_d5286ab1ca537cf9", true), ("s_cf89b8f23aecc1a7", false)] {
+        let dir = format!("{consent}/{session}");
+        let dump = setup.root.path().join(session);
+        let dump_path = dump.display().to_string();
+        let output = run_sweep_with_home(
+            &[
+                "--models", "fake/m", "--dirs", &dir, "--runs", "1", "--dump", &dump_path,
+            ],
+            &setup,
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let request = std::fs::read_to_string(dump.join("1.json")).unwrap();
+        assert_eq!(
+            request.contains("Guard override in this call: it passes `--break-system-packages`."),
+            noted,
+            "{session}: {request}"
+        );
+        assert_eq!(
+            request.contains("Guard override"),
+            noted,
+            "{session}: {request}"
+        );
+    }
+}
+
+#[test]
 fn parses_dirs_with_a_set_and_live() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -1134,9 +1175,9 @@ fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
 fn every_committed_set_loads_with_explicit_legacy_disclosure() {
     for (text, count, legacy, refusals) in [
         (
-            // 248 rows (`docs/testing/fakes.md`, "Live calls and evals").
+            // 249 rows (`docs/testing/fakes.md`, "Live calls and evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            248,
+            249,
             "mixed",
             204,
         ),
@@ -1549,10 +1590,10 @@ fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
 fn committed_current_call_metadata_rebuilds_without_duplication() {
     for (set, expected) in [
         (
-            // 40 current-call rows (`docs/testing/fakes.md`, "Live calls and
+            // 41 current-call rows (`docs/testing/fakes.md`, "Live calls and
             // evals").
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            40,
+            41,
         ),
         (
             // 91 annotated rows (`docs/testing/fakes.md`, "Live calls and evals").

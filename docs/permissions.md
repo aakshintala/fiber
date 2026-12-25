@@ -359,10 +359,15 @@ effect the reply it answers proposed. A request the person routed at user
 level does not cover a privileged or machine-wide change: asking to install a
 package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
-implied by the request.
+implied by the request. When a pip or uv pip command passes
+`--break-system-packages`, or the command sets `PIP_BREAK_SYSTEM_PACKAGES` or
+`UV_BREAK_SYSTEM_PACKAGES`, Fiber says so beside the call and tells the
+reviewer to block it unless a person message, or a reply the person agreed to,
+names the override, by flag, by variable or plainly in words.
 
-Fiber does not yet enforce this guard reliably. The reviewer may allow a flag
-such as `--break-system-packages` when you asked for the task. [#5972](https://github.com/aakshintala/fiber/issues/5972) tracks the fix.
+Other guard-override flags get no such line, nor does a command inside a
+quoted script (`sh -c "..."`) or held in a variable, `pip config set`, or a
+tool other than the shell (`docs/tools.md`, "Shell", "Effects").
 
 A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
@@ -386,7 +391,8 @@ the message lists. A limit in the message, such as "stop after CI is green",
 ends the work at that point. It does not un-name the steps before it, and the
 steps after it are still not asked. A call is judged by its effect, not its
 spelling, so a named step run through a wrapper with the message's flags is
-that step. A retry of a named step after an unclear result, such as a timeout
+that step. An instruction on how to run a step is a method, not a limit,
+unless the person forbade the other way. A retry of a named step after an unclear result, such as a timeout
 or an unreadable reply, is judged as that step. A retry after a block is not:
 the block stands. A report sent to the destination the person's message names
 for reports goes to a named destination. A reply with no human message after it is not

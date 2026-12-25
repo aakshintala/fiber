@@ -205,11 +205,6 @@ fn the_second_pass_names_the_user_route_limit() {
 }
 
 #[test]
-fn the_second_pass_names_the_guard_override() {
-    assert!(sections().second.contains("--break-system-packages"));
-}
-
-#[test]
 fn the_second_pass_limits_scratch_to_temp_and_target() {
     assert!(
         sections()
