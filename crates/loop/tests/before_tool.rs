@@ -243,6 +243,7 @@ impl Tool for PathTool {
             return Err(EffectsError::Tool("the path resolves nowhere".into()));
         }
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -1691,6 +1692,7 @@ impl Tool for AskTool {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

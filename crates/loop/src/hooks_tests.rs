@@ -190,6 +190,7 @@ impl Tool for Fixed {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: self.effects.clone(),
                 reversible: true,

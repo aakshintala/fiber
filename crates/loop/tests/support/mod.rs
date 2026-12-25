@@ -257,6 +257,8 @@ pub(crate) struct TestTool {
     pub(crate) schema: Option<Value>,
     /// What its effects function returns.
     pub(crate) effects: Result<DeclaredEffects, EffectsError>,
+    /// Paths only the credential deny reads.
+    pub(crate) deny_paths: Vec<String>,
     /// The call's primary argument, as its tool reads it.
     pub(crate) subject: Option<String>,
     /// The widening a rule would offer.
@@ -300,6 +302,7 @@ impl TestTool {
         paths: Option<Vec<String>>,
     ) -> Self {
         Self {
+            deny_paths: Vec::new(),
             name,
             schema: None,
             effects: Ok(DeclaredEffects {
@@ -371,6 +374,7 @@ impl Tool for TestTool {
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         self.note("effects");
         self.effects.clone().map(|declared| Effects {
+            deny_paths: self.deny_paths.clone(),
             declared,
             subject: self.subject.clone(),
             prefix: self.prefix.clone(),
@@ -518,6 +522,7 @@ impl Tool for WriteFile {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![self.effect],
                 reversible: true,

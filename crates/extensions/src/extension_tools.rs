@@ -120,6 +120,7 @@ impl Tool for LuaTool {
             }
         };
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared,
             subject: Some(String::new()),
             prefix: None,
@@ -211,6 +212,7 @@ impl Tool for ProcessTool {
             }
         };
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared,
             subject: Some(String::new()),
             prefix: None,

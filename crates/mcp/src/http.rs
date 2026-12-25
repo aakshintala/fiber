@@ -114,12 +114,16 @@ pub(crate) fn start_observed(
         .map_err(|error| {
             StartError::StartFailed(format!("The server could not be started: {error}."))
         })?;
+    let deadline = crate::wait::deadline(clock.as_ref(), startup_timeout);
+    clock.subscribe(Arc::downgrade(
+        &(Arc::clone(&shared) as Arc<dyn contract::clock::Wake>),
+    ));
     crate::server::Server::open_observed(
         shared,
         writer,
         crate::server::Peer::Remote(link),
         clock,
-        startup_timeout,
+        deadline,
         client_version,
         connection,
     )

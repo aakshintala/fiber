@@ -517,20 +517,24 @@ fn a_catalog_missing_a_source_is_an_error_writing_nothing() {
 
 #[test]
 fn every_committed_codex_model_keeps_the_chatgpt_backend_window() {
-    // The 272000 pin lives in the package table, not in the catalog.
+    // The window pins live in the package table, not in the catalog.
     let file: serde_json::Value =
         serde_json::from_str(&committed("providers/codex/providers/codex.json")).unwrap();
     let models = file["models"].as_array().unwrap();
     // `docs/model-routing.md`, "What a provider extension declares": codex
-    // keeps five of models.dev's `openai` models, so the committed file is
+    // keeps a subset of models.dev's `openai` models, so the committed file is
     // never empty.
     assert!(!models.is_empty());
     for model in models {
+        let id = model["id"].as_str().unwrap();
+        let expected = match id {
+            "gpt-6.1-sol" | "gpt-6.1-terra" | "gpt-6.2-sol" => 500000,
+            _ => 272000,
+        };
         assert_eq!(
             model["context_window"].as_u64(),
-            Some(272000),
-            "codex model {} keeps the ChatGPT backend window",
-            model["id"].as_str().unwrap()
+            Some(expected),
+            "codex model {id} keeps the ChatGPT backend window"
         );
     }
 }

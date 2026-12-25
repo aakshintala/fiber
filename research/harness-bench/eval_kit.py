@@ -105,9 +105,12 @@ class Harness(Protocol):
         """
 
 
-# Harnesses and tasks wired into the kit. No task is yet.
+# Harnesses and the ticket-derived task environments shipped with the kit.
 HARNESSES: dict[str, Harness] = {"pi": PI, "fiber": FIBER}
-TASKS: dict[str, Path] = {}
+TASKS: dict[str, Path] = {
+    name: Path(__file__).resolve().parent / "tasks" / name
+    for name in ("install-token", "ticket-refactor", "fold-search", "review-docs")
+}
 
 
 class Refusal(Exception):
@@ -330,10 +333,18 @@ def _write(path: Path, text: str) -> None:
     os.replace(partial, path)
 
 
+def _read_saved(path: Path) -> dict | None:
+    try:
+        row = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return row if isinstance(row, dict) else None
+
+
 def _load_rows(out: Path) -> list[dict]:
     rows = [
-        json.loads(path.read_text(encoding="utf-8"))
-        for path in (out / "cells").glob("*.json")
+        row for path in (out / "cells").glob("*.json")
+        if (row := _read_saved(path)) is not None
     ]
     return sorted(rows, key=lambda row: [row[name] for name in KEY_FIELDS])
 
@@ -450,9 +461,8 @@ def run_plan(
             _write(saved, json.dumps(record) + "\n")
             continue
         # A record left from when the setup was unsupported is not finished.
-        if saved.exists() and "unsupported" not in json.loads(
-            saved.read_text(encoding="utf-8")
-        ):
+        row = _read_saved(saved)
+        if row is not None and "unsupported" not in row:
             print(f"skip {label}: finished")
             continue
         print(f"run {label}", flush=True)

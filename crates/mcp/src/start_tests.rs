@@ -19,7 +19,7 @@ use serde_json::json;
 use super::{DEFAULT_STARTUP_TIMEOUT, StartProgress, StartState, start, start_observed_tracked};
 use crate::effects::Hints;
 use crate::error::McpError;
-use crate::test_support::{FakeImages, Setup, WITHIN};
+use crate::test_support::{FakeImages, Setup, WITHIN, silent_script};
 
 /// Every `http_request` line the test's servers write, in order: stdio
 /// servers make no HTTP requests, so the stop test's sink stays empty.
@@ -439,10 +439,10 @@ fn a_silent_server_fails_its_deadline_while_the_other_declares() {
     // start. The marker survives `exec` as argv[0], matching the
     // setup's guard.
     let marker = silent.dir.path().display().to_string();
-    let quoted = marker.replace('\'', "'\\''");
+    let ready = fakes::children::Ready::new(silent.dir.path());
     let mut stalled = silent.spec("quiet");
     stalled.stdio_mut().command = "/bin/bash".to_owned();
-    stalled.stdio_mut().args = vec!["-c".to_owned(), format!("exec -a '{quoted}' /bin/sleep 30")];
+    stalled.stdio_mut().args = vec!["-c".to_owned(), silent_script(ready.path(), &marker)];
     let (held_two, release) = held_spec(&answering, "two");
     let fake = silent.fake.clone();
     // Detached, not scoped: a scope joins its thread even after a
@@ -459,6 +459,7 @@ fn a_silent_server_fails_its_deadline_while_the_other_declares() {
     // Only the silent server parks on the clock: the held server waits
     // on the test's release, so the advance ends the silent start
     // without touching the other one.
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     fake.advance_when_parked(
         Some(deadline),
         None,
@@ -720,10 +721,10 @@ fn a_server_that_misses_its_deadline_is_left_out() {
     // argv[0], so a failure below still kills the detached group.
     let marker = setup.dir.path().display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
+    let ready = fakes::children::Ready::new(setup.dir.path());
     let mut spec = setup.spec("slow");
     spec.stdio_mut().command = "/bin/bash".to_owned();
-    spec.stdio_mut().args = vec!["-c".to_owned(), format!("exec -a '{quoted}' /bin/sleep 30")];
+    spec.stdio_mut().args = vec!["-c".to_owned(), silent_script(ready.path(), &marker)];
     let deadline = setup
         .fake
         .now()
@@ -748,6 +749,7 @@ fn a_server_that_misses_its_deadline_is_left_out() {
             ))
             .expect("collected");
         });
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         setup.fake.advance_when_parked(
             Some(deadline),
             None,
@@ -989,10 +991,10 @@ fn a_required_server_that_misses_its_deadline_yields_required_failed() {
     // argv[0], so a failure below still kills the detached group.
     let marker = setup.dir.path().display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
+    let ready = fakes::children::Ready::new(setup.dir.path());
     let mut spec = setup.spec("slow");
     spec.stdio_mut().command = "/bin/bash".to_owned();
-    spec.stdio_mut().args = vec!["-c".to_owned(), format!("exec -a '{quoted}' /bin/sleep 30")];
+    spec.stdio_mut().args = vec!["-c".to_owned(), silent_script(ready.path(), &marker)];
     spec.required = true;
     let deadline = setup
         .fake
@@ -1019,6 +1021,7 @@ fn a_required_server_that_misses_its_deadline_yields_required_failed() {
         ))
         .expect("collected");
     });
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     setup.fake.advance_when_parked(
         Some(deadline),
         None,

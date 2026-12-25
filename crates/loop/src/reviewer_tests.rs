@@ -909,6 +909,7 @@ fn an_always_reviewed_call_offers_no_rule() {
     use contract::shapes::{DeclaredEffects, Effect};
     use contract::tool::Effects;
     let plain = Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: vec![Effect::Executes],
             reversible: false,
@@ -1252,6 +1253,7 @@ impl contract::tool::Tool for ReviewTool {
         _: &Map<String, Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Executes],
                 reversible: true,
@@ -1473,6 +1475,7 @@ fn the_effects_item_names_the_call_under_review() {
     let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
     let arguments = under_call.arguments.as_object().unwrap().clone();
     let effects = contract::tool::Effects {
+        deny_paths: Vec::new(),
         declared: contract::shapes::DeclaredEffects {
             effects: vec![contract::shapes::Effect::Executes],
             reversible: false,
@@ -1594,6 +1597,7 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
                 tool: Arc::clone(&tool),
                 arguments,
                 effects: contract::tool::Effects {
+                    deny_paths: Vec::new(),
                     declared: contract::shapes::DeclaredEffects {
                         effects: vec![contract::shapes::Effect::Executes],
                         reversible: true,
@@ -1741,6 +1745,7 @@ fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
                 tool: Arc::clone(&tool),
                 arguments,
                 effects: contract::tool::Effects {
+                    deny_paths: Vec::new(),
                     declared: contract::shapes::DeclaredEffects {
                         effects: vec![contract::shapes::Effect::Executes],
                         reversible: true,
@@ -2097,6 +2102,7 @@ fn second_stage_extends_its_own_first_stage_request() {
         tool,
         arguments: Map::new(),
         effects: contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Executes],
                 reversible: true,
@@ -2154,6 +2160,7 @@ fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
         tool,
         arguments: Map::new(),
         effects: contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Executes],
                 reversible: true,
@@ -2246,6 +2253,7 @@ fn compaction_restarts_the_reviewer_cache_chain() {
         tool,
         arguments: Map::new(),
         effects: contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Executes],
                 reversible: true,
@@ -2471,6 +2479,7 @@ fn a_review_note_follows_the_declared_effects_in_both_branches() {
             tool: Arc::clone(&tool),
             arguments,
             effects: contract::tool::Effects {
+                deny_paths: Vec::new(),
                 declared: contract::shapes::DeclaredEffects {
                     effects: vec![contract::shapes::Effect::Executes],
                     reversible: true,
@@ -2526,6 +2535,7 @@ fn the_effects_item_names_the_added_folders_beside_the_workspace_root() {
         tool: Arc::clone(&tool),
         arguments: Map::new(),
         effects: contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Reads],
                 reversible: false,
@@ -2630,6 +2640,7 @@ mod supervised {
 
         fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
             Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,

@@ -660,6 +660,58 @@ fn a_cached_list_replaces_the_data_files_models() {
 }
 
 #[test]
+fn logged_out_cached_provider_does_not_report_omitted_models() {
+    let setup = Setup::new("fiber-model-list-logged-out-omitted");
+    setup.install_data("logged-out-ext", "logged_out", &["gone"], &json!({}));
+    assert!(config::delete_credential(&setup.home(), "logged_out", "default").unwrap());
+    setup.install_data(
+        "credentialed-ext",
+        "credentialed",
+        &["gone"],
+        &json!({"omit_reason": "no callable surface"}),
+    );
+    config::write_model_cache(
+        &setup.home(),
+        "logged_out",
+        &json!([{
+            "id": "gone",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "context_window": 1000,
+            "omit_reason": "no callable surface",
+        }]),
+    )
+    .unwrap();
+    let called = Cell::new(false);
+    let catalogue = listed(
+        model_lists(
+            &setup.home(),
+            &setup.workspace(),
+            ModelLists::Cached,
+            &unloaded(&called),
+            &fakes::children::grouped_output,
+            &*fakes::clock::FakeClock::new(),
+        )
+        .unwrap(),
+    );
+
+    assert!(
+        !catalogue.notices.iter().any(|notice| {
+            notice.code == ErrorCode::ModelOmitted && notice.message.contains("logged_out/gone")
+        }),
+        "logged-out cached provider produced an omission notice: {:?}",
+        catalogue.notices,
+    );
+    assert!(
+        catalogue.notices.iter().any(|notice| {
+            notice.code == ErrorCode::ModelOmitted && notice.message.contains("credentialed/gone")
+        }),
+        "credentialed provider's omission notice was lost: {:?}",
+        catalogue.notices,
+    );
+}
+
+#[test]
 fn an_object_role_marks_by_its_model() {
     let setup = Setup::new("fiber-model-list-object-role");
     setup.install_data("acme-ext", "acme", &["m1"], &json!({}));
