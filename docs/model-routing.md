@@ -1281,9 +1281,12 @@ A session has one reasoning setting, its thinking level: `off`, `minimal`,
 `low`, `medium`, `high`, `xhigh` or `max`. Fiber has no separate effort
 setting. Each protocol module maps the level to whatever its vendor takes,
 whether a token budget, an effort parameter or both. A model
-declares the levels it supports, and the model picker offers only those. Codex's
-`ultra` and `persistent` are ways of working, not reasoning depths, so Fiber
-does not offer them as thinking levels.
+declares the levels it supports, and the model picker offers only those.
+OpenRouter's Haiku 4.5 can therefore refuse `:off` even though Anthropic's
+accepts it: OpenRouter's discovered levels come from its own reported efforts
+(or its normalized reasoning levels), and do not include `off`; Anthropic's
+model data declares it. Codex's `ultra` and `persistent` are ways of working,
+not reasoning depths, so Fiber does not offer them as thinking levels.
 
 The level comes from, in order: a `:level` suffix typed with the model, which
 applies to that session only; the session's own choice, from the picker or
