@@ -265,9 +265,32 @@ if [ "${#case_files[@]}" -gt 0 ]; then
       cp "$tree/$f" "$case_tmp/package/tests/"
       echo "bug-red: running changed case $f at $red"
       result=0
-      perl -e 'alarm shift; exec @ARGV or exit 127' "$CASE_DEADLINE" "$fiber" extension test "$case_tmp/package" >"$case_tmp/result" 2>&1 || result=$?
+      # Keep the runner's children and temporary directories contained if the
+      # outer deadline fires before its own case deadline can report.
+      mkdir -p "$case_tmp/t"
+      TMPDIR="$case_tmp/t" perl -MPOSIX=setsid -e '
+        my $deadline = shift;
+        my $pid = fork(); defined $pid or exit 127;
+        if (!$pid) { setsid() >= 0 or exit 127; exec @ARGV; exit 127 }
+        $SIG{ALRM} = sub {
+          # The runner gives its case child a separate process group, but it
+          # remains in the runner session. Kill every process in that session.
+          my @processes = `ps -A -o pid= -o sess=`;
+          for (@processes) {
+            my ($child, $session) = split;
+            kill "KILL", $child if defined $session && $session == $pid;
+          }
+          waitpid($pid, 0); exit 142;
+        };
+        alarm $deadline;
+        waitpid($pid, 0);
+        exit (($? & 127) ? 128 + ($? & 127) : $? >> 8);
+      ' "$CASE_DEADLINE" "$fiber" extension test "$case_tmp/package" >"$case_tmp/result" 2>&1 || result=$?
       cat "$case_tmp/result"
-      if ! grep -Eq '^[0-9]+ passed, [0-9]+ failed$' "$case_tmp/result"; then
+      if [ "$result" -eq 142 ]; then
+        echo "bug-red: changed case runner hit its deadline"
+        case_status=100
+      elif ! grep -Eq '^[0-9]+ passed, [0-9]+ failed$' "$case_tmp/result"; then
         echo "bug-red: package stopped before a case ran (including provider data checks); this is not proof"
       elif [ "$result" -eq 0 ]; then
         [ "$case_status" -eq 100 ] || case_status=0

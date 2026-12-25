@@ -559,7 +559,8 @@ On Linux x86_64 alone:
   run in their packages with `fiber` built from the red tree, isolated from
   untouched cases. A refused case, failed package install or provider data check
   that prevents cases from running is not proof. Each case step has a 60-second
-  deadline; a case child that exceeds it counts as a failure. Case results use the same numeric statuses as
+  deadline; a case child or isolated package run that exceeds it counts as a
+  failure. Case results use the same numeric statuses as
   nextest: 100 for a failing changed case, 0 for passing cases, 4 when none
   ran, and 101 for a build failure. A build failure wins over a test failure.
   The `bug_red`

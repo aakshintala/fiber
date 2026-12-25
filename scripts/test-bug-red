@@ -902,13 +902,14 @@ fi
 case_file=$(find "$3/tests" -name '*.json' -type f)
 case "$(cat "$case_file")" in
   blocked) echo 'provider data check failed' >&2; exit 1 ;;
+  first-hang) exec sleep 10 ;;
   failing|refused|install-fails|hang) echo 'FAIL a different name'; echo '0 passed, 1 failed'; exit 1 ;;
   *) echo 'ok a different name'; echo '1 passed, 0 failed' ;;
 esac
 STUB
 chmod +x "$tmp/fiber-stub"
 export BUG_RED_FIBER_STUB="$tmp/fiber-stub" CASE_DEADLINE=1
-for verdict in failing passing refused blocked install-fails hang mixed build; do
+for verdict in failing passing refused blocked install-fails hang first-hang mixed mixed-case fiber-build-rust-fail rust-build-case-fail journey dropped narrowed build; do
   repo_case="$tmp/case-$verdict"
   new_repo "$repo_case"
   mkdir -p "$repo_case/extensions/example/tests"
@@ -916,22 +917,31 @@ for verdict in failing passing refused blocked install-fails hang mixed build; d
   git -C "$repo_case" add .
   git -C "$repo_case" commit -q -m untouched
   base_case=$(git -C "$repo_case" rev-parse HEAD)
-  case "$verdict" in mixed|build) content=passing ;; *) content=$verdict ;; esac
+  case "$verdict" in mixed|build|fiber-build-rust-fail) content=passing ;; mixed-case|rust-build-case-fail|journey|dropped|narrowed) content=failing ;; *) content=$verdict ;; esac
   echo "$content" >"$repo_case/extensions/example/tests/changed.json"
-  if [ "$verdict" = mixed ]; then
-    mkdir -p "$repo_case/crates/a/tests"
-    echo '// test' >"$repo_case/crates/a/tests/red.rs"
-  fi
+  case "$verdict" in
+    mixed|mixed-case|fiber-build-rust-fail|rust-build-case-fail|journey|dropped|narrowed)
+      mkdir -p "$repo_case/crates/a/tests"
+      if [ "$verdict" = journey ]; then rust_file=unrun.rs; else rust_file=red.rs; fi
+      echo '// test' >"$repo_case/crates/a/tests/$rust_file" ;;
+  esac
   git -C "$repo_case" add .
   git -C "$repo_case" commit -q -m red
   git -C "$repo_case" commit -q --allow-empty -m fix
   : >"$tmp/output-case"
   cd "$repo_case"
-  if [ "$verdict" = build ]; then export BUG_RED_BUILD_STATUS=1; fi
+  case "$verdict" in build|fiber-build-rust-fail) export BUG_RED_BUILD_STATUS=1 ;; esac
+  case "$verdict" in mixed-case) export BUG_RED_NEXTEST_STATUS=0 ;; rust-build-case-fail) export BUG_RED_NEXTEST_STATUS=101 ;; esac
+  case "$verdict" in
+    journey) export PATH="$tmp/bin-unrun:$PATH" ;;
+    dropped) export PATH="$tmp/bin-leg:$PATH" BUG_RED_LEG_FILTER='' BUG_RED_LEG_DROPPED=crates/a/tests/red.rs ;;
+    narrowed) export PATH="$tmp/bin-cfg:$PATH" BUG_RED_LIST_FILE="$tmp/list-empty.json" ;;
+  esac
   GITHUB_OUTPUT="$tmp/output-case" "$bug_red" --report "$base_case" HEAD >"$tmp/log-case" 2>&1 || { cat "$tmp/log-case" >&2; fail "$verdict case report failed"; }
-  unset BUG_RED_BUILD_STATUS
+  case "$verdict" in journey|dropped|narrowed) PATH=${PATH#*:}; export PATH ;; esac
+  unset BUG_RED_BUILD_STATUS BUG_RED_NEXTEST_STATUS BUG_RED_LEG_FILTER BUG_RED_LEG_DROPPED
   cd "$top"
-  case "$verdict" in failing|hang|mixed) expected=100 ;; passing) expected=0 ;; refused|blocked|install-fails) expected=4 ;; build) expected=101 ;; esac
+  case "$verdict" in failing|hang|first-hang|mixed|mixed-case|journey|dropped|narrowed) expected=100 ;; passing) expected=0 ;; refused|blocked|install-fails) expected=4 ;; build|fiber-build-rust-fail|rust-build-case-fail) expected=101 ;; esac
   grep -Fxq "status=$expected" "$tmp/output-case" || { cat "$tmp/log-case" "$tmp/output-case" >&2; fail "$verdict case reported wrong status"; }
   case "$verdict" in
     refused) grep -Fq 'refused case file' "$tmp/log-case" || fail 'refused case not explained' ;;
