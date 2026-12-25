@@ -1443,7 +1443,7 @@ impl App {
     /// sent, moves the selection to the row in its place, else the one
     /// before it, else the input box (`docs/tui.md`, "The session
     /// list").
-    pub(super) fn reselect_after_removal(&mut self) {
+    pub(crate) fn reselect_after_removal(&mut self) {
         if self.home.removing.is_empty() {
             return;
         }

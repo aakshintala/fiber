@@ -35,13 +35,6 @@ impl App {
         let failed = self.drain_renderer_failures();
         self.stops = targets.to_vec();
         let resumed = self.home_drawn(targets);
-        // A removed row hands the selection on: draw again, so the list
-        // scrolls to it.
-        let held = self.focus;
-        self.reselect_after_removal();
-        if self.focus != held {
-            return true;
-        }
         let chip_held = self.on_home()
             && self.model_picker_open()
             && matches!(

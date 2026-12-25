@@ -2239,6 +2239,7 @@ fn a_new_apps_workspace_is_the_launch_directory() {
 fn drawn(app: &mut App) {
     let area = ratatui::layout::Rect::new(0, 0, 80, 24);
     let mut buf = ratatui::buffer::Buffer::empty(area);
+    app.reselect_after_removal();
     let targets = crate::view::render(app, area, &mut buf, None);
     app.drawn(&targets);
 }
@@ -9644,6 +9645,42 @@ fn an_archived_row_hands_the_selection_to_the_row_in_its_place() {
     let command = press_archive(&mut app);
     answered(&mut app, &command);
     assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
+fn one_screen_draw_after_an_archive_focuses_the_next_row_in_view() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    // Twelve rows high, the list is clipped above the third row.
+    app.set_size(80, 12);
+    let mut screen = crate::screen::Screen::new(ratatui::backend::TestBackend::new(80, 12), 80, 12)
+        .unwrap_or_else(|err| panic!("screen: {err}"));
+    let next = Some(crate::mouse::TargetId::Home(Spot::Entry(row_key(
+        &app,
+        "s_cccccccccccccccc",
+    ))));
+    screen
+        .draw(&mut app, None)
+        .unwrap_or_else(|err| panic!("draw: {err}"));
+    assert!(
+        !screen
+            .targets()
+            .iter()
+            .any(|target| Some(target.id) == next)
+    );
+    let command = press_archive(&mut app);
+    app.on_line(accepted(&command, json!({})));
+    screen
+        .draw(&mut app, None)
+        .unwrap_or_else(|err| panic!("draw: {err}"));
+    assert_eq!(app.focused(), next);
+    assert!(
+        screen
+            .targets()
+            .iter()
+            .any(|target| Some(target.id) == next),
+        "the newly selected row is drawn"
+    );
 }
 
 #[test]
