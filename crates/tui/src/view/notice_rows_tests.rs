@@ -128,6 +128,136 @@ fn a_row_with_no_room_for_its_code_keeps_only_the_cross() {
     assert_eq!(text(3), "… ✕");
 }
 
+// A long path is cut from the left (`docs/tui.md`, "Notices").
+
+/// A lock file deep enough to be cut at 160 columns as well as at 80.
+const LOCK: &str = "/home/someone/clients/northern-region/archive/2026/quarterly-reports/checkouts/.fiber/projects/home-someone-quarterly-reports/worktrees/s_0123456789abcdef.lock";
+
+/// The `io_failed` row's text at `width`, less the padding before the ✕.
+fn io_row(message: &str, width: usize) -> String {
+    let text = row_to_string(&notice_row("io_failed", message, width));
+    assert_eq!(format::width(&text), width, "{text:?}");
+    let body = text.strip_suffix(" ✕").expect("the row ends in the ✕");
+    body.trim_end().to_owned()
+}
+
+#[test]
+fn a_message_that_fits_is_drawn_unchanged() {
+    let message = format!("{LOCK}: permission denied.");
+    assert_eq!(io_row(&message, 200), format!("  ⚠ io_failed · {message}"));
+}
+
+#[test]
+fn a_long_path_is_cut_from_the_left_so_the_reason_stays() {
+    let message = format!("{LOCK}: permission denied.");
+    assert_eq!(
+        io_row(&message, 80),
+        "  ⚠ io_failed · …/worktrees/s_0123456789abcdef.lock: permission denied."
+    );
+    assert_eq!(
+        io_row(&message, 160),
+        "  ⚠ io_failed · …/2026/quarterly-reports/checkouts/.fiber/projects/home-someone-quarterly-reports/worktrees/s_0123456789abcdef.lock: permission denied."
+    );
+}
+
+#[test]
+fn a_message_with_no_path_is_cut_at_its_end() {
+    let message = "the provider refused the request and gave no reason";
+    assert_eq!(
+        io_row(message, 40),
+        "  ⚠ io_failed · the provider refused …"
+    );
+}
+
+#[test]
+fn slash_commands_and_urls_are_not_cut() {
+    assert_eq!(
+        io_row("type /cd or /import to carry on from here", 40),
+        "  ⚠ io_failed · type /cd or /import t…"
+    );
+    assert_eq!(
+        io_row("see https://example.com/docs/errors for why", 40),
+        "  ⚠ io_failed · see https://example.c…"
+    );
+}
+
+#[test]
+fn a_row_too_narrow_for_the_cut_path_is_then_cut_at_its_end() {
+    let message = format!("{LOCK}: permission denied.");
+    assert_eq!(io_row(&message, 30), "  ⚠ io_failed · …: permissi…");
+}
+
+#[test]
+fn an_oversized_last_component_is_cut_so_the_reason_stays() {
+    let name = "n".repeat(70);
+    let cut = "n".repeat(41);
+    assert_eq!(
+        io_row(&format!("/home/{name}: permission denied."), 80),
+        format!("  ⚠ io_failed · {cut}…: permission denied.")
+    );
+    let cut = "n".repeat(40);
+    assert_eq!(
+        io_row(&format!("/home/{name}/: permission denied."), 80),
+        format!("  ⚠ io_failed · {cut}…/: permission denied.")
+    );
+}
+
+#[test]
+fn a_path_under_the_home_directory_with_one_component_is_not_cut() {
+    assert_eq!(
+        io_row("~/notes-from-the-meeting is unreadable", 40),
+        "  ⚠ io_failed · ~/notes-from-the-meet…"
+    );
+}
+
+#[test]
+fn the_longest_path_is_cut_first_and_only_as_far_as_needed() {
+    let message = "~/work/app/a.rs differs from /srv/builds/nightly/output/app/a.rs";
+    assert_eq!(
+        io_row(message, 70),
+        "  ⚠ io_failed · ~/work/app/a.rs differs from …/output/app/a.rs"
+    );
+    assert_eq!(
+        io_row(message, 50),
+        "  ⚠ io_failed · …/app/a.rs differs from …/a.rs"
+    );
+}
+
+#[test]
+fn a_shorter_path_is_kept_while_the_longer_one_can_still_give_way() {
+    let message = "~/work/app/a.rs differs from /srv/app/out/reports.json";
+    assert_eq!(
+        io_row(message, 61),
+        "  ⚠ io_failed · ~/work/app/a.rs differs from …/reports.json"
+    );
+}
+
+#[test]
+fn a_quoted_path_ends_at_its_closing_quote_or_backtick() {
+    for quote in ['"', '\'', '`'] {
+        let message = format!("{quote}/home/someone/My Notes /old/todo.txt{quote} is unreadable");
+        assert_eq!(
+            io_row(&message, 50),
+            format!("  ⚠ io_failed · {quote}…/old/todo.txt{quote} is unreadable")
+        );
+    }
+}
+
+#[test]
+fn a_directory_keeps_its_name_before_trailing_punctuation() {
+    for mark in [':', '.', ','] {
+        let message = format!("cannot write /home/someone/projects/worktrees/{mark} denied");
+        assert_eq!(
+            io_row(&message, 51),
+            format!("  ⚠ io_failed · cannot write …/worktrees/{mark} denied")
+        );
+    }
+    assert_eq!(
+        io_row("cannot write /home/someone/projects/worktrees/: denied", 42),
+        "  ⚠ io_failed · cannot write w…/: denied"
+    );
+}
+
 // The notice overlay on the shared frame (`docs/tui.md`, "Overlays").
 
 /// The prototype `notice` case's whole text, for the single form.

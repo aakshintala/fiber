@@ -23,7 +23,8 @@ impl App {
     /// raise follows the first frame. The raise's acknowledgement ends
     /// the gate. With `held` the screen keeps its rows for a reconnect:
     /// home is reset without clearing them, nothing is read, and the
-    /// raise goes as the first frame sends it.
+    /// raise goes as the first frame sends it. The launch's own open keeps
+    /// the text in the box: it was typed for that session.
     pub(in crate::app) fn open_session(
         &mut self,
         session: SessionId,
@@ -33,6 +34,8 @@ impl App {
     ) -> Vec<String> {
         if held {
             self.reset_session();
+        } else if self.launch_hold.opens(&session) {
+            self.home_keeping_box();
         } else {
             self.go_home();
         }
@@ -102,6 +105,7 @@ impl App {
             }
             OpenAt::Home | OpenAt::List => return Vec::new(),
         };
+        self.launch_hold.sent(session.clone());
         self.open_session(session, None, credential, false)
     }
 
