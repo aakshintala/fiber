@@ -321,7 +321,8 @@ up the complete open and closed issues, asks
 fetches only those endpoints, and runs
 `cargo xtask flake-report --tested-commit` to decide one JSON-lines action
 per unique title, probing ancestry itself only for each selected
-latest fix. It then runs `cargo xtask flake-classify`, which reads the
+latest fix, and passes main's head as `--main-ref` to check a fix taken
+from a comment. It then runs `cargo xtask flake-classify`, which reads the
 runner lists and the two file lists git diffs from the merge base, and
 writes one classification line per unique title: a stale base, a
 file the pull request owns, or the issue lookup. It uploads one combined

@@ -11,7 +11,8 @@
 //! turns the complete data plus one ancestry answer per selected fix
 //! into one JSON-lines action per unique title. The CLI probes ancestry
 //! itself with `git merge-base --is-ancestor` for only the latest
-//! closed event or its bot resolution comment; tests pass a fake probe.
+//! closed event or its bot resolution comment, and first checks that a
+//! comment's commit is on main; tests pass fake probes.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -137,9 +138,12 @@ pub(crate) fn event_requests(input: &Value) -> Result<Vec<IssueNumber>, String> 
 /// (`docs/testing/running.md`, "Flaky tests"). `is_ancestor` answers
 /// whether a fix commit is an ancestor of the tested commit, `None`
 /// when the object is missing or Git errors: unknown, never a match.
+/// `is_on_main` answers the same of main's head, and is asked only of a
+/// commit taken from a comment: anything but `Some(true)` is unknown.
 pub(crate) fn decide_with(
     input: &Value,
     is_ancestor: &dyn Fn(&str) -> Option<bool>,
+    is_on_main: &dyn Fn(&str) -> Option<bool>,
 ) -> Result<Vec<Decision>, String> {
     let root = object(input, "input")?;
     let flakes = titles(root)?;
@@ -161,6 +165,7 @@ pub(crate) fn decide_with(
                     .entry(fix.to_owned())
                     .or_insert_with(|| is_ancestor(fix))
             },
+            is_on_main,
         )?);
     }
     Ok(out)
@@ -223,6 +228,7 @@ fn title_decision(
     events: &Map<String, Value>,
     comments: Option<&Map<String, Value>>,
     is_ancestor: &mut dyn FnMut(&str) -> Option<bool>,
+    is_on_main: &dyn Fn(&str) -> Option<bool>,
 ) -> Result<Option<Decision>, String> {
     if !open.ok {
         return Ok(Some(write(
@@ -296,6 +302,14 @@ fn title_decision(
         };
         match resolution_fix(found, latest_reopen) {
             Ok(Some(fix)) => {
+                if is_on_main(&fix) != Some(true) {
+                    return Ok(Some(write(
+                        title,
+                        Some(selected.number),
+                        Action::Unknown,
+                        Some(Source::Ancestry),
+                    )));
+                }
                 comment_fix = fix;
                 &comment_fix
             }

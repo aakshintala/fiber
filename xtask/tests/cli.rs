@@ -2906,6 +2906,63 @@ fn flake_report_tested_commit_is_unknown_when_the_fix_object_is_missing() {
 }
 
 #[test]
+fn flake_report_comment_fix_counts_only_when_it_is_on_main() {
+    // The real Git probes over a null-commit close: the bot comment's
+    // commit is checked against main's head before the tested commit.
+    let dir = TempDir::new("xtask-flake-report-comment-fix");
+    let commit = |file: &str| {
+        dir.write(file, file);
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", file]);
+        common::git(&dir, &["rev-parse", "HEAD"])
+    };
+    git(&dir, &["init", "-q", "-b", "main"]);
+    let before = commit("before.txt");
+    let on_main = commit("fix.txt");
+    git(&dir, &["checkout", "-q", "-b", "side", &before]);
+    let off_main = commit("side.txt");
+    let missing = "0123456789012345678901234567890123456789".to_owned();
+
+    let decide = |fix: &str, tested: &str, main: &str| {
+        let input = format!(
+            "{{\"flakes\": [{{\"title\": \"Flaky tests: a\"}}], \"open\": {{\"ok\": true, \"issues\": []}}, \"closed\": {{\"ok\": true, \"issues\": [{{\"number\": 9, \"title\": \"Flaky tests: a\", \"closed_at\": \"2026-10-24T11:00:00Z\"}}]}}, \"events\": {{\"9\": {{\"ok\": true, \"events\": [{{\"event\": \"closed\", \"id\": 1, \"commit_id\": null, \"created_at\": \"2026-10-24T11:00:00Z\"}}]}}}}, \"comments\": {{\"9\": {{\"ok\": true, \"comments\": [{{\"id\": 1, \"user\": {{\"login\": \"switchyard-agents[bot]\"}}, \"body\": \"Resolved by #12, merged as {fix}.\", \"created_at\": \"2026-10-24T11:00:00Z\"}}]}}}}}}"
+        );
+        xtask(
+            &dir,
+            &[
+                "flake-report",
+                "--tested-commit",
+                tested,
+                "--main-ref",
+                main,
+            ],
+            &[],
+            &input,
+        )
+    };
+    let unknown = (
+        0,
+        "{\"action\":\"unknown\",\"issue\":9,\"source\":\"ancestry\",\"title\":\"Flaky tests: a\"}\n"
+            .to_owned(),
+    );
+    assert_eq!(decide(&missing, &before, "main"), unknown);
+    assert_eq!(decide(&off_main, &before, "main"), unknown);
+    assert_eq!(decide(&off_main, &off_main, "main"), unknown);
+    // Main's head can't be read. Git's own complaint follows the decision
+    // in the captured output.
+    let (code, out) = decide(&on_main, &on_main, "no-such-ref");
+    assert_eq!(code, unknown.0);
+    assert!(out.starts_with(&unknown.1), "{out}");
+    assert_eq!(
+        decide(&on_main, &before, "main"),
+        (
+            0,
+            "{\"action\":\"stale\",\"issue\":9,\"title\":\"Flaky tests: a\"}\n".to_owned()
+        )
+    );
+}
+
+#[test]
 fn flake_report_events_prints_only_numbers_needing_event_fetches() {
     let dir = TempDir::new("xtask-flake-report-events");
     const INPUT: &str = "{\"flakes\": [{\"title\": \"Flaky tests: a\"}, {\"title\": \"Flaky tests: b\"}], \"open\": {\"ok\": true, \"issues\": [{\"number\": 7, \"title\": \"Flaky tests: b\"}]}, \"closed\": {\"ok\": true, \"issues\": [{\"number\": 9, \"title\": \"Flaky tests: a\", \"closed_at\": \"2026-10-24T11:00:00Z\"}]}}";

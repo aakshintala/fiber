@@ -1397,7 +1397,7 @@ jobs:
           jq -n --slurpfile flakes "$RUNNER_TEMP/flakes.json" --slurpfile open "$RUNNER_TEMP/flake-lists/open.json" --slurpfile closed "$RUNNER_TEMP/flake-lists/closed.json" --slurpfile events "$RUNNER_TEMP/events.json" --slurpfile comments "$RUNNER_TEMP/comments.json" '{flakes: $flakes[0].flakes, open: $open[0], closed: $closed[0], events: $events[0], comments: $comments[0]}' >"$RUNNER_TEMP/flake-input.json"
           report_data=$RUNNER_TEMP/flake-report-data
           mkdir -p "$report_data"
-          cargo xtask flake-report --tested-commit "$GITHUB_SHA" <"$RUNNER_TEMP/flake-input.json" >"$report_data/flake-decisions.jsonl"
+          cargo xtask flake-report --tested-commit "$GITHUB_SHA" --main-ref refs/remotes/origin/main <"$RUNNER_TEMP/flake-input.json" >"$report_data/flake-decisions.jsonl"
       # The classification reads files only and runs no Git itself: the
       # two file lists come from git here, so this step needs no token
       # and makes no API call. A failed rev-parse or diff ends the step,

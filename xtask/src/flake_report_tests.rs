@@ -20,7 +20,7 @@ const FIX: &str = "4444444444444444444444444444444444444444";
 /// The decisions as parsed JSON objects, in output order.
 fn run(input: &Value, ancestry: &[(&str, bool)]) -> Vec<Value> {
     let known: HashMap<&str, bool> = ancestry.iter().copied().collect();
-    decide_with(input, &|fix| known.get(fix).copied())
+    decide_with(input, &|fix| known.get(fix).copied(), &|_| Some(true))
         .expect("the fixture is valid")
         .iter()
         .map(|decision| {
@@ -277,10 +277,14 @@ fn only_the_latest_fix_is_probed() {
     // The probe sees only the latest fix: an answer for the older commit
     // alone decides nothing.
     let probed: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
-    let out = decide_with(&input, &|fix| {
-        probed.borrow_mut().push(fix.to_owned());
-        (fix == FIX).then_some(true)
-    })
+    let out = decide_with(
+        &input,
+        &|fix| {
+            probed.borrow_mut().push(fix.to_owned());
+            (fix == FIX).then_some(true)
+        },
+        &|_| None,
+    )
     .expect("the fixture is valid");
     assert_eq!(probed.borrow().as_slice(), [FIX]);
     assert_eq!(out.len(), 1);
@@ -407,13 +411,13 @@ fn pull_requests_never_match() {
 #[test]
 fn malformed_input_is_an_error() {
     let probe = |_: &str| None;
-    assert!(decide_with(&json!({}), &probe).is_err());
+    assert!(decide_with(&json!({}), &probe, &probe).is_err());
     let mut input = base();
     input["flakes"] = json!({});
-    assert!(decide_with(&input, &probe).is_err());
+    assert!(decide_with(&input, &probe, &probe).is_err());
     let mut input = base();
     input["open"] = json!({"ok": "yes", "issues": []});
-    assert!(decide_with(&input, &probe).is_err());
+    assert!(decide_with(&input, &probe, &probe).is_err());
     assert!(event_requests(&json!({})).is_err());
 }
 
