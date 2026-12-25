@@ -19,6 +19,7 @@ import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
@@ -164,6 +165,11 @@ def parse_plan(
     tasks: Mapping[str, Path],
 ) -> Plan:
     """Check every argument and key, before anything starts."""
+    # Arguments become cell labels, saved rows and paths, so none may hold a key.
+    for provider in providers.values():
+        key = env.get(provider.key_env) if provider.key_env else None
+        if key and any(key in arg for arg in argv):
+            raise Refusal(f"an argument holds the value of {provider.key_env}")
     parser = _Parser(prog="run.sh", allow_abbrev=False)
     parser.add_argument("--models", required=True, help="provider/model,...")
     parser.add_argument("--setups", required=True, help=",".join(SETUPS))
@@ -173,7 +179,9 @@ def parse_plan(
     parser.add_argument("--out", default="eval-results", help="results directory")
     args = parser.parse_args(argv)
 
-    if not re.fullmatch(r"[0-9]{1,6}", args.runs) or int(args.runs) < 1:
+    # Through Decimal: int() alone refuses a very long string.
+    runs = int(Decimal(args.runs)) if re.fullmatch(r"[0-9]+", args.runs) else 0
+    if runs < 1:
         raise Refusal(f"--runs takes a whole number from 1, not {args.runs!r}")
     if args.harnesses is None:
         chosen = list(harnesses)
@@ -194,7 +202,7 @@ def parse_plan(
                 )
         if provider.key_env is not None and not env.get(provider.key_env):
             raise Refusal(f"set {provider.key_env} to run model {entry!r}")
-    return Plan(models, chosen, setups, chosen_tasks, int(args.runs), Path(args.out))
+    return Plan(models, chosen, setups, chosen_tasks, runs, Path(args.out))
 
 
 def redact(text: str, env: Mapping[str, str], providers: Mapping[str, Provider]) -> str:

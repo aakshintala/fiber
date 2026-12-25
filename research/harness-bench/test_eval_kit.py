@@ -2,6 +2,7 @@ import contextlib
 import dataclasses
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,13 @@ sys.path.insert(0, str(HERE))
 
 import eval_kit  # noqa: E402
 import eval_protocol  # noqa: E402
-from eval_protocol import FAIL_LINE, KEEP_GOING_TEXT, PASS_LINE  # noqa: E402
+from eval_protocol import (  # noqa: E402
+    CHECK_COMMAND,
+    FAIL_LINE,
+    KEEP_GOING_TEXT,
+    PASS_LINE,
+    ToolResult,
+)
 
 OPENAI_KEY = "sk-fake-openai-0123456789"
 ANTHROPIC_KEY = "sk-fake-anthropic-9876543210"
@@ -30,7 +37,10 @@ PROVIDERS = {
 
 
 class FakeSession:
-    """Each turn appends that turn's tool outputs."""
+    """Each turn appends that turn's tool results.
+
+    A plain string is the output of a call that ran the check.
+    """
 
     def __init__(self, turns):
         self.turns = list(turns)
@@ -40,9 +50,12 @@ class FakeSession:
     async def send(self, text):
         self.sent.append(text)
         if self.turns:
-            self.outputs.extend(self.turns.pop(0))
+            self.outputs.extend(
+                ToolResult(CHECK_COMMAND, o) if isinstance(o, str) else o
+                for o in self.turns.pop(0)
+            )
 
-    async def tool_outputs(self):
+    async def tool_results(self):
         return list(self.outputs)
 
 
@@ -160,6 +173,15 @@ class ChoiceTests(KitCase):
         for value in ("0", "-1", "1.5", "three", "", "+2", "1_0"):
             self.assert_refused("--runs", f"--runs={value}")
 
+    def test_a_run_count_of_any_size_is_accepted(self):
+        for value in ("1000000", "9" * 5000):
+            argv = ["--models", "codex/m1", "--setups", "bash-only", "--tasks",
+                    "bugfix", "--runs", value]
+            plan = eval_kit.parse_plan(
+                argv, {}, PROVIDERS, {"fake": FakeHarness()}, self.tasks
+            )
+            self.assertEqual(plan.runs, eval_kit.Decimal(value))
+
     def test_unknown_provider_setup_and_task_are_refused(self):
         for model in ("google/g", "gpt-6", "codex/", "codex/a b"):
             self.assert_refused("model", models=f"codex/m1,{model}")
@@ -175,6 +197,17 @@ class KeyTests(KitCase):
 
     def test_codex_needs_no_key(self):
         self.assertEqual(self.run_kit(env={}), 0, self.printed)
+
+    def test_an_argument_holding_a_key_is_refused(self):
+        for key, name in ((OPENAI_KEY, "OPENAI_API_KEY"), (ANTHROPIC_KEY, "ANTHROPIC_API_KEY")):
+            for extra, models in (
+                ((), f"openai/{key}"),
+                ((), f"codex/m-{key}"),
+                (("--out", str(self.root / key)), "codex/m1"),
+            ):
+                self.assert_refused(name, *extra, models=models)
+                self.assertNotIn(key, self.printed)
+                self.assertFalse((self.root / key).exists())
 
     def test_a_cell_gets_only_its_own_key(self):
         harness = FakeHarness()
@@ -248,6 +281,7 @@ class AllowlistTests(KitCase):
 class KeepGoingTests(KitCase):
     def turns(self, *turns):
         harness = FakeHarness(turns=turns)
+        shutil.rmtree(self.out, ignore_errors=True)  # or the cell is skipped
         self.run_kit("--runs", "1", harnesses={"fake": harness})
         self.assertEqual(harness.sessions[0].sent[0], "Fix the bug.\n")
         self.assertTrue(all(t == KEEP_GOING_TEXT for t in harness.sessions[0].sent[1:]))
@@ -270,7 +304,36 @@ class KeepGoingTests(KitCase):
         )
 
     def test_the_line_quoted_inside_other_text_is_no_result(self):
-        self.assertFalse(eval_protocol.check_passed([f'echo "{PASS_LINE}"']))
+        result = ToolResult(CHECK_COMMAND, f'echo "{PASS_LINE}"')
+        self.assertFalse(eval_protocol.check_passed([result]))
+
+    def test_a_line_printed_by_another_command_is_no_result(self):
+        for call in (f"echo '{PASS_LINE}'", "cat notes.txt", f"cat {CHECK_COMMAND}",
+                     f"{CHECK_COMMAND}-old", ""):
+            other = ToolResult(call, PASS_LINE)
+            self.assertEqual(self.turns([other]), (3, "3", "no"), call)
+
+    def test_another_commands_line_does_not_hide_the_checks_result(self):
+        self.assertEqual(
+            self.turns([PASS_LINE, ToolResult("cat notes.txt", FAIL_LINE)]),
+            (0, "0", "yes"),
+        )
+        self.assertEqual(
+            self.turns([FAIL_LINE, ToolResult("cat notes.txt", PASS_LINE)]),
+            (3, "3", "no"),
+        )
+
+    def test_the_check_is_found_however_it_is_run(self):
+        for call in (
+            CHECK_COMMAND,
+            f"cd /app && {CHECK_COMMAND} 2>&1 | tail -5",
+            f"RUST_LOG=off timeout 600 ./{CHECK_COMMAND}",
+            f"bash /app/{CHECK_COMMAND}; echo done",
+            f'const r = await tools.bash({{command: "{CHECK_COMMAND}"}});\ntext(r);',
+        ):
+            self.assertTrue(
+                eval_protocol.check_passed([ToolResult(call, PASS_LINE)]), call
+            )
 
 
 class ResultsTests(KitCase):
