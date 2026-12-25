@@ -379,6 +379,7 @@ fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publi
             rehearse: false,
             version_changed: version_changed == "true",
             nightly_publish: false,
+            candidate: false,
         };
         assert_eq!(
             evaluate_job_condition(Some(STABLE_PUBLISH_STEP_IF), path, &statuses, &job.needs,)
@@ -603,6 +604,7 @@ fn job_conditions_cover_negation_success_and_text_truthiness() {
         rehearse: false,
         version_changed: false,
         nightly_publish: true,
+        candidate: false,
     };
     let nightly_needs = ["nightly-preflight".to_owned()];
     let nightly_succeeded =

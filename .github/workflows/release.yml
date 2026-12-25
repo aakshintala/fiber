@@ -24,7 +24,9 @@ name: Release
 # version and every later nightly job runs only when it publishes. A manual
 # dispatch (`gh workflow run release.yml`) is a nightly under the same check,
 # unless it sets `-f rehearse=true`, which runs only the rehearsal job and
-# skips the nightly path.
+# skips the nightly path. A dispatch with `-f candidate_commit=<id>` and
+# `-f candidate_version=<version>` builds a release candidate of that commit
+# instead (docs/releasing.md, "Release candidates").
 # After the release is published, the site jobs build the user docs site
 # from the newest stable and nightly tags and deploy it to Pages
 # (docs/ci.md, "The user docs site"). A nightly is also installed headless
@@ -44,16 +46,25 @@ on:
         description: Run only the rehearsal job against a throwaway release.
         type: boolean
         default: false
+      candidate_commit:
+        description: Build a release candidate from this full commit id on main.
+        type: string
+        default: ''
+      candidate_version:
+        description: The version the candidate is for, such as 1.2.0.
+        type: string
+        default: ''
 
 # Each release path has its own group and never cancels a running run:
 # stable releases run one at a time in push order (`release-push`), nightlies
 # run in their own group (`release-nightly`) and may overlap a backstop run,
-# waiting for a macOS slot like any other queued job, and rehearsal dispatches
-# keep their own group so a rehearsal never blocks a nightly. The release
-# workflow permits up to 100 pending runs in each
+# waiting for a macOS slot like any other queued job, candidate dispatches run
+# one at a time in their own group (`release-candidate`) and may overlap a
+# nightly, and rehearsal dispatches keep their own group so a rehearsal never
+# blocks a nightly. The release workflow permits up to 100 pending runs in each
 # of its groups; arrivals after a group's queue is full are cancelled.
 concurrency:
-  group: ${{ github.event_name == 'push' && 'release-push' || (inputs.rehearse == true && 'release-nightly-rehearsal' || 'release-nightly') }}
+  group: ${{ github.event_name == 'push' && 'release-push' || ((inputs.candidate_commit || inputs.candidate_version) && 'release-candidate' || (inputs.rehearse == true && 'release-nightly-rehearsal' || 'release-nightly')) }}
   cancel-in-progress: false
   queue: max
 
@@ -96,7 +107,7 @@ jobs:
 
   nightly-preflight:
     name: Nightly preflight
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true && !inputs.candidate_commit && !inputs.candidate_version
     runs-on: ubuntu-24.04
     # The selection job it mirrors gets 5 minutes (docs/ci.md, "Job time limits").
     timeout-minutes: 5
@@ -639,16 +650,304 @@ jobs:
           FIBER_HOME="$probe/home" "$probe/fiber" release-install "$VERSION" --base-url "http://127.0.0.1:$port"
           [ -d "$probe/home/docs" ] || { printf 'release: %s\n' "release-install staged no docs." >&2; exit 1; }
           [ -n "$(ls "$probe/home/extensions")" ] || { printf 'release: %s\n' "release-install staged no extensions." >&2; exit 1; }
+  candidate-preflight:
+    name: Candidate preflight
+    if: github.event_name == 'workflow_dispatch' && (inputs.candidate_commit || inputs.candidate_version)
+    runs-on: ubuntu-24.04
+    # The selection job it mirrors gets 5 minutes (docs/ci.md, "Job time limits").
+    timeout-minutes: 5
+    outputs:
+      candidate-version: ${{ steps.select.outputs.candidate-version }}
+      release-commit: ${{ steps.select.outputs.release-commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate the candidate inputs and number the candidate
+        id: select
+        env:
+          REHEARSE: ${{ inputs.rehearse }}
+          COMMIT: ${{ inputs.candidate_commit }}
+          VERSION: ${{ inputs.candidate_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$REHEARSE" != true ] || { printf 'release: %s\n' "a candidate dispatch takes no rehearse." >&2; exit 1; }
+          scripts/release-pack candidate-preflight "$GITHUB_WORKSPACE" "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$COMMIT" "$VERSION" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # debt: the candidate build, assets and gate jobs repeat the nightly ones
+  # with another source commit; upgrade trigger: a third copy appears, move
+  # the shared steps into a composite action.
+  candidate-build:
+    name: Candidate build (${{ matrix.target }})
+    needs: candidate-preflight
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    # The release-profile job in ci.yml builds the same profile within 60 (docs/ci.md, "Job time limits").
+    timeout-minutes: 60
+    env:
+      # The target linker and static-PIE flags are shared in .cargo/config.toml.
+      # C code also compiles against musl's headers.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # fiber --version names this commit: build.rs reads it from HEAD.
+          ref: ${{ needs.candidate-preflight.outputs.release-commit }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set the selected tree's candidate version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install the musl target and C compiler
+        if: runner.os == 'Linux'
+        # A mirror that stops answering must fail the step, not hold the job to its bound.
+        timeout-minutes: 5
+        run: |
+          rustup target add "${{ matrix.target }}"
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS update
+          # shellcheck disable=SC2086 # APT_OPTS is a list of options
+          sudo apt-get $APT_OPTS install -y --no-install-recommends musl-tools
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          # Only the backstop saves the build cache (docs/ci.md); a release restores it.
+          shared-key: release
+          save-if: false
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-about
+      - name: Build the release binaries
+        env:
+          FIBER_RELEASE_BUILD: "1"
+        run: cargo build --locked --release --target "${{ matrix.target }}" --bin fiber --bin fiber-keeper
+      - name: Verify Linux musl release binaries are static PIE and start
+        if: runner.os == 'Linux'
+        run: |
+          bindir="target/${{ matrix.target }}/release"
+          for binary in "$bindir/fiber" "$bindir/fiber-keeper"; do
+            description=$(file "$binary")
+            printf '%s\n' "$description"
+            printf '%s\n' "$description" | grep -Fq 'pie executable'
+            printf '%s\n' "$description" | grep -Fq 'static-pie linked'
+          done
+          "$bindir/fiber" --version
+      - name: Generate THIRD-PARTY-NOTICES
+        run: |
+          # The notices template lives at the repository root (about.hbs):
+          # both release jobs and the pull-request check read the same file.
+          notices="target/${{ matrix.target }}/release/THIRD-PARTY-NOTICES"
+          cargo about generate --manifest-path crates/main/Cargo.toml "$GITHUB_WORKSPACE/about.hbs" --output-file "$notices"
+          # cargo-about must name a licence the tree certainly holds; an
+          # empty or schema-drifted render fails the release here, not silently.
+          [ -s "$notices" ] || { printf 'release: %s\n' "cargo-about wrote an empty notices file." >&2; exit 1; }
+          grep -q "Apache-2.0" "$notices" || { printf 'release: %s\n' "the notices file names no Apache-2.0 licence." >&2; exit 1; }
+      - name: Pack the target archive
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          scripts/release-pack pack-target "target/${{ matrix.target }}/release" "${{ matrix.target }}" "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target == 'aarch64-apple-darwin' && 'unsigned-aarch64-apple-darwin' || format('release-{0}', matrix.target) }}
+          path: ${{ runner.temp }}/release/fiber-*
+          if-no-files-found: error
+
+  candidate-assets:
+    name: Candidate assets
+    needs: candidate-preflight
+    runs-on: ubuntu-24.04
+    # A checkout plus three pack runs finishes inside the preflight bound (docs/ci.md, "Job time limits").
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate-preflight.outputs.release-commit }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set the selected tree's candidate version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
+      - name: Pack the docs, extensions and installer assets
+        # The release gate and the publish job share these exact files:
+        # the gate tests what the publish uploads.
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          scripts/release-pack pack-docs . "$RUNNER_TEMP/assets"
+          scripts/release-pack pack-extensions . "$RUNNER_TEMP/assets"
+          scripts/release-pack stage-installer . "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+
+  candidate-gate:
+    name: Candidate release gate (${{ matrix.runner }})
+    needs: [candidate-preflight, candidate-build, candidate-assets]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-26
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    # The backstop's test job runs this same full suite within these bounds (docs/ci.md, "Job time limits").
+    # macOS cold build + full suite 24-26 min (runs 39679547149/39660697905); bound twice cold.
+    # Linux full suite 17-20 min (runs 40487347149/40677917738/40865045602, the last cancelled at the old bound of 20); bound 30, as the backstop test job.
+    # The Part 1 cache miss adds 3 minutes on Linux and 6 on macOS, as in ci.yml's test job.
+    timeout-minutes: ${{ matrix.runner == 'macos-26' && 56 || 33 }}
+    env:
+      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.candidate-preflight.outputs.release-commit }}
+          persist-credentials: false
+          # The gate selects everything by diffing against the root commit,
+          # which a shallow checkout does not hold.
+          fetch-depth: 0
+      - name: Set the selected tree's candidate version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          # Only the backstop saves the build cache (docs/ci.md); a release restores it.
+          shared-key: ci-line-tables
+          save-if: false
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      - name: Install zsh and fish
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: scripts/install-shells
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.target == 'aarch64-apple-darwin' && 'unsigned-aarch64-apple-darwin' || format('release-{0}', matrix.target) }}
+          path: ${{ runner.temp }}/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+      # The cross-version stop test needs the pinned Part 1 binary, built as
+      # in ci.yml's test job (docs/testing/running.md).
+      - name: Key the Part 1 binary cache
+        id: older-key
+        run: |
+          echo "key=older-ec56eb52a40b15a6cb190ec74dc8be28819505ba-$(rustc -vV | shasum -a 256 | cut -d ' ' -f 1)-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore the Part 1 binary
+        id: older-cache
+        if: steps.older-key.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Build Part 1 binary for cross-version test
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/older-source" ec56eb52a40b15a6cb190ec74dc8be28819505ba
+          time FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path "$RUNNER_TEMP/older-source/Cargo.toml" --target-dir "$RUNNER_TEMP/older-build" -p main --bin fiber
+          mkdir -p "$RUNNER_TEMP/older-bin"
+          cp "$RUNNER_TEMP/older-build/debug/fiber" "$RUNNER_TEMP/older-bin/fiber"
+          git worktree remove "$RUNNER_TEMP/older-source"
+      - name: Save the Part 1 binary
+        if: steps.older-key.outcome == 'success' && steps.older-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/older-bin/fiber
+          key: ${{ steps.older-key.outputs.key }}
+      - name: Export the Part 1 binary
+        if: steps.older-key.outcome == 'success'
+        run: |
+          test -x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
+      - name: Unpack the release binaries for the full suite
+        run: |
+          archive="$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz"
+          [ -f "$archive" ] || { printf 'release: %s\n' "the release archive is missing: $archive." >&2; exit 1; }
+          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber fiber-keeper
+          bin="$RUNNER_TEMP/release/fiber"
+          keeper="$RUNNER_TEMP/release/fiber-keeper"
+          [ -x "$bin" ] || { printf 'release: %s\n' "the unpacked release fiber is not executable: $bin." >&2; exit 1; }
+          [ -x "$keeper" ] || { printf 'release: %s\n' "the unpacked release fiber-keeper is not executable: $keeper." >&2; exit 1; }
+          echo "FIBER_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
+          printf 'FIBER_RELEASE_BIN=%s\n' "$bin"
+      - name: The full test suite, with no selection
+        # The ci profile retries a failed binary-level test once, as on a
+        # pull request (docs/ci.md). The root commit as base selects
+        # everything, so this is the whole suite, not the diff's.
+        env:
+          NEXTEST_PROFILE: ci
+        run: scripts/check --base "$(git rev-list --max-parents=0 HEAD | tail -1)" --platform-only
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          tool: cargo-deny
+      - name: cargo-deny advisories
+        if: matrix.runner == 'ubuntu-24.04'
+        run: cargo deny check advisories
+      - name: The built binary installs the built archives in a fresh home
+        # The release gate in docs/ci.md runs binary-level tests against
+        # those exact artifacts: the packed docs and extensions archives go
+        # through the shipped install code, so an archive the unpacker
+        # refuses fails the release here. They arrive as the release-assets
+        # artifact the publish job uploads, so the gate tests what ships.
+        run: |
+          probe="$RUNNER_TEMP/release-probe"
+          mkdir -p "$probe/files/download/v$VERSION"
+          cp "$RUNNER_TEMP/assets"/fiber-docs.tar.gz* "$probe/files/download/v$VERSION/"
+          cp "$RUNNER_TEMP/assets"/fiber-extensions.tar.gz* "$probe/files/download/v$VERSION/"
+          cp "$RUNNER_TEMP/release"/fiber-*.tar.gz* "$probe/files/download/v$VERSION/"
+          (cd "$probe" && tar -xzf "$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz")
+          port=8901
+          python3 -m http.server "$port" --directory "$probe/files" > "$probe/server.log" 2>&1 &
+          server=$!
+          trap 'kill $server 2> /dev/null || true' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            curl -fsS -o /dev/null "http://127.0.0.1:$port/download/v$VERSION/fiber-docs.tar.gz" && break
+            sleep 1
+          done
+          FIBER_HOME="$probe/home" "$probe/fiber" release-install "$VERSION" --base-url "http://127.0.0.1:$port"
+          [ -d "$probe/home/docs" ] || { printf 'release: %s\n' "release-install staged no docs." >&2; exit 1; }
+          [ -n "$(ls "$probe/home/extensions")" ] || { printf 'release: %s\n' "release-install staged no extensions." >&2; exit 1; }
+
   macos-sign:
     name: Sign and notarise the macOS artifact
-    needs: [preflight, nightly-preflight, build, nightly-build, release-gate, nightly-gate, linux-x86_64-benchmarks]
+    needs: [preflight, nightly-preflight, candidate-preflight, build, nightly-build, release-gate, nightly-gate, candidate-gate, linux-x86_64-benchmarks]
     if: >-
       always() &&
       ((needs.preflight.outputs.version-changed == 'true' &&
         needs.release-gate.result == 'success' &&
         needs.linux-x86_64-benchmarks.result == 'success') ||
        (needs.nightly-preflight.outputs.nightly-needed == 'publish' &&
-        needs.nightly-gate.result == 'success'))
+        needs.nightly-gate.result == 'success') ||
+       needs.candidate-gate.result == 'success')
     runs-on: macos-26
     timeout-minutes: 30
     permissions:
@@ -959,6 +1258,49 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release-pack draft-delete "${{ needs.nightly-preflight.outputs.nightly-version }}"
+
+  candidate-publish:
+    name: Candidate publish
+    needs: [candidate-preflight, candidate-build, candidate-assets, candidate-gate, macos-sign]
+    if: always() && needs.candidate-preflight.result == 'success' && needs.candidate-build.result == 'success' && needs.candidate-assets.result == 'success' && needs.candidate-gate.result == 'success' && needs.macos-sign.result == 'success'
+    runs-on: ubuntu-24.04
+    # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    # The deployment itself; the environment deploys only from main.
+    environment: release
+    env:
+      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          # The notes range reads local history and tags, which a shallow
+          # checkout without tags does not hold.
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Create the draft, upload every asset, publish last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pack="$GITHUB_WORKSPACE/scripts/release-pack"
+          cd "$RUNNER_TEMP/release" || exit 1
+          last_stable=$(git -C "$GITHUB_WORKSPACE" tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          "$pack" nightly-notes "${last_stable:-}" "$RELEASE_COMMIT" > notes.md
+          [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
+          "$pack" publish-candidate "$GITHUB_WORKSPACE" notes.md
+      - name: Delete this run's draft when the publish did not finish
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-pack candidate-cleanup "$VERSION"
 
   nightly-update-check:
     name: Nightly update check
@@ -1433,7 +1775,7 @@ jobs:
 
   rehearsal:
     name: Rehearsal
-    if: inputs.rehearse == true
+    if: inputs.rehearse == true && !inputs.candidate_commit && !inputs.candidate_version
     runs-on: ubuntu-24.04
     # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
     timeout-minutes: 15

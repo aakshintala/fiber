@@ -108,6 +108,35 @@ grep -Fq "publish on trigger path 'stable version push' has skipped upstream job
   fail "historical workflow failed for a reason other than the original publish reachability defect"
 }
 
+# A candidate builds, packs and gates the selected commit: fiber --version
+# names the commit its checkout holds. It publishes and never touches the
+# nightly path or the docs site.
+for job in candidate-build candidate-assets candidate-gate; do
+  expect_job_line "$job" "ref: \${{ needs.candidate-preflight.outputs.release-commit }}"
+  expect_job_line "$job" "VERSION: \${{ needs.candidate-preflight.outputs.candidate-version }}"
+  expect_job_line "$job" "RELEASE_COMMIT: \${{ needs.candidate-preflight.outputs.release-commit }}"
+  expect_job_line "$job" "scripts/release-stamp-version \"\$VERSION\" \"\$RELEASE_COMMIT\""
+done
+expect_job_line candidate-preflight "release-pack candidate-preflight"
+expect_job_line candidate-publish "name: Candidate publish"
+expect_job_line candidate-publish "\"\$pack\" publish-candidate \"\$GITHUB_WORKSPACE\" notes.md"
+expect_job_line candidate-publish "release-pack candidate-cleanup \"\$VERSION\""
+expect_job_line candidate-publish 'environment: release'
+expect_job_line macos-sign "needs.candidate-gate.result == 'success')"
+expect_job_line nightly-preflight '!inputs.candidate_commit && !inputs.candidate_version'
+expect_job_line rehearsal '!inputs.candidate_commit && !inputs.candidate_version'
+for job in nightly-failure nightly-site site nightly-install-smoke-report; do
+  if job_has "$job" 'candidate'; then
+    fail "workflow job $job reads the candidate path"
+  fi
+done
+grep -Fq "(inputs.candidate_commit || inputs.candidate_version) && 'release-candidate'" "$top/.github/workflows/release.yml" ||
+  fail 'candidate runs have no concurrency group of their own'
+# The only write scope on the candidate path is the publish job's release.
+for job in candidate-preflight candidate-build candidate-assets candidate-gate; do
+  if job_has "$job" 'permissions:'; then fail "workflow job $job takes its own permissions"; fi
+done
+
 # A small graph pins the trigger split: stable publish is reachable only on
 # the version push, while nightly publish is reachable only on a real nightly.
 cat >"$tmp/paths.yml" <<'YAML'

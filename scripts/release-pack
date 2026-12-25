@@ -53,6 +53,8 @@
 #   draft-publish <version>
 #   publish-release [--prerelease] <notes-file>, with VERSION and RELEASE_COMMIT set
 #   draft-delete <version>
+#   publish-candidate <tree> <notes-file>, with VERSION and RELEASE_COMMIT set
+#   candidate-cleanup <version>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
 #   rehearsal-target <tree> <github-sha>
@@ -767,6 +769,76 @@ publish_release() {
   draft_publish "$VERSION"
 }
 
+# The exact line a candidate's release page holds for the run attempt that
+# built it. Cleanup and stable preflight both read it.
+candidate_run_line() {
+  [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_RUN_ATTEMPT:-}" ] ||
+    fail "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are needed to link the run."
+  printf 'Run: https://github.com/%s/actions/runs/%s/attempts/%s\n' \
+    "$GH_REPO" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+}
+
+# Prints the draft flag of `v$1`, or `missing`. Any other lookup failure
+# fails: a release that cannot be read may exist.
+candidate_release_state() {
+  local err state
+  err=$(mktemp) || fail "could not stage the release lookup error file."
+  if state=$(gh release view "v$1" --json isDraft --jq .isDraft 2> "$err"); then
+    printf '%s\n' "$state"
+  elif grep -qiE 'not found|could not find|no release|404' "$err"; then
+    echo missing
+  else
+    cat "$err" >&2
+    rm -f "$err"
+    fail "could not check whether v$1 exists."
+  fi
+  rm -f "$err"
+}
+
+# Publishes the candidate in VERSION from RELEASE_COMMIT, from the asset
+# directory. It refuses any tag or release of that name, drafts included, and
+# deletes neither: an old rerun may hold a number that was published since.
+publish_candidate() {
+  [ "$#" -eq 2 ] || fail "usage: release-pack publish-candidate <tree> <notes-file>." 2
+  local tree=$1 notes=$2 state tags run
+  [[ "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] || fail "publish-candidate needs a candidate VERSION."
+  [[ "${RELEASE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "publish-candidate needs RELEASE_COMMIT."
+  run=$(candidate_run_line)
+  state=$(candidate_release_state "$VERSION")
+  [ "$state" = missing ] || fail "v$VERSION already exists; refusing to replace it."
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not list tags at origin."
+  [ -z "$tags" ] || fail "the tag v$VERSION already exists; refusing to replace it."
+  {
+    printf '%s\nCommit: %s\n\n' "$run" "$RELEASE_COMMIT"
+    cat "$notes"
+  } > candidate-notes.md
+  gh release create "v$VERSION" --draft --prerelease --target "$RELEASE_COMMIT" \
+    --title "v$VERSION" --notes-file candidate-notes.md
+  draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  draft_publish "$VERSION"
+}
+
+# Deletes the draft `v$1` this run attempt created, with its tag, after a
+# failed or cancelled publish. A published release, or a draft that does not
+# link this attempt, stays.
+candidate_cleanup() {
+  [ "$#" -eq 1 ] || fail "usage: release-pack candidate-cleanup <version>." 2
+  local state run body
+  run=$(candidate_run_line)
+  state=$(candidate_release_state "$1")
+  case $state in
+    missing) return 0 ;;
+    true) ;;
+    *) echo "v$1 is published; leaving it."; return 0 ;;
+  esac
+  body=$(gh release view "v$1" --json body --jq .body) || fail "could not read the draft v$1."
+  if printf '%s\n' "$body" | tr -d '\r' | grep -Fxq -- "$run"; then
+    gh release delete "v$1" --cleanup-tag -y
+  else
+    echo "the draft v$1 is not this run's; leaving it."
+  fi
+}
+
 # Deletes the draft `v$1` and the tag its creation made, for the failure
 # step and before a re-run. Nothing to delete is success; a published
 # release is never touched.
@@ -880,7 +952,8 @@ command=${1:-}
 [ -n "$command" ] || fail "usage: release-pack <command> [args]." 2
 shift
 case $command in
-  draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup)
+  draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup | \
+    publish-candidate | candidate-cleanup)
     [ -n "$GH_REPO" ] || fail "GH_REPO is unset and GITHUB_REPOSITORY is unset." ;;
 esac
 case $command in
@@ -896,6 +969,8 @@ case $command in
   draft-publish) draft_publish "$@" ;;
   publish-release) publish_release "$@" ;;
   draft-delete) draft_delete "$@" ;;
+  publish-candidate) publish_candidate "$@" ;;
+  candidate-cleanup) candidate_cleanup "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
   rehearsal-target) rehearsal_target "$@" ;;
   stable-preflight) stable_preflight "$@" ;;

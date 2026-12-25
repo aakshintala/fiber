@@ -302,13 +302,20 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$RELEASE_PACK_TEST_GH_CALLS"
 case $1/$2 in
   release/view)
+    case ${RELEASE_PACK_TEST_GH_DRAFT:-} in
+      missing) echo 'release not found' >&2; exit 1 ;;
+      error) echo 'HTTP 502' >&2; exit 1 ;;
+    esac
     case " $* " in
+      *' --jq .body '*) cat "$RELEASE_PACK_TEST_GH_BODY" ;;
       *' --jq .isDraft '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_DRAFT" ;;
       *' --jq .targetCommitish '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_TARGET" ;;
       *) exit 2 ;;
     esac
     ;;
-  release/delete) ;;
+  release/delete | release/create | release/upload | release/edit)
+    if [ "${RELEASE_PACK_TEST_GH_FAIL:-}" = "$2" ]; then exit 1; fi
+    ;;
   *) exit 2 ;;
 esac
 GH
@@ -665,6 +672,71 @@ jq -nc '[range(100) | {tag_name: "v0.\(.).0"}]' > "$fixtures/token/releases-1.js
 printf '[{"tag_name":"v1.4.0-rc.10","draft":true},{"tag_name":"v1.4.0-rc.x"}]\n' > "$fixtures/token/releases-2.json"
 expect_candidate 1.4.0-rc.11 "$selected" 1.4.0
 grep -Fq 'releases?per_page=100&page=2' "$calls" || fail 'candidate numbering did not read the second page'
+
+# Publishing a candidate creates a pre-release that links its run, and never
+# touches a tag or release that exists.
+assets=$tmp/candidate-assets
+mkdir -p "$assets"
+: > "$assets/install.sh"
+: > "$assets/fiber-docs.tar.gz"
+: > "$assets/fiber-docs.tar.gz.sha256"
+printf 'the notes\n' > "$assets/notes.md"
+run_url="Run: https://github.com/aakshintala/fiber/actions/runs/77/attempts/2"
+
+candidate_pack() {
+  : > "$gh_calls"
+  (cd "$assets" && env PATH="$tmp/bin:$PATH" \
+    GITHUB_REPOSITORY=aakshintala/fiber GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 \
+    VERSION=1.4.0-rc.12 RELEASE_COMMIT="$selected" \
+    RELEASE_PACK_TEST_GH_CALLS="$gh_calls" RELEASE_PACK_TEST_GH_DRAFT="${gh_draft:-missing}" \
+    RELEASE_PACK_TEST_GH_FAIL="${gh_fail:-}" RELEASE_PACK_TEST_GH_BODY="$tmp/gh-body" \
+    RELEASE_PACK_TEST_GH_TARGET="$selected" \
+    bash "$top/scripts/release-pack" "$@" > "$stdout" 2> "$stderr")
+}
+
+candidate_pack publish-candidate "$repo" notes.md || fail "candidate publish failed: $(cat "$stderr")"
+grep -Fq "release create v1.4.0-rc.12 --draft --prerelease --target $selected" "$gh_calls" ||
+  fail "the candidate draft is not a pre-release of its commit: $(cat "$gh_calls")"
+grep -Fq 'release edit v1.4.0-rc.12 --draft=false' "$gh_calls" || fail 'the candidate was not published'
+[ "$(head -n 1 "$assets/candidate-notes.md")" = "$run_url" ] || fail "the notes do not link the run: $(cat "$assets/candidate-notes.md")"
+grep -Fqx "Commit: $selected" "$assets/candidate-notes.md" || fail 'the notes do not name the commit'
+grep -Fqx 'the notes' "$assets/candidate-notes.md" || fail 'the notes lost their text'
+
+for gh_draft in true false error; do
+  if candidate_pack publish-candidate "$repo" notes.md; then
+    fail "candidate publish went ahead over a release in state $gh_draft"
+  fi
+  if grep -qE 'release (create|delete|upload|edit)' "$gh_calls"; then
+    fail "a refused publish changed a release: $(cat "$gh_calls")"
+  fi
+done
+gh_draft=missing
+git -C "$repo" tag v1.4.0-rc.12 "$selected"
+git -C "$repo" push -q origin refs/tags/v1.4.0-rc.12
+if candidate_pack publish-candidate "$repo" notes.md; then fail 'candidate publish went ahead over a tag'; fi
+grep -Fq 'the tag v1.4.0-rc.12 already exists' "$stderr" || fail "the tag was not named: $(cat "$stderr")"
+if grep -qE 'release (create|delete)' "$gh_calls"; then fail 'a tag refusal changed a release'; fi
+git -C "$repo" push -q origin :refs/tags/v1.4.0-rc.12
+gh_fail=upload
+if candidate_pack publish-candidate "$repo" notes.md; then fail 'a failed upload published'; fi
+if grep -Fq 'release edit' "$gh_calls"; then fail 'a failed upload published the draft'; fi
+gh_fail=
+
+# Cleanup deletes only the draft that links this run attempt.
+printf '%s\r\nCommit: x\r\n' "$run_url" > "$tmp/gh-body"
+gh_draft=true
+candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup failed: $(cat "$stderr")"
+grep -Fq 'release delete v1.4.0-rc.12 --cleanup-tag -y' "$gh_calls" || fail 'cleanup left this run draft'
+printf '%s\n' "${run_url%2}1" > "$tmp/gh-body"
+candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup of another draft failed: $(cat "$stderr")"
+if grep -Fq 'release delete' "$gh_calls"; then fail 'cleanup deleted another attempt draft'; fi
+printf '%s\n' "$run_url" > "$tmp/gh-body"
+for gh_draft in false missing; do
+  candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup failed in state $gh_draft"
+  if grep -Fq 'release delete' "$gh_calls"; then fail "cleanup deleted in state $gh_draft"; fi
+done
+gh_draft=error
+if candidate_pack candidate-cleanup 1.4.0-rc.12; then fail 'cleanup passed on an unreadable release'; fi
 
 bash "$top/scripts/test-release-stamp-version"
 printf 'test-release-pack: PASS\n'
