@@ -8822,3 +8822,108 @@ fn a_denied_folder_stays_unreadable_with_a_denied_path_inside_it() {
         "a file in the denied folder stays unreadable"
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn resolve_target_follows_links_before_parent_components() {
+    use std::os::unix::fs::symlink;
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("data/inner")).unwrap();
+    symlink(root.join("data/inner"), root.join("jump")).unwrap();
+    symlink("jump/../secret", root.join("link")).unwrap();
+    let expected = root.join("data/secret");
+    assert_eq!(
+        super::resolve_target(&root.join("link")).unwrap(),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        super::resolve_target(&root.join("jump/../secret")).unwrap(),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        super::resolve_target(&root.join("missing/../jump/../secret")).unwrap(),
+        Some(expected)
+    );
+    symlink("/../../", root.join("root-link")).unwrap();
+    assert_eq!(
+        super::resolve_target(&root.join("root-link")).unwrap(),
+        Some(PathBuf::from("/"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn check_denied_paths_keep_sibling_readable(case: usize) {
+    use std::os::unix::fs::symlink;
+    let denies: &[&str] = match case {
+        0 => &["data"],
+        1 => &["home/link"],
+        2 => &["data/link"],
+        3 => &["data", "data/sub/key"],
+        4 => &["data/sub/key", "data"],
+        _ => &["fiber-home"],
+    };
+    let fixture = HomeFixture::new(denies);
+    let data = fixture
+        .dir
+        .path()
+        .join(if case == 5 { "fiber-home" } else { "data" });
+    std::fs::create_dir_all(data.join("sub")).unwrap();
+    std::fs::create_dir_all(data.join("inner")).unwrap();
+    std::fs::write(data.join("secret"), "shh").unwrap();
+    std::fs::write(data.join("sub/key"), "k").unwrap();
+    std::fs::write(fixture.home.join("sibling"), "ok").unwrap();
+    if case == 1 {
+        symlink(data.join("inner"), fixture.home.join("jump")).unwrap();
+        symlink("jump/../secret", fixture.home.join("link")).unwrap();
+        assert_eq!(std::fs::read(fixture.home.join("link")).unwrap(), b"shh");
+    }
+    if case == 2 {
+        symlink(&data, data.join("link")).unwrap();
+    }
+    let sibling = fixture.confined("cat sibling");
+    assert!(
+        matches!(sibling.output, super::super::command::Kept::Whole(ref bytes) if bytes == b"ok"),
+        "sibling, case {case}"
+    );
+    let secret = fixture.confined(if case == 5 {
+        "cat ../fiber-home/secret"
+    } else {
+        "cat ../data/secret"
+    });
+    assert!(
+        secret.status.is_some_and(|status| !status.success()),
+        "secret, case {case}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_denied_folder_is_unreadable() {
+    check_denied_paths_keep_sibling_readable(0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_link_target_resolves_parent_after_link() {
+    check_denied_paths_keep_sibling_readable(1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_link_to_parent_keeps_parent_unreadable() {
+    check_denied_paths_keep_sibling_readable(2);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nested_denies_are_unreadable_in_either_order() {
+    check_denied_paths_keep_sibling_readable(3);
+    check_denied_paths_keep_sibling_readable(4);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_fiber_home_is_unreadable() {
+    check_denied_paths_keep_sibling_readable(5);
+}

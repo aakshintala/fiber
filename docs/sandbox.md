@@ -248,8 +248,11 @@ holds.
 
 At each confined spawn, for every denied path, Fiber walks from `/` towards
 it. For each existing ancestor directory on the way, it grants read on every
-entry except the one leading to the denied path. A directory gets a subtree
+entry except those leading to any denied path. The walk stops before listing a
+folder that is denied or lies under a denied path. A directory gets a subtree
 grant and a file gets a file grant. The denied path itself gets nothing.
+When resolving configured paths and link targets, `..` is applied after any
+preceding links have been followed.
 
 - A missing component stops the walk; it does not move the deny point up.
   Nothing is granted for the missing component. An entry created later in an
