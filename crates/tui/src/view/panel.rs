@@ -1279,7 +1279,7 @@ fn countdown_due_wall(expiry_ms: u64, now_ms: u64) -> Option<u64> {
 }
 
 /// A token count without its trailing `token` word.
-pub(super) fn short_tokens(n: u64) -> String {
+fn short_tokens(n: u64) -> String {
     let text = format::tokens(n);
     text.strip_suffix(" tokens")
         .or_else(|| text.strip_suffix(" token"))
