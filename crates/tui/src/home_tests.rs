@@ -1588,13 +1588,24 @@ fn without_the_identity_path_a_workspace_outside_fibers_worktrees_is_preferred()
 #[test]
 fn a_persons_worktree_under_a_fiber_like_path_is_not_taken_for_fibers() {
     let made = named_row(
-        "s_a",
+        "s_000000000000000a",
         "p",
         "/h/projects/p/worktrees/s_000000000000000a",
         None,
     );
-    let theirs = named_row("s_b", "p", "/h/projects/p/worktrees/mine", None);
-    for rows in [vec![made.clone(), theirs.clone()], vec![theirs, made]] {
-        assert_eq!(headers(rows), ["mine"]);
+    // Named like nothing Fiber makes, then like another session's worktree.
+    for directory in ["mine", "s_00000000000000ff"] {
+        let theirs = named_row(
+            "s_000000000000000b",
+            "p",
+            &format!("/h/projects/p/worktrees/{directory}"),
+            None,
+        );
+        for rows in [
+            vec![made.clone(), theirs.clone()],
+            vec![theirs, made.clone()],
+        ] {
+            assert_eq!(headers(rows), [directory]);
+        }
     }
 }

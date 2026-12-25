@@ -23,8 +23,8 @@ pub(crate) struct ProjectLabel {
 
 /// The path that names a project, from its rows (`docs/state.md`,
 /// "Projects"): the first identity path any row carries, a final `.git`
-/// dropped. With none, the first workspace outside a worktree Fiber made,
-/// then the first workspace at all.
+/// dropped. With none, the workspace least likely to be a worktree Fiber
+/// made, the first among equals.
 pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &'a str {
     let identity = rows
         .clone()
@@ -34,27 +34,27 @@ pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &
                 .filter(|parent| !parent.is_empty())
                 .unwrap_or(path)
         });
-    let mut workspaces = rows.filter(|row| !row.workspace.is_empty());
     identity
         .or_else(|| {
-            workspaces
-                .clone()
-                .find(|row| !in_fiber_worktree(row))
-                .or_else(|| workspaces.next())
+            rows.filter(|row| !row.workspace.is_empty())
+                .min_by_key(|row| fiber_worktree_likeness(row))
                 .map(|row| row.workspace.as_str())
         })
         .unwrap_or_default()
 }
 
-/// Whether the row's workspace is in a worktree Fiber made:
-/// `projects/<key>/worktrees/<session id>` (`docs/state.md`). The terminal
-/// does not know a remote hub's Fiber home, so it reads the path's shape.
-fn in_fiber_worktree(row: &Row) -> bool {
+/// How surely the row's workspace is in a worktree Fiber made,
+/// `projects/<key>/worktrees/<session id>` (`docs/state.md`): 0, it is not;
+/// 1, the directory is another session's id, as in a session continuing in
+/// that worktree, or a person's own directory named like one; 2, it is the
+/// row's own id. The terminal does not know a remote hub's Fiber home, so it
+/// reads the path's shape.
+fn fiber_worktree_likeness(row: &Row) -> u8 {
     let made = format!("/projects/{}/worktrees/", row.project);
-    row.workspace.split_once(&made).is_some_and(|(_, rest)| {
-        let directory = rest.split('/').next().unwrap_or(rest);
-        SessionId::parse(directory).is_ok()
-    })
+    row.workspace
+        .split_once(&made)
+        .and_then(|(_, rest)| SessionId::parse(rest.split('/').next().unwrap_or(rest)).ok())
+        .map_or(0, |directory| if directory == row.id { 2 } else { 1 })
 }
 
 /// The basename followed by parent components from nearest to farthest.
