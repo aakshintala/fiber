@@ -186,13 +186,13 @@ fn launch(
         Some(n) => format!("{command} \"+{n}\" \"$1\""),
         None => format!("{command} \"$1\""),
     };
-    let mut child = match Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
-        .arg("sh")
-        .arg(path)
-        .spawn()
-    {
+    let mut child = match support::spawn::spawn(
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .arg("sh")
+            .arg(path),
+    ) {
         Ok(child) => child,
         Err(err) => {
             return Outcome::Done(Err(format!("Could not start the editor: {err}")));

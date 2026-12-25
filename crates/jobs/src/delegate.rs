@@ -337,6 +337,7 @@ impl Tool for DelegateSpawn {
         check_effects_arguments(arguments)
             .map_err(|error| EffectsError::Arguments(error.to_string()))?;
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,

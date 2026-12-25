@@ -4858,3 +4858,28 @@ fn focus_timeout_switches_off_with_one_notice() {
     renderer.on_focus(&ctx(None));
     assert!(renderer.take_pending().is_empty());
 }
+
+#[test]
+fn a_candidate_session_half_is_compared_with_the_range() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        Some(json!({"min": "v1.0.0", "before": "v1.2.0"})),
+        Some(SCRIPT),
+    );
+    let (renderer, _) = loader.load();
+    for (half, drawn) in [
+        ("v1.0.0-rc.9", false),
+        ("v1.1.0-rc.1", true),
+        ("v1.2.0-rc.1", true),
+        ("v1.2.0", false),
+    ] {
+        let selection = renderer.fills_for(&ctx(Some(vec![("a", half)])), "ledger_row");
+        assert_eq!(
+            selection != SlotSelection::Absent,
+            drawn,
+            "{half}: {selection:?}"
+        );
+    }
+}

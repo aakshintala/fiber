@@ -1,21 +1,53 @@
-# Release QA brief
+# Hands-on QA brief
 
-What a tester follows in a hands-on release pass. A tester is a session that
+What a tester follows in a hands-on QA pass. A tester is a session that
 drives Fiber's terminal through tmux, the way a person would, and compares what
-it sees with what the docs say. Automated checks are `docs/ci.md`.
+it sees with what the docs say. Automated checks are `docs/ci.md`. The release
+cadence and gate are in `docs/releasing.md`, "Cutting a release".
 
-The person or role starting the pass gives each tester this file and an area
-brief ("The area brief", below).
+Fiber's role gives each tester this file and an area brief ("The area brief",
+below).
+
+## Passes and coverage
+
+The pinned issue "Release QA coverage" has one row per user-visible feature:
+its doc, the build it was last tried on, the date and the result. Every pass
+starts from its gaps. Fiber's role updates the checklist from testers' reports
+when a pass ends, and adds a row when a feature ships.
+
+A **release pass** runs rounds of testers until every checklist feature has
+been tried against its docs. A row tried on an earlier build still counts if no
+pull request merged since changed that feature. The standing checks always run
+on the build under test. Area briefs name models from the strongest tier the
+team's subscriptions give.
+
+A **scoped pass** covers features changed by pull requests merged since the
+last pass, then the oldest checklist gaps if there is room. By default it uses
+one tester session and one round; Fiber's role may add a second session. It
+uses only subscriptions already paid for, and area briefs name models from a
+cheaper tier than the release pass.
+
+A pass is **incomplete** while a changed feature is untried, or tried and
+SKIPPED. Those rows come first in the next pass.
+
+## Severity
+
+A finding is **major** if it is data loss or security as defined under "For
+each item" below; a crash or hang that ends a session or loses a turn; or a
+regression or feature that does not do what `docs/user/` says, stops a person
+finishing the task and has no way round inside Fiber. Anything else is minor:
+it gets a ticket and blocks nothing. The tester proposes major or minor in the
+report; Fiber's role decides and writes the reason on the finding's ticket.
 
 ## The area brief
 
-One page for each tester, written for that release. It names:
+One page for each tester, written by Fiber's role for that pass. It names:
 
 - the build under test: its version and full commit
 - how to reach the test machine, and the tester's own user on it
 - the model to use, and which providers are signed in
-- the features to test: first the ones changed since the last stable release,
-  each with its ticket or pull request
+- the features to test, in the pass's coverage order, each with its ticket or
+  pull request
 - known bugs, so they aren't reported again
 - where to write the report
 
@@ -27,9 +59,10 @@ A clean Linux machine or container, with tmux and git, that holds nothing but
 Fiber and the testers' work.
 
 - Use only your own user, and stay inside its home directory. No `sudo`.
-- Do step 0 first. After it, `fiber --version` names the build's commit, and
-  `fiber extension list` shows every first-party extension at that commit. If
-  either differs, stop and report it.
+- When the pass covers the update or a standing check needing step 0, do step 0
+  first. Before testing, verify that `fiber --version` names the build's commit
+  and `fiber extension list` shows every first-party extension at that commit.
+  If either differs, stop and report it.
 - Never mix one build's binary with another's extensions.
 
 **Step 0** updates a machine that has the last stable release, with real
@@ -79,7 +112,8 @@ wins and the difference is a finding. Quote the doc with `file:line`.
 
 ## Standing checks
 
-Every release pass covers these, whatever else changed:
+Every release pass covers these, whatever else changed, on the build under test.
+A scoped pass runs only the checks its changed features touch:
 
 1. Resume each session from step 0 and send one prompt. The history, turn
    count and permission mode are unchanged, and the job is still listed. Resume
@@ -134,12 +168,12 @@ Report a security or data loss failure at once. Don't wait for the full report.
 
 One Markdown file:
 
-1. Step 0's output.
+1. Step 0's output, when run.
 2. A coverage table: feature, doc section with `file:line`, result, and one line
    of evidence.
-3. Findings, worst first. Each has a title, its kind, the exact keys sent, a
-   short screen excerpt, what the doc says with `file:line`, and how often it
-   reproduces.
+3. Findings, worst first. Each has a title, its kind, proposed severity, the
+   exact keys sent, a short screen excerpt, what the doc says with `file:line`,
+   and how often it reproduces.
 4. Doc gaps: behaviour no doc states, or doc text that is unclear.
 5. Cases not reached, and what blocked them.
 6. What to test next.

@@ -45,6 +45,7 @@ impl FakeTool {
             name,
             schema: json!({"type":"object"}),
             effects: Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,

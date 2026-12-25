@@ -238,6 +238,7 @@ def measures(entries: list[dict]) -> dict:
             usages.append(entry.get("usage") or {})
         elif message.get("role") == "toolResult" and message.get("usage"):
             # Model calls a tool made, such as a script's classifier calls.
+            requests += 1
             usages.append(message["usage"])
     return {
         "input_tokens": total([count(u.get("input")) for u in usages]),

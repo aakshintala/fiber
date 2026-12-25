@@ -169,7 +169,7 @@ impl Images for ImageChild {
         // return after entry does.
         let _timer = self.timed();
         command.process_group(0);
-        let spawned = command.spawn();
+        let spawned = support::spawn::spawn(&mut command);
         #[cfg(test)]
         if let Ok(child) = spawned.as_ref() {
             test_spawn::after_spawn(child.id());
@@ -560,7 +560,7 @@ fn run_to_end_clock(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let spawned = command.spawn();
+    let spawned = support::spawn::spawn(command);
     let mut process = match spawned {
         Ok(process) => process,
         Err(error) => return Some(Err(error)),

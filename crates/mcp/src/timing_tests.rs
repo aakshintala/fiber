@@ -14,7 +14,7 @@ use fakes::clock::FakeClock;
 use fakes::{Deadline, WHOLE_SUBSYSTEM_WITHIN};
 use serde_json::{Value, json};
 
-use crate::test_support::{FakeImages, Setup, WITHIN};
+use crate::test_support::{FakeImages, Setup, WITHIN, silent_script};
 
 /// One completed guard: the invocation's operation and tool with its
 /// measured start and end on the fake clock.
@@ -833,10 +833,10 @@ fn a_missed_startup_deadline_still_completes_once() {
     // argv[0], so a failure below still kills the detached group.
     let marker = setup.dir.path().display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
+    let ready = fakes::children::Ready::new(setup.dir.path());
     let mut spec = setup.spec("slow");
     spec.stdio_mut().command = "/bin/bash".to_owned();
-    spec.stdio_mut().args = vec!["-c".to_owned(), format!("exec -a '{quoted}' /bin/sleep 30")];
+    spec.stdio_mut().args = vec!["-c".to_owned(), silent_script(ready.path(), &marker)];
     let until = setup
         .fake
         .now()
@@ -859,6 +859,7 @@ fn a_missed_startup_deadline_still_completes_once() {
             ))
             .unwrap_or(());
         });
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         setup.fake.advance_when_parked(
             Some(until),
             None,
@@ -884,10 +885,10 @@ fn a_shutdown_during_launch_still_completes_once() {
     // Armed before the launch, as above.
     let marker = setup.dir.path().display().to_string();
     let watchdog = fakes::Watchdog::matching(&marker);
-    let quoted = marker.replace('\'', "'\\''");
+    let ready = fakes::children::Ready::new(setup.dir.path());
     let mut spec = setup.spec("slow");
     spec.stdio_mut().command = "/bin/bash".to_owned();
-    spec.stdio_mut().args = vec!["-c".to_owned(), format!("exec -a '{quoted}' /bin/sleep 30")];
+    spec.stdio_mut().args = vec!["-c".to_owned(), silent_script(ready.path(), &marker)];
     let until = setup
         .fake
         .now()
@@ -910,6 +911,7 @@ fn a_shutdown_during_launch_still_completes_once() {
             ))
             .unwrap_or(());
         });
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         assert!(
             setup
                 .fake

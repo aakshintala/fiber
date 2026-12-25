@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use config::{Manifest, ProviderData};
 
-use crate::resolve::{at_least, minimum};
+use crate::resolve::{at_least, declared_key, minimum};
 use crate::{API, Error};
 
 /// Where an installed extension came from.
@@ -227,11 +227,11 @@ pub(crate) fn check(
         .as_ref()
         .and_then(|tui| tui.session_versions.as_ref())
     {
-        let valid = crate::version_key(&range.min).is_ok_and(|min| {
+        let valid = declared_key(&range.min).is_ok_and(|min| {
             range
                 .before
                 .as_ref()
-                .is_none_or(|before| crate::version_key(before).is_ok_and(|before| before > min))
+                .is_none_or(|before| declared_key(before).is_ok_and(|before| before > min))
         });
         if !valid {
             return Err(config::ConfigError::WrongType {
