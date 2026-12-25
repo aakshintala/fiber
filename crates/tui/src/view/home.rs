@@ -28,9 +28,8 @@ const BOX_TINT: Style = Style::new().bg(Role::Surface.color());
 /// no `start` went out in this run.
 const PLACEHOLDER: &str = "› /? for shortcuts";
 
-/// The draft rows the box shows: at least 2, at most 8.
+/// The draft rows the box shows at least.
 const MIN_BOX: usize = 2;
-const MAX_BOX: usize = 8;
 
 fn home_foot_width(parts: &[&HomeFootPart]) -> usize {
     let mut total = 0;
@@ -158,7 +157,9 @@ fn layout(app: &App, screen: &HomeScreen, area: Rect) -> Placed {
     let inner = crate::surface::inset(width);
     let x = area.x;
     let draft = app.input().rows(inner);
-    let height = draft.len().clamp(MIN_BOX, MAX_BOX);
+    // At most a third of the screen, as a session's box does.
+    let most = usize::from(area.height / 3).max(MIN_BOX);
+    let height = draft.len().clamp(MIN_BOX, most);
     // The box is its ▄ edge, the draft rows, the chip row and its ▀ edge.
     let boxed = to_u16(height).saturating_add(3);
     // A rejected `start` draws its message above the box, wrapped at its
@@ -384,7 +385,16 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
             } => {
                 row.spot = Some(Spot::Entry(*key));
                 row.stop = *stop;
-                let number = number.map(|n| format!("⌥{n} ")).unwrap_or_default();
+                // ⌥1 to ⌥9 are the only bound ones.
+                let number = number
+                    .map(|n| {
+                        if n <= 9 {
+                            format!("⌥{n} ")
+                        } else {
+                            format!("{n} ")
+                        }
+                    })
+                    .unwrap_or_default();
                 row.left = vec![
                     Span::styled(number, dim),
                     Span::styled(format!("{glyph} "), style(*tone)),
@@ -1083,7 +1093,6 @@ pub(super) fn render(
         .saturating_sub(u16::from(crate::surface::box_fit(area.width)))
         .min(area.x.saturating_add(area.width));
     for (at, chip) in screen.chips.iter().enumerate() {
-        let text = &chip.text;
         if at != 0 {
             put(
                 buf,
@@ -1096,6 +1105,8 @@ pub(super) fn render(
             );
             chip_x = chip_x.saturating_add(2);
         }
+        let room = box_end.saturating_sub(chip_x);
+        let text = &crate::text::cut_prose(&chip.text, usize::from(room));
         put(
             buf,
             area,
@@ -1112,7 +1123,7 @@ pub(super) fn render(
         // A pending session-only choice marks the model chip: the
         // `ⓢ` overpaints dim over its own cell, leaving the brackets,
         // the gap and the model name bright (`docs/tui.md`, "Home").
-        if chip.session_mark {
+        if chip.session_mark && text.chars().nth(1) == Some('ⓢ') {
             put(
                 buf,
                 area,
@@ -1133,7 +1144,12 @@ pub(super) fn render(
                 });
             }
         }
-        chip_x = chip_x.saturating_add(wide);
+        // Nothing follows a cut chip.
+        chip_x = if *text == chip.text {
+            chip_x.saturating_add(wide)
+        } else {
+            box_end
+        };
     }
     let bound = super::notice_rows::frame_bound(app);
     let wall = app.rail_state().wall();
@@ -1325,7 +1341,7 @@ pub(super) fn render(
 
 /// A target over each paste token's label the home box shows.
 fn token_targets(app: &App, area: Rect, placed: &Placed, targets: &mut Vec<Target>) {
-    for span in app.input().token_spans(placed.width) {
+    for span in app.input().token_spans(placed.inner) {
         let Some(dy) = span
             .row
             .checked_sub(placed.top)
@@ -1337,11 +1353,16 @@ fn token_targets(app: &App, area: Rect, placed: &Placed, targets: &mut Vec<Targe
         if y >= area.bottom() {
             continue;
         }
-        let end = span.end.min(placed.width);
+        let end = span.end.min(placed.inner);
         if span.start < end {
             targets.push(Target {
                 id: TargetId::Token(span.number),
-                rect: Rect::new(placed.x.saturating_add(span.start), y, end - span.start, 1),
+                rect: Rect::new(
+                    text_x(placed).saturating_add(span.start),
+                    y,
+                    end - span.start,
+                    1,
+                ),
             });
         }
     }

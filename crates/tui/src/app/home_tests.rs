@@ -9542,3 +9542,126 @@ fn up_in_the_entry_bar_keeps_the_column_of_wrapped_text() {
         .find_map(|row| row.chars().position(|ch| ch == 'X'));
     assert_eq!(landed, Some(end));
 }
+
+/// Home with three exited rows, listed `one`, `two`, `three`, drawn.
+fn three_exited() -> App {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    app.on_line(accepted(
+        &recent,
+        json!({"sessions": [
+            exited("s_aaaaaaaaaaaaaaaa", "one"),
+            exited("s_bbbbbbbbbbbbbbbb", "two"),
+            exited("s_cccccccccccccccc", "three"),
+        ]}),
+    ));
+    drawn(&mut app);
+    app
+}
+
+fn focus_on(app: &mut App, session: &str) {
+    app.focus = Some(crate::mouse::TargetId::Home(Spot::Entry(row_key(
+        app, session,
+    ))));
+    drawn(app);
+}
+
+fn focused_session(app: &App) -> Option<String> {
+    let Some(crate::mouse::TargetId::Home(Spot::Entry(key))) = app.focused() else {
+        return None;
+    };
+    app.row_by_key(key).map(|row| row.id.0.clone())
+}
+
+/// Presses Backspace and returns the `archive` command's id.
+fn press_archive(app: &mut App) -> String {
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
+        panic!("Backspace archives");
+    };
+    commands(lines)[0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("archive id"))
+        .to_owned()
+}
+
+fn answered(app: &mut App, command: &str) {
+    app.on_line(accepted(command, json!({})));
+    drawn(app);
+}
+
+#[test]
+fn an_archived_row_hands_the_selection_to_the_row_in_its_place() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
+fn removing_the_last_row_selects_the_previous_one_then_the_input_box() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_cccccccccccccccc");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_bbbbbbbbbbbbbbbb"));
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn a_selection_moved_before_the_row_went_stays() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_aaaaaaaaaaaaaaaa"));
+}
+
+#[test]
+fn a_delete_of_several_rows_selects_the_first_remaining_one_after() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    let key = row_key(&app, "s_aaaaaaaaaaaaaaaa");
+    ask_row_delete(&mut app, key, &["s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb"]);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    let command = sents[0].id.0.clone();
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
+fn live_rows_from_the_tenth_on_show_a_bare_number() {
+    let mut app = home_with(80, 48, launch());
+    linked(&mut app);
+    for n in 0..11 {
+        app.on_line(live(
+            &format!("s_{n:016}"),
+            &format!("task{n}"),
+            "/w",
+            "-w",
+            json!({"state": "idle"}),
+        ));
+    }
+    let drawn = crate::app::testkit::rendered_rows(&app);
+    let row = |name: &str| {
+        drawn
+            .iter()
+            .find(|row| row.contains(&format!("✓ {name} ")))
+            .unwrap_or_else(|| panic!("{name}: {drawn:?}"))
+            .trim_start()
+            .to_owned()
+    };
+    assert!(row("task8").starts_with("⌥9 "), "{}", row("task8"));
+    assert!(row("task9").starts_with("10 "), "{}", row("task9"));
+    assert!(row("task10").starts_with("11 "), "{}", row("task10"));
+}

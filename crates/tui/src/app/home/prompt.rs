@@ -464,6 +464,7 @@ impl App {
         if self.home.sessions.is_archived(&row.id) {
             return Some(Effect::None);
         }
+        self.note_removing(std::slice::from_ref(&row.id));
         Some(self.send_archive(row.id))
     }
 
@@ -490,6 +491,7 @@ impl App {
         }
         let sent = delete_line(&id, expect.as_deref());
         let sessions = expect.clone().unwrap_or_else(|| vec![id.clone()]);
+        self.note_removing(&sessions);
         self.home
             .questions
             .asks
@@ -695,6 +697,7 @@ impl App {
                 if accepted {
                     return self.accept_row_removal(&id, std::slice::from_ref(&id));
                 }
+                self.home.removing.clear();
                 let (code, message) = refusal_parts(payload);
                 self.note(&id, message.clone());
                 self.notices.push(code, message);
@@ -705,6 +708,7 @@ impl App {
                 if accepted {
                     return self.accept_row_removal(&id, &sessions);
                 }
+                self.home.removing.clear();
                 let (code, message) = refusal_parts(payload);
                 let message = if code == ErrorCode::StaleRequest
                     && !message.ends_with("Nothing was deleted.")
