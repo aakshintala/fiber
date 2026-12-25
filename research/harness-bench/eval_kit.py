@@ -25,7 +25,9 @@ from typing import Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from eval_protocol import MAX_KEEP_GOING, Drive  # noqa: E402
+from eval_fiber import FIBER  # noqa: E402
+from eval_pi import PI  # noqa: E402
+from eval_protocol import MAX_KEEP_GOING, CellOutcome  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,9 @@ PROVIDERS: dict[str, Provider] = {
 }
 
 SETUPS = ("all-tools", "bash-only", "code-mode-only")
+TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]+")
+# An Anthropic key starting so is a Claude subscription's OAuth token.
+SUBSCRIPTION_TOKEN_PREFIX = "sk-ant-oat"
 DEFAULT_RUNS = 3
 MIN_COMPARABLE_RUNS = 3
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -83,20 +88,16 @@ class CellSpec:
     env: Mapping[str, str] = field(repr=False)
 
 
-@dataclass(frozen=True)
-class CellOutcome:
-    """What a finished cell measured. None means the count is unavailable."""
-
-    drive: Drive
-    input_tokens: int | None
-    cache_read_tokens: int | None
-    output_tokens: int | None
-    requests: int | None
-    tool_calls: int | None
-    passed: bool
-
-
 class Harness(Protocol):
+    # Setup to why the harness's own settings cannot express it. The kit
+    # starts no container for such a cell.
+    unsupported: Mapping[str, str]
+    # Restricted setup to the one tool the model may be declared in it.
+    only_tool: Mapping[str, str]
+
+    def missing(self, models: list[str], env: Mapping[str, str]) -> str | None:
+        """What a real run of these models lacks on this host, or None."""
+
     async def run_cell(self, spec: CellSpec) -> CellOutcome:
         """Run one cell in its own container, driven by ``eval_protocol.drive``.
 
@@ -104,8 +105,8 @@ class Harness(Protocol):
         """
 
 
-# Harnesses and tasks wired into the kit: none yet.
-HARNESSES: dict[str, Harness] = {}
+# Harnesses and tasks wired into the kit. No task is yet.
+HARNESSES: dict[str, Harness] = {"pi": PI, "fiber": FIBER}
 TASKS: dict[str, Path] = {}
 
 
@@ -202,6 +203,20 @@ def parse_plan(
                 )
         if provider.key_env is not None and not env.get(provider.key_env):
             raise Refusal(f"set {provider.key_env} to run model {entry!r}")
+        if name == "anthropic" and env[provider.key_env].startswith(
+            SUBSCRIPTION_TOKEN_PREFIX
+        ):
+            raise Refusal(
+                f"{provider.key_env} holds a Claude subscription token; "
+                "the kit uses an Anthropic API key only"
+            )
+    for name in chosen:
+        harness = harnesses[name]
+        if all(setup in harness.unsupported for setup in setups):
+            continue
+        lacking = harness.missing(models, env)
+        if lacking:
+            raise Refusal(f"harness {name!r} cannot run: {lacking}")
     return Plan(models, chosen, setups, chosen_tasks, runs, Path(args.out))
 
 
@@ -287,7 +302,25 @@ def _row(key: dict, outcome: CellOutcome) -> dict:
     row["keep_going_turns"] = turns
     row["ended_done"] = outcome.drive.ended_done
     row["passed"] = outcome.passed
+    tools = outcome.declared_tools
+    if tools is not None:
+        if not all(type(t) is str and TOOL_NAME.fullmatch(t) for t in tools):
+            raise ValueError("the harness returned an invalid declared tool name")
+        tools = sorted(set(tools))
+    # Nothing read is unavailable, not an empty tool list.
+    row["declared_tools"] = tools or None
     return row
+
+
+def _check_restriction(row: dict, harness: Harness) -> None:
+    """A restricted cell that declared any other tool did not finish."""
+    if row["setup"] == "all-tools" or row["declared_tools"] is None:
+        return
+    others = set(row["declared_tools"]) - {harness.only_tool[row["setup"]]}
+    if others:
+        raise ValueError(
+            f"a {row['setup']} cell declared other tools: {', '.join(sorted(others))}"
+        )
 
 
 def _write(path: Path, text: str) -> None:
@@ -334,31 +367,49 @@ def render_results(rows: list[dict]) -> str:
         "Wall time (s)",
         "Keep-going turns",
     ]
-    cells = [
-        [row["model"], row["harness"], row["setup"], row["task"], str(row["run"])]
-        + [_number(row[name]) for name in measured]
-        + ["yes" if row["ended_done"] else "no", "pass" if row["passed"] else "fail"]
-        for row in rows
-    ]
+    cells = []
+    for row in rows:
+        key = [row["model"], row["harness"], row["setup"], row["task"], str(row["run"])]
+        if "unsupported" in row:
+            blank = ["-"] * (len(measured) + 2)
+            cells.append(key + blank + [f"unsupported: {row['unsupported']}"])
+            continue
+        tools = row["declared_tools"]
+        cells.append(
+            key
+            + [", ".join(tools) if tools else "unavailable"]
+            + [_number(row[name]) for name in measured]
+            + ["yes" if row["ended_done"] else "no"]
+            + ["pass" if row["passed"] else "fail"]
+        )
     groups: dict[tuple, list[dict]] = {}
     for row in rows:
         groups.setdefault(tuple(row[name] for name in KEY_FIELDS[:4]), []).append(row)
     summary = []
     for key, group in groups.items():
-        rewards = [int(row["passed"]) for row in group]
-        note = "too few runs to compare" if len(group) < MIN_COMPARABLE_RUNS else ""
+        # An unsupported cell counts in no pass count and no mean.
+        finished = [row for row in group if "unsupported" not in row]
+        if not finished:
+            blank = ["-"] * (len(measured) + 1)
+            summary.append(
+                [*key, "unsupported", *blank, f"unsupported: {group[0]['unsupported']}"]
+            )
+            continue
+        rewards = [int(row["passed"]) for row in finished]
+        note = "too few runs to compare" if len(finished) < MIN_COMPARABLE_RUNS else ""
         summary.append(
-            [*key, f"{sum(rewards)}/{len(group)}", _spread(rewards)]
-            + [_spread([row[name] for row in group]) for name in measured]
+            [*key, f"{sum(rewards)}/{len(finished)}", _spread(rewards)]
+            + [_spread([row[name] for row in finished]) for name in measured]
             + [note]
         )
     head = ["Model", "Harness", "Setup", "Task"]
+    cell_head = [*head, "Run", "Declared tools", *titles, "Ended done", "Result"]
     lines = [
         "# Eval results",
         "",
         "## Cells",
         "",
-        *_table([*head, "Run", *titles, "Ended done", "Result"], cells),
+        *_table(cell_head, cells),
         "",
         "## Summary",
         "",
@@ -392,7 +443,16 @@ def run_plan(
         cell_id = _cell_id(*cell)
         saved = plan.out / "cells" / f"{cell_id}.json"
         label = f"{model} {harness} {setup} {task} run {run}"
-        if saved.exists():
+        reason = harnesses[harness].unsupported.get(setup)
+        if reason is not None:
+            print(f"unsupported {label}: {reason}")
+            record = dict(zip(KEY_FIELDS, cell), unsupported=reason)
+            _write(saved, json.dumps(record) + "\n")
+            continue
+        # A record left from when the setup was unsupported is not finished.
+        if saved.exists() and "unsupported" not in json.loads(
+            saved.read_text(encoding="utf-8")
+        ):
             print(f"skip {label}: finished")
             continue
         print(f"run {label}", flush=True)
@@ -418,6 +478,7 @@ def run_plan(
             )
             outcome = asyncio.run(harnesses[harness].run_cell(spec))
             row = _row(dict(zip(KEY_FIELDS, cell)), outcome)
+            _check_restriction(row, harnesses[harness])
         except Exception as error:
             failed += 1
             message = f"failed {label}: {type(error).__name__}: {error}"

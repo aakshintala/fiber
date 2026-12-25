@@ -7644,3 +7644,296 @@ mod env_validation_tests {
         }
     }
 }
+
+/// No second `session_left` follows the one already read. A line sent late
+/// would be missed by reading now, so this waits for every follower to end,
+/// which queues all they will ever send, then closes a second session: the
+/// feed's queue is ordered, so its `session_left` must be the next line.
+fn assert_no_second_session_left(temp: &Temp, hub: &Arc<Hub>, feed: &mut Client) {
+    let followers = Arc::clone(hub);
+    crate::testkit::await_true("every follower ends", move || {
+        followers.feed.followers_ended() == followers.feed.followers()
+    });
+    let id = crate::testkit::id(0x1678);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let mut client = Client::connect(hub);
+    client.hello();
+    client.send(&json!({"id": "c_next", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the next close's acknowledgement")["kind"] != "command_accepted" {}
+    session.close();
+    let next = feed.next("the second session's session_left");
+    assert_eq!(next["kind"], "session_left", "{next}");
+    assert_eq!(next["payload"]["session_id"], Value::String(id), "{next}");
+}
+
+/// A `close` passed before any scan saw the session is still followed by
+/// that session's `session_left` (`docs/invocation.md`, "The hub").
+#[test]
+fn a_close_before_the_scan_sees_the_session_is_followed_by_session_left() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    // The first scan sees an empty `run/`; the next waits on the clock,
+    // which this test never advances before the session is gone.
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let status = crate::fake::status("n", "/w", "idle", None);
+    session.say(&crate::fake::status_line(&id, &status));
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    assert!(
+        session.await_subscribed(2, crate::testkit::DEADLINE),
+        "the relay and the follower"
+    );
+    session.close();
+    clock.advance_when_parked(
+        Some(clock.now() + crate::feed::RUN_SCAN),
+        hub.feed.scanner_thread(),
+        crate::feed::RUN_SCAN,
+        &fakes::Deadline::after(crate::testkit::DEADLINE),
+    );
+    crate::testkit::await_scanner(&clock);
+
+    assert_eq!(feed.next("the status")["kind"], "session_status");
+    let left = feed.next("the session_left");
+    assert_eq!(left["kind"], "session_left");
+    assert_eq!(left["payload"]["session_id"], Value::String(id.clone()));
+    assert_no_second_session_left(&temp, &hub, &mut feed);
+    stop_within(&hub.feed);
+}
+
+/// A session that sends no status before it ends still gets its
+/// `session_left` after a `close` passed before any scan saw it.
+#[test]
+fn a_closed_session_that_sent_no_status_still_gets_its_session_left() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    session.close();
+
+    let left = feed.next("the session_left");
+    assert_eq!(left["kind"], "session_left");
+    assert_eq!(left["payload"]["session_id"], Value::String(id.clone()));
+    assert_eq!(hub.feed.followers(), 1, "one follower");
+    assert_no_second_session_left(&temp, &hub, &mut feed);
+    stop_within(&hub.feed);
+}
+
+/// A scan that chose a session before a `close` followed it follows it no
+/// second time: one summary connection and one `session_left`.
+#[test]
+fn a_scan_landing_during_a_close_leaves_one_follower() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let status = crate::fake::status("n", "/w", "idle", None);
+    session.say(&crate::fake::status_line(&id, &status));
+    let (arrived, release) = hub.feed.pause_next_follows();
+    clock.advance_when_parked(
+        Some(clock.now() + crate::feed::RUN_SCAN),
+        hub.feed.scanner_thread(),
+        crate::feed::RUN_SCAN,
+        &fakes::Deadline::after(crate::testkit::DEADLINE),
+    );
+    assert!(
+        fakes::Deadline::after(crate::testkit::DEADLINE)
+            .recv(&arrived)
+            .is_ok(),
+        "the scan chooses the session"
+    );
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    release.send(()).unwrap();
+    crate::testkit::await_scanner(&clock);
+    assert_eq!(hub.feed.followers(), 1, "one follower");
+    assert!(
+        session.await_subscribed(2, crate::testkit::DEADLINE),
+        "the relay and the follower"
+    );
+    session.close();
+
+    assert_eq!(feed.next("the status")["kind"], "session_status");
+    assert_eq!(feed.next("the session_left")["kind"], "session_left");
+    assert_no_second_session_left(&temp, &hub, &mut feed);
+    stop_within(&hub.feed);
+}
+
+/// A hub whose scan is held after an empty first pass, and a client that has
+/// subscribed to the one session, so its relay is open and nothing follows it.
+fn relayed_and_unfollowed(temp: &Temp) -> (Arc<Hub>, crate::fake::FakeSession, Client, String) {
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let id = crate::testkit::id(0x1677);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let client = Client::connect(&hub);
+    (hub, session, client, id)
+}
+
+/// The next answer, which must refuse the `close` `io_failed`: a session
+/// that received it would have accepted it.
+fn assert_close_not_passed(client: &mut Client) {
+    loop {
+        let line = client.next("the close's answer");
+        assert_ne!(line["kind"], "command_accepted", "{line}");
+        if line["kind"] == "command_rejected" {
+            assert_eq!(line["payload"]["code"], "io_failed", "{line}");
+            return;
+        }
+    }
+}
+
+/// A `close` the hub cannot follow the session for is not passed on through
+/// an open relay: its `session_left` might never come.
+#[test]
+fn a_close_the_hub_cannot_follow_is_not_passed_to_an_open_relay() {
+    let temp = Temp::new();
+    let (hub, _session, mut client, id) = relayed_and_unfollowed(&temp);
+    client.hello();
+    client.send(&json!({
+        "id": "c_sub", "session_id": id, "command": "subscribe", "args": {"level": "summary"},
+    }));
+    while client.next("the subscription's acknowledgement")["kind"] != "command_accepted" {}
+    // The open connection lives on; a new one finds no socket.
+    fs::remove_file(temp.dir.join("run").join(&id)).unwrap();
+
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+
+    assert_close_not_passed(&mut client);
+    stop_within(&hub.feed);
+}
+
+/// The same when the `close` is what opens the relay: connected, then the
+/// follower cannot be.
+#[test]
+fn a_close_the_hub_cannot_follow_is_not_passed_to_a_new_relay() {
+    let temp = Temp::new();
+    let (hub, _session, mut client, id) = relayed_and_unfollowed(&temp);
+    let socket = temp.dir.join("run").join(&id);
+    *lock(&hub.after_connect) = Some(Box::new(move || fs::remove_file(socket).unwrap()));
+    client.hello();
+
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+
+    assert_close_not_passed(&mut client);
+    stop_within(&hub.feed);
+}
+
+/// A `close` for a resumed session whose earlier run's end the feed has not
+/// read yet follows the new run: no `session_left` while it lives, one when
+/// it ends.
+#[test]
+fn a_close_after_a_resume_follows_the_new_run() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    crate::testkit::start(&hub.feed, &clock);
+    let mut feed = Client::connect(&hub);
+    feed.hello();
+    feed.send(&command("c_feed", "feed", json!({})));
+    accepted(&feed.next("the feed's acknowledgement"));
+    assert_eq!(feed.next("the keepers line")["kind"], "keepers");
+
+    let id = crate::testkit::id(0x1677);
+    let status = crate::fake::status("n", "/w", "idle", None);
+    let earlier = crate::fake::FakeSession::bind(&temp.dir, &id);
+    earlier.say(&crate::fake::status_line(&id, &status));
+    let mut client = Client::connect(&hub);
+    client.hello();
+    // Followed by a `close` the earlier run never gets to act on.
+    assert!(hub.feed.follow_before_close(&id));
+    assert_eq!(feed.next("the earlier status")["kind"], "session_status");
+    // A new run binds the path while the earlier connections stay open.
+    fs::remove_file(temp.dir.join("run").join(&id)).unwrap();
+    let resumed = crate::fake::FakeSession::bind(&temp.dir, &id);
+    resumed.say(&crate::fake::status_line(&id, &status));
+
+    client.send(&json!({"id": "c_close", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the close's acknowledgement")["kind"] != "command_accepted" {}
+    assert!(
+        resumed.await_subscribed(2, crate::testkit::DEADLINE),
+        "the relay and a follower of the new run"
+    );
+    let waiting = Arc::clone(&hub.feed);
+    await_true("the earlier follower to end", move || {
+        waiting.followers_ended() == 1
+    });
+    // Nothing says the session left while the new run lives.
+    feed.send(&command("c_live", "dismiss", json!({"session": id})));
+    loop {
+        let line = feed.next("the refusal");
+        assert_ne!(line["kind"], "session_left", "{line}");
+        if line["kind"] == "command_rejected" {
+            break;
+        }
+    }
+
+    resumed.close();
+    let left = loop {
+        let line = feed.next("the session_left");
+        if line["kind"] != "session_status" {
+            break line;
+        }
+    };
+    assert_eq!(left["kind"], "session_left", "{left}");
+    drop(earlier);
+    stop_within(&hub.feed);
+}

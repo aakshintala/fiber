@@ -21,6 +21,42 @@ pub(crate) struct ProjectLabel {
     pub(crate) dim: bool,
 }
 
+/// The path that names a project, from its rows (`docs/state.md`,
+/// "Projects"): the first identity path any row carries, a final `.git`
+/// dropped. With none, the workspace least likely to be a worktree Fiber
+/// made, the first among equals.
+pub(crate) fn project_path<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> &'a str {
+    let identity = rows
+        .clone()
+        .find_map(|row| row.status.as_ref()?.project_path.as_deref())
+        .map(|path| {
+            path.strip_suffix("/.git")
+                .filter(|parent| !parent.is_empty())
+                .unwrap_or(path)
+        });
+    identity
+        .or_else(|| {
+            rows.filter(|row| !row.workspace.is_empty())
+                .min_by_key(|row| fiber_worktree_likeness(row))
+                .map(|row| row.workspace.as_str())
+        })
+        .unwrap_or_default()
+}
+
+/// How surely the row's workspace is in a worktree Fiber made,
+/// `projects/<key>/worktrees/<session id>` (`docs/state.md`): 0, it is not;
+/// 1, the directory is another session's id, as in a session continuing in
+/// that worktree, or a person's own directory named like one; 2, it is the
+/// row's own id. The terminal does not know a remote hub's Fiber home, so it
+/// reads the path's shape.
+fn fiber_worktree_likeness(row: &Row) -> u8 {
+    let made = format!("/projects/{}/worktrees/", row.project);
+    row.workspace
+        .split_once(&made)
+        .and_then(|(_, rest)| SessionId::parse(rest.split('/').next().unwrap_or(rest)).ok())
+        .map_or(0, |directory| if directory == row.id { 2 } else { 1 })
+}
+
 /// The basename followed by parent components from nearest to farthest.
 fn project_label_at_depth(components: &[&str], depth: usize) -> String {
     components
@@ -992,6 +1028,9 @@ pub(crate) struct Sessions {
 pub(crate) struct Section<'a> {
     pub(crate) project: &'a str,
     pub(crate) name: String,
+    /// The path the header's label comes from: the project's identity
+    /// path, else a row's workspace; empty when no row has either.
+    pub(crate) path: &'a str,
     pub(crate) start: Option<u64>,
     pub(crate) live: Vec<&'a Row>,
     pub(crate) exited: Vec<&'a Row>,
@@ -1044,7 +1083,7 @@ impl Sessions {
             {
                 continue;
             }
-            let live = self
+            let live: Vec<&Row> = self
                 .feed
                 .iter()
                 .filter(|r| r.project == row.project && r.left != Some(Left::Exited))
@@ -1066,12 +1105,6 @@ impl Sessions {
                 .into_iter()
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
-            let name = std::path::Path::new(&row.workspace)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty())
-                .unwrap_or(&row.project)
-                .to_owned();
             let total = self.totals.get(&row.project).copied();
             let archived: Vec<&Row> = self
                 .archived
@@ -1084,9 +1117,17 @@ impl Sessions {
                 0
             };
             let archived_total = self.archived_totals.get(&row.project).copied();
+            let path = project_path(live.iter().chain(&exited).chain(&archived).copied());
+            let name = std::path::Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&row.project)
+                .to_owned();
             sections.push(Section {
                 project: &row.project,
                 name,
+                path,
                 start,
                 live,
                 exited,
