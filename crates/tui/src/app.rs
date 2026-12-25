@@ -1527,32 +1527,16 @@ impl App {
     }
 
     /// The width the draft wraps at: past the input box's stripe and
-    /// gap, except on home, where the home box draws at its own width
-    /// (`docs/tui.md`, "Look", "The input box"). Without colour the
-    /// home box is thin too, so its branch wraps at the same boxed
-    /// interior width the home renderer uses.
+    /// gap, on home as in a session (`docs/tui.md`, "The input box").
     pub(crate) fn draft_width(&self) -> u16 {
-        self.draft_width_at(self.column_width())
-    }
-
-    /// The draft width for a particular box width.
-    fn draft_width_at(&self, width: u16) -> u16 {
-        if self.on_home() {
-            if crate::surface::box_fit(width) {
-                width.saturating_sub(2)
-            } else {
-                width
-            }
-        } else {
-            crate::surface::inset(width)
-        }
+        crate::surface::inset(self.column_width())
     }
 
     /// The input box's row count at `width`: the draft's wrapped rows,
     /// at most a third of the screen and at least one.
     pub(crate) fn input_height_at(&self, width: u16) -> usize {
         let cap = usize::from(self.screen.height() / 3).max(1);
-        self.draft.rows(self.draft_width_at(width)).len().min(cap)
+        self.draft.rows(crate::surface::inset(width)).len().min(cap)
     }
 
     /// Whether the quit hint or the rail hint shows: armed by a first
