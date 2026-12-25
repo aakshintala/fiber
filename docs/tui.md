@@ -3101,6 +3101,10 @@ widening it. Esc goes back to the provider list.
   between the key and the label. Footer: "Tab/Shift+Tab move · Enter save ·
   Esc back".
 - **Done.** "✓ Logged in to anthropic." in `success`. Footer: "Esc back".
+- **Rejected key.** When model discovery finds that the provider rejects the
+  stored key (`docs/user/login.md`, "After the key is stored"), "Stored the
+  key, but anthropic rejected it." in `error`, then the rejection message.
+  Neither the Done line nor a ✓ shows. Footer: "Esc back".
 - **Failed.** "Login to anthropic failed: token expired.", the reason in
   `error`. Footer: "Esc back".
 - **Reviewer.** After the key is stored, and after a browser login stores
@@ -3418,7 +3422,7 @@ The roles, in order, with each built-in theme's values:
 | `heading` | markdown headings | `#ff9f43` | `#bc4c00` |
 | `success` | a completed call's ✓, a finished delegate's ✓, a finished job's stripe when it succeeded, a login's ✓ | `#6eaafe` | `#0969da` |
 | `warning` | RETRYING and its spinner, a rail card's context bar from 60% | `#ff9f43` | `#bc4c00` |
-| `error` | CRASHED, a failed job's stripe, an escalation's stripe, "irreversible" in an approval's header, a rail card's context bar from 85%, a down MCP server, a quota nearly spent, tool results in the context breakdown, a failed login's reason | `#ff5d73` | `#cf222e` |
+| `error` | CRASHED, a failed job's stripe, an escalation's stripe, "irreversible" in an approval's header, a rail card's context bar from 85%, a down MCP server, a quota nearly spent, tool results in the context breakdown, a failed login's reason, a rejected key's line | `#ff5d73` | `#cf222e` |
 | `attention` | NEEDS INPUT, what a card waits on, a standing ask's stripe, the working line's spinner and glimmer, a running call or delegate, the permission mode, the thinking level, the compaction marker, "steer", the steering card's title, stripe and marks, notices, approvals put aside, the pill's label, the search box's ⌕ | `#ff9f43` | `#bc4c00` |
 | `added` | lines added: an edited file's `+N`, added lines in a diff | `#73c991` | `#1a7f37` |
 | `removed` | lines removed: an edited file's `−N`, removed lines in a diff | `#ff5d73` | `#cf222e` |
@@ -4629,7 +4633,7 @@ The terminal holds the budgets in `docs/performance.md`: its idle memory, idle
 CPU and time to first frame. The design keeps to them this way:
 
 - **Nothing runs while nothing happens.** With no turn, delegate or job running, no animated item or notice on screen and no counting "cache resets in" row on screen, there is no timer: no frame, no byte written (an on-screen animated item or notice holds the timer, "Animation"). A counting "cache resets in" row sets one wake, separate from the animation timer, for the moment its text next changes: once a minute, once a second in its last minute, and none once it reads "expired" or leaves the screen. A still pointer sends nothing under hover.
-- **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. The 15 ms per MiB target remains outside the gate. Follow-up [#3652](https://github.com/aakshintala/fiber/issues/3652) tracks reducing the cost to that target. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
+- **The first frame waits only for the session's last page and TUI extensions.** Keyboard detection, the logo image and session listing arrive later. The first-frame budget was measured without a TUI extension. Before the first frame, attaching reads the last page with `history`; afterward, it reads the whole log once ("History and paging"). The slow-class fold ceiling is 138 ms per MiB (`docs/performance.md`). Run [40909518207](https://github.com/aakshintala/fiber/actions/runs/40909518207) measured 56.7 ms per MiB for a 1 MiB log and 43.1 ms per MiB for a 10 MiB log on Linux x86_64. An earlier 15 ms per MiB target was dropped: [#5914](https://github.com/aakshintala/fiber/issues/5914) measured that caching row counts would save under 9% of the fold. On macOS arm64, the pass takes about 12 ms per MiB, so a large session's scroll bar appears later than a small one's.
 - **Memory follows the window, not the session,** because history is paged.
 - **A frame redraws only the rows that changed.**
 - **Each frame is written inside synchronized output, mode 2026.** The first frame and frames drawn on resize are included; a terminal without support ignores the sequences.

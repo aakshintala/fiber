@@ -1,0 +1,21 @@
+---
+source: crates/tui/src/login_view_tests.rs
+expression: screen
+---
+
+
+
+
+
+
+                 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+
+                   acme                                     ✕
+
+                   Stored the key, but acme rejected it.
+                   Rejected key for `acme` under label
+                   `default`.
+
+                   Esc back
+
+                 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
