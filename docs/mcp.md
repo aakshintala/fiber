@@ -84,9 +84,9 @@ mid-session misses the whole prompt cache.
 
 On a model that supports deferral, MCP tools are declared deferred by default:
 the model sees each tool's name and loads its full definition with
-`tool_search` when it needs it. On any other model every tool is declared in
+`tool_search` when it needs it. On any other model every tool that is on is declared in
 full; OpenAI's `allowed_tools` restricts calls but still sends each definition.
-A server can be marked `declare_in_full`, so its tools are always declared in full.
+A server can be marked `declare_in_full`, so its tools that are on are declared in full.
 
 Why deferral keeps the cache is `docs/prompt-cache.md`. Which models defer,
 `tool_search`, and which tools the model sees in general are

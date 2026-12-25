@@ -103,8 +103,7 @@ The tool returns a tool result carrying `control.compact`, the note
 on the tool's name, because tool identity is an opaque name. Any tool, built in
 or from an extension, may set `control.compact`.
 
-The `compact` tool is always declared, because tool definitions never change
-during a session. It declares no effects, so it is never reviewed. Its
+When on, the `compact` tool is declared for the session. It declares no effects, so it is never reviewed. Its
 description tells the model that the next request misses the prompt cache.
 
 A tool-started compaction makes no request for a note: the tool's argument is the

@@ -57,7 +57,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 - A delegate's final message is in its own session's `artifacts/final.md`,
   and the wake and `jobs wait` name that path.
 - If a delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
-- Every tool is declared from the first request of a session and never removed.
+- Every tool that is on is declared from the first request of a session and never removed.
   A tool that cannot be used, such as a delegate tool at the depth cap, fails
   its call with a stable code.
 

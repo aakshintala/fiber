@@ -1281,9 +1281,8 @@ install still running.
   switches, this project and everywhere, that write that source's
   `tools.enabled` and `tools.disabled` in the project's or the global file
   (`docs/configuration.md`). A change takes effect on reload, and the view
-  says what the reload's cache rebuild costs. Built-in tools have no switch:
-  they are always declared, so every session sends the same tool list, and
-  the view shows them as rows without a switch.
+  says what the reload's cache rebuild costs. Built-in tools have no switch
+  in this view; tools that are on appear as rows without a switch.
   Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
   notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
   then " · this project " and its switch and " · everywhere " and its switch.
@@ -1295,6 +1294,7 @@ install still running.
   and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
+  when any built-in is off, the first sentence is omitted.
   the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session

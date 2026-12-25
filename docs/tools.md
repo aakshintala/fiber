@@ -1339,8 +1339,8 @@ driven by a person until it is sent `close`, unless it was started
   does ("Before a call runs").
 - The tool declares no effect, so it never reaches a reviewer
   (`docs/permissions.md`, "Fast paths").
-- It is declared in every session, including `fiber ask` sessions, forks and
-  other delegates, so the tool set never differs between them.
+- When on, it is declared in every session, including `fiber ask` sessions, forks and
+  other delegates.
 
 ### When a person can answer
 
@@ -1695,8 +1695,7 @@ listings and JSON use that same value.
 - The description tells the model to name the session after the first prompt
   and rename it when the work's topic changes, including after compaction.
 - The tool declares no effect and never reaches a reviewer.
-- It is declared in every session, so the tool set never differs between
-  sessions. Its definition counts toward the built-in budget ("Size budget in
+- When on, it is declared in every session. Its definition counts toward the built-in budget ("Size budget in
   CI").
 - Each name is written as `session_named` (`docs/events.md`). The tool's
   `minLength` and `maxLength` schema limits mean it is sent with
@@ -1795,8 +1794,7 @@ messages in `before_message`, and `budget.usd` stops each session once it has
 spent its limit (`docs/loop.md`, "Spending budget"). On a subscription the
 budget counts nothing, so only the subscription's own limit ends the pair.
 
-Both tools are declared in every session, so they never differ between
-sessions. Their definitions count toward the built-in budget ("Size
+When on, both tools are declared in every session. Their definitions count toward the built-in budget ("Size
 budget in CI").
 
 ## Searching past sessions
@@ -1854,7 +1852,7 @@ flags").
 - The tool declares `reads` on `projects/<key>/`, or on `projects/` with
   `all_projects`, and is never reviewed. Neither is an ancestor of
   `credentials/`. Its
-  definition never changes, so it is declared in every session, in full, and
+  definition never changes, so when on it is declared in every session, in full, and
   counts toward the built-in budget ("Size budget in CI").
 - Its optional properties and the `minLength` and `minimum` limits put its
   schema outside the strict subset, so it is sent with `strict: false`.
@@ -1987,7 +1985,7 @@ Fiber finds skills and how the listing is built are `docs/system-prompt.md`,
   shows each load as a skill, not as a file read.
 - It declares `reads` on the resolved target of the skill's file, and a link that
   changes before the read fails the call with `path_changed`. It is never reviewed.
-  It is declared in every session, in full, and counts toward the built-in
+  When on, it is declared in every session, in full, and counts toward the built-in
   budget ("Size budget in CI").
 
 ## Built in or extension
@@ -2025,11 +2023,31 @@ Settled by
 [Which tools the model sees, and when](https://github.com/aakshintala/fiber/issues/51);
 that ticket's resolution holds the rationale and the rejected alternatives.
 
-Every tool is declared on every request, in full or deferred. A deferred tool
+Every tool that is on is declared on every request, in full or deferred. A deferred tool
 is declared with `defer_loading`. The model sees its name and description until
 it loads the tool. The model loads the full definition when it needs it, and the definition is appended to the conversation, so the cached prefix
 holds (`docs/prompt-cache.md`, "Deferred tools"). The tool set, and which of
 its tools are deferred, change only when the preamble is built.
+
+A tool that is off has no definition or guidelines and is absent from tool
+search. Calls from the model or `host.tool` fail `unknown_tool` without starting.
+Configuration controls modes (`docs/configuration.md`, "Keys"). Definitions
+and guidelines that remain keep their bytes even when they name an off tool;
+receipts, refusals and reminders omit instructions to use an undeclared tool.
+
+With `jobs` off, shell background jobs, timeouts and wakeups still work, but
+instructions to use `jobs` are omitted. Automatic compaction, its nudge and
+`/compact` work with `compact` off. With `skill` off, the skills listing and
+skill-change lines are omitted, but `/name` still works. With `ask_user` off,
+the unattended line omits its last sentence. With `tool_search` off, all
+remaining tools are declared in full. Turning `web_search` off removes both
+hosted and Fiber search. The memory extension text and docs line remain even
+when `read`, `write` or `edit` is off; memory has its own switch.
+
+Requests without tools omit tool fields rather than sending empty lists. Past
+calls and results remain in the log and conversation; where a protocol refuses
+history containing tool blocks without tools, they are sent as text instead.
+Past hosted-search blocks are omitted when hosted search is no longer declared.
 
 ### Deferral is a property of the model
 
@@ -2083,7 +2101,7 @@ its tools are deferred, change only when the preamble is built.
 - The other Databricks Claude rows follow their `providers/anthropic` counterparts: set when that row has `deferred_tools`, unset when unset or inconclusive (`databricks-claude-opus-5`); `databricks-claude-opus-5-5` is set from its direct 2026-11-04 probe. Exception: the `claude-sonnet-4-5` / `claude-sonnet-4-5-20250929` Databricks rows do not follow their Anthropic counterparts — those Anthropic rows carry `deferred_tools`, but the Databricks rows don't, because the gateway rejects their deferred load (probed 2026-11-11, #4617). Pass-through was proved only on that model; uniform handling across rows is assumed.
 - Anthropic and OpenAI Responses (gpt-5.4 and later) both defer natively.
   `openai-completions` and `google-generative-ai` do not.
-- On a model without deferral, every tool is declared in full and
+- On a model without deferral, every tool that is on is declared in full and
   `tool_search` is not declared.
 
 ### What is deferred by default
