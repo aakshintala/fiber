@@ -3455,3 +3455,162 @@ fn restaging_a_floored_dependency_for_a_new_dependent_keeps_its_floor() {
         "an unasked restage keeps the installed floor"
     );
 }
+
+/// Rewrites the record in `dir` under `extensions/` as a candidate install
+/// of it, with `floor`.
+fn as_candidate(setup: &Setup, dir: &str, floor: Option<&str>) {
+    let mut held = record(&setup.home(), dir);
+    held["version"] = json!("v1.2.0-rc.1");
+    if let Some(floor) = floor {
+        held["floor"] = json!(floor);
+    }
+    let file = setup
+        .home()
+        .join("extensions")
+        .join(dir)
+        .join(".fiber.json");
+    fs::write(file, held.to_string()).unwrap();
+}
+
+/// Plans and commits `request` on a candidate binary, returning the names
+/// put in place.
+fn on_candidate(setup: &Setup, repos: &Repos, request: Request) -> Result<Vec<String>, Error> {
+    plan(
+        &setup.home(),
+        &request,
+        "1.2.0-rc.1",
+        &repos.origin(),
+        &*fakes::clock::FakeClock::new(),
+    )?
+    .commit()
+}
+
+#[test]
+fn a_candidate_short_name_installs_its_own_tag_and_no_other_search_picks_one() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let name = "github.com/aakshintala/fiber/providers/muse";
+    for tag in ["v1.2.0-rc.1", "v1.3.0"] {
+        repos.tag(
+            "github.com/aakshintala/fiber",
+            "providers/muse",
+            tag,
+            &manifest(name),
+            &[],
+        );
+    }
+    on_candidate(&setup, &repos, Request::Install("muse".into())).unwrap();
+    assert_eq!(versions(&setup)[name], "v1.2.0-rc.1");
+
+    // The installed candidate is a minimum on itself, so it must not stop
+    // the next install.
+    let other = "example.com/acme/other";
+    repos.tag(other, "", "v1.0.0", &manifest(other), &[]);
+    repos.tag(other, "", "v1.1.0-rc.1", &manifest(other), &[]);
+    on_candidate(&setup, &repos, Request::Install(other.into())).unwrap();
+    assert_eq!(versions(&setup)[other], "v1.0.0");
+
+    on_candidate(&setup, &repos, Request::Install(name.into())).unwrap();
+    assert_eq!(versions(&setup)[name], "v1.3.0");
+}
+
+#[test]
+fn a_candidate_dependency_minimum_is_refused() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let dep = "example.com/acme/dep";
+    repos.tag(dep, "", "v1.2.0", &manifest(dep), &[]);
+    let top = "example.com/acme/top";
+    repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.2.0-rc.1")]), &[]);
+    let err = install_named(&setup, &repos, top).unwrap_err();
+    assert!(matches!(err, Error::BadVersion { .. }), "{err}");
+    assert!(dirs(&setup).is_empty());
+}
+
+#[test]
+fn updating_an_installed_candidate_with_nothing_newer_leaves_it() {
+    let dep = "example.com/acme/dep";
+    let top = "example.com/acme/top";
+    // Only an older tag, then only candidate and nightly tags.
+    for tags in [
+        &["v1.1.0"][..],
+        &["v1.2.0-nightly.20260101", "v1.2.0-rc.2"][..],
+    ] {
+        for (requested, floor) in [(true, None), (false, Some("v1.0.0")), (false, None)] {
+            let setup = Setup::new();
+            let mut repos = Repos::new(&setup);
+            repos.tag(dep, "", "v1.1.0", &manifest(dep), &[]);
+            repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.0")]), &[]);
+            install_named(&setup, &repos, top).unwrap();
+            if requested {
+                install_named(&setup, &repos, dep).unwrap();
+            }
+            as_candidate(&setup, "example.com-acme-dep", floor);
+            let before = record(&setup.home(), "example.com-acme-dep");
+            let later = Setup::new();
+            let mut repos = Repos::new(&later);
+            for tag in tags {
+                repos.tag(dep, "", tag, &manifest(dep), &[]);
+            }
+            for request in [Request::Update(dep.into()), Request::UpdateAll(dep.into())] {
+                let case = format!("{tags:?} requested={requested} floor={floor:?}");
+                let clock = fakes::clock::FakeClock::new();
+                let staged = plan(
+                    &setup.home(),
+                    &request,
+                    "1.2.0-rc.1",
+                    &repos.origin(),
+                    &*clock,
+                )
+                .unwrap();
+                assert_eq!(staged.items().count(), 0, "{case}");
+                assert_eq!(staged.fresh_names().count(), 0, "{case}");
+                assert!(staged.commit().unwrap().is_empty(), "{case}");
+                assert_eq!(
+                    record(&setup.home(), "example.com-acme-dep"),
+                    before,
+                    "{case}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn updating_an_installed_candidate_moves_to_a_newer_release() {
+    let dep = "example.com/acme/dep";
+    let top = "example.com/acme/top";
+    for (request, floor) in [
+        (Request::Update(dep.into()), None),
+        (Request::UpdateAll(dep.into()), Some("v1.2.0")),
+    ] {
+        let setup = Setup::new();
+        let mut repos = Repos::new(&setup);
+        repos.tag(dep, "", "v1.1.0", &manifest(dep), &[]);
+        repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.0")]), &[]);
+        install_named(&setup, &repos, top).unwrap();
+        as_candidate(&setup, "example.com-acme-dep", Some("v1.0.0"));
+        repos.tag(dep, "", "v1.2.0", &manifest(dep), &[]);
+        assert_eq!(on_candidate(&setup, &repos, request).unwrap(), [dep]);
+        assert_eq!(versions(&setup)[dep], "v1.2.0");
+        let held = record(&setup.home(), "example.com-acme-dep");
+        assert_eq!(held.get("floor").and_then(Value::as_str), floor);
+    }
+}
+
+#[test]
+fn a_stable_install_with_no_eligible_tag_still_fails_to_update() {
+    let dep = "example.com/acme/dep";
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    repos.tag(dep, "", "v1.1.0", &manifest(dep), &[]);
+    install_named(&setup, &repos, dep).unwrap();
+    let later = Setup::new();
+    let mut repos = Repos::new(&later);
+    repos.tag(dep, "", "v1.2.0-rc.2", &manifest(dep), &[]);
+    let err = on_candidate(&setup, &repos, Request::Update(dep.into())).unwrap_err();
+    assert!(matches!(err, Error::NoTag { .. }), "{err}");
+    let err = on_candidate(&setup, &repos, Request::UpdateAll(dep.into())).unwrap_err();
+    assert!(matches!(err, Error::NoVersion { .. }), "{err}");
+    assert_eq!(versions(&setup)[dep], "v1.1.0");
+}

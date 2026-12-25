@@ -2,14 +2,14 @@
 //! clipboard, and a read that lands, draws and sends (`docs/tui.md`,
 //! "The input box").
 
-use std::io::BufRead;
+use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use ratatui::backend::TestBackend;
 
-use super::tests::{feed, hello, new_loop};
+use super::tests::{command, feed, hello, new_loop};
 use crate::Input;
 use crate::link::Line;
 use crate::paste_image::{Decode, Reader};
@@ -88,7 +88,7 @@ fn ctrl_v_then_enter_sends_the_image_to_the_hub() {
         (lp.step(Input::Bytes(vec![0x16]), &step_rx)).expect("event loop result succeeds"),
         None
     );
-    let landed = Deadline::after(DEADLINE).recv(&worker).unwrap();
+    let landed = Deadline::after(DEADLINE).recv_or_fail(&worker, "the clipboard read");
     let Input::Image { ticket, result } = landed else {
         panic!("the worker posted something else");
     };
@@ -111,12 +111,7 @@ fn ctrl_v_then_enter_sends_the_image_to_the_hub() {
         (lp.step(Input::Bytes(b"\r".to_vec()), &step_rx)).expect("event loop result succeeds"),
         None
     );
-    theirs.set_read_timeout(Some(DEADLINE)).unwrap();
-    let mut read = String::new();
-    std::io::BufReader::new(theirs)
-        .read_line(&mut read)
-        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the hub line: {err}"));
-    let line: serde_json::Value = serde_json::from_str(&read).unwrap();
+    let (_, line) = command(BufReader::new(theirs), "the hub line");
     assert_eq!(line["command"], "prompt");
     let args: contract::commands::ContentArgs =
         serde_json::from_value(line["args"].clone()).unwrap();
@@ -150,7 +145,7 @@ fn a_second_press_after_a_synchronous_failure_starts_a_read() {
         (lp.step(Input::Bytes(vec![0x16]), &step_rx)).expect("event loop result succeeds"),
         None
     );
-    let landed = Deadline::after(DEADLINE).recv(&worker).unwrap();
+    let landed = Deadline::after(DEADLINE).recv_or_fail(&worker, "the clipboard read");
     let Input::Image { ticket, result } = landed else {
         panic!("the worker posted something else");
     };

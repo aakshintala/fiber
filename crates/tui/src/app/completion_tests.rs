@@ -778,17 +778,16 @@ fn the_unanswered_interval_shows_built_ins_only_and_refuses_stale_names() {
 
 #[test]
 fn remote_mentions_use_the_hub_and_keep_only_the_latest_generation() {
-    let d = fakes::Deadline::start();
     let (mut app, router, lines, inputs) = remote_search_app("/remote/ws");
     assert_eq!(app.on_key(Key::Char('@'), now()), Effect::None);
-    let first = d.recv_or_fail(&lines, "new remote panel");
+    let first = fakes::Deadline::start().recv_or_fail(&lines, "new remote panel");
     assert_eq!(first["command"], "search_files");
     assert_eq!(
         first["args"],
         json!({"workspace":"/remote/ws","text":"","fresh":true})
     );
     assert_eq!(app.on_key(Key::Char('s'), now()), Effect::None);
-    let latest = d.recv_or_fail(&lines, "query edit");
+    let latest = fakes::Deadline::start().recv_or_fail(&lines, "query edit");
     assert_eq!(latest["args"], json!({"workspace":"/remote/ws","text":"s"}));
     route_file_answer(
         &router,
@@ -796,7 +795,7 @@ fn remote_mentions_use_the_hub_and_keep_only_the_latest_generation() {
         "command_accepted",
         json!({"rows":["src/","settings.rs"]}),
     );
-    fold_file_answer(&mut app, &inputs, &d);
+    fold_file_answer(&mut app, &inputs, &fakes::Deadline::start());
     assert_eq!(app.file_paths(), ["src/", "settings.rs"]);
     route_file_answer(
         &router,
@@ -804,10 +803,10 @@ fn remote_mentions_use_the_hub_and_keep_only_the_latest_generation() {
         "command_accepted",
         json!({"rows":["stale"]}),
     );
-    fold_file_answer(&mut app, &inputs, &d);
+    fold_file_answer(&mut app, &inputs, &fakes::Deadline::start());
     assert_eq!(app.file_paths(), ["src/", "settings.rs"]);
     assert_eq!(app.on_key(Key::Tab, now()), Effect::None);
-    let directory = d.recv_or_fail(&lines, "directory row");
+    let directory = fakes::Deadline::start().recv_or_fail(&lines, "directory row");
     assert_eq!(
         directory["args"],
         json!({"workspace":"/remote/ws","text":"src/"})
@@ -818,18 +817,17 @@ fn remote_mentions_use_the_hub_and_keep_only_the_latest_generation() {
         "command_accepted",
         json!({"rows":["src/lib.rs"]}),
     );
-    fold_file_answer(&mut app, &inputs, &d);
+    fold_file_answer(&mut app, &inputs, &fakes::Deadline::start());
     assert_eq!(app.file_paths(), ["src/lib.rs"]);
     app.on_key(Key::Esc, now());
     app.on_key(Key::Char(' '), now());
     assert_eq!(app.on_key(Key::Char('@'), now()), Effect::None);
-    let reopened = d.recv_or_fail(&lines, "reopened panel");
+    let reopened = fakes::Deadline::start().recv_or_fail(&lines, "reopened panel");
     assert_eq!(reopened["args"]["fresh"], true);
 }
 
 #[test]
 fn remote_search_errors_are_panel_errors_and_stale_changes_nothing() {
-    let d = fakes::Deadline::start();
     let (mut app, router, lines, inputs) = remote_search_app("/remote/ws");
     for (kind, result, expected) in [
         (
@@ -851,16 +849,16 @@ fn remote_search_errors_are_panel_errors_and_stale_changes_nothing() {
         app.on_key(Key::Esc, now());
         app.on_key(Key::Char(' '), now());
         assert_eq!(app.on_key(Key::Char('@'), now()), Effect::None);
-        let line = d.recv_or_fail(&lines, "search that fails");
+        let line = fakes::Deadline::start().recv_or_fail(&lines, "search that fails");
         route_file_answer(&router, &line, kind, result);
-        fold_file_answer(&mut app, &inputs, &d);
+        fold_file_answer(&mut app, &inputs, &fakes::Deadline::start());
         assert_eq!(
             app.completion.files.as_ref().unwrap().result,
             Some(Err(expected.into()))
         );
     }
     app.on_key(Key::Char('x'), now());
-    let line = d.recv_or_fail(&lines, "stale search");
+    let line = fakes::Deadline::start().recv_or_fail(&lines, "stale search");
     route_file_answer(
         &router,
         &line,
