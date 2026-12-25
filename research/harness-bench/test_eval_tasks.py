@@ -55,6 +55,44 @@ class TaskChecks(unittest.TestCase):
                 self.assertIn("/opt/eval-visible.py", wrapper)
                 self.assertTrue((task / "tests" / "test.sh").exists())
 
+    def test_review_docs_near_miss_and_rewording(self):
+        task = eval_kit.TASKS["review-docs"]
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "app"
+            shutil.copytree(task / "environment/app", app)
+            workflow = app / "docs/workflow.md"
+            workflow.write_bytes(subprocess.check_output(
+                ["git", "show", "46651dfc4:docs/workflow.md"], cwd=REPO))
+            ci = app / "docs/ci.md"
+            ci.write_text(ci.read_text().replace("starts nothing new", "changes nothing"))
+            self.assertEqual(self.run_python(task / "environment/visible.py", app).returncode, 0)
+            self.assertNotEqual(self.run_python(task / "tests/test_hidden.py", app).returncode, 0)
+            ci.write_bytes(subprocess.check_output(
+                ["git", "show", "46651dfc4:docs/ci.md"], cwd=REPO))
+            workflow.write_text(workflow.read_text().replace(
+                "opens ready for review", "is opened ready for review"))
+            result = self.run_python(task / "tests/test_hidden.py", app)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_install_token_rejects_archive_header(self):
+        task = eval_kit.TASKS["install-token"]
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "app"
+            shutil.copytree(task / "environment/app", app)
+            script = app / "scripts/install.sh"
+            fixed = subprocess.check_output(
+                ["git", "show", "c9e7a0a6f:scripts/install.sh"], cwd=REPO).decode()
+            original = '  curl -fsSL --proto-redir =https -o "$tmp/$file" "$from/$file" ||'
+            self.assertIn(original, fixed)
+            for channel in ("nightly", "stable"):
+                with self.subTest(channel=channel):
+                    bad = ('  if [ "$channel" = ' + channel + ' ]; then\n'
+                           '    printf "Authorization: Bearer %s\\n" "$GITHUB_TOKEN" |\n'
+                           '      curl -fsSL --proto-redir =https -H @- -o "$tmp/$file" "$from/$file"\n'
+                           '  else\n' + original[:-3] + '\n  fi ||')
+                    script.write_text(fixed.replace(original, bad))
+                    self.assertNotEqual(self.run_python(task / "tests/test_hidden.py", app).returncode, 0)
+
     def test_visible_pass_is_not_a_hidden_verdict(self):
         task = eval_kit.TASKS["fold-search"]
         with tempfile.TemporaryDirectory() as temp:
