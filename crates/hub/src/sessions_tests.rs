@@ -266,6 +266,25 @@ fn listing_many_rows_reads_projects_once() {
 }
 
 #[test]
+fn a_repeated_workspace_is_read_once_and_answers_the_same() {
+    let mut read = Vec::new();
+    let mut stat = once_per_path(|path| {
+        read.push(path.to_owned());
+        match path {
+            "/gone" => Err(std::io::ErrorKind::NotFound.into()),
+            _ => Ok(()),
+        }
+    });
+    for _ in 0..3 {
+        assert!(stat("/here").is_ok());
+        let error = stat("/gone").unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+    drop(stat);
+    assert_eq!(read, ["/here", "/gone"]);
+}
+
+#[test]
 fn no_project_answers_every_live_status_then_every_exited_row_newest_first() {
     let mut temp = Temp::new();
     temp.running(7, "p");

@@ -3,7 +3,8 @@
 //! session's `recent.jsonl` row, scoped as `recent` is. A hub before the
 //! end of its first scan of `run/` answers after it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::Path;
 
 use contract::SessionId;
@@ -39,10 +40,13 @@ pub(crate) fn answer(
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
     let raw_rows = recent::read_all(&hub.home);
     let mut snapshot = recent::newest_first(raw_rows);
-    let candidates =
-        recent::archive_candidates(&snapshot, project, hub.keep_exited, &running, |workspace| {
-            std::fs::metadata(workspace).map(|_| ())
-        });
+    let candidates = recent::archive_candidates(
+        &snapshot,
+        project,
+        hub.keep_exited,
+        &running,
+        once_per_path(|workspace| std::fs::metadata(workspace).map(|_| ())),
+    );
     let selected: Vec<_> = snapshot
         .iter()
         .filter(|row| candidates.contains(&row.session_id))
@@ -57,6 +61,25 @@ pub(crate) fn answer(
     Ok(Some(list_from_rows(
         live, rows, &hub.home, project, active, archived,
     )))
+}
+
+/// `stat`, run once for each distinct path: a repeat answers as the first
+/// run did, keeping the error's kind. Many rows share one workspace.
+fn once_per_path(
+    mut stat: impl FnMut(&str) -> io::Result<()>,
+) -> impl FnMut(&str) -> io::Result<()> {
+    let mut seen: BTreeMap<String, Option<io::ErrorKind>> = BTreeMap::new();
+    move |path| {
+        let failed = match seen.get(path) {
+            Some(failed) => *failed,
+            None => {
+                let failed = stat(path).err().map(|error| error.kind());
+                seen.insert(path.to_owned(), failed);
+                failed
+            }
+        };
+        failed.map_or(Ok(()), |kind| Err(kind.into()))
+    }
 }
 
 /// `project` (a string keeping only its sessions), `active` (a boolean
