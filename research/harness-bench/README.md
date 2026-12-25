@@ -6,6 +6,34 @@ The earlier Harbor setup notes below predate the completed #5795 and #5821 runs.
 
 This directory prepares the Harbor side of a local comparison between Fiber and Codex CLI. It contains an unattended Fiber agent adapter, a token-usage reader, and empty result tables. No trial has run, and this README does not report trial results.
 
+## Tool-setup eval kit
+
+`run.sh` works through every model, harness, tool setup, task and run:
+
+```sh
+bash research/harness-bench/run.sh --models codex/gpt-6-luna,openai/gpt-6-sol \
+  --setups all-tools,bash-only,code-mode-only --tasks TASK --runs 3 --out eval-results
+```
+
+No harness or task is wired into the kit yet, so the command refuses to start, and the kit has not been run live. Its tests use a fake agent: `python3 research/harness-bench/test_eval_kit.py`.
+
+- `--harnesses` takes a comma-separated list; without it every wired harness runs. `--runs` defaults to 3; a summary line with fewer than 3 finished runs is marked too few to compare.
+- The providers are one table in `eval_kit.py`: `codex` (subscription login), `openai` (`OPENAI_API_KEY`) and `anthropic` (`ANTHROPIC_API_KEY`). A cell gets only its provider's key and may reach only its provider's API host. An argument that holds a key's value is refused.
+- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a call that runs `eval-check`: a shell command where it is a command, not an argument or quoted text, or a code mode script with a quoted string that runs it by the same rule.
+- `--out` holds one file per finished cell and `results.md`. A rerun skips finished cells and retries failed ones.
+
+### Adding a provider
+
+Add one `Provider` row to `PROVIDERS` in `eval_kit.py`: the environment variable that holds its API key (or `None` for the harness's subscription login), its API host, and the model name each harness takes, with `{model}` standing for the name after the slash in `--models`. Each harness adapter must be able to log in to the new provider from that key. A Claude subscription login is never used.
+
+### Cost per cell
+
+Unknown until the first live run. A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together.
+
+### Reading the results
+
+`results.md` has a row for each finished cell, then a summary line for each model, harness, setup and task. A summary line shows passes over finished runs, then each measure as mean (min-max) across those runs; `unavailable` means at least one run did not report it. The spread from min to max is how much the same cell varies between runs: when two lines' ranges overlap, do not read the difference between their means as an effect. A line marked `too few runs to compare` has fewer than 3 finished runs. Compare setups within one harness: pi and Fiber have different tool lists.
+
 ## Scope and selected tasks
 
 The bullets below record the earlier two-task setup in issue #4697. The full-run scope for #5795 follows them.

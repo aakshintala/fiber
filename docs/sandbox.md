@@ -272,8 +272,12 @@ grant and a file gets a file grant. The denied path itself gets nothing.
 ## On both platforms
 
 `/dev/null` is readable and writable on both platforms, outside the
-ancestor walk and the write roots. No other device is granted, except the
-shell's inherited terminal, which keeps working.
+ancestor walk and the write roots. `/dev/urandom` is readable, not writable,
+the same way: git before 2.50, as some Linux distributions ship it, reads it
+to name its temporary files, and it gives out random bytes and nothing about
+the machine or the person. A `sandbox.deny_read` path that covers it
+withholds the read. No other device is granted, except the shell's
+inherited terminal, which keeps working.
 
 Commits keep working on main checkouts and on worktrees: the worktree's own
 git directory stays writable, as do the shared `objects/`, `refs/` and
@@ -295,9 +299,9 @@ this Linux policy.
 
 Landlock grants read and execute on the entries the ancestor walk allows,
 full access beneath each granted write root, read and write on granted
-files, and read and write on `/dev/null`. The seccomp filter denies the
-`socket`, `connect`, `bind`, `listen`, `accept`, `accept4` and
-`io_uring_setup` syscalls unconditionally with `EPERM`.
+files, read and write on `/dev/null`, and read on `/dev/urandom`. The seccomp
+filter denies the `socket`, `connect`, `bind`, `listen`, `accept`, `accept4`
+and `io_uring_setup` syscalls unconditionally with `EPERM`.
 
 ## On macOS
 

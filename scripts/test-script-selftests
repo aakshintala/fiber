@@ -9,6 +9,7 @@ for test_name in \
   flake-report \
   retry-filter \
   release-publish-reachability \
+  release-pack \
   release-stamp-version \
   stress-plan \
   journey-report \

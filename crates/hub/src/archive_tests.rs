@@ -821,7 +821,10 @@ fn recent_listing_repairs_a_marker_without_an_archived_row() {
     let answer = feed::recent_for_hub(&hub, &args(serde_json::json!({})))
         .unwrap()
         .unwrap();
-    assert_eq!(answer, serde_json::json!({"sessions": [], "total": 0}));
+    assert_eq!(
+        answer,
+        serde_json::json!({"sessions": [], "total": 0, "archived_projects": [project_key()]})
+    );
     assert_eq!(archived_lines(&temp.log_text(22)).len(), 1);
     let rows: Vec<Value> = temp
         .recent_text()
@@ -850,7 +853,10 @@ fn recent_listing_archives_missing_workspaces_and_archived_mode_counts_it() {
     let unarchived = feed::recent_for_hub(&hub, &args(serde_json::json!({})))
         .unwrap()
         .unwrap();
-    assert_eq!(unarchived, serde_json::json!({"sessions": [], "total": 0}));
+    assert_eq!(
+        unarchived,
+        serde_json::json!({"sessions": [], "total": 0, "archived_projects": [project_key()]})
+    );
     sub.forgot("session_archived", &testkit::id(12), &project_key());
     assert_eq!(archived_lines(&temp.log_text(12)).len(), 1);
 
@@ -972,7 +978,12 @@ fn a_cascaded_missing_delegate_is_not_appended_twice_in_one_listing() {
     let answer = feed::recent_for_hub(&hub, &args(serde_json::json!({})))
         .unwrap()
         .unwrap();
-    assert_eq!(answer, serde_json::json!({"sessions": [], "total": 0}));
+    assert_eq!(answer["sessions"], serde_json::json!([]));
+    assert_eq!(answer["total"], 0);
+    assert_eq!(
+        answer["archived_projects"],
+        serde_json::json!([support::project_key::project_key(Path::new(&missing))])
+    );
     assert_eq!(archived_lines(&temp.log_text(20)).len(), 1);
     assert_eq!(archived_lines(&temp.log_text(21)).len(), 1);
     let rows: Vec<Value> = temp
@@ -1295,5 +1306,46 @@ fn two_clients_see_fresh_and_retry_archive_lines() {
     );
     for sub in [&mut first, &mut second] {
         sub.forgot("session_archived", &testkit::id(9), &project_key());
+    }
+}
+
+// `docs/invocation.md`, "The hub": only the first page asked for every
+// project names the projects with archived sessions.
+#[test]
+fn the_first_unscoped_page_names_the_projects_with_archived_sessions() {
+    let mut temp = Temp::new();
+    let hub = temp.hub();
+    let gone = temp.dir.join("gone").to_string_lossy().into_owned();
+    let gone_key = support::project_key::project_key(Path::new(&gone));
+    temp.logged_for_workspace(1, &["fiber_exited"], &gone);
+    temp.indexed(1, &gone, None);
+    let here = temp.dir.join("here");
+    fs::create_dir_all(&here).unwrap();
+    let here = here.to_string_lossy().into_owned();
+    temp.logged_for_workspace(2, &["fiber_exited"], &here);
+    temp.indexed(2, &here, None);
+    // Project `/w`'s only archived session runs again, so it has a row
+    // in the feed and is not named.
+    temp.logged(3, &["fiber_exited"]);
+    temp.exited_row(3);
+    call(&hub, serde_json::json!({"session": testkit::id(3)})).unwrap();
+    temp.running(3);
+    temp.start_feed(&hub);
+    temp.await_running(&hub, 3);
+
+    let ask = |value: Value| feed::recent_for_hub(&hub, &args(value)).unwrap().unwrap();
+    let first = ask(serde_json::json!({}));
+    assert_eq!(first["archived_projects"], serde_json::json!([gone_key]));
+    assert_eq!(first["total"], 1);
+    for other in [
+        serde_json::json!({"before": testkit::id(2)}),
+        serde_json::json!({"project": gone_key}),
+        serde_json::json!({"archived": true}),
+    ] {
+        let answer = ask(other.clone());
+        assert!(
+            answer.get("archived_projects").is_none(),
+            "{other}: {answer}"
+        );
     }
 }
