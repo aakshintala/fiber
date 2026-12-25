@@ -100,10 +100,12 @@ fn routed_feed_installs_the_stream_and_bypasses_line_credits() {
         result.send(pending.wait()).unwrap();
     });
     std::thread::spawn(move || read_lines(reader, &feed));
-    assert!(deadline.recv_or_fail(&result_rx, "routed answer").is_ok());
-    deadline.recv_or_fail(&finished, "hub answer written");
+    // One deadline for the answer, the write and the disconnect.
+    let answered = deadline.start_wait();
+    assert!(answered.recv_or_fail(&result_rx, "routed answer").is_ok());
+    answered.recv_or_fail(&finished, "hub answer written");
     assert!(matches!(
-        deadline.recv_or_fail(&rx, "disconnected"),
+        answered.recv_or_fail(&rx, "disconnected"),
         Input::Disconnected
     ));
     assert!(matches!(
@@ -144,8 +146,9 @@ fn concurrent_large_writes_are_whole_lines() {
         assert!(line.bytes().all(|byte| byte == line.as_bytes()[0]));
     }
     assert_ne!(lines[0].as_bytes()[0], lines[1].as_bytes()[0]);
-    deadline.recv_or_fail(&finished, "first writer");
-    deadline.recv_or_fail(&finished, "second writer");
+    let writers = deadline.start_wait();
+    writers.recv_or_fail(&finished, "first writer");
+    writers.recv_or_fail(&finished, "second writer");
 }
 
 /// One named wall-clock deadline for every blocking wait.
@@ -178,13 +181,7 @@ fn written_lines_are_exact_json() {
 fn lines_read_split_into_hub_and_session() {
     let (client, hub) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
     let (tx, rx) = std::sync::mpsc::channel();
-    let reader = std::thread::Builder::new()
-        .name("link-read".to_owned())
-        .spawn(move || {
-            let feed = Feed::from(tx);
-            read_lines(hub, &feed)
-        })
-        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    let (reader, done) = read(hub, Feed::from(tx));
     let mut client = client;
     for line in [
         serde_json::json!({"kind": "command_accepted", "ts": 0, "schema_version": 1, "payload": {}}).to_string(),
@@ -209,6 +206,7 @@ fn lines_read_split_into_hub_and_session() {
         .recv(&rx)
         .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the disconnect: {err}"));
     assert!(matches!(end, Input::Disconnected));
+    Deadline::after(DEADLINE).recv_or_fail(&done, "the reader to return");
     reader.join().unwrap_or_else(|err| panic!("join: {err:?}"));
 }
 

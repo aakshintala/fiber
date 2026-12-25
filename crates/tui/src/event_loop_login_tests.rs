@@ -212,7 +212,9 @@ fn the_waiting_login_opens_its_url_and_its_end_stores() {
             replaced: false,
         }),
     );
-    let (_, step) = next(&rx, &Deadline::after(WAIT));
+    // One deadline for everything the worker posts from here.
+    let posted = Deadline::after(WAIT);
+    let (_, step) = next(&rx, &posted);
     assert!(
         matches!(step, crate::login_worker::LoginStep::Done(Ok(_))),
         "{step:?}"
@@ -232,7 +234,7 @@ fn the_waiting_login_opens_its_url_and_its_end_stores() {
     // saves through the seam.
     // The worker reads the gaps before the choices: none for the
     // fixture, and the view still ignores the step.
-    let (_, gaps) = next(&rx, &Deadline::after(WAIT));
+    let (_, gaps) = next(&rx, &posted);
     assert!(
         matches!(
             gaps,
@@ -240,7 +242,7 @@ fn the_waiting_login_opens_its_url_and_its_end_stores() {
         ),
         "{gaps:?}"
     );
-    let (_, step) = next(&rx, &Deadline::after(WAIT));
+    let (_, step) = next(&rx, &posted);
     let step = match step {
         crate::login_worker::LoginStep::Reviewer(Ok(choices)) => {
             assert_eq!(choices.models, ["m1"]);
@@ -318,7 +320,9 @@ fn without_an_opener_the_url_still_shows_and_the_flow_completes() {
             replaced: false,
         }),
     );
-    let (_, step) = next(&rx, &Deadline::after(WAIT));
+    // One deadline for everything the worker posts from here.
+    let posted = Deadline::after(WAIT);
+    let (_, step) = next(&rx, &posted);
     assert!(
         matches!(step, crate::login_worker::LoginStep::Done(Ok(_))),
         "{step:?}"
@@ -335,7 +339,7 @@ fn without_an_opener_the_url_still_shows_and_the_flow_completes() {
     );
     // The worker reads the gaps before the choices: none for the
     // fixture, and the view still ignores the step.
-    let (_, gaps) = next(&rx, &Deadline::after(WAIT));
+    let (_, gaps) = next(&rx, &posted);
     assert!(
         matches!(
             gaps,
@@ -343,7 +347,7 @@ fn without_an_opener_the_url_still_shows_and_the_flow_completes() {
         ),
         "{gaps:?}"
     );
-    let (_, step) = next(&rx, &Deadline::after(WAIT));
+    let (_, step) = next(&rx, &posted);
     let step = match step {
         crate::login_worker::LoginStep::Reviewer(Ok(choices)) => {
             assert_eq!(choices.models, ["m1"]);
@@ -408,9 +412,11 @@ fn a_key_login_asks_its_reviewer_after_the_worker_and_saves_it() {
     feed(&mut lp, vec![Input::Bytes(b"sk-a".to_vec())]);
     feed(&mut lp, vec![Input::Bytes(b"\r".to_vec())]);
     assert_eq!(seam.stores(), [("acme".to_owned(), None)]);
+    // One deadline for everything the worker posts from here.
+    let posted = Deadline::after(WAIT);
     // The worker reads the gaps before the choices: none for the key
     // fixture, and the view still ignores the step.
-    let (_, gaps) = next(&rx, &Deadline::after(WAIT));
+    let (_, gaps) = next(&rx, &posted);
     assert!(
         matches!(
             gaps,
@@ -420,7 +426,7 @@ fn a_key_login_asks_its_reviewer_after_the_worker_and_saves_it() {
     );
     // The worker reads the choices off the loop thread: Enter on the
     // highlighted preselection saves it through the seam.
-    let (_, step) = next(&rx, &Deadline::after(WAIT));
+    let (_, step) = next(&rx, &posted);
     let step = match step {
         crate::login_worker::LoginStep::Reviewer(Ok(choices)) => {
             assert_eq!(choices.models, ["m1", "m2"]);

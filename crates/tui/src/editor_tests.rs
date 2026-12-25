@@ -103,7 +103,14 @@ impl Fake {
     /// Runs `command` on `text` with one deadline.
     #[track_caller]
     fn run_command(&self, command: String, text: &str) -> Result<String, String> {
-        let temp = self.temp.path().to_path_buf();
+        self.run_command_in(self.temp.path(), command, text)
+    }
+
+    /// Runs `command` on `text`, with temporary files in `temp`, with one
+    /// deadline.
+    #[track_caller]
+    fn run_command_in(&self, temp: &Path, command: String, text: &str) -> Result<String, String> {
+        let temp = temp.to_path_buf();
         let text = text.to_owned();
         let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
         let (done, finished) = mpsc::channel();
@@ -439,7 +446,12 @@ impl Fake {
     /// Runs `open` with the editor on `path` at `line`, with one deadline.
     #[track_caller]
     fn open(&self, path: &Path, line: Option<u64>) -> Result<(), String> {
-        let command = self.command("", "");
+        self.open_command(self.command("", ""), path, line)
+    }
+
+    /// Runs `open` with `command` on `path` at `line`, with one deadline.
+    #[track_caller]
+    fn open_command(&self, command: String, path: &Path, line: Option<u64>) -> Result<(), String> {
         let path = path.to_path_buf();
         let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
         let (done, finished) = mpsc::channel();
@@ -480,17 +492,9 @@ fn open_reports_a_failing_editor() {
     );
     let fake = Fake::new("kill -INT $$\n");
     let command = fake.command("exec ", "");
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let (done, finished) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("editor-open-signal".to_owned())
-        .spawn(move || done.send(open(&command, &path, None, &clock)).unwrap_or(()))
-        .unwrap_or_else(|err| panic!("spawn: {err}"));
     assert_eq!(
-        Deadline::after(DEADLINE).recv(&finished).ok(),
-        Some(Outcome::Done(Err(
-            "The editor was ended by signal 2.".to_owned()
-        )))
+        fake.open_command(command, &path, None),
+        Err("The editor was ended by signal 2.".to_owned())
     );
 }
 
@@ -529,21 +533,7 @@ fn open_with_a_line_keeps_a_command_with_arguments_working() {
     let command = fake.command("", " --wait");
     let path = fake.temp.path().join("config.json");
     let want = format!("--wait\n+7\n{}\n", path.display());
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let (done, finished) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("editor-open-args".to_owned())
-        .spawn(move || {
-            done.send(open(&command, &path, Some(7), &clock))
-                .unwrap_or(())
-        })
-        .unwrap_or_else(|err| panic!("spawn: {err}"));
-    assert_eq!(
-        Deadline::after(Duration::from_secs(10))
-            .recv(&finished)
-            .ok(),
-        Some(Outcome::Done(Ok(())))
-    );
+    assert_eq!(fake.open_command(command, &path, Some(7)), Ok(()));
     assert_eq!(argv(&fake), want);
 }
 
@@ -553,30 +543,15 @@ fn open_without_a_line_keeps_a_command_with_arguments_working() {
     let command = fake.command("", " --wait");
     let path = fake.temp.path().join("config.json");
     let want = format!("--wait\n{}\n", path.display());
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let (done, finished) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("editor-open-args-none".to_owned())
-        .spawn(move || done.send(open(&command, &path, None, &clock)).unwrap_or(()))
-        .unwrap_or_else(|err| panic!("spawn: {err}"));
-    assert_eq!(
-        Deadline::after(Duration::from_secs(10))
-            .recv(&finished)
-            .ok(),
-        Some(Outcome::Done(Ok(())))
-    );
+    assert_eq!(fake.open_command(command, &path, None), Ok(()));
     assert_eq!(argv(&fake), want);
 }
 
 #[test]
 fn no_directory_for_the_file_says_so_and_runs_nothing() {
     let fake = Fake::new("printf 'ran' > $OUT/ran\n");
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
     let missing = fake.temp.path().join("missing");
-    let result = run_in(&missing, &fake.command("", ""), "x", &clock);
-    let Outcome::Done(result) = result else {
-        panic!("the editor wait ended on a signal with no signal raised");
-    };
+    let result = fake.run_command_in(&missing, fake.command("", ""), "x");
     assert!(
         result
             .as_ref()
