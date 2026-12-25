@@ -96,8 +96,10 @@ impl Envelope {
 /// (`docs/events.md`, "The envelope"): `hub_hello`, `command_accepted`
 /// and `command_rejected` for a hub command. It carries `kind`, `ts`,
 /// `schema_version` and `payload`, and no `session_id` in the envelope.
+/// `P` is the body: a JSON object, or a type that reads or writes one
+/// directly, so a large answer needs no `Value` tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HubLine {
+pub struct HubLine<P = Map<String, Value>> {
     /// The only discriminator a consumer switches on.
     #[serde(
         serialize_with = "kind_serde::serialize_hub",
@@ -109,7 +111,7 @@ pub struct HubLine {
     /// The schema version this line is written against.
     pub schema_version: u32,
     /// The kind-specific body.
-    pub payload: Map<String, Value>,
+    pub payload: P,
 }
 
 impl HubLine {

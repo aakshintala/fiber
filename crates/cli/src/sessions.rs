@@ -14,6 +14,7 @@ use contract::{CommandId, ErrorCode, HubEventKind, HubLine, SessionId};
 use serde_json::{Map, Value};
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use crate::CliError;
 use crate::approve::{confirmed, say};
@@ -490,6 +491,58 @@ pub(crate) fn request_value(
     command_id: &str,
     command: HubCommand,
 ) -> Result<Value, CliError> {
+    request(read, command_id, command, |buf, name| {
+        value_answer(buf, command_id, name)
+    })
+}
+
+/// As [`request_value`], reading the accepted `result` straight into a
+/// `T`, with no `Value` tree of it: a listing holds a row per session. A
+/// result that is not a `T` is `unreadable`'s error.
+pub(crate) fn request_as<T: DeserializeOwned>(
+    read: &mut BufReader<UnixStream>,
+    command_id: &str,
+    command: HubCommand,
+    unreadable: fn(serde_json::Error) -> CliError,
+) -> Result<T, CliError> {
+    request(read, command_id, command, |buf, name| {
+        if let Ok(line) = serde_json::from_slice::<HubLine<Accepted<T>>>(buf)
+            && line.kind == HubEventKind::CommandAccepted
+            && line.payload.command_id == command_id
+        {
+            return Some(Ok(line.payload.result));
+        }
+        // Any other line, a rejection, or a result that is not a `T`.
+        let answered = value_answer(buf, command_id, name)?;
+        Some(answered.and_then(|result| serde_json::from_value(result).map_err(unreadable)))
+    })
+}
+
+/// The payload of an accepted command whose result is a `T`.
+#[derive(Deserialize)]
+struct Accepted<T> {
+    command_id: String,
+    result: T,
+}
+
+/// What `buf` answers `command_id`, when it is that command's answer.
+fn value_answer(
+    buf: &[u8],
+    command_id: &str,
+    command: &dyn Fn() -> String,
+) -> Option<Result<Value, CliError>> {
+    let answer = serde_json::from_slice::<HubAnswer>(buf).ok()?;
+    matched(answer, command_id, command)
+}
+
+/// Writes `command` and hands each line read to `answer` until it returns
+/// one; `answer` also takes the command's name, for its messages.
+fn request<T>(
+    read: &mut BufReader<UnixStream>,
+    command_id: &str,
+    command: HubCommand,
+    answer: impl Fn(&[u8], &dyn Fn() -> String) -> Option<Result<T, CliError>>,
+) -> Result<T, CliError> {
     let line = HubCommandLine {
         id: CommandId(command_id.to_owned()),
         session_id: None,
@@ -506,10 +559,7 @@ pub(crate) fn request_value(
                 command: name_of(&bytes),
             });
         };
-        let Ok(answer) = serde_json::from_slice::<HubAnswer>(&buf) else {
-            continue;
-        };
-        if let Some(answered) = matched(answer, command_id, || name_of(&bytes)) {
+        if let Some(answered) = answer(&buf, &|| name_of(&bytes)) {
             return answered;
         }
     }

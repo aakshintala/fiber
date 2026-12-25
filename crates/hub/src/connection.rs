@@ -29,6 +29,7 @@ use contract::events::CommandResult;
 use contract::events::VariablesSource;
 use contract::{CommandId, ErrorCode, HubEventKind, HubLine, SCHEMA_VERSION, SessionId};
 use log::diag::Severity;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Starter;
@@ -1462,12 +1463,12 @@ fn on_command(
             // The hub's own writer and clock travel as one pair, and only
             // at debug: at info no callable is built and no stamp is taken.
             let timing = hub.diag.debugging().then(|| hub.diag.timings());
-            answer(
-                writer,
-                hub,
-                &line.id,
-                crate::sessions::answer(hub, &line.args, hub.clock.as_ref(), timing.as_ref()),
-            )
+            match crate::sessions::answer(hub, &line.args, hub.clock.as_ref(), timing.as_ref()) {
+                Ok(listed) => accept_listed(writer, hub, &line.id, &listed),
+                Err(refused) => {
+                    reject(writer, hub, Some(&line.id), &refused.code, &refused.message)
+                }
+            }
         }
         "archive" => answer(
             writer,
@@ -2399,6 +2400,28 @@ pub(crate) fn accept_result(
     send(writer, hub, HubEventKind::CommandAccepted, payload)
 }
 
+/// [`accept_result`] for a result that writes itself into the line, with
+/// no `Value` tree of it.
+fn accept_listed(
+    writer: &Arc<Mutex<UnixStream>>,
+    hub: &Hub,
+    id: &CommandId,
+    result: &impl Serialize,
+) {
+    #[derive(Serialize)]
+    struct Accepted<'a, T> {
+        command_id: &'a str,
+        result: &'a T,
+    }
+    let payload = Accepted {
+        command_id: &id.0,
+        result,
+    };
+    let accounting = Map::from_iter([("command_id".to_owned(), Value::String(id.0.clone()))]);
+    let kind = HubEventKind::CommandAccepted;
+    write_counted(writer, hub, kind, payload, &accounting);
+}
+
 /// Why a hub command is rejected: its code and Fiber's own sentence.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Refused {
@@ -2480,19 +2503,30 @@ pub(crate) fn send(
             accounting.insert(key.to_owned(), Value::String(id.clone()));
         }
     }
+    write_counted(writer, hub, kind, payload, &accounting)
+}
+
+/// Writes one line, then completes the command `accounting` names.
+fn write_counted(
+    writer: &Arc<Mutex<UnixStream>>,
+    hub: &Hub,
+    kind: HubEventKind,
+    payload: impl Serialize,
+    accounting: &Map<String, Value>,
+) -> bool {
     let bytes = line(hub, kind.clone(), payload);
     let mut guard = lock(writer);
     let written = support::framing::write_line(&mut *guard, &bytes).is_ok();
     drop(guard);
     if written {
-        hub.response_written(writer, kind, &accounting);
+        hub.response_written(writer, kind, accounting);
     }
     written
 }
 
 /// Serialises one hub line, without its trailing newline: the port sends
 /// it as one websocket text message.
-pub(crate) fn line(hub: &Hub, kind: HubEventKind, payload: Map<String, Value>) -> Vec<u8> {
+pub(crate) fn line(hub: &Hub, kind: HubEventKind, payload: impl Serialize) -> Vec<u8> {
     let line = HubLine {
         kind,
         ts: wall_ms(hub.clock.wall()),

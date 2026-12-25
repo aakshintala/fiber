@@ -376,6 +376,38 @@ fn lines_before_the_answer_are_skipped() {
 }
 
 #[test]
+fn only_this_commands_acceptance_is_read_as_its_listing() {
+    let another = accepted_as(
+        "c_other",
+        json!({"live": [], "exited": [exited("s_other", "other", "exited", None)]}),
+    );
+    let ours = accepted(json!({"live": [], "exited": [exited("s_ours", "ours", "exited", None)]}));
+    let (ran, out, _) = listing(
+        &project_at("/w", false),
+        false,
+        true,
+        false,
+        &[another, ours],
+    );
+    ran.unwrap();
+    assert!(out.contains("s_ours") && !out.contains("s_other"), "{out}");
+}
+
+#[test]
+fn a_rejection_carrying_a_result_is_still_a_rejection() {
+    let rejected = hub_line(
+        "command_rejected",
+        json!({
+            "command_id": "c_sessions", "code": "invalid_arguments", "message": "no",
+            "result": {"live": [], "exited": []},
+        }),
+    );
+    let (ran, out, _) = listing(&project_at("/w", false), false, true, false, &[rejected]);
+    assert!(matches!(ran, Err(CliError::Rejected { .. })), "{ran:?}");
+    assert_eq!(out, "");
+}
+
+#[test]
 fn a_rejection_is_a_failure_with_its_code_and_message() {
     let (ran, out, _) = listing(
         &project_at("/w", false),

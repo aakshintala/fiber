@@ -40,6 +40,7 @@ mod file_search;
 mod first;
 mod idle;
 mod listen;
+mod listing_wire;
 mod machine;
 mod nofile;
 mod pairing;

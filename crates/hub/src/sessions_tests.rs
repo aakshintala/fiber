@@ -176,7 +176,8 @@ fn answer_once(
             ),
         );
         hub.feed = answering;
-        tx.send(answer(&hub, &args, clock.as_ref(), timing.as_ref()))
+        let answered = answer(&hub, &args, clock.as_ref(), timing.as_ref());
+        tx.send(answered.map(|result| Some(serde_json::to_value(result).unwrap())))
             .unwrap_or(());
     });
     Deadline::after(DEADLINE)
@@ -242,8 +243,10 @@ fn listing_does_not_copy_all_row_names() {
     hub.keep_exited = 0;
     let (result, bytes) =
         fakes::alloc::bytes_during(|| answer(&hub, &Map::new(), clock.as_ref(), None));
-    let result = result.unwrap().unwrap();
-    assert_eq!(result["exited"].as_array().unwrap().len(), 100);
+    let Answered::Rows(listing) = result.unwrap() else {
+        panic!("a default listing is rows");
+    };
+    assert_eq!(listing.exited.len(), 100);
     assert!(
         bytes.peak() < 2_500_000,
         "listing allocated {} bytes at peak",
@@ -604,13 +607,9 @@ fn the_timer_covers_settlement_and_reports_the_whole_wait() {
     let sent = args(json!({}));
     let responder = Arc::clone(&timed);
     thread::spawn(move || {
-        tx.send(answer(
-            &listing_hub,
-            &sent,
-            responder.as_ref(),
-            Some(&timing),
-        ))
-        .unwrap_or(());
+        let answered = answer(&listing_hub, &sent, responder.as_ref(), Some(&timing));
+        tx.send(answered.map(|result| Some(serde_json::to_value(result).unwrap())))
+            .unwrap_or(());
     });
     assert!(
         clock.await_parked_count(until, 2, fakes::Deadline::after(DEADLINE)),

@@ -17,6 +17,7 @@ use crate::connection::{Hub, Refused};
 #[cfg(test)]
 use crate::feed::Feed;
 use crate::feed::invalid;
+use crate::listing_wire::Listing;
 use crate::recent;
 
 /// Answers `sessions`: the live snapshot is copied first, then
@@ -29,7 +30,7 @@ pub(crate) fn answer(
     args: &Map<String, Value>,
     clock: &dyn Clock,
     timing: Option<&Timing>,
-) -> Result<Option<Value>, Refused> {
+) -> Result<Answered, Refused> {
     // The start stamp comes from the caller's clock, so the helper takes
     // no start read of its own; without a callable no clock is read.
     let started = timing.map(|_| clock.now());
@@ -58,9 +59,19 @@ pub(crate) fn answer(
     // `listed_from_rows` accepts file order and applies `newest_first` itself.
     // Keep the archive snapshot newest-first, then restore file order here.
     let rows = recent::listed_from_rows(&hub.home, snapshot.into_iter().rev().collect(), project);
-    Ok(Some(list_from_rows(
+    Ok(list_from_rows(
         live, rows, &hub.home, project, active, archived,
-    )))
+    ))
+}
+
+/// The `result` of a `sessions` command.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub(crate) enum Answered {
+    /// The default listing, written straight from its rows.
+    Rows(Listing),
+    /// A listing with each entry's activity, built as a tree.
+    Tree(Value),
 }
 
 /// `stat`, run once for each distinct path: a repeat answers as the first
@@ -128,14 +139,15 @@ fn list_with_active(
     active: bool,
     archived: bool,
 ) -> Value {
-    list_from_rows(
+    let answered = list_from_rows(
         live,
         recent::listed(home, project),
         home,
         project,
         active,
         archived,
-    )
+    );
+    serde_json::to_value(answered).unwrap_or_default()
 }
 
 fn list_from_rows(
@@ -145,7 +157,7 @@ fn list_from_rows(
     project: Option<&str>,
     active: bool,
     archived: bool,
-) -> Value {
+) -> Answered {
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
     let exited_rows: Vec<recent::RecentRow> = rows
         .into_iter()
@@ -153,19 +165,20 @@ fn list_from_rows(
         .filter(|row| row.archived == archived)
         .collect();
     if !active {
-        // The default listing opens no session log: typed rows straight
-        // into the answer, as before opt-in activity, so the listing
-        // keeps the `sessions_list_ms` budget.
-        let live: Vec<Value> = if archived {
+        // The default listing opens no session log, and its typed rows
+        // are written straight into the line, keeping the
+        // `sessions_list_ms` budget.
+        let live = if archived {
             Vec::new()
         } else {
             live.into_iter()
                 .filter(|(_, status)| project.is_none_or(|key| status.project == key))
-                .map(|(id, status)| json!({"session_id": id, "status": status}))
                 .collect()
         };
-        let exited: Vec<recent::RecentRow> = exited_rows;
-        return json!({"live": live, "exited": exited});
+        return Answered::Rows(Listing {
+            live,
+            exited: exited_rows,
+        });
     }
     let live: Vec<Value> = if archived {
         Vec::new()
@@ -192,7 +205,7 @@ fn list_from_rows(
             entry
         })
         .collect();
-    json!({"live": live, "exited": exited})
+    Answered::Tree(json!({"live": live, "exited": exited}))
 }
 
 /// An entry's activity: its log's last complete line's `ts`, else its

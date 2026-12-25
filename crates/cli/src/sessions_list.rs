@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use support::text::one_line;
 
-use crate::sessions::request_value;
+use crate::sessions::request_as;
 use crate::table::pad;
 use crate::{CliError, finish};
 
@@ -172,8 +172,7 @@ fn run(
         archived: archived.then_some(true),
     });
     let (stream, _) = connect().map_err(CliError::Hub)?;
-    let result = request_value(&mut BufReader::new(stream), LIST_ID, command)?;
-    let answer: Answer = serde_json::from_value(result).map_err(CliError::SessionsAnswer)?;
+    let answer = ask(&mut BufReader::new(stream), LIST_ID, command)?;
     let lines = if json {
         json_lines(&rows(answer))?
     } else {
@@ -191,6 +190,15 @@ fn run(
         .map_err(CliError::StandardOutput)
 }
 
+/// The hub's answer to the `sessions` `command`.
+fn ask(
+    read: &mut BufReader<std::os::unix::net::UnixStream>,
+    command_id: &str,
+    command: HubCommand,
+) -> Result<Answer, CliError> {
+    request_as(read, command_id, command, CliError::SessionsAnswer)
+}
+
 /// One `sessions` query's live then exited ids, in the hub's order.
 fn query_ids(
     command_id: &str,
@@ -198,7 +206,7 @@ fn query_ids(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
 ) -> Result<Vec<String>, CliError> {
     let (stream, _) = connect().map_err(CliError::Hub)?;
-    let result = request_value(
+    let answer = ask(
         &mut BufReader::new(stream),
         command_id,
         HubCommand::Sessions(SessionsArgs {
@@ -207,7 +215,6 @@ fn query_ids(
             archived,
         }),
     )?;
-    let answer: Answer = serde_json::from_value(result).map_err(CliError::SessionsAnswer)?;
     Ok(answer
         .live
         .into_iter()
@@ -272,7 +279,7 @@ pub fn latest_listed(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
 ) -> Result<Option<SessionId>, CliError> {
     let (stream, _) = connect().map_err(CliError::Hub)?;
-    let result = request_value(
+    let answer = ask(
         &mut BufReader::new(stream),
         LIST_ID,
         HubCommand::Sessions(SessionsArgs {
@@ -281,7 +288,6 @@ pub fn latest_listed(
             archived: None,
         }),
     )?;
-    let answer: Answer = serde_json::from_value(result).map_err(CliError::SessionsAnswer)?;
     answer
         .live
         .into_iter()

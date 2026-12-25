@@ -773,9 +773,11 @@ fn a_late_on_left_neither_appends_nor_reinserts_after_archive() {
         }),
         "the sessions answer",
     )
-    .unwrap()
     .unwrap();
-    assert_eq!(listed, serde_json::json!({"live": [], "exited": []}));
+    assert_eq!(
+        serde_json::to_value(listed).unwrap(),
+        serde_json::json!({"live": [], "exited": []})
+    );
     assert_eq!(hub.feed.status_of(&id), None);
     assert_eq!(archived_lines(&temp.log_text(10)).len(), 1);
     let rows: Vec<Value> = temp
