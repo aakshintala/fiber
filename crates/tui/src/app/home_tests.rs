@@ -9521,3 +9521,24 @@ fn a_later_open_of_the_rewound_session_goes_home_on_the_refused_raise() {
     refuse_as_held(&mut app, &raise["id"]);
     assert!(app.session().is_none());
 }
+
+#[test]
+fn up_in_the_entry_bar_keeps_the_column_of_wrapped_text() {
+    let mut app = home_with(80, 24, launch());
+    // One unbroken word, so where rows wrap does not depend on words.
+    type_text(&mut app, &"a".repeat(150));
+    let end = crate::app::testkit::rendered_rows(&app)
+        .iter()
+        .rev()
+        .find(|row| row.contains("aaaa"))
+        .map(|row| row.trim_end().chars().count())
+        .unwrap_or_else(|| panic!("the draft draws"));
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Up, now), Effect::None);
+    type_text(&mut app, "X");
+    // `docs/tui.md`, "The input box": ↑ moves a row up in the same column.
+    let landed = crate::app::testkit::rendered_rows(&app)
+        .iter()
+        .find_map(|row| row.chars().position(|ch| ch == 'X'));
+    assert_eq!(landed, Some(end));
+}
