@@ -45,6 +45,7 @@ pub use session_message::SessionMessage;
 pub use session_search::SessionSearch;
 pub use shell::ReplacedEnd;
 pub use shell::Shell;
+pub use shell::guard::guard_note;
 pub use shell::hosted::override_write_failure;
 pub use shell::hosted::{adopted_end, adopted_flooded_end};
 pub use shell::hosted::{keeper_spawn, kept_end};
