@@ -1107,9 +1107,9 @@ fn a_written_but_undrained_answer_waits_out_the_bound() {
         line.pointer("/payload/command_id").and_then(Value::as_str),
         Some("c_1")
     );
-    // EOF after the answer: the writer shut its side down.
+    // The pump's end marker, then EOF: the writer shut its side down.
     let rest = drain_to_eof(&mut read).unwrap();
-    assert!(rest.is_empty());
+    assert_eq!(rest, b"\0\n");
 }
 
 /// An unwritten answer with a drained web still waits: the writer blocks
@@ -1173,7 +1173,10 @@ fn an_unwritten_answer_with_a_drained_web_still_waits() {
     let start = text
         .find("{\"kind\"")
         .expect("the answer follows the filler");
-    let line: Value = serde_json::from_str(&text[start..]).unwrap();
+    let answer = text[start..]
+        .strip_suffix("\n\0\n")
+        .expect("the end marker follows the answer");
+    let line: Value = serde_json::from_str(answer).unwrap();
     assert_eq!(
         line.get("kind").and_then(Value::as_str),
         Some("command_accepted")
