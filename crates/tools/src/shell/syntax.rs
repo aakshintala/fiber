@@ -19,6 +19,8 @@
 
 use tree_sitter::Node;
 
+use super::home::{Home, removed};
+
 /// The longest command the recogniser parses; longer calls classify with no
 /// subject. The bound keeps one classification cheap: the tree walk below is
 /// iterative, so even a 10,000-byte `ls&&ls&&...` list cannot overflow the
@@ -99,6 +101,13 @@ pub(super) enum Redirect {
 /// a NUL byte, fails to parse, or joins its statements with a separator the
 /// recogniser does not implement.
 pub(super) fn parse(command: &str) -> Option<Script> {
+    parse_with(command, None)
+}
+
+/// [`parse`], resolving the home spellings at the start of operand words
+/// and redirect inputs from `home`, for the credential deny alone. Command
+/// names and assignment values never resolve.
+pub(super) fn parse_with(command: &str, home: Option<&Home>) -> Option<Script> {
     if command.len() > MAX_COMMAND_BYTES || command.contains('\0') {
         return None;
     }
@@ -121,7 +130,7 @@ pub(super) fn parse(command: &str) -> Option<Script> {
         if statement.kind() == "comment" {
             return None;
         }
-        push_statement(statement, command, &mut elements, join);
+        push_statement(statement, command, &mut elements, join, home);
         let Some(separator) = children.next() else {
             break;
         };
@@ -140,18 +149,24 @@ pub(super) fn parse(command: &str) -> Option<Script> {
 /// Convert one program-level statement into elements. Every shape lands here;
 /// anything the recogniser does not implement becomes one opaque stage, so
 /// conversion itself never fails.
-fn push_statement(node: Node, src: &str, elements: &mut Vec<Element>, join: Join) {
+fn push_statement(
+    node: Node,
+    src: &str,
+    elements: &mut Vec<Element>,
+    join: Join,
+    home: Option<&Home>,
+) {
     match node.kind() {
         "command" => elements.push(Element {
             stages: vec![
-                cook_command(node, src)
+                cook_command(node, src, home)
                     .map_or_else(|| Stage::Opaque(text_of(node, src)), Stage::Simple),
             ],
             join,
         }),
-        "list" => push_list(node, src, elements, join),
-        "pipeline" => elements.push(pipeline(node, src, join)),
-        "redirected_statement" => elements.extend(redirected(node, src, join)),
+        "list" => push_list(node, src, elements, join, home),
+        "pipeline" => elements.push(pipeline(node, src, join, home)),
+        "redirected_statement" => elements.extend(redirected(node, src, join, home)),
         "variable_assignment" => elements.push(Element {
             stages: vec![cook_assignment(node, src).map_or_else(
                 || Stage::Opaque(text_of(node, src)),
@@ -168,11 +183,17 @@ fn push_statement(node: Node, src: &str, elements: &mut Vec<Element>, join: Join
 
 /// Flatten a left-nested `&&`/`||` list into elements in source order, with
 /// an explicit stack instead of recursion.
-fn push_list(node: Node, src: &str, elements: &mut Vec<Element>, incoming: Join) {
+fn push_list(
+    node: Node,
+    src: &str,
+    elements: &mut Vec<Element>,
+    incoming: Join,
+    home: Option<&Home>,
+) {
     let mut stack = vec![(node, incoming)];
     while let Some((node, join)) = stack.pop() {
         if node.kind() != "list" {
-            push_statement(node, src, elements, join);
+            push_statement(node, src, elements, join, home);
             continue;
         }
         let mut cursor = node.walk();
@@ -211,7 +232,7 @@ fn push_list(node: Node, src: &str, elements: &mut Vec<Element>, incoming: Join)
 
 /// Convert one `|` pipeline into a single element. A `|&` pipe makes the
 /// whole element opaque; any other surprise does the same.
-fn pipeline(node: Node, src: &str, join: Join) -> Element {
+fn pipeline(node: Node, src: &str, join: Join, home: Option<&Home>) -> Element {
     let opaque = || Element {
         stages: vec![Stage::Opaque(text_of(node, src))],
         join,
@@ -227,12 +248,12 @@ fn pipeline(node: Node, src: &str, join: Join) -> Element {
         match stage.kind() {
             "command" => {
                 stages.push(
-                    cook_command(stage, src)
+                    cook_command(stage, src, home)
                         .map_or_else(|| Stage::Opaque(text_of(stage, src)), Stage::Simple),
                 );
             }
             "redirected_statement" => {
-                let Some(stage) = single_stage(redirected(stage, src, join)) else {
+                let Some(stage) = single_stage(redirected(stage, src, join, home)) else {
                     return opaque();
                 };
                 stages.push(stage);
@@ -276,7 +297,7 @@ fn single_stage(nested: Vec<Element>) -> Option<Stage> {
 /// Convert a redirected statement: its body plus each redirect, the leading
 /// ones onto the first stage and the trailing ones onto the last. A refused
 /// redirect opaques its stage; anything but one body opaques the call.
-fn redirected(node: Node, src: &str, incoming: Join) -> Vec<Element> {
+fn redirected(node: Node, src: &str, incoming: Join, home: Option<&Home>) -> Vec<Element> {
     let opaque = || {
         vec![Element {
             stages: vec![Stage::Opaque(text_of(node, src))],
@@ -311,12 +332,12 @@ fn redirected(node: Node, src: &str, incoming: Join) -> Vec<Element> {
         return opaque();
     };
     let mut elements = Vec::new();
-    push_statement(body, src, &mut elements, incoming);
+    push_statement(body, src, &mut elements, incoming, home);
     for redirect in leading.iter().rev() {
-        attach_simple(&mut elements, *redirect, src, false);
+        attach_simple(&mut elements, *redirect, src, false, home);
     }
     for redirect in trailing {
-        attach_simple(&mut elements, redirect, src, true);
+        attach_simple(&mut elements, redirect, src, true, home);
     }
     elements
 }
@@ -324,7 +345,13 @@ fn redirected(node: Node, src: &str, incoming: Join) -> Vec<Element> {
 /// Attach one redirect to the first stage of the first element (`trailing`
 /// false) or the last stage of the last element (`trailing` true). A refused
 /// redirect opaques its stage instead.
-fn attach_simple(elements: &mut [Element], redirect: Node, src: &str, trailing: bool) {
+fn attach_simple(
+    elements: &mut [Element],
+    redirect: Node,
+    src: &str,
+    trailing: bool,
+    home: Option<&Home>,
+) {
     let element = if trailing {
         elements.last_mut()
     } else {
@@ -343,7 +370,7 @@ fn attach_simple(elements: &mut [Element], redirect: Node, src: &str, trailing: 
     };
     let refused = match stage {
         Stage::Simple(simple) => {
-            if push_redirect(simple, redirect, src, !trailing) {
+            if push_redirect(simple, redirect, src, !trailing, home) {
                 extend_text(simple, redirect, src);
                 None
             } else {
@@ -393,7 +420,7 @@ fn text_of(node: Node, src: &str) -> String {
 /// name, plain words, and redirects in source order. Gaps between children
 /// hold only blanks; anything else (a carriage return splitting two words)
 /// refuses the stage, as does anything the recogniser does not implement.
-fn cook_command(node: Node, src: &str) -> Option<Simple> {
+fn cook_command(node: Node, src: &str, home: Option<&Home>) -> Option<Simple> {
     let mut simple = Simple::empty(node, src);
     let mut seen_name = false;
     let mut end = node.start_byte();
@@ -424,14 +451,19 @@ fn cook_command(node: Node, src: &str) -> Option<Simple> {
             | "string"
             | "raw_string"
             | "concatenation"
-            | "command_substitution" => {
+            | "command_substitution"
+            | "simple_expansion"
+            | "expansion" => {
                 seen_name = true;
-                let word = cook_word(child, src)?;
+                let word = cook_word(child, src, home)?;
+                if removed(&word.raw, &word.cooked) {
+                    continue;
+                }
                 simple.tokens.push(word.raw.clone());
                 simple.words.push(word);
             }
             "file_redirect" => {
-                if !push_redirect(&mut simple, child, src, false) {
+                if !push_redirect(&mut simple, child, src, false, home) {
                     return None;
                 }
             }
@@ -458,7 +490,7 @@ fn cook_assignment(node: Node, src: &str) -> Option<(String, String)> {
                 if value.is_some() {
                     return None;
                 }
-                let word = cook_word(child, src)?;
+                let word = cook_word(child, src, None)?;
                 if word.substituted {
                     return None;
                 }
@@ -479,7 +511,13 @@ fn cook_assignment(node: Node, src: &str) -> Option<(String, String)> {
 /// right before a descriptor-less redirect is its descriptor, the way the
 /// shell reads `0<f` but keeps the quoted `"2"` in `"2">/dev/null` an
 /// operand. Anything outside the allow-list refuses the stage.
-fn push_redirect(simple: &mut Simple, node: Node, src: &str, leading: bool) -> bool {
+fn push_redirect(
+    simple: &mut Simple,
+    node: Node,
+    src: &str,
+    leading: bool,
+    home: Option<&Home>,
+) -> bool {
     let mut descriptor = None;
     let mut operator = None;
     let mut destinations = Vec::new();
@@ -497,8 +535,9 @@ fn push_redirect(simple: &mut Simple, node: Node, src: &str, leading: bool) -> b
                 }
                 descriptor = Some(text);
             }
-            "word" | "number" | "string" | "raw_string" | "concatenation" => {
-                let Some(word) = cook_word(child, src) else {
+            "word" | "number" | "string" | "raw_string" | "concatenation" | "simple_expansion"
+            | "expansion" => {
+                let Some(word) = cook_word(child, src, home) else {
                     return false;
                 };
                 if word.substituted {
@@ -567,6 +606,9 @@ fn push_redirect(simple: &mut Simple, node: Node, src: &str, leading: bool) -> b
     simple.redirects.push(redirect);
     let mut spellings = vec![raw];
     for (extra, _) in extras {
+        if removed(&extra.raw, &extra.cooked) {
+            continue;
+        }
         spellings.push(extra.raw.clone());
         simple.words.push(Word {
             raw: extra.raw.clone(),
@@ -614,7 +656,7 @@ fn steal_descriptor(simple: &mut Simple, node: Node, src: &str) -> Option<String
 fn cook_name(node: Node, src: &str) -> Option<Word> {
     let mut cooked = String::new();
     for child in node.children(&mut node.walk()) {
-        let word = cook_word(child, src)?;
+        let word = cook_word(child, src, None)?;
         if word.substituted {
             return None;
         }
@@ -633,19 +675,24 @@ fn cook_name(node: Node, src: &str) -> Option<Word> {
 /// spelling refuses. A concatenation cooks marked only with exactly one
 /// such substitution at its first or last child beside one plain unquoted
 /// piece; a quoted piece or a middle substitution refuses. The classifier
-/// validates the marked text: cooking alone never reads.
-fn cook_word(node: Node, src: &str) -> Option<Word> {
+/// validates the marked text: cooking alone never reads. With `home`, a
+/// home spelling at the start of the word cooks to its value.
+fn cook_word(node: Node, src: &str, home: Option<&Home>) -> Option<Word> {
     let raw = text(node, src)?;
     let (cooked, substituted) = match node.kind() {
         "word" | "number" => {
-            if !raw.chars().all(is_plain) {
+            if let Some(cooked) = home.and_then(|home| home.tilde(&raw)) {
+                (cooked, false)
+            } else if raw.chars().all(is_plain) {
+                (raw.clone(), false)
+            } else {
                 return None;
             }
-            (raw.clone(), false)
         }
-        "string" => (cook_quoted(&raw, '"')?, false),
-        "raw_string" => (cook_quoted(&raw, '\'')?, false),
-        "concatenation" => cook_concatenation(node, src)?,
+        "string" => (cook_quoted(&raw, '"', home)?, false),
+        "raw_string" => (cook_quoted(&raw, '\'', None)?, false),
+        "concatenation" => cook_concatenation(node, src, home)?,
+        "simple_expansion" | "expansion" => (home?.unquoted(&raw)?.to_owned(), false),
         "command_substitution" => {
             if !raw.starts_with("$(") {
                 return None;
@@ -665,12 +712,28 @@ fn cook_word(node: Node, src: &str) -> Option<Word> {
 /// substitution at an edge beside one plain unquoted piece, marked. Each
 /// other shape refuses, as does a substituted shape with a quoted piece or
 /// the substitution anywhere but the first or last child.
-fn cook_concatenation(node: Node, src: &str) -> Option<(String, bool)> {
+fn cook_concatenation(node: Node, src: &str, home: Option<&Home>) -> Option<(String, bool)> {
     // Each piece's shape: true when it holds the substitution.
     let mut cooked = String::new();
     let mut shape = Vec::new();
     let mut quoted = false;
-    for child in node.children(&mut node.walk()) {
+    for (index, child) in node.children(&mut node.walk()).enumerate() {
+        // Only the first piece of a word resolves a home spelling.
+        let home = home.filter(|_| index == 0);
+        if let Some(home) = home {
+            let raw = text(child, src)?;
+            let value = match child.kind() {
+                "simple_expansion" | "expansion" => home.unquoted(&raw).map(str::to_owned),
+                // A lone `~` beside a quoted piece is not expanded.
+                "word" if raw.starts_with("~/") => home.tilde(&raw),
+                _ => None,
+            };
+            if let Some(value) = value {
+                cooked.push_str(&value);
+                shape.push(false);
+                continue;
+            }
+        }
         if !child.is_named() {
             let anonymous = text(child, src)?;
             if !anonymous.chars().all(is_plain) {
@@ -691,18 +754,18 @@ fn cook_concatenation(node: Node, src: &str) -> Option<(String, bool)> {
             }
             "string" => {
                 let raw = text(child, src)?;
-                cooked.push_str(&cook_quoted(&raw, '"')?);
+                cooked.push_str(&cook_quoted(&raw, '"', home)?);
                 quoted = true;
                 shape.push(false);
             }
             "raw_string" => {
                 let raw = text(child, src)?;
-                cooked.push_str(&cook_quoted(&raw, '\'')?);
+                cooked.push_str(&cook_quoted(&raw, '\'', None)?);
                 quoted = true;
                 shape.push(false);
             }
             _ => {
-                let word = cook_word(child, src)?;
+                let word = cook_word(child, src, None)?;
                 if word.substituted {
                     return None;
                 }
@@ -726,8 +789,9 @@ fn cook_concatenation(node: Node, src: &str) -> Option<(String, bool)> {
 
 /// Cook a quoted spelling: strip the quotes and keep the inner text, after
 /// the old double-quote rules (no `$`, no backtick, a backslash only before
-/// a plain character) or, for single quotes, with no checks at all.
-fn cook_quoted(raw: &str, quote: char) -> Option<String> {
+/// a plain character) or, for single quotes, with no checks at all. With
+/// `home`, one leading expansion in double quotes cooks to its value.
+fn cook_quoted(raw: &str, quote: char, home: Option<&Home>) -> Option<String> {
     if raw.len() < 2 || !raw.starts_with(quote) || !raw.ends_with(quote) {
         return None;
     }
@@ -735,7 +799,10 @@ fn cook_quoted(raw: &str, quote: char) -> Option<String> {
     if quote == '\'' {
         return Some(inner.to_string());
     }
-    let mut cooked = String::with_capacity(inner.len());
+    let (mut cooked, inner) = match home.and_then(|home| home.quoted(inner)) {
+        Some((value, rest)) => (value.to_owned(), rest),
+        None => (String::with_capacity(inner.len()), inner),
+    };
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
         match ch {

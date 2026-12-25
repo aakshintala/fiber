@@ -60,11 +60,12 @@ judged is `docs/permissions.md`; the events themselves are `docs/events.md`.
   to know beyond its declared effects. The note is part of the one review
   request, never the system prompt or a tool definition, so the session's
   cache is untouched (`docs/permissions.md`, "What it is shown"). Only the
-  shell sets one today: when some commands in a call are read-only and
-  others are not, it names the ones that were not
-  (``Not shown read-only: `npm test` ``; "Shell", "Effects"). In the
-  reviewer item the note is its own line after the `Declared effects:` line
-  and before the rest.
+  shell sets one today, of up to two lines ("Shell", "Effects"): when some
+  commands in a call are read-only and others are not, it names the ones
+  that were not (``Not shown read-only: `npm test` ``), and when a call
+  overrides the system Python's guard, it says so (`Guard override in this
+  call: ...`). In the reviewer item the note follows the `Declared effects:`
+  line and comes before the rest.
 - Optionally: how a long result is cut, and its own size cap. By default a
   cut keeps the start; a tool may instead declare how many bytes of the
   start and of the end to keep, as the shell does.
@@ -844,6 +845,18 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   the call `executes`. That covers subshells `( )`, process substitution,
   heredocs, loops, functions, a trailing `&`, and variable expansion
   (`$HOME`, `${x}`).
+- For the credential deny alone, a command that would be on the read-only
+  list with its paths written out has these resolved at the start of a
+  word, operand or `<file` input: an unquoted `~` or `~/`, and `$HOME`,
+  `${HOME}`, `$FIBER_HOME` and `${FIBER_HOME}`, unquoted or in double
+  quotes. The values are those the command runs with. The call still
+  declares `executes`, with no paths: it takes no fast path, and the log,
+  the reviewer, extension hooks and the approval screen are as for any
+  other call. Nothing is resolved when the command assigns `HOME` or
+  `FIBER_HOME`, when the value is unset, or, unquoted, when the value holds
+  a blank or `*`, `?` or `[`. An empty value is not unset: it resolves as
+  the shell expands it, so `~/x` is `/x`, and an unquoted `$HOME` or
+  `$FIBER_HOME` standing alone is no operand at all.
 - The recogniser works within four bounds: commands of at most 10,000
   bytes, `cd` chains resolving against at most 32 directories, wrappers
   nested at most 4 deep, and `.git` files of at most 512 bytes. Past any
@@ -933,6 +946,18 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   command (`docs/permissions.md`, "What it is shown"). The line is part of
   the one review request, never the system prompt or a tool definition, so
   the session's cache is untouched.
+- A call that overrides the system Python's guard gets a second line,
+  `Guard override in this call: ...`, built from fixed strings and never from
+  command text (`docs/permissions.md`, "What it is shown"). It marks a pip or
+  uv pip command that passes `--break-system-packages`, and a command that
+  sets `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` by a shell
+  assignment or `env`, unless the value is empty, `0`, `false`, `no` or
+  `off`. Wrappers such as `sudo` and `timeout` are followed to the program
+  they run. A command that does not parse, or is past 10,000 bytes, is split
+  at newlines and operators outside quotes, comments and heredoc bodies, and
+  matched by the same rules. Unmarked: other
+  guard-override flags, a command inside a quoted script (`sh -c "..."`) or
+  held in a variable, `pip config set`, and tools other than the shell.
 - `sed` is read-only with only `-n`, `-E`, `-r` and `-e`, where every
   script is addresses (line numbers, `$`, `/regex/`, ranges) followed by
   `p`. A short-flag cluster may hold only those letters, with `-e` taking
@@ -1015,11 +1040,16 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   rule or session grant matches it, and an approval of it cannot be
   remembered. A redirect stays in the subject as written.
 - The credential deny (`docs/permissions.md`, "Credentials") sees paths
-  only for commands the recogniser understands. A command it does not
-  understand, such as `python -c` opening a file, declares no paths, so
-  the deny cannot see it; it is still reviewed. A shell call runs with the
-  account's full rights when the sandbox is off
-  (`docs/permissions.md`, "Confinement").
+  only for commands the recogniser understands, including the home
+  spellings above. Every other spelling (`~user`, other variables,
+  command substitution, a spelling in the middle of a word) is unseen, and
+  so is a program that opens files itself, such as `python -c`. One stage
+  Fiber does not recognise leaves the whole command unseen by the deny, as
+  in `cat ~/.aws/credentials; npm test`. A call the deny does not see is
+  reviewed only when the reviewer is on. A read of the whole home folder
+  is refused, `ls ~` and `cd ~ && ls project` included, because the folder
+  holds the credential files. A shell call runs with the account's full
+  rights when the sandbox is off (`docs/permissions.md`, "Confinement").
 - The read-only list is trusted. A command on it that writes after all, or
   an entry in `shell.read_only` that is wrong, writes without review. An
   entry is the person's statement that the command only reads.

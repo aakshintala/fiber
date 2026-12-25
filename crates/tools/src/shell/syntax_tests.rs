@@ -169,9 +169,9 @@ fn a_bare_dollar_in_a_concatenation_opaques_it() {
 fn cook_quoted_rejects_a_lopsided_spelling() {
     // A lopsided quote is outside the listed syntax, so the word never
     // cooks (`docs/tools.md`, "Shell", "Effects").
-    assert_eq!(cook_quoted("\"ab\"", '"'), Some("ab".to_string()));
-    assert_eq!(cook_quoted("ab\"", '"'), None);
-    assert_eq!(cook_quoted("\"ab", '"'), None);
+    assert_eq!(cook_quoted("\"ab\"", '"', None), Some("ab".to_string()));
+    assert_eq!(cook_quoted("ab\"", '"', None), None);
+    assert_eq!(cook_quoted("\"ab", '"', None), None);
 }
 
 #[test]

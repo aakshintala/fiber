@@ -397,6 +397,37 @@ fn a_pending_resize_lands_before_its_chunk_parses() {
     assert_eq!(grid.cursor, (1, 10));
 }
 
+#[test]
+fn a_wait_after_a_resize_redraw_skips_an_old_frame_still_queued() {
+    let (mut run, mut terminal) = grid_run(20, 4);
+    let resized = run.resize(40, 4);
+    // A frame of the old size still queued at the resize publishes after
+    // the boundary taken there.
+    terminal
+        .write_all(b"\x1b[?2026hold caption\x1b[?2026l")
+        .unwrap();
+    run.wait_bytes(resized, b"old caption\x1b[?2026l", "the old frame");
+    // The redraw's clear leaves its block open, as the product's does.
+    terminal.write_all(b"\x1b[?2026h\x1b[H\x1b[J").unwrap();
+    let redrawn = run.redrawn_after(resized);
+    // The new frame is written only once the wait has refused the old one,
+    // so the reader cannot publish it first.
+    let mut new_frame = Some(b"new caption\x1b[?2026l");
+    let grid = run.wait_screen_pending(
+        redrawn,
+        "the redrawn caption",
+        |grid| grid.contents.contains("caption"),
+        || {
+            if let Some(bytes) = new_frame.take() {
+                terminal.write_all(bytes).unwrap();
+            }
+        },
+    );
+    // settled: the wait returned this grid after the last write.
+    let first = grid.rows.first().map(|row| row.trim_end());
+    assert_eq!(first, Some("new caption"));
+}
+
 /// A chunk is published only after its replies are written: the pause
 /// point is the `Writer` lock, which the test owns (`docs/testing.md`,
 /// "Waits and timeouts").
@@ -1452,7 +1483,11 @@ fn two_sessions_show_the_rail_on_panel_and_hiding_it_leaves_the_grip() {
     // The finished turn the starter waited proves the session is idle
     // before the home key goes out.
     let home_write = run.write(b"\x0e");
-    let screen = run.wait_screen(home_write, "home", |s| settled(s, SettledScreen::Home));
+    // The conversation view tints that cell too: only home offers to
+    // start a session.
+    let screen = run.wait_screen(home_write, "home", |s| {
+        s.contents.contains("Enter starts a session") && settled(s, SettledScreen::Home)
+    });
     assert!(
         settled(&screen, SettledScreen::Home),
         "incomplete home screen"

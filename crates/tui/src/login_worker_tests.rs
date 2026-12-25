@@ -317,7 +317,8 @@ fn a_browser_success_posts_done_then_the_reviewer_result() {
     assert!(rx.try_recv().is_err(), "the held read posted early");
     gate.send(Ok(reviewer_choices(&["m1", "m2"], Some("m2"))))
         .unwrap();
-    let (ticket, step) = next(&rx, &wait);
+    let released = Deadline::after(WAIT);
+    let (ticket, step) = next(&rx, &released);
     assert_eq!(ticket, LoginTicket(6));
     match step {
         LoginStep::Reviewer(Ok(choices)) => {
@@ -451,7 +452,8 @@ fn a_reviewer_only_job_reads_no_credential_and_stores_nothing() {
         fakes::clock::FakeClock::new(),
         tx,
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let wait = Deadline::after(WAIT);
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(9));
     // The reviewer-only job reads the gaps first: none for the acme
     // fixture, so the reviewer result follows it.
@@ -459,7 +461,7 @@ fn a_reviewer_only_job_reads_no_credential_and_stores_nothing() {
         matches!(&step, LoginStep::Host(Ok(gaps)) if gaps.is_empty()),
         "{step:?}"
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(9));
     match step {
         LoginStep::Reviewer(Ok(choices)) => assert_eq!(choices.models, ["m1"]),
@@ -500,13 +502,14 @@ fn a_reviewer_read_failure_posts_its_error() {
         fakes::clock::FakeClock::new(),
         tx,
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let wait = Deadline::after(WAIT);
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(11));
     assert!(
         matches!(&step, LoginStep::Host(Ok(gaps)) if gaps.is_empty()),
         "{step:?}"
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(11));
     match step {
         LoginStep::Reviewer(Err(error)) => assert_eq!(error.code, ErrorCode::ConfigInvalid),
@@ -537,13 +540,14 @@ fn an_empty_reviewer_read_posts_no_models() {
         fakes::clock::FakeClock::new(),
         tx,
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let wait = Deadline::after(WAIT);
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(13));
     assert!(
         matches!(&step, LoginStep::Host(Ok(gaps)) if gaps.is_empty()),
         "{step:?}"
     );
-    let (ticket, step) = next(&rx, &Deadline::after(WAIT));
+    let (ticket, step) = next(&rx, &wait);
     assert_eq!(ticket, LoginTicket(13));
     match step {
         LoginStep::Reviewer(Ok(choices)) => {

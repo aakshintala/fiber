@@ -49,6 +49,36 @@ fn settle_unscoped(outbox: &mut Outbox) {
     });
 }
 
+/// An accepted unscoped `recent` page.
+pub(super) struct Unscoped {
+    /// Its rows.
+    rows: Vec<Row>,
+    /// The projects on home before it folded.
+    before: BTreeSet<String>,
+    /// The projects the hub says hold archived sessions.
+    archived_projects: Vec<String>,
+}
+
+/// The projects a page may fan out for: those on home, then those the
+/// hub lists as holding archived sessions that have no row yet.
+fn fan_out_projects(
+    sessions: &Sessions,
+    launch_project: Option<&str>,
+    listed: &[String],
+) -> Vec<String> {
+    let mut projects: Vec<String> = sessions
+        .sections(launch_project)
+        .into_iter()
+        .map(|section| section.project.to_owned())
+        .collect();
+    for project in listed {
+        if !projects.contains(project) {
+            projects.push(project.clone());
+        }
+    }
+    projects
+}
+
 /// A correlated answer the home screen consumes.
 pub(super) enum Outcome {
     /// The feed answer, with a refusal notice when it was rejected.
@@ -57,8 +87,8 @@ pub(super) enum Outcome {
     First {
         /// Whether the answer was for the first page.
         first: bool,
-        /// Its rows and the projects previously on home, or a refusal.
-        result: Result<(Vec<Row>, BTreeSet<String>), Notice>,
+        /// Its page, or a refusal.
+        result: Result<Unscoped, Notice>,
     },
     /// A scoped recent answer for one project.
     Scoped {
@@ -168,6 +198,14 @@ impl Recent {
         };
         let result = if accepted {
             let (rows, _) = payload.get("result").map(recent_rows).unwrap_or_default();
+            let archived_projects = payload
+                .get("result")
+                .and_then(|result| result.get("archived_projects"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|project| project.as_str().map(str::to_owned))
+                .collect();
             // Projects on home before this page folds:
             // only a project first appearing in the page
             // earns an ask. The delete path separately asks
@@ -178,7 +216,11 @@ impl Recent {
                 .into_iter()
                 .map(|section| section.project.to_owned())
                 .collect();
-            Ok((rows, before))
+            Ok(Unscoped {
+                rows,
+                before,
+                archived_projects,
+            })
         } else {
             Err(Notice::from_payload(payload))
         };
@@ -271,6 +313,7 @@ impl Recent {
     fn fan_out_scoped(
         &mut self,
         before: &BTreeSet<String>,
+        listed: &[String],
         sessions: &mut Sessions,
         launch_project: Option<&str>,
         connected: bool,
@@ -279,16 +322,14 @@ impl Recent {
         if !connected {
             return Vec::new();
         }
-        let projects: Vec<String> = sessions
-            .sections(launch_project)
+        let projects: Vec<String> = fan_out_projects(sessions, launch_project, listed)
             .into_iter()
-            .filter(|section| {
-                !section.project.is_empty()
-                    && !before.contains(section.project)
-                    && sessions.total_for(section.project).is_none()
-                    && !scoped_out(outbox, section.project)
+            .filter(|project| {
+                !project.is_empty()
+                    && !before.contains(project)
+                    && sessions.total_for(project).is_none()
+                    && !scoped_out(outbox, project)
             })
-            .map(|section| section.project.to_owned())
             .collect();
         let mut out = Vec::new();
         for project in &projects {
@@ -336,6 +377,7 @@ impl Recent {
     fn fan_out_archived(
         &mut self,
         before: &BTreeSet<String>,
+        listed: &[String],
         sessions: &mut Sessions,
         launch_project: Option<&str>,
         connected: bool,
@@ -344,16 +386,14 @@ impl Recent {
         if !connected {
             return Vec::new();
         }
-        let projects: Vec<String> = sessions
-            .sections(launch_project)
+        let projects: Vec<String> = fan_out_projects(sessions, launch_project, listed)
             .into_iter()
-            .filter(|section| {
-                !section.project.is_empty()
-                    && !before.contains(section.project)
-                    && sessions.archived_total_for(section.project).is_none()
-                    && !archived_out(outbox, section.project)
+            .filter(|project| {
+                !project.is_empty()
+                    && !before.contains(project)
+                    && sessions.archived_total_for(project).is_none()
+                    && !archived_out(outbox, project)
             })
-            .map(|section| section.project.to_owned())
             .collect();
         let mut out = Vec::new();
         for project in &projects {
@@ -597,7 +637,11 @@ impl App {
                 Some(Vec::new())
             }
             Outcome::First { first, result } => match result {
-                Ok((rows, before)) => {
+                Ok(Unscoped {
+                    rows,
+                    before,
+                    archived_projects,
+                }) => {
                     // The unscoped answer's `total` is never
                     // stored: only a scoped answer sets a
                     // project's count.
@@ -615,6 +659,7 @@ impl App {
                         .recent
                         .fan_out_scoped(
                             &before,
+                            &archived_projects,
                             &mut home.sessions,
                             launch_project.as_deref(),
                             connected,
@@ -627,6 +672,7 @@ impl App {
                         home.recent
                             .fan_out_archived(
                                 &before,
+                                &archived_projects,
                                 &mut home.sessions,
                                 launch_project.as_deref(),
                                 connected,

@@ -1580,6 +1580,7 @@ impl Tool for HostedSearch {
         _: &serde_json::Map<String, Value>,
     ) -> Result<contract::tool::Effects, EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Network],
                 reversible: true,
@@ -1635,6 +1636,7 @@ impl Tool for HostedRead {
         _: &serde_json::Map<String, Value>,
     ) -> Result<contract::tool::Effects, EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -1881,6 +1883,7 @@ impl Tool for AlwaysReviewedSearch {
         _: &serde_json::Map<String, Value>,
     ) -> Result<contract::tool::Effects, EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Network],
                 reversible: true,

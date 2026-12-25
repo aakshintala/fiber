@@ -6,6 +6,59 @@ The earlier Harbor setup notes below predate the completed #5795 and #5821 runs.
 
 This directory prepares the Harbor side of a local comparison between Fiber and Codex CLI. It contains an unattended Fiber agent adapter, a token-usage reader, and empty result tables. No trial has run, and this README does not report trial results.
 
+## Tool-setup eval kit
+
+`run.sh` works through every model, harness, tool setup, task and run:
+
+```sh
+bash research/harness-bench/run.sh --models codex/gpt-6-luna,openai/gpt-6-sol \
+  --setups all-tools,bash-only,code-mode-only --tasks TASK --runs 3 --out eval-results
+```
+
+`pi` and `fiber` are wired in; no task is yet, so the command refuses to start, and the kit has not been run live. Its tests use fakes and hand-written logs, and need no Docker, Harbor or pi: `python3 research/harness-bench/test_eval_kit.py` and `python3 research/harness-bench/test_eval_harnesses.py`. Container start-up, login inside a container and the network limit have not been run.
+
+- `--harnesses` takes a comma-separated list; without it both `pi` and `fiber` run. `--runs` defaults to 3; a summary line with fewer than 3 finished runs is marked too few to compare.
+- The providers are one table in `eval_kit.py`: `codex` (subscription login), `openai` (`OPENAI_API_KEY`) and `anthropic` (`ANTHROPIC_API_KEY`). A cell gets only its provider's key and may reach only its provider's API host. An argument that holds a key's value is refused, as is a Claude subscription token in `ANTHROPIC_API_KEY`.
+- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a call that runs `eval-check`: a shell command where it is a command, not an argument or quoted text, or a code mode script with a quoted string that runs it by the same rule (in Fiber's Lua scripts, a long `[[...]]` string counts and a comment does not).
+- `--out` holds one file per finished cell and `results.md`. A rerun skips finished cells and retries failed ones.
+
+### Harnesses and tool setups
+
+A cell is one Harbor trial (`harbor run -p <task copy> --agent eval_harbor:<agent>`). The kit refuses to start, naming what is missing, unless `docker` and `harbor` are on `PATH` and each harness has what it needs: for `fiber`, `FIBER_BIN_DIR` holding the static `fiber` and `fiber-keeper` built from this tree; for `codex/` models, the harness's own login on the host (`pi auth login openai-codex`, `fiber login codex`).
+
+| Setup | pi 1.11.0, `settings.json` | Fiber |
+|---|---|---|
+| `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and no settings (`docs/extensions.md`, "A fresh install") |
+| `bash-only` | `{"defaultTools": ["bash"]}` | unsupported |
+| `code-mode-only` | `{"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}` | unsupported |
+
+Both Fiber setups are unsupported because Fiber has no setting that turns off a built-in tool: `docs/tui.md`, the `/tools` entry, "Built-in tools have no switch: they are always declared". The kit does not get round it with an extension, a patch or a hook.
+
+pi's settings were confirmed in the package of the pinned version, `@earendil-works/pi-coding-agent@1.11.0`: `docs/settings.md`, "Tools" (`defaultTools`: plain names replace the defaults, `+name` adds; `codemode.mode: "only"` hides the other tools from the model), `docs/cli.md`, "Enable codemode" (`codemode` is off by default), and `docs/codemode.md`, "Call tools" (scripts still call the hidden tools).
+
+An unsupported cell starts no container and is not a failure. `results.md` shows it as `unsupported` with the reason, with no counts, outside every pass count and mean.
+
+**Declared tools** are read from what the harness logged, never from the settings above. A cell whose tools cannot be read says `unavailable`. A restricted cell that declared any other tool raises, so it is not saved as finished and a rerun tries it again.
+
+- Fiber: the names in every `preamble_built` event's `tools`, "each tool as sent" (`docs/events.md`).
+- pi: the session file's system messages (`toolsAdded`, `toolsRemoved`), taken at each model reply (`docs/session-format.md`). That is pi's active set, which in `only` mode still holds the hidden tools: pi drops their declarations from the request and writes them into the logged `codemode` prompt section (`dist/core/agent-session.js`, `dist/extensions/codemode/tool.js`). The kit takes the tools that section declares out of the set.
+
+**Logins.** `openai` and `anthropic` keys come from `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` for both harnesses, never from a stored credential. The key is uploaded as a file that the harness's command sources, so it is in no argument. For `codex`, pi gets an `auth.json` holding only the `openai-codex` entry, and Fiber the one stored `codex` credential and its label. The logins are removed from the container before the hidden tests run, and their values are withheld from every log kept under `--out`. Only the provider's API host is reachable while the agent runs, so a Codex token that needs refreshing cannot be refreshed there; neither that nor the effect of an in-container refresh on the host's login has been checked.
+
+**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with its defaults: the reviewer is on, so its model calls are in Fiber's requests and tokens. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
+
+### Adding a provider
+
+Add one `Provider` row to `PROVIDERS` in `eval_kit.py`: the environment variable that holds its API key (or `None` for the harness's subscription login), its API host, and the model name each harness takes, with `{model}` standing for the name after the slash in `--models`. Each harness adapter must be able to log in to the new provider from that key: add its variable to `KEY_ENVS` in `eval_container.py` and to `KEY_ENV` in `eval_pi.py` and `eval_fiber.py`. A Claude subscription login is never used.
+
+### Cost per cell
+
+Unknown until the first live run. A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together.
+
+### Reading the results
+
+`results.md` has a row for each finished cell, then a summary line for each model, harness, setup and task. A summary line shows passes over finished runs, then each measure as mean (min-max) across those runs; `unavailable` means at least one run did not report it. The spread from min to max is how much the same cell varies between runs: when two lines' ranges overlap, do not read the difference between their means as an effect. A line marked `too few runs to compare` has fewer than 3 finished runs. Compare setups within one harness: pi and Fiber have different tool lists.
+
 ## Scope and selected tasks
 
 The bullets below record the earlier two-task setup in issue #4697. The full-run scope for #5795 follows them.

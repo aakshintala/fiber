@@ -57,6 +57,7 @@ impl Tool for EchoTool {
 
     fn effects(&self, _arguments: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![],
                 reversible: true,

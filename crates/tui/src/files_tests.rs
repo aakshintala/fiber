@@ -648,12 +648,15 @@ fn a_directory_outside_a_repository_gives_the_error() {
     let dir = fakes::TempDir::new("tui-files-bare");
     let error = match list_within(dir.path()) {
         Ok(paths) => {
-            let diagnostic = support::git::command("git")
-                .arg("-C")
-                .arg(dir.path())
-                .args(["rev-parse", "--show-toplevel", "--absolute-git-dir"])
-                .output()
-                .unwrap_or_else(|err| panic!("git rev-parse diagnostic: {err}"));
+            let root = dir.path().to_path_buf();
+            let diagnostic = within("the git rev-parse diagnostic", move || {
+                support::git::command("git")
+                    .arg("-C")
+                    .arg(&root)
+                    .args(["rev-parse", "--show-toplevel", "--absolute-git-dir"])
+                    .output()
+            })
+            .unwrap_or_else(|err| panic!("git rev-parse diagnostic: {err}"));
             panic!(
                 "expected directory outside a repository; tempdir: {}; returned paths: {paths:?}; git rev-parse (status {}):\ntoplevel: {}\ngit dir: {}\nstderr: {}",
                 dir.path().display(),
@@ -854,8 +857,10 @@ fn a_path_search_superseded_before_it_ran_is_skipped() {
     let home = seeded(&["proj/alpha.txt", "proj/beta.txt"]);
     let (out, rx) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
+    let (entered, listing) = mpsc::channel();
     let search = Search::spawn(
         move || {
+            entered.send(()).map_err(|err| err.to_string())?;
             gate.recv().map_err(|err| err.to_string())?;
             Ok(owned(&["a.rs"]))
         },
@@ -868,6 +873,7 @@ fn a_path_search_superseded_before_it_ran_is_skipped() {
     // The workspace job holds the worker in the listing while two path
     // searches queue behind it.
     search.search(1, "a".to_owned());
+    Deadline::after(DEADLINE).recv_or_fail(&listing, "workspace listing started");
     search.search(2, "~/proj/al".to_owned());
     search.search(3, "~/proj/be".to_owned());
     release
@@ -985,15 +991,16 @@ fn bounded_list_result(
         let elapsed = clock.now().saturating_duration_since(clock.origin());
         let interval = if first_poll { FIRST_POLL } else { LATER_POLL };
         let poll = interval.min(LIST_TEST_BOUND.saturating_sub(elapsed));
+        let left = deadline.left();
+        assert!(
+            !left.is_zero(),
+            "file listing did not finish before its deadline"
+        );
         if poll.is_zero() {
             std::thread::yield_now();
             continue;
         }
-        let pause = poll.min(deadline.left());
-        assert!(
-            !pause.is_zero(),
-            "file listing did not finish before its deadline"
-        );
+        let pause = poll.min(left);
         let expected = clock.now() + poll;
         match clock.try_advance_when_parked(Some(expected), None, poll, pause) {
             Ok(_) => first_poll = false,
@@ -1003,19 +1010,13 @@ fn bounded_list_result(
     }
 }
 
+/// A fake Git program running `script`: the body runs through `/bin/sh`
+/// behind a checked-in file, so the test executes nothing it wrote
+/// (`docs/testing.md`, "Waits and timeouts").
 fn fake_program(dir: &Path, name: &str, script: &str) -> String {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{script}"))
-        .unwrap_or_else(|error| panic!("write fake Git: {error}"));
-    let mut permissions = std::fs::metadata(&path)
-        .unwrap_or_else(|error| panic!("fake Git metadata: {error}"))
-        .permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(&path, permissions)
-        .unwrap_or_else(|error| panic!("make fake Git executable: {error}"));
-    path.to_string_lossy().into_owned()
+    fakes::script(dir, name, script)
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[test]
@@ -1067,9 +1068,13 @@ fn a_prompt_file_listing_keeps_the_paths_from_git() {
     let root = fakes::TempDir::new("tui-files-list-prompt");
     let workspace = root.path().to_path_buf();
     let program = fake_program(root.path(), "fake-git-prompt", "printf 'a\\0b\\0'\n");
-    let clock = support::clock::System;
-    assert_eq!(
-        super::list(&workspace, &program, LIST_TEST_BOUND, &clock),
-        Ok(owned(&["a", "b"]))
-    );
+    let listing = within("the listing", move || {
+        super::list(
+            &workspace,
+            &program,
+            LIST_TEST_BOUND,
+            &support::clock::System,
+        )
+    });
+    assert_eq!(listing, Ok(owned(&["a", "b"])));
 }

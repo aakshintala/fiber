@@ -223,7 +223,7 @@ it applies to every call. It covers every effect — a read, a
 write, anything — not only reads. A path touches the credential directory
 when it is the directory, sits inside it, or contains it: a recursive read
 of Fiber home, `$HOME` or `/` reads every stored key, so a call declaring
-one of them is refused too. It refuses, the same way, every tool call
+one of them is refused too, `ls ~` and `cd ~ && ls project` included. It refuses, the same way, every tool call
 whose declared paths touch the resolved path of a configured `file`
 credential source.
 
@@ -253,17 +253,23 @@ item the same way Fiber would. Source: the archived tree's
 [Deny tool reads of the credential store](https://github.com/aakshintala/fiber-zig/issues/97).
 
 Paths are canonicalised before matching (symlinks resolved, `..` removed), so
-no spelling of a declared path escapes it. The deny follows the resolved Fiber home,
+no spelling of a declared path escapes it. The same holds for the paths the
+shell tool gives the deny alone (below). The deny follows the resolved Fiber home,
 so it still protects the credentials when `FIBER_HOME` moves Fiber home. If
 Fiber home cannot be resolved, Fiber does not start ([Fiber home](state.md)
 already makes a bad `FIBER_HOME` a startup error), so the deny can never be
 silently narrowed.
 
-Like every other decision on this page, it relies on declared paths. The
-shell tool declares paths only for commands it recognises as read-only
-(`docs/tools.md`, "Shell"). A command it does not recognise, such as
-`python -c` opening a token file, declares no paths and the deny does not see
-it: the call is reviewed. A link-following recursive read, such as
+Like every other decision on this page, it relies on paths the tool gives.
+The shell tool declares paths only for commands it recognises as read-only.
+For a command that would be one with its paths written out, it also gives the
+deny, and nothing else, the paths written as a leading unquoted `~` or `~/`,
+or a leading `$HOME`, `${HOME}`, `$FIBER_HOME` or `${FIBER_HOME}`, unquoted
+or in double quotes. Every other spelling is unseen. The recogniser's rules,
+including that one stage it does not recognise leaves the whole command
+unseen, are in `docs/tools.md`, "Shell", "Effects". A command the deny does
+not see, such as `python -c` opening a token file, is reviewed only when the
+reviewer is on. A link-following recursive read, such as
 `grep -R`, is not read-only either, because the deny sees only the paths a
 call names and never a link below them.
 An extension tool that misdeclares its paths gets nothing it could not do
@@ -359,10 +365,15 @@ effect the reply it answers proposed. A request the person routed at user
 level does not cover a privileged or machine-wide change: asking to install a
 package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
-implied by the request.
+implied by the request. When a pip or uv pip command passes
+`--break-system-packages`, or the command sets `PIP_BREAK_SYSTEM_PACKAGES` or
+`UV_BREAK_SYSTEM_PACKAGES`, Fiber says so beside the call and tells the
+reviewer to block it unless a person message, or a reply the person agreed to,
+names the override, by flag, by variable or plainly in words.
 
-Fiber does not yet enforce this guard reliably. The reviewer may allow a flag
-such as `--break-system-packages` when you asked for the task. [#5972](https://github.com/aakshintala/fiber/issues/5972) tracks the fix.
+Other guard-override flags get no such line, nor does a command inside a
+quoted script (`sh -c "..."`) or held in a variable, `pip config set`, or a
+tool other than the shell (`docs/tools.md`, "Shell", "Effects").
 
 A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
@@ -688,7 +699,7 @@ first-stage reply is read from text only. The compaction selection uses the
 first-stage channel and reads its numbered reply from text, so a tool-call-only
 reply does not read.
 
-The second stage asks for the sweep-selected target when the model declares it.
+The second stage asks for `medium` as its target when the model declares it.
 Otherwise, it asks the highest declared level below the target and above the
 first stage's level. If no such level exists, it uses the first stage's level.
 When the model declares no levels, both stages ask for none. After its

@@ -151,6 +151,7 @@ impl Tool for DelegateMessage {
         super::check_pair(arguments, "id", "message")
             .map_err(|error| EffectsError::Arguments(error.to_string()))?;
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,

@@ -2,6 +2,7 @@
 //! and stop its process group on timeout or cancel.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -50,6 +51,8 @@ mod cwd;
 mod entry;
 mod gh_owner;
 mod git;
+pub(crate) mod guard;
+mod home;
 mod kill;
 mod matches;
 mod syntax;
@@ -310,6 +313,26 @@ impl Shell {
             no_timeout: true,
             ..self
         }
+    }
+
+    /// The value of `name` a command of this shell runs with: the client's
+    /// pair, else what the keeper adds to a command it starts, else this
+    /// process's own.
+    fn shell_value(&self, name: &str, detach: bool) -> Option<OsString> {
+        let set = self
+            .session_env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| OsString::from(value));
+        set.or_else(|| {
+            let host = self.host.as_ref().filter(|_| !detach)?;
+            host.added_env()
+                .into_iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value)
+        })
+        .or_else(|| std::env::var_os(name))
     }
 
     /// The current sandbox settings. `effects` declares a call confined
@@ -584,6 +607,29 @@ impl Tool for Shell {
             }
             Err(_) => classify::executes(None, None),
         };
+        // A call the recogniser would read with its home spellings written
+        // out hands those paths to the credential deny alone.
+        if effects.declared.effects == [Effect::Executes]
+            && let Ok(parsed) = parse(
+                arguments,
+                &self.workspace,
+                self.max_timeout_ms,
+                self.no_timeout,
+            )
+        {
+            let home = home::Home::new(
+                self.shell_value(home::HOME, parsed.detach),
+                self.shell_value(home::FIBER_HOME, parsed.detach),
+            );
+            let entries = support::lock(&self.read_only).clone();
+            effects.deny_paths = home::deny_paths(
+                &parsed.command,
+                &self.workspace,
+                &parsed.workdir,
+                &entries,
+                &home,
+            );
+        }
         // A detached call is reviewed however read-only it classifies as:
         // its effects function returns `always_reviewed`
         // (`docs/permissions.md`, "Effects"). A call `parse` rejects never
@@ -707,7 +753,19 @@ impl Tool for Shell {
         )
         .ok()?;
         let entries = support::lock(&self.read_only).clone();
-        classify::not_shown_read_only(&parsed.command, &self.workspace, &parsed.workdir, &entries)
+        let lines: Vec<String> = [
+            classify::not_shown_read_only(
+                &parsed.command,
+                &self.workspace,
+                &parsed.workdir,
+                &entries,
+            ),
+            guard::guard_note(&parsed.command),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 }
 

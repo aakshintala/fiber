@@ -87,6 +87,14 @@ fn screen(lp: &Loop<TestBackend>) -> String {
     crate::view::text(&buf)
 }
 
+/// Stops the loop's ticker, which joins its thread, under a deadline.
+#[track_caller]
+fn stop_ticker(mut lp: Loop<TestBackend>) {
+    fakes::within("the ticker to stop", Deadline::after(DEADLINE), move || {
+        lp.tick.stop();
+    });
+}
+
 #[test]
 fn a_running_group_arms_the_next_boundary() {
     let (mut lp, clock) = running();
@@ -145,7 +153,7 @@ fn a_tick_through_the_thread_draws_the_next_frame() {
     ));
     assert_eq!(step(&mut lp, Input::Tick), None);
     assert!(screen(&lp).contains("⠙"), "{}", screen(&lp));
-    lp.tick.stop();
+    stop_ticker(lp);
 }
 
 #[test]
@@ -204,7 +212,7 @@ fn a_tick_behind_a_key_is_acked_before_the_next() {
             .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for tick B: {err}")),
         Input::Tick
     ));
-    lp.tick.stop();
+    stop_ticker(lp);
 }
 
 #[test]
@@ -226,7 +234,14 @@ fn a_tick_while_a_frame_waits_for_history_is_acked() {
         Duration::from_millis(120),
         &Deadline::after(DEADLINE),
     );
-    // The tick the thread sent waits in the channel behind the answer.
+    // The wait must meet the tick before the answer. The thread sends it
+    // after the advance returns, so take it and queue it again, then send
+    // the answer behind it.
+    let tick = Deadline::after(DEADLINE)
+        .recv(&rx)
+        .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the tick: {err}"));
+    assert!(matches!(tick, Input::Tick));
+    tx.send(tick).unwrap_or_else(|err| panic!("requeue: {err}"));
     tx.send(Input::Hub(session_line(
         "command_accepted",
         serde_json::json!({"command_id": "c_1", "result": {"lines": []}}),
@@ -234,15 +249,20 @@ fn a_tick_while_a_frame_waits_for_history_is_acked() {
     )))
     .unwrap_or_else(|err| panic!("send: {err}"));
     let target = lp.app.session().cloned().expect("attached");
-    let lines = lp.hub.answer(
-        &rx,
-        "c_1",
-        &target,
-        &mut lp.app,
-        &lp.tick,
-        lp.clock.as_ref(),
-        lp.tick.armed(),
-    );
+    // The wait blocks, so it runs on a thread that hands the loop back.
+    let (lines, lp, rx) =
+        fakes::within("the answer to c_1", Deadline::after(DEADLINE), move || {
+            let lines = lp.hub.answer(
+                &rx,
+                "c_1",
+                &target,
+                &mut lp.app,
+                &lp.tick,
+                lp.clock.as_ref(),
+                lp.tick.armed(),
+            );
+            (lines, lp, rx)
+        });
     assert_eq!(lines, Ok(super::super::hub::Answer::Lines(Vec::new())));
     // Without the ack the next armed tick would never come: a deadline
     // already past sends at once.
@@ -253,7 +273,7 @@ fn a_tick_while_a_frame_waits_for_history_is_acked() {
             .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the next tick: {err}")),
         Input::Tick
     ));
-    lp.tick.stop();
+    stop_ticker(lp);
 }
 
 /// A hub `hub_hello` this terminal reads.
@@ -394,7 +414,10 @@ fn quitting_stops_the_ticker() {
     drop(tx);
     // Quitting first ends the thread, dropping its sender; the loop then
     // sees every sender gone and returns.
-    lp.tick.stop();
+    let mut lp = fakes::within("the ticker to stop", Deadline::after(DEADLINE), move || {
+        lp.tick.stop();
+        lp
+    });
     let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("motion-quit".to_owned())

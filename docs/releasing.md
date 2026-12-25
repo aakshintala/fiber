@@ -23,6 +23,7 @@ released version and its own commit. A build with no git history, such as a
 source tarball or a mutation-testing copy, prints `fiber <version>`.
 
 Stable releases are versioned by PR, starting at `1.0.0`, and follow SemVer.
+Their cadence and QA gate are in "Cutting a release" below.
 
 A nightly pre-release is built from main once a day, only when main changed
 since the last nightly. Before the first release, a tree at `0.0.0` produces
@@ -33,9 +34,6 @@ minor version as a pre-release: a tree at `1.0.0` produces
 their patch-plus-one nightly version. On one base version, two nightly tags
 sort by their `YYYYMMDD` identifier, so the later date sorts higher under
 SemVer.
-
-A stable release is cut when there is something worth installing, never on a
-schedule.
 
 ## Cutting a release
 
@@ -53,32 +51,76 @@ because yard merges a passing ticket by itself and that merge publishes the
 release.
 
 The go/no-go for a stable release requires a passing install smoke on the
-nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). No script
-enforces it: the person merging the release pull request checks the smoke's
-result on that nightly's run first.
+nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
+preflight enforces it. It also requires hands-on QA, as follows:
 
-On every push to `main`, stable preflight checks the head package version. If
-it is stable and its `v<version>` tag is absent, the release workflow:
+- Except for an urgent fix below, in the weekly phase stable releases are
+  weekly, only when that week's scoped pass is complete and finds no major. A
+  week with a major is skipped, not rushed. Each release also needs a complete
+  release pass on its named commit.
+- After four consecutive weekly scoped passes that are complete and find no
+  major, the daily phase begins: any nightly that passes a scoped pass on what
+  changed may be promoted, as often as daily. The scoped pass replaces the
+  release pass as the only hands-on QA pass required.
+- Except for an urgent fix below, an incomplete pass is not clean: it permits
+  no release and does not count toward the four. A major or an incomplete week
+  resets the count.
+- An open major blocks release until its fix is in the named commit and the
+  failing steps pass there.
+- An urgent fix for a security hole or data loss in the last stable release
+  does not wait for the week, a release pass or a scoped pass. Release it from
+  the first published nightly containing the fix, with CI and the install smoke
+  passing on that build, the failing steps passing, a try of each feature the
+  fix touches, and the standing checks. An open major still blocks it. An urgent
+  fix counts neither for nor against the four weeks; the go and release pull
+  request remain required. The release's `CHANGELOG.md` section opens with one
+  plain sentence saying it also carries other changes since the last stable
+  release, not all of them tried by hand.
 
-1. builds the three artifacts from that commit
-2. runs the release gate in `docs/ci.md`, "Releases", against those exact
-   artifacts
-3. signs and notarizes the macOS build after the gate passes; the publish
-   job uploads that signed artifact
-4. creates the tag `v<version>`
-5. publishes a GitHub Release whose notes are that version's `CHANGELOG.md`
-   section
+`docs/agents/release-qa.md` defines the passes, their coverage and a major.
+The go and release pull request above remain required; promotion is not
+automatic.
 
-No step creates a tag before every earlier step has passed, so a failed
-release leaves no tag behind. The next push to `main` releases that version
-again, because its tag still doesn't exist; push the fix for the failure, or
-re-run the failed run when nothing in the repository caused it. Nobody
-creates a version tag by hand.
+The release pull request still sets the version and `CHANGELOG.md` section.
+It also names the source with a full commit SHA in
+`[package.metadata.release] commit` in `crates/main/Cargo.toml`. The selected
+commit supplies the binaries, tests, docs archive, extensions archive and
+benchmarks. The release tag points at that commit, and `fiber --version`
+reports it. The changelog section describes changes through the selected
+commit only.
+
+Stable preflight requires a published nightly built from the selected commit,
+with a successful latest install-smoke attempt. It also requires the selected
+SHA to exist, to be an ancestor of the release merge, and to have the same
+`.github/workflows/` tree as that merge. The workflow checks these conditions
+before any stable build (`docs/ci.md`, "Releases").
+
+Do not merge a pull request that changes `.github/workflows/` between choosing
+the release commit and publishing. That change would make the selected commit
+ineligible and could leave the release unable to publish.
+
+A code fix already on a published nightly can use this ordinary release flow.
+Keep regular merges open. Select the nightly's commit in a new release pull
+request once its smoke passes.
+
+On every push to `main`, stable preflight checks the release merge's package
+version and named source. If the version is stable and its `v<version>` tag is
+absent, the release workflow builds and tests the named source with the merge's
+release version. It publishes the merge's changelog section and points the tag
+at the named commit. A failure before publication leaves no tag or Release,
+so the next push retries the same named commit. A code fix merged later is not
+in that retry; release it with a new pull request that names a later commit
+after its nightly build and smoke pass. Nobody creates a version tag by hand.
+
+A workflow fix needs a different retry path. Do not retry the old named
+commit after changing a workflow: its workflow tree no longer matches the
+release merge. Name a later commit that contains the fix after that commit has
+a published nightly build and a successful smoke.
 
 After a stable release, the release workflow reads the Linux x86_64
-benchmark report from its own run and writes a patch that lowers every
-ceiling in `docs/performance.md` that the report measured at less than half
-its value, to the measured value times two. It uploads the patch as an
+benchmark report from its own run and writes a patch that lowers the ceilings
+of `measured` rows as `docs/performance.md`, "When a budget is exceeded",
+states. It uploads the patch as an
 artifact and lists the changes in its job summary; a person opens the pull
 request that applies it. If the report is missing, it logs the absence and
 leaves every ceiling unchanged.
@@ -124,7 +166,8 @@ and what it leaves out.
 
 `CHANGELOG.md` is public product copy. Each version's section describes what a
 person can observe, under the headings Breaking changes, New features,
-Improvements, Bug fixes and Security, omitting any that are empty. Each entry
+Improvements, Bug fixes and Security, omitting any that are empty. An urgent
+fix may also open with the sentence required in "Cutting a release". Each entry
 names the change in a few words, then says what it does. Entries carry no
 pull request or issue numbers, commit hashes or contributor names, and nothing
 without a user-facing outcome, such as CI, tests or refactoring.

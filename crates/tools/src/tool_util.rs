@@ -69,6 +69,7 @@ pub(crate) fn effects(
     prefix: Option<String>,
 ) -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects,
             reversible,

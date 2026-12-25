@@ -1776,7 +1776,7 @@ fn an_open_hooks_offer_filters_only_its_missing_hooks_refusal_from_layouts() {
 
     let width = app.column_width();
     let below_without_notices = app.below_rows_at(width);
-    let overlay_without_notices = app.conversation_overlay_rows(width, 40);
+    let overlay_without_notices = app.conversation_overlay_rows(40);
 
     app.push_notice(ErrorCode::ExtensionMissing, MISSING.to_owned());
     app.push_notice(ErrorCode::IoFailed, "first other notice".to_owned());
@@ -1788,7 +1788,7 @@ fn an_open_hooks_offer_filters_only_its_missing_hooks_refusal_from_layouts() {
         "the open offer hides its refusal and keeps both other notice rows"
     );
     assert_eq!(
-        app.conversation_overlay_rows(width, 40),
+        app.conversation_overlay_rows(40),
         overlay_without_notices + 2,
         "the conversation overlay uses the same offer-aware notice count"
     );

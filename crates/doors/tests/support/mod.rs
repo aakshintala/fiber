@@ -94,6 +94,7 @@ pub(crate) fn status(name: &str) -> Event {
         delegates: 0,
         jobs: 0,
         project: "-w".into(),
+        project_path: None,
         clients: 0,
         closing: false,
         supervised: false,

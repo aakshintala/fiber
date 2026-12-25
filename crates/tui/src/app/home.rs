@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
@@ -93,6 +94,11 @@ pub(super) struct Home {
     /// The foot's question, the stops and deletes waiting for their
     /// answers, and the quit question's closes.
     questions: Questions,
+    /// The keys of the rows a `Delete` or `Backspace` sent a removal for,
+    /// until they leave: a focused one hands the selection on.
+    removing: BTreeSet<u64>,
+    /// The list's stops at the last frame while `removing` holds a row.
+    list_before: Vec<Spot>,
     /// The attached session left after it was attached: a `session_left`
     /// for it arrived while attached, and no live status or fresh attach
     /// has superseded it. While it names the attached session, quitting
@@ -129,6 +135,8 @@ impl Home {
             blocker_keys: Vec::new(),
             chooser: Chooser::default(),
             questions: Questions::default(),
+            removing: BTreeSet::new(),
+            list_before: Vec::new(),
             left_after_attach: None,
             came_from: None,
         }
@@ -430,14 +438,8 @@ impl App {
         let label_inputs: Vec<&str> = sections
             .iter()
             .map(|section| {
-                section
-                    .live
-                    .iter()
-                    .chain(&section.exited)
-                    .chain(&section.archived)
-                    .next()
-                    .map(|row| row.workspace.as_str())
-                    .filter(|workspace| !workspace.is_empty())
+                Some(section.path)
+                    .filter(|path| !path.is_empty())
                     .unwrap_or(&section.name)
             })
             .collect();
@@ -1418,6 +1420,60 @@ impl App {
             should_focus.then_some(TargetId::Home(Spot::Entry(key)))
         });
         true
+    }
+
+    /// Notes that a removal went out for `ids`, with the list as it
+    /// stands, so the selection can stay in the list when they leave.
+    pub(super) fn note_removing(&mut self, ids: &[SessionId]) {
+        let keys: Vec<u64> = ids
+            .iter()
+            .filter_map(|id| self.home.sessions.row(id).map(|row| row.key))
+            .collect();
+        self.home.removing.extend(keys);
+        self.home.list_before = self.all_list_stops();
+    }
+
+    /// When the focused row left the list because of a removal the person
+    /// sent, moves the selection to the row in its place, else the one
+    /// before it, else the input box (`docs/tui.md`, "The session
+    /// list").
+    pub(crate) fn reselect_after_removal(&mut self) {
+        if self.home.removing.is_empty() {
+            return;
+        }
+        let now = self.all_list_stops();
+        let before = std::mem::replace(&mut self.home.list_before, now.clone());
+        let focused = match self.focus {
+            Some(TargetId::Home(spot)) => spot.list_stop(),
+            _ => None,
+        };
+        let gone = match focused {
+            Some(Spot::Entry(key)) => {
+                self.home.removing.contains(&key) && !now.contains(&Spot::Entry(key))
+            }
+            _ => false,
+        };
+        let sessions = &self.home.sessions;
+        self.home
+            .removing
+            .retain(|key| sessions.by_key(*key).is_some());
+        let Some(at) = before
+            .iter()
+            .position(|stop| gone && Some(*stop) == focused)
+        else {
+            return;
+        };
+        let next = before
+            .iter()
+            .take(at)
+            .rev()
+            .find_map(|stop| now.iter().position(|left| left == stop))
+            .map_or(0, |anchor| anchor.saturating_add(1));
+        self.focus = now
+            .get(next)
+            .or_else(|| now.last())
+            .copied()
+            .map(TargetId::Home);
     }
 
     /// Focuses the row `key` names after the next home frame: expands the

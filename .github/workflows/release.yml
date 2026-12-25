@@ -79,56 +79,20 @@ jobs:
     outputs:
       version-changed: ${{ steps.compare.outputs.version-changed }}
       version: ${{ steps.compare.outputs.version }}
+      release-commit: ${{ steps.compare.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Select a stable version whose tag is absent
+      - name: Validate the named source and stable release inputs
         id: compare
         env:
           BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version_at() {
-            git show "$1:crates/main/Cargo.toml" 2> /dev/null | awk '
-              /^\[package\]/{ package = 1; next }
-              /^\[/{ package = 0 }
-              package && /^version = "/{ gsub(/"/, ""); print $3; exit }
-            '
-          }
-          case $BEFORE in
-            0000000000000000000000000000000000000000) base_version= ;;
-            *) base_version=$(version_at "$BEFORE") ;;
-          esac
-          head_version=$(version_at "$HEAD")
-          [ -n "$head_version" ] || { printf 'release: %s\n' "crates/main/Cargo.toml at $HEAD names no version." >&2; exit 1; }
-          [[ "$head_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $head_version." >&2; exit 1; }
-          # A version decrease is never a release.
-          if [ -n "$base_version" ]; then
-            [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'release: %s\n' "a release version is three dot-separated numbers, not $base_version to $head_version." >&2; exit 1; }
-            [ "$(printf '%s\n%s\n' "$base_version" "$head_version" | sort -V | tail -1)" = "$head_version" ] || { printf 'release: %s\n' "the fiber version decreased from $base_version to $head_version." >&2; exit 1; }
-          fi
-          [ -f CHANGELOG.md ] || { printf 'release: %s\n' "CHANGELOG.md is missing; a release needs its $head_version section." >&2; exit 1; }
-          esc_version=$(printf '%s' "$head_version" | sed 's/\./\\./g')
-          header=$(grep -nE "^## \[?v?$esc_version\]?([[:space:]]|$)" CHANGELOG.md | head -n 1 | cut -d: -f1 || true)
-          [ -n "$header" ] || { printf 'release: %s\n' "CHANGELOG.md has no section for $head_version." >&2; exit 1; }
-          tags=$(git ls-remote --tags origin "refs/tags/v$head_version") || { printf 'release: %s\n' "could not list tags at origin." >&2; exit 1; }
-          if [ -n "$tags" ]; then
-            echo "v$head_version already exists; every release job skips."
-            echo "version-changed=false" >> "$GITHUB_OUTPUT"
-            echo "version=$head_version" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          state=$(gh release view "v$head_version" --json isDraft --jq .isDraft 2> /dev/null) || state=absent
-          case $state in
-            false) { printf 'release: %s\n' "v$head_version is already published; refusing to build over it." >&2; exit 1; } ;;
-          esac
-          # A leftover draft from a failed run is fine: the publish job
-          # deletes it before creating the new draft.
-          echo "version-changed=true" >> "$GITHUB_OUTPUT"
-          echo "version=$head_version" >> "$GITHUB_OUTPUT"
+        run: scripts/release-pack stable-preflight "$GITHUB_WORKSPACE" "$BEFORE" "$HEAD" >> "$GITHUB_OUTPUT"
 
   nightly-preflight:
     name: Nightly preflight
@@ -189,11 +153,16 @@ jobs:
       # C code also compiles against musl's headers.
       CC_x86_64_unknown_linux_musl: musl-gcc
       CC_aarch64_unknown_linux_musl: musl-gcc
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.preflight.outputs.release-commit }}
           persist-credentials: false
           fetch-depth: 1
+      - name: Set the selected tree's stable release version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
       - name: Install the toolchain
         run: rustup toolchain install
       - name: Install the musl target and C compiler
@@ -342,11 +311,17 @@ jobs:
     runs-on: ubuntu-24.04
     # A checkout plus three pack runs finishes inside the preflight bound (docs/ci.md, "Job time limits").
     timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.preflight.outputs.release-commit }}
           persist-credentials: false
           fetch-depth: 1
+      - name: Set the selected tree's stable release version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
       - name: Pack the docs, extensions and installer assets
         # The release gate and the publish job share these exact files:
         # the gate tests what the publish uploads.
@@ -409,13 +384,17 @@ jobs:
     timeout-minutes: ${{ matrix.runner == 'macos-26' && 56 || 33 }}
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.preflight.outputs.release-commit }}
           persist-credentials: false
           # The gate selects everything by diffing against the root commit,
           # which a shallow checkout does not hold.
           fetch-depth: 0
+      - name: Set the selected tree's stable release version
+        run: scripts/release-stamp-version "$VERSION" "$RELEASE_COMMIT"
       - name: Install the toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -750,9 +729,13 @@ jobs:
     environment: release
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The release merge supplies the version and changelog; the release
+          # commit is the target, not this checkout.
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -771,9 +754,9 @@ jobs:
           [ -n "$header" ] || { printf 'release: %s\n' "CHANGELOG.md has no section for $VERSION." >&2; exit 1; }
           awk -v start="$header" 'NR > start && /^## /{ exit } NR > start' "$GITHUB_WORKSPACE/CHANGELOG.md" > notes.md
           [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
-          "$pack" draft-begin "$VERSION" "$GITHUB_SHA" notes.md
-          "$pack" draft-upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
-          "$pack" draft-publish "$VERSION"
+          # The rehearsal runs this same command, with the target from
+          # RELEASE_COMMIT.
+          "$pack" publish-release notes.md
       - name: Delete the draft when anything above failed
         if: failure()
         env:
@@ -793,6 +776,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      RELEASE_COMMIT: ${{ needs.preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -803,7 +788,7 @@ jobs:
         run: rustup toolchain install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: benchmarks-release-workflow-${{ github.sha }}
+          name: benchmarks-release-workflow-${{ needs.preflight.outputs.release-commit }}
           path: ${{ runner.temp }}/release-lower/report
       - name: Lower ceilings and write the patch
         id: lower
@@ -813,10 +798,10 @@ jobs:
           mkdir -p "$out"
           report_args=()
           if [ -s "$out/report/head.json" ]; then
-            printf '%s\n' "$GITHUB_SHA" > "$out/report/commit"
+            printf '%s\n' "$RELEASE_COMMIT" > "$out/report/commit"
             report_args=(--report "$out/report/head.json")
           fi
-          cargo xtask release-lower --commit "$GITHUB_SHA" --doc docs/performance.md \
+          cargo xtask release-lower --commit "$RELEASE_COMMIT" --doc docs/performance.md \
             "${report_args[@]}" --output "$out/performance.md" | tee "$out/summary.txt"
           cat "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           if cmp -s docs/performance.md "$out/performance.md"; then
@@ -828,7 +813,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.lower.outputs.changed == 'true'
         with:
-          name: ceilings-patch-${{ github.sha }}
+          name: ceilings-patch-${{ needs.preflight.outputs.release-commit }}
           path: ${{ runner.temp }}/release-lower/ceilings.patch
           retention-days: 90
 
@@ -1093,79 +1078,9 @@ jobs:
           logs="$RUNNER_TEMP/nightly-logs"
           if ! (
             export FIBER_HOME="$RUNNER_TEMP/nightly-home"
-            # debt: keep this inline fixture to canned nightly-list/tag-commit
-            # JSON and published-asset redirects; extract and test it if it
-            # gains response decisions or behavior beyond serving those responses.
-            python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          import threading
-          from http.server import BaseHTTPRequestHandler, HTTPServer
-          from urllib.parse import urlsplit
-
-          tag = f"v{os.environ['NIGHTLY_VERSION']}"
-          commit = os.environ["GITHUB_SHA"]
-
-          class Handler(BaseHTTPRequestHandler):
-              def do_GET(self):
-                  parsed = urlsplit(self.path)
-                  if self.path == "/releases?per_page=100":
-                      body = json.dumps([{
-                          "tag_name": tag,
-                          "prerelease": True,
-                          "draft": False,
-                      }]).encode()
-                      self.send_response(200)
-                      self.send_header("Content-Type", "application/json")
-                      self.send_header("Content-Length", str(len(body)))
-                      self.end_headers()
-                      self.wfile.write(body)
-                  elif self.path == f"/commits/{tag}":
-                      body = json.dumps({"sha": commit}).encode()
-                      self.send_response(200)
-                      self.send_header("Content-Type", "application/json")
-                      self.send_header("Content-Length", str(len(body)))
-                      self.end_headers()
-                      self.wfile.write(body)
-                  elif re.fullmatch(
-                      rf"/releases/download/{re.escape(tag)}/[^/]+",
-                      parsed.path,
-                  ):
-                      location = f"https://github.com/aakshintala/fiber{parsed.path}"
-                      if parsed.query:
-                          location += f"?{parsed.query}"
-                      self.send_response(302)
-                      self.send_header("Location", location)
-                      self.send_header("Content-Length", "0")
-                      self.end_headers()
-                  else:
-                      self.send_error(404)
-
-          server = HTTPServer(("127.0.0.1", 0), Handler)
-          thread = threading.Thread(
-              target=server.serve_forever,
-              kwargs={"poll_interval": 0.5},
-          )
-          thread.start()
-          try:
-              raise SystemExit(subprocess.run(
-                  [
-                      os.environ["PREVIOUS_FIBER"],
-                      "update",
-                      "--channel",
-                      "nightly",
-                      "--base-url",
-                      f"http://127.0.0.1:{server.server_port}",
-                  ],
-                  stdin=subprocess.DEVNULL,
-              ).returncode)
-          finally:
-              server.shutdown()
-              thread.join(timeout=5.0)
-              server.server_close()
-          PY
+            python3 scripts/nightly-update-fixture.py \
+              --tag "v$NIGHTLY_VERSION" --commit "$GITHUB_SHA" -- \
+              "$PREVIOUS_FIBER" update --channel nightly
           ) 2>&1 | tee "$logs/update.log"; then
             rc=${PIPESTATUS[0]}
             echo "update" > "$logs/failed"
@@ -1306,66 +1221,17 @@ jobs:
             echo "fixture" > "$logs/failed"
             exit "$rc"
           fi
-      - name: verify-redirect
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: url./tmp/nightly-fixture.insteadOf
-          GIT_CONFIG_VALUE_0: https://github.com/aakshintala/fiber
-        run: |
-          set -o pipefail
-          logs="$RUNNER_TEMP/nightly-logs"
-          if ! (
-            prev_tag="${{ steps.resolve.outputs.prev_tag }}"
-            actual="${{ steps.update.outputs.actual }}"
-            if [ -z "$prev_tag" ] || [ -z "$actual" ]; then
-              printf 'release: %s\n' "verify-redirect is missing the published pair." >&2
-              exit 1
-            fi
-            # --tags --refs already excludes peeled entries, so no second
-            # filter pipeline follows.
-            refs=$(git ls-remote --tags --refs https://github.com/aakshintala/fiber | awk '{ print $2 }') || exit 1
-            if [ -z "$refs" ]; then
-              printf 'release: %s\n' "the redirect origin lists no tags; the insteadOf prefix missed." >&2
-              exit 1
-            fi
-            # Both keeps are strict-nightly by the earlier asserts, so
-            # listing exactly them is the nightly-only check with no second
-            # predicate in the workflow. The earlier target assertion
-            # already rejects actual == prev_bare, so the same-version
-            # case cannot reach this step and expected is always 2.
-            expected=2
-            count=$(printf '%s\n' "$refs" | awk 'END { print NR }')
-            if [ "$count" -ne "$expected" ]; then
-              printf 'release: %s\n' "the redirect origin lists $count tags, not the fixture's $expected; the insteadOf prefix missed." >&2
-              exit 1
-            fi
-            if ! printf '%s\n' "$refs" | grep -qF "refs/tags/$prev_tag"; then
-              printf 'release: %s\n' "the redirect origin is missing $prev_tag; the insteadOf prefix missed." >&2
-              exit 1
-            fi
-            if ! printf '%s\n' "$refs" | grep -qF "refs/tags/v$actual"; then
-              printf 'release: %s\n' "the redirect origin is missing v$actual; the insteadOf prefix missed." >&2
-              exit 1
-            fi
-          ) 2>&1 | tee "$logs/verify-redirect.log"; then
-            rc=${PIPESTATUS[0]}
-            echo "verify-redirect" > "$logs/failed"
-            exit "$rc"
-          fi
       - name: Probe the update against the fixture
-        env:
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: url./tmp/nightly-fixture.insteadOf
-          GIT_CONFIG_VALUE_0: https://github.com/aakshintala/fiber
         run: |
           set -o pipefail
           export FIBER_HOME="$RUNNER_TEMP/nightly-home"
           logs="$RUNNER_TEMP/nightly-logs"
           if ! (
-            # The origin stays redirected for this step only. On the cause
-            # this step exits non-zero with the same NoVersion line,
-            # whatever the live tags are.
-            "$RUNNER_TEMP/nightly-prev/fiber" update --channel nightly < /dev/null
+            python3 scripts/nightly-update-fixture.py \
+              --repo /tmp/nightly-fixture \
+              --tag "${{ steps.resolve.outputs.prev_tag }}" \
+              --tag "v${{ steps.update.outputs.actual }}" -- \
+              "$RUNNER_TEMP/nightly-prev/fiber" update --channel nightly
           ) 2>&1 | tee "$logs/probe.log"; then
             rc=${PIPESTATUS[0]}
             echo "probe" > "$logs/failed"
@@ -1580,10 +1446,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           # The notes range reads local history and tags, which a shallow
           # checkout without tags does not hold.
           fetch-depth: 0
+      - name: Resolve and report the rehearsal target
+        id: select
+        run: |
+          scripts/release-pack rehearsal-target "$GITHUB_WORKSPACE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          release_commit=$(grep -F "release-commit=" "$GITHUB_OUTPUT" | cut -d= -f2 | head -n 1)
+          behind_main_proven=$(grep -F "behind-main-proven=" "$GITHUB_OUTPUT" | cut -d= -f2 | head -n 1)
+          [ -n "$release_commit" ] || { printf 'release: %s\n' "rehearsal target was not resolved." >&2; exit 1; }
+          case $behind_main_proven in
+            true | false) ;;
+            *) printf 'release: %s\n' "rehearsal did not report whether behind-main was proven." >&2; exit 1 ;;
+          esac
+          printf 'RELEASE_COMMIT=%s\n' "$release_commit" >> "$GITHUB_ENV"
+          printf 'Selected target: %s.\n' "$release_commit" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$behind_main_proven" = true ]; then
+            printf 'The first parent workflow files match, so the rehearsal proves a target behind main.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'A release of a commit behind main was not proven because .github/workflows/ differs from the first parent.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Stage the installer and stand-in target archives
         # The stand-ins prove the draft/upload path, not archive validity:
         # each names the target the real pack step would pack, with the
@@ -1610,16 +1495,14 @@ jobs:
           # A rehearsal writes no CHANGELOG.md section and requires none:
           # its notes are the commit range since the previous stable tag.
           last_stable=$(git -C "$GITHUB_WORKSPACE" tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
-          "$pack" nightly-notes "${last_stable:-}" "$GITHUB_SHA" > notes.md
+          "$pack" nightly-notes "${last_stable:-}" "$RELEASE_COMMIT" > notes.md
           [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
-          "$pack" draft-begin --prerelease "$VERSION" "$GITHUB_SHA" notes.md
-          # Only this execution created the release: the cleanup step
-          # deletes a published release only on this output, so a re-run
+          # The stable publish job's own command. It writes `created=true`
+          # once this execution has created the draft: the cleanup step
+          # deletes a published release only on that output, so a re-run
           # (same version, same commit) refuses the pre-existing release
           # instead of deleting it.
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          "$pack" draft-upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
-          "$pack" draft-publish "$VERSION"
+          "$pack" publish-release --prerelease notes.md
       - name: Delete the rehearsal release and its tag
         # Always runs, so a cancelled or ambiguously-published run still
         # cleans up: `rehearsal-cleanup` inspects the release state and
@@ -1634,7 +1517,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL_CREATED: ${{ steps.publish.outputs.created }}
-        run: scripts/release-pack rehearsal-cleanup "$VERSION" "$GITHUB_SHA"
+        run: scripts/release-pack rehearsal-cleanup "$VERSION" "$RELEASE_COMMIT"
 
   nightly-site:
     name: Nightly site
@@ -1687,9 +1570,11 @@ jobs:
     env:
       CC_x86_64_unknown_linux_musl: musl-gcc
       NIGHTLY: ${{ needs.nightly-preflight.outputs.nightly-needed == 'publish' }}
+      SOURCE_SHA: ${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
           fetch-depth: 1
       - name: Install the toolchain and target
@@ -1746,7 +1631,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: benchmarks-release-workflow-${{ github.sha }}
+          name: benchmarks-release-workflow-${{ env.SOURCE_SHA }}
           path: ${{ runner.temp }}/bench/
           retention-days: 90
 
@@ -1770,10 +1655,12 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.version || needs.nightly-preflight.outputs.nightly-version }}
+      SOURCE_SHA: ${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}
       CC_aarch64_unknown_linux_musl: musl-gcc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
           fetch-depth: 1
       - name: Install the toolchain
@@ -1820,9 +1707,11 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.version || needs.nightly-preflight.outputs.nightly-version }}
+      SOURCE_SHA: ${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
           fetch-depth: 1
       - name: Install the toolchain

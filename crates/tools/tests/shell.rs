@@ -3813,6 +3813,75 @@ fn confined_effects_mark_the_guard_only_on_destructive_forms() {
     );
 }
 
+/// `docs/sandbox.md`, "On both platforms": commits keep working on main
+/// checkouts and on worktrees, with the installed git, and `/dev/urandom`,
+/// which some gits read, is readable and nothing more.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_confined_git_add_and_commit_succeed_in_a_checkout_and_a_worktree() {
+    // Under HOME: the temp directory is writable whatever git data is granted.
+    let user_home = std::env::var_os("HOME").expect("HOME names the owner's home");
+    let root = fakes::TempDir::under(Path::new(&user_home), "fiber-tools-shell-sandbox-protected");
+    let repo = root.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    fakes::git::git(&repo, &["init", "-q"]);
+    fakes::git::git(&repo, &["config", "user.email", "confined@example.com"]);
+    fakes::git::git(&repo, &["config", "user.name", "Confined"]);
+    fakes::git::git(&repo, &["commit", "-q", "--allow-empty", "-m", "initial"]);
+    let worktree = root.path().join("wt");
+    fakes::git::git(&repo, &["worktree", "add", &worktree.to_string_lossy()]);
+
+    for (checkout, name) in [(&repo, "checkout"), (&worktree, "worktree")] {
+        let (home, sandbox) = sandbox_settings_for_integration();
+        let clock = FakeClock::new();
+        // Linux grants a worktree's outside git data from the baseline.
+        let (protection, _) = tools::ProtectedPaths::open(
+            home.fiber_home(),
+            checkout,
+            "git",
+            // A day: the fake clock moves 10 ms per poll of the identity's git child.
+            Duration::from_secs(86_400),
+            clock.as_ref(),
+        )
+        .expect("the project baseline opens");
+        let shell = Shell::new(checkout.clone(), clock)
+            .with_sandbox(Arc::new(Mutex::new(sandbox)))
+            .with_protection(protection);
+        let confined = |command: &str| {
+            let arguments = args(command);
+            assert!(
+                shell.effects(&arguments).unwrap().declared.confined,
+                "the test needs a confined call"
+            );
+            run_prepared(
+                &shell,
+                &arguments,
+                &CancelToken::new(),
+                &Recorder::default(),
+            )
+        };
+
+        let committed = confined(&format!(
+            "echo one > {name}.txt && GIT_CONFIG_GLOBAL=/dev/null git add {name}.txt && \
+             GIT_CONFIG_GLOBAL=/dev/null git commit -qm {name}"
+        ));
+        assert!(
+            committed.error.is_none(),
+            "a confined add and commit land in a {name}: {}",
+            text(&committed)
+        );
+        assert!(
+            fakes::git::git(checkout, &["log", "--format=%s"]).contains(name),
+            "the commit is in the {name}'s log"
+        );
+
+        let write = confined("echo x > /dev/urandom");
+        assert!(write.error.is_some(), "a write to /dev/urandom is refused");
+        let zero = confined("head -c 1 /dev/zero");
+        assert!(zero.error.is_some(), "a read of /dev/zero is refused");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_confined_shell_restores_protected_checkout_paths_and_reports_them() {

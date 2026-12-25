@@ -109,14 +109,13 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
     // The prompt starts the old session in the launch workspace.
     let __pty_mark_2 = run.write(b"say hi\r");
     let __pty_mark_3 = run.turn_finished(__pty_mark_2);
-    // The terminal emits a complete frame after `/cd`; the log gate
-    // confirms the move ended the old session with `moved`.
+    // The child's history opens with its rewound line, so that line shows
+    // the terminal switched to the new session. The log gate then confirms
+    // the move ended the old session with `moved`.
     let __pty_mark_4 = run.write(b"/cd ../c\r");
-    let __pty_mark_5 = run.wait_bytes(
-        __pty_mark_4,
-        b"\x1b[?2026l",
-        "the completed frame after `/cd`",
-    );
+    run.wait_screen(__pty_mark_4, "the attached child", |grid| {
+        grid.contents.contains("nothing restored")
+    });
     let (old, child) = until_moved(&setup);
     assert_ne!(old, child, "the move names a new session");
     // The switched terminal answers `/pwd` with the target workspace, as
@@ -128,11 +127,6 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
         .to_string_lossy()
         .into_owned();
     let __pty_mark_6 = run.write(b"/pwd\r");
-    run.wait_bytes(
-        __pty_mark_6,
-        recorded.as_bytes(),
-        "the attached child's workspace notice",
-    );
     run.wait_screen(
         __pty_mark_6,
         "the attached child's workspace notice",

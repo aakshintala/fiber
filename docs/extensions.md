@@ -888,7 +888,9 @@ each value is written as that extension's global settings file,
 "Extension settings"). `host.http` and `host.exec` list requests and replies in order.
 An HTTP reply has `status` and `body`, or an `error` with `code` and `message`.
 An exec reply has `stdout` and `stderr` and either `code` or `signal`, an
-integer signal number the extension sees as a name such as `SIGKILL`. A reply
+integer signal number the extension sees as a name such as `SIGKILL`, or an
+`error` with `code` and `message`, which `host.exec` raises for a program that
+never ran. A reply
 of `{"hang": true}` stands for a process that never exits: the scripted exec
 parks on the case clock until the callback's deadline, as a real `host.exec`
 parks on the injected clock.
@@ -1893,6 +1895,12 @@ together.
   `api` is Fiber's own. Otherwise the extension is not loaded, and a `notice`
   with the code `extension_incompatible` names it and both numbers. `fiber
   extension install` refuses it with the same code.
+- **One exception keeps it.** Taking out the terminal's slots for what Fiber
+  draws itself, with their inputs and functions, keeps the number, because TUI
+  extensions are a preview ("Commands and screens"). A TUI script that
+  registers a removed slot does not load, as with an unknown slot name; its
+  package's session half still does. Every other removal or rename raises the
+  number.
 
 The API starts at 1.
 
@@ -1964,6 +1972,17 @@ the install with `version_conflict`, naming both. So does a minimum that no
 tag meets. A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
+
+A candidate version, such as `v1.2.0-rc.1`, is the exception. It sorts above
+the nightlies and below the stable release on its base, and its number compares
+as a number, so `rc.10` is above `rc.9`. No search over tags picks a candidate,
+even when a minimum is a nightly. A candidate is no valid minimum: it is refused
+as the `fiber` version or a dependency's minimum in a manifest, as either bound
+of `tui.session_versions`, and as a record's floor. The exact match stays: a
+first-party short name on a candidate binary selects the candidate's own tag.
+An update leaves an installed candidate as it is when no tag it allows is newer,
+and updating everything keeps the floor the extension had instead of recording a
+candidate.
 
 Fiber records the exact commit it installed and loads only that. Nothing is
 signed. The fetch runs over TLS or SSH, and a binary is checked against the

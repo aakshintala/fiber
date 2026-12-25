@@ -254,6 +254,7 @@ fn static_effects_are_returned_without_starting_a_callback() {
     assert_eq!(
         effects(still, json!({})),
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -288,6 +289,7 @@ fn an_effects_function_answers_each_call_from_its_arguments() {
         assert_eq!(
             effects(per_path, json!({ "path": path })),
             Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Writes],
                     reversible: false,

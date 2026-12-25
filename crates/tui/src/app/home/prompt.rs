@@ -464,6 +464,7 @@ impl App {
         if self.home.sessions.is_archived(&row.id) {
             return Some(Effect::None);
         }
+        self.note_removing(std::slice::from_ref(&row.id));
         Some(self.send_archive(row.id))
     }
 
@@ -490,6 +491,7 @@ impl App {
         }
         let sent = delete_line(&id, expect.as_deref());
         let sessions = expect.clone().unwrap_or_else(|| vec![id.clone()]);
+        self.note_removing(&sessions);
         self.home
             .questions
             .asks
@@ -658,6 +660,21 @@ impl App {
             .collect()
     }
 
+    /// Forgets the removal of the rows a refused request named, keeping
+    /// any that another request still waiting for its answer names.
+    fn forget_removing(&mut self, refused: &[SessionId]) {
+        for session in refused {
+            let pending = self.home.questions.asks.values().any(|ask| match ask {
+                Ask::Archive(id) => id == session,
+                Ask::Delete { sessions, .. } => sessions.contains(session),
+                Ask::Import { .. } | Ask::Keepers | Ask::Stop(_) => false,
+            });
+            if let (false, Some(row)) = (pending, self.home.sessions.row(session)) {
+                self.home.removing.remove(&row.key);
+            }
+        }
+    }
+
     /// Answers a stop or delete. An accepted row delete removes its
     /// confirmed set; a refusal stays on the row and in a notice without
     /// retrying. An accepted archive drops only its row.
@@ -695,6 +712,7 @@ impl App {
                 if accepted {
                     return self.accept_row_removal(&id, std::slice::from_ref(&id));
                 }
+                self.forget_removing(std::slice::from_ref(&id));
                 let (code, message) = refusal_parts(payload);
                 self.note(&id, message.clone());
                 self.notices.push(code, message);
@@ -705,6 +723,7 @@ impl App {
                 if accepted {
                     return self.accept_row_removal(&id, &sessions);
                 }
+                self.forget_removing(&sessions);
                 let (code, message) = refusal_parts(payload);
                 let message = if code == ErrorCode::StaleRequest
                     && !message.ends_with("Nothing was deleted.")
