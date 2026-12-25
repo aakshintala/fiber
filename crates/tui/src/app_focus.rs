@@ -37,7 +37,9 @@ impl App {
         let resumed = self.home_drawn(targets);
         // A removed row hands the selection on: draw again, so the list
         // scrolls to it.
-        if self.reselect_after_removal() {
+        let held = self.focus;
+        self.reselect_after_removal();
+        if self.focus != held {
             return true;
         }
         let chip_held = self.on_home()

@@ -6619,3 +6619,42 @@ fn a_chip_row_that_does_not_fit_ends_in_an_ellipsis_at_every_width() {
         );
     }
 }
+
+#[test]
+fn a_chip_with_room_for_only_itself_is_followed_by_an_ellipsis() {
+    let chips = ["[workspace]", "[model]"].map(|text| crate::home::Chip {
+        spot: None,
+        dim: false,
+        text: text.to_owned(),
+        session_mark: false,
+    });
+    let first = super::width(&chips[0].text);
+    // Room for the gap and a cell after it: the chip whole, then "…".
+    assert_eq!(super::chip_texts(&chips, first + 3), ["[workspace]", "…"]);
+    // No cell after the gap: the "…" joins the chip.
+    assert_eq!(super::chip_texts(&chips, first + 2), ["[workspace]…"]);
+}
+
+#[test]
+fn a_session_marked_model_chip_cut_before_its_mark_draws_no_mark() {
+    let mut app = home(80, 24);
+    choose_session_model(&mut app);
+    let mut cut_before_mark = false;
+    for width in 8..=40 {
+        app.set_size(width, 24);
+        let area = Rect::new(0, 0, width, 24);
+        let mut buf = Buffer::empty(area);
+        home_only(&app, area, &mut buf);
+        let text = crate::view::text(&buf);
+        let Some(row) = text.lines().find(|row| row.contains("[w]")) else {
+            continue;
+        };
+        let row = row.trim_end();
+        cut_before_mark |= row.ends_with("[…");
+        assert!(
+            !row.contains("…ⓢ") && !row.ends_with("[ⓢ"),
+            "width {width}: {row}"
+        );
+    }
+    assert!(cut_before_mark, "a width cuts the chip before its mark");
+}

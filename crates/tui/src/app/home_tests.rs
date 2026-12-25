@@ -9725,3 +9725,69 @@ fn a_refused_removal_leaves_the_other_one_handing_the_selection_on() {
     answered(&mut app, &second);
     assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
 }
+
+/// Presses Backspace on `first`, then on `second`; returns both ids.
+fn archive_two(app: &mut App, first: &str, second: &str) -> (String, String) {
+    focus_on(app, first);
+    let one = press_archive(app);
+    focus_on(app, second);
+    let two = press_archive(app);
+    (one, two)
+}
+
+#[test]
+fn a_removal_answered_while_a_session_is_open_leaves_home_on_the_input_box() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let command = press_archive(&mut app);
+    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    drawn(&mut app);
+    answered(&mut app, &command);
+    let _ = app.leave();
+    drawn(&mut app);
+    assert!(app.on_home());
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn a_selected_row_that_leaves_by_another_route_hands_nothing_on() {
+    let mut app = three_exited();
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    press_archive(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    app.on_line(forgot("session_archived", "s_bbbbbbbbbbbbbbbb", "-w"));
+    drawn(&mut app);
+    assert_eq!(app.focused(), None);
+}
+
+#[test]
+fn archiving_the_third_of_four_rows_selects_the_fourth() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(
+        &mut app,
+        &recent,
+        &[
+            ("s_aaaaaaaaaaaaaaaa", "one"),
+            ("s_bbbbbbbbbbbbbbbb", "two"),
+            ("s_cccccccccccccccc", "three"),
+            ("s_dddddddddddddddd", "four"),
+        ],
+    );
+    drawn(&mut app);
+    focus_on(&mut app, "s_cccccccccccccccc");
+    let command = press_archive(&mut app);
+    answered(&mut app, &command);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_dddddddddddddddd"));
+}
+
+#[test]
+fn a_refused_archive_is_forgotten_while_another_still_waits() {
+    let mut app = three_exited();
+    let (first, _) = archive_two(&mut app, "s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb");
+    app.on_line(refused(&first, "the hub is busy"));
+    focus_on(&mut app, "s_aaaaaaaaaaaaaaaa");
+    app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "-w"));
+    drawn(&mut app);
+    assert_eq!(app.focused(), None);
+}

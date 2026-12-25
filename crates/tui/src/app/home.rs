@@ -1441,11 +1441,11 @@ impl App {
 
     /// When the focused row left the list because of a removal the person
     /// sent, moves the selection to the row in its place, else the one
-    /// before it, else the input box. True when it moved
-    /// (`docs/tui.md`, "The session list").
-    pub(super) fn reselect_after_removal(&mut self) -> bool {
-        if self.home.removing.is_empty() || !self.on_home() {
-            return false;
+    /// before it, else the input box (`docs/tui.md`, "The session
+    /// list").
+    pub(super) fn reselect_after_removal(&mut self) {
+        if self.home.removing.is_empty() {
+            return;
         }
         let now = self.all_list_stops();
         let before = std::mem::replace(&mut self.home.list_before, now.clone());
@@ -1467,7 +1467,7 @@ impl App {
             .iter()
             .position(|stop| gone && Some(*stop) == focused)
         else {
-            return false;
+            return;
         };
         let next = before
             .iter()
@@ -1480,7 +1480,6 @@ impl App {
             .or_else(|| now.last())
             .copied()
             .map(TargetId::Home);
-        true
     }
 
     /// Focuses the row `key` names after the next home frame: expands the
