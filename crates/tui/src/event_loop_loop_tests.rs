@@ -1372,20 +1372,21 @@ fn the_paging_jig_opens_the_ended_turns_and_appends_the_running_one() {
 /// operation.
 #[track_caller]
 fn paged(events: &str, width: u16, height: u16, clock: Arc<dyn Clock>) -> Result<String, String> {
-    paged_within(fakes::WHOLE_SUBSYSTEM_WITHIN, events, width, height, clock)
+    let deadline = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+    paged_by(deadline, events, width, height, clock)
 }
 
-/// [`paged`] with a deadline of `within`, for a run of several operations.
+/// [`paged`] by `deadline`, for a run of several operations.
 #[track_caller]
-fn paged_within(
-    within: Duration,
+fn paged_by(
+    deadline: Deadline,
     events: &str,
     width: u16,
     height: u16,
     clock: Arc<dyn Clock>,
 ) -> Result<String, String> {
     let events = events.to_owned();
-    fakes::within("the paging jig", Deadline::after(within), move || {
+    fakes::within("the paging jig", deadline, move || {
         crate::measure_paging(&events, width, height, clock)
     })
 }
@@ -3111,16 +3112,12 @@ fn a_long_search_answers_every_fetch_each_settle_queues() {
     // fetches. Every settle queues its own fetch past what its line
     // returns; the search drains those too, or an orphaned fetch blocks
     // the wire and the scan never completes.
+    let events = many_groups();
     // The one call holds four whole operations: opening the log, paging to
     // the top, and two searches of the whole log.
-    let report = paged_within(
-        4 * fakes::WHOLE_SUBSYSTEM_WITHIN,
-        &many_groups(),
-        80,
-        10,
-        fakes::clock::FakeClock::new(),
-    )
-    .unwrap_or_else(|error| panic!("{error}"));
+    let deadline = Deadline::after(4 * fakes::WHOLE_SUBSYSTEM_WITHIN); // ruling: #D-1954-1
+    let report = paged_by(deadline, &events, 80, 10, fakes::clock::FakeClock::new())
+        .unwrap_or_else(|error| panic!("{error}"));
     assert!(report.contains("pages: 80\n"), "{report}");
     assert!(
         report.contains("search of the whole log with no match: 0.00 ms, 0 matches\n"),
