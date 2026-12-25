@@ -651,13 +651,18 @@ fn stop_kitty_joins_the_writer() {
     )
     .expect("the writer starts");
     lp.kitty_writer = Some(writer);
-    lp.stop_kitty();
-    assert!(lp.kitty_writer.is_none(), "the writer is taken down");
-    // The join closed the tty: EOF, not a leaked thread.
-    let read = std::fs::File::from(std::os::fd::OwnedFd::from(pipe_read));
-    let mut rest = Vec::new();
-    std::io::Read::read_to_end(&mut &read, &mut rest)
-        .unwrap_or_else(|err| panic!("tty eof: {err}"));
+    // The join and the read to the end both block: one wait for both.
+    let (stopped, rest) =
+        fakes::within("the writer to stop", Deadline::after(DEADLINE), move || {
+            lp.stop_kitty();
+            // The join closed the tty: EOF, not a leaked thread.
+            let read = std::fs::File::from(std::os::fd::OwnedFd::from(pipe_read));
+            let mut rest = Vec::new();
+            std::io::Read::read_to_end(&mut &read, &mut rest)
+                .unwrap_or_else(|err| panic!("tty eof: {err}"));
+            (lp.kitty_writer.is_none(), rest)
+        });
+    assert!(stopped, "the writer is taken down");
     assert!(rest.is_empty());
 }
 
@@ -704,17 +709,21 @@ fn pause_kitty_retains_handover_ids() {
         .as_ref()
         .expect("writer installed")
         .set_sent_hook(sent);
-    std::thread::scope(|scope| {
-        let pausing = scope.spawn(|| lp.pause_kitty());
-        match Deadline::after(DEADLINE).recv(&sent_rx) {
-            Ok(()) => {}
-            Err(err) => panic!("waited {DEADLINE:?} for the handover send: {err}"),
-        }
-        gate.release();
-        pausing.join().expect("pause joined");
-    });
+    // The pause blocks with no bound of its own, so its thread is never
+    // joined: its result arrives under a deadline.
+    let (done, finished) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("loop-pause".to_owned())
+        .spawn(move || {
+            lp.pause_kitty();
+            done.send(lp).unwrap_or(());
+        })
+        .unwrap_or_else(|err| panic!("spawn: {err}"));
+    Deadline::after(DEADLINE).recv_or_fail(&sent_rx, "the handover send");
+    gate.release();
+    let mut lp = Deadline::after(DEADLINE).recv_or_fail(&finished, "the pause to return");
     assert_eq!(lp.handover_retained, vec![5]);
-    lp.stop_kitty();
+    stop_writer(&mut lp);
     drop(read);
 }
 
@@ -750,17 +759,10 @@ fn pause_kitty_while_resume_pends_skips_a_second_handover() {
     lp.pending_resume = true;
     lp.handover_retained = vec![5];
     // The second pause returns at once without sending: without the early
-    // return it would block here until the Deadline instead.
-    let (done, finished) = mpsc::channel();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            lp.pause_kitty();
-            done.send(()).unwrap_or(());
-        });
-        match Deadline::after(DEADLINE).recv(&finished) {
-            Ok(()) => {}
-            Err(err) => panic!("waited {DEADLINE:?} for the second pause: {err}"),
-        }
+    // return it would block until the Deadline fails the test.
+    let mut lp = fakes::within("the second pause", Deadline::after(DEADLINE), move || {
+        lp.pause_kitty();
+        lp
     });
     assert_eq!(lp.handover_retained, vec![5]);
     assert!(!lp.kitty_failed.load(Ordering::SeqCst));
@@ -770,7 +772,7 @@ fn pause_kitty_while_resume_pends_skips_a_second_handover() {
         .expect("writer installed")
         .resume_after_handover();
     super::tests::flush_kitty(&lp);
-    lp.stop_kitty();
+    stop_writer(&mut lp);
 }
 
 /// Two handovers before the first post-resume frame reset once: the second
@@ -794,9 +796,7 @@ fn second_handover_before_resume_keeps_retained_shown() {
         String::from_utf8_lossy(&sent).contains("i=1"),
         "the answer transmitted, so image 1 is shown: {sent:?}"
     );
-    if let Some(writer) = lp.kitty_writer.take() {
-        writer.stop_and_join();
-    }
+    stop_writer(&mut lp);
     assert!(lp.app.take_image_out().items.is_empty());
     // The first post-resume reset keeps the retained image shown
     // (`docs/tui.md`, "Images"): handing the terminal over sends every
@@ -884,18 +884,15 @@ fn drain_image_deletes_skips_the_barrier_while_resume_pends() {
     }
     lp.pending_resume = true;
     // The drain returns without waiting: the barrier it skips would hang
-    // on the parked writer past the deadline.
-    let (done, finished) = mpsc::channel();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
+    // on the parked writer. This bound holds that wait, so it is twice it.
+    let mut lp = fakes::within(
+        "the delete drain",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
             lp.drain_image_deletes();
-            done.send(()).unwrap_or(());
-        });
-        match Deadline::after(DEADLINE).recv(&finished) {
-            Ok(()) => {}
-            Err(err) => panic!("waited {DEADLINE:?} for the delete drain: {err}"),
-        }
-    });
+            lp
+        },
+    );
     assert!(
         lp.app.take_image_deletes().is_empty(),
         "the pre-draw drain empties the queue"
@@ -910,7 +907,7 @@ fn drain_image_deletes_skips_the_barrier_while_resume_pends() {
     let deleted = crate::graphics::delete(1);
     let (rest, _read) = recv_wire(&read_until(first_read, &["Ga=d,"]));
     assert_eq!(rest, deleted);
-    lp.stop_kitty();
+    stop_writer(&mut lp);
     drop(rx);
 }
 
@@ -924,9 +921,7 @@ fn drain_image_deletes_with_pending_resume_and_no_writer_still_hands_over() {
     let (mut lp, _rx) = stepped(lp, rx, display_answer(&id));
     drop(tx);
     // The flow's writer is done with: none exists when the drain runs.
-    if let Some(writer) = lp.kitty_writer.take() {
-        writer.stop_and_join();
-    }
+    stop_writer(&mut lp);
     // The session changes: the shown image is forgotten, queuing its delete.
     lp.app.attach(contract::SessionId(OTHER.to_owned()));
     for envelope in image_session() {
@@ -953,7 +948,18 @@ fn drain_image_deletes_with_pending_resume_and_no_writer_still_hands_over() {
         &["Ga=d,"],
     ));
     assert_eq!(bytes, deleted);
-    lp.stop_kitty();
+    stop_writer(&mut lp);
+}
+
+/// Stops and joins the loop's kitty writer, if it has one: the join blocks
+/// with no bound of its own.
+#[track_caller]
+fn stop_writer(lp: &mut Loop<TestBackend>) {
+    if let Some(writer) = lp.kitty_writer.take() {
+        fakes::within("the writer to stop", Deadline::after(DEADLINE), move || {
+            writer.stop_and_join();
+        });
+    }
 }
 
 /// A loop at 60x12, attached to the session, with its lines folded and
@@ -1343,7 +1349,7 @@ fn the_paging_jig_opens_the_ended_turns_and_appends_the_running_one() {
         .iter()
         .map(|line| serde_json::to_string(line).unwrap_or_default() + "\n")
         .collect();
-    let report = crate::measure_paging(&events, 60, 12, fakes::clock::FakeClock::new());
+    let report = paged(&events, 60, 12, fakes::clock::FakeClock::new());
     let report = report.unwrap_or_else(|error| panic!("{error}"));
     assert!(
         report.starts_with(&format!("lines: {}\n", next + 1)),
@@ -1357,8 +1363,32 @@ fn the_paging_jig_opens_the_ended_turns_and_appends_the_running_one() {
     );
     assert!(report.contains(", of 6 paging up"), "{report}");
     // An unreadable line names its number.
-    let error = crate::measure_paging("{\n", 60, 12, fakes::clock::FakeClock::new());
+    let error = paged("{\n", 60, 12, fakes::clock::FakeClock::new());
     assert!(error.is_err_and(|error| error.starts_with("line 1:")));
+}
+
+/// The paging jig's report, on a thread with one deadline: a paging loop
+/// that never ends fails naming the jig. The jig is a whole subsystem
+/// operation.
+#[track_caller]
+fn paged(events: &str, width: u16, height: u16, clock: Arc<dyn Clock>) -> Result<String, String> {
+    let deadline = Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+    paged_by(deadline, events, width, height, clock)
+}
+
+/// [`paged`] by `deadline`, for a run of several operations.
+#[track_caller]
+fn paged_by(
+    deadline: Deadline,
+    events: &str,
+    width: u16,
+    height: u16,
+    clock: Arc<dyn Clock>,
+) -> Result<String, String> {
+    let events = events.to_owned();
+    fakes::within("the paging jig", deadline, move || {
+        crate::measure_paging(&events, width, height, clock)
+    })
 }
 
 /// `lines` as the paging jig reads them, one envelope per line.
@@ -1371,7 +1401,7 @@ fn events(lines: &[Envelope]) -> String {
 
 #[test]
 fn the_paging_report_counts_every_loaded_line() {
-    let report = crate::measure_paging(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
+    let report = paged(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
     // Every page loaded while paging up keeps its first line: dropping one
     // draws fewer rows. Six turns draw a blank row, two bubble edges, a
@@ -1395,14 +1425,14 @@ fn the_paging_report_counts_the_search_matches_across_the_log() {
             line.payload.insert("text".to_owned(), json!(text));
         }
     }
-    let report = crate::measure_paging(&events(&lines), 60, 12, fakes::clock::FakeClock::new())
+    let report = paged(&events(&lines), 60, 12, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(report.contains(", 3 matches\n"), "{report}");
 }
 
 #[test]
 fn the_paging_report_searches_twice_around_the_recount() {
-    let report = crate::measure_paging(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
+    let report = paged(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
     // The matching search stays, and the absent search after the resize
     // completes with no match: a frozen clock prints zeros.
@@ -1431,7 +1461,7 @@ fn the_paging_report_searches_twice_around_the_recount() {
 #[test]
 fn the_paging_report_times_the_resize_and_absent_search() {
     let origin = fakes::clock::FakeClock::new().origin();
-    let report = crate::measure_paging(&events(&session()), 60, 12, TickClock::clock(origin))
+    let report = paged(&events(&session()), 60, 12, TickClock::clock(origin))
         .unwrap_or_else(|error| panic!("{error}"));
     // A ticking clock times both: the resize from before `set_size`
     // through its frame, and the absent search after it.
@@ -1681,7 +1711,7 @@ impl contract::clock::Clock for TickClock {
 #[test]
 fn the_paging_report_prints_milliseconds() {
     let origin = fakes::clock::FakeClock::new().origin();
-    let report = crate::measure_paging(&events(&session()), 60, 12, TickClock::clock(origin))
+    let report = paged(&events(&session()), 60, 12, TickClock::clock(origin))
         .unwrap_or_else(|error| panic!("{error}"));
     let line = report
         .lines()
@@ -1720,7 +1750,7 @@ fn paging_up_ends_at_the_top() {
 
 #[test]
 fn the_paging_report_names_the_furthest_jump_row() {
-    let report = crate::measure_paging(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
+    let report = paged(&events(&session()), 60, 12, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
     let total: usize = report
         .lines()
@@ -3082,7 +3112,11 @@ fn a_long_search_answers_every_fetch_each_settle_queues() {
     // fetches. Every settle queues its own fetch past what its line
     // returns; the search drains those too, or an orphaned fetch blocks
     // the wire and the scan never completes.
-    let report = crate::measure_paging(&many_groups(), 80, 10, fakes::clock::FakeClock::new())
+    let events = many_groups();
+    // The one call holds four whole operations: opening the log, paging to
+    // the top, and two searches of the whole log.
+    let deadline = Deadline::after(4 * fakes::WHOLE_SUBSYSTEM_WITHIN); // ruling: #D-1954-1
+    let report = paged_by(deadline, &events, 80, 10, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(report.contains("pages: 80\n"), "{report}");
     assert!(

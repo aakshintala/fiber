@@ -151,6 +151,15 @@ class ResumeTests(KitCase):
         self.assertEqual(len(harness.specs), 3)
         self.assertEqual(self.results(), before)
 
+    def test_unparseable_saved_cell_is_retried(self):
+        harness = FakeHarness()
+        self.assertEqual(self.run_kit(harnesses={"fake": harness}), 0)
+        cells = sorted((self.out / "cells").glob("*.json"))
+        cells[0].write_text("{broken")
+        self.assertEqual(self.run_kit(harnesses={"fake": harness}), 0, self.printed)
+        self.assertEqual(len(harness.specs), 4)
+        self.assertEqual(len(list((self.out / "cells").glob("*.json"))), 3)
+
     def test_a_higher_count_runs_only_the_missing_runs(self):
         harness = FakeHarness()
         self.run_kit("--runs", "1", harnesses={"fake": harness})

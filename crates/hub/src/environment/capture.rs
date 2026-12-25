@@ -531,7 +531,7 @@ pub(crate) fn capture(
     // close it.
     let mut child = {
         let mut command = shell_command(&shell, &base, &text, stdout);
-        match command.spawn() {
+        match support::spawn::spawn(&mut command) {
             Ok(child) => child,
             Err(error) => {
                 stop.stop();

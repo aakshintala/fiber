@@ -1448,14 +1448,15 @@ fn start_hub(exe: &Result<PathBuf, Failure>) -> io::Result<()> {
     let exe = exe
         .as_ref()
         .map_err(|failure| io::Error::other(failure.message.clone()))?;
-    let child = std::process::Command::new(exe)
-        .arg("hub")
-        .arg("serve")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn()?;
+    let child = support::spawn::spawn(
+        std::process::Command::new(exe)
+            .arg("hub")
+            .arg("serve")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0),
+    )?;
     if let Err(error) = reap::on_thread(child) {
         startup_log::record(
             &failed(ErrorCode::IoFailed, format!("hub reap: {error}")),

@@ -263,6 +263,31 @@ fn an_nl_of_a_credential_file_is_refused() {
 }
 
 #[test]
+fn the_deny_paths_alone_refuse_a_call() {
+    // A shell command written with a home spelling stays `executes` with no
+    // declared paths: only the deny's own paths name the credential.
+    let mut call = TestTool::declaring("shell", "Found it.", vec![Effect::Executes], None);
+    call.deny_paths = vec!["../credentials/openrouter".to_owned()];
+    let tool = Arc::new(call);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let lines = go(&mut session);
+    let resolved = line(&lines, "permission_resolved");
+    assert_eq!(resolved.payload["decided_by"], "credential_deny");
+    let done = completed(&lines)[0];
+    assert_eq!(done.payload["status"], "denied");
+    assert_eq!(done.payload["reason"], "credentials");
+    assert!(!kinds(&lines).contains(&EventKind::ToolCallStarted));
+    assert!(tool.ran().is_empty());
+}
+
+#[test]
 fn a_standing_deny_refuses_and_never_runs() {
     let tool = shell(Some("npm publish"), None);
     let mut session = Session::with_tools(

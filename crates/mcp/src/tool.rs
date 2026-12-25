@@ -108,6 +108,7 @@ impl McpTool {
                 hosted: None,
             },
             effects: Effects {
+                deny_paths: Vec::new(),
                 declared: hints.declared_for(remote),
                 subject: Some(String::new()),
                 prefix: None,

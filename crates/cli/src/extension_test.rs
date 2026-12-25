@@ -519,8 +519,7 @@ fn run_child(
         &options.fiber_prefix,
     );
     command.stdout(Stdio::from(file));
-    let child = command
-        .spawn()
+    let child = support::spawn::spawn(&mut command)
         .map_err(|error| format!("starting case child: {error}"))?;
     let group = child.id();
 
