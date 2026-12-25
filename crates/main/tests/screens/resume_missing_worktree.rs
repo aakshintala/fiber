@@ -403,7 +403,7 @@ fn a_missing_plain_workspace_opens_read_only() {
 
 /// A project whose only session is archived, its plain directory gone,
 /// stays on every home opened from another project, not only on the one
-/// whose listing archived it (`docs/tui.md`, "The session list").
+/// whose listing archived it, and after a hub restart (`docs/tui.md`, "The session list").
 #[test]
 fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
     let setup = Setup::new();
@@ -431,6 +431,20 @@ fn an_archived_project_with_a_gone_directory_stays_on_every_home() {
     });
     drop(second);
     drop(first);
+    // `fiber stop` returns once the hub has closed, so the next home
+    // starts a new one, which holds nothing from the first.
+    let stopped = run_to_exit(setup.deadline, "`fiber stop`", setup.fiber(&["stop"]));
+    assert_eq!(
+        stopped.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    let mut third = home();
+    third.wait_screen_any("the archived line after a hub restart", |grid| {
+        grid.contents.contains("archived · 1")
+    });
+    drop(third);
     stop_resume_hub(&setup);
 }
 
