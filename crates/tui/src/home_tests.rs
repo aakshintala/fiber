@@ -355,23 +355,28 @@ fn an_equal_or_older_status_after_session_left_keeps_the_row_left() {
 }
 
 #[test]
-fn a_crashed_row_takes_an_equal_status_and_refuses_an_older_one() {
+fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
-    let status = |since| {
-        from_status(&envelope(
+    let status = |since, ts| {
+        let mut line = envelope(
             id,
             json!({"state": "idle", "started": 0, "calls": 0, "since" : since}),
-        ))
+        );
+        line.ts = ts;
+        from_status(&line)
     };
-    sessions.status(status(9));
+    sessions.status(status(9, 20));
     sessions.left(&SessionId(id.to_owned()), Left::Crashed);
-    sessions.status(status(8));
+    // The other writer's late copy of the held line, and an older line.
+    sessions.status(status(9, 20));
+    sessions.status(status(9, 19));
+    sessions.status(status(8, 30));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
     // A status this terminal cannot read says nothing about a resume.
     sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
-    sessions.status(status(9));
+    sessions.status(status(9, 30));
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
 }
 
@@ -884,6 +889,7 @@ fn a_note_replaces_the_detail() {
         clients: 0,
         note: Some("held by another process".to_owned()),
         status: None,
+        sent: 0,
     };
     assert_eq!(
         line(&row, Some(PROJECT)),
@@ -909,6 +915,7 @@ fn named(name: &str) -> Row {
         clients: 0,
         note: None,
         status: None,
+        sent: 0,
     }
 }
 

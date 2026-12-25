@@ -910,8 +910,8 @@ fn a_left_with_an_unknown_how_changes_nothing() {
 }
 
 /// A resumed session folds its log, so its first status can carry the
-/// same `since` as the one it held when it crashed. That status still
-/// means the session is live (`docs/tui.md`, "The rail").
+/// same `since` as the one it held when it crashed. That status, written
+/// later, still means the session is live (`docs/tui.md`, "The rail").
 #[test]
 fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     let mut app = home_with(80, 24, launch());
@@ -919,8 +919,22 @@ fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     app.on_line(status("s_aaaaaaaaaaaaaaaa"));
     app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
     assert_eq!(rows(&app), ["✗  fix the parser"]);
-    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    let mut resumed = crate::app::testkit::status_with_state("s_aaaaaaaaaaaaaaaa", "idle");
+    resumed.ts = 1;
+    app.on_line(Line::Session(resumed));
     assert_eq!(rows(&app), ["✓  fix the parser"]);
+}
+
+/// The `full` subscription's copy of a status written before the crash can
+/// arrive after the hub's `session_left`: the session is still dead.
+#[test]
+fn a_late_copy_of_a_status_leaves_the_crashed_session_crashed() {
+    let mut app = home_with(80, 24, launch());
+    app.on_line(hello());
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"));
+    app.on_line(status("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(rows(&app), ["✗  fix the parser"]);
 }
 
 /// A resume the hub refuses sends no status, so the row stays crashed.

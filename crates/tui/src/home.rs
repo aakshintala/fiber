@@ -941,6 +941,9 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// Its latest status; none for an unreadable row.
     pub(crate) status: Option<SessionStatus>,
+    /// When that status line was written, its `ts`; zero for a row from
+    /// `recent`, which carries none.
+    pub(crate) sent: u64,
 }
 
 /// The session list: live rows in feed order, then exited rows newest
@@ -1122,11 +1125,12 @@ impl Sessions {
     /// session is live, so it clears `left`: a resumed session. A status
     /// is a late copy, and changes nothing, when it began before the one the
     /// row holds; if the row is exited, an equal timestamp keeps it exited
-    /// too. A crashed row takes an equal one: a resumed session rebuilds
-    /// `since` from its log, so its first status can carry the one held when
-    /// it crashed. A status in the same millisecond also loses while the row
-    /// waits and the new one does not (the feed and the `full` subscription
-    /// each deliver every status, by separate writers, and a tool call and
+    /// too. A resumed session rebuilds `since` from its log, so a crashed
+    /// row takes an equal one only from a line written after the one it
+    /// holds: the feed and the `full` subscription each deliver every
+    /// status, by separate writers, so a copy written before the crash can
+    /// arrive after `session_left`. A status in the same millisecond also
+    /// loses while the row waits and the new one does not (a tool call and
     /// its approval can share a millisecond).
     pub(crate) fn status(&mut self, row: Row) {
         // A status for an archived id unarchives it locally: the row
@@ -1146,7 +1150,7 @@ impl Sessions {
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
             if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
                 && !row.status.as_ref().is_some_and(|new| match left {
-                    Left::Crashed => new.since >= held.since,
+                    Left::Crashed => (new.since, row.sent) > (held.since, existing.sent),
                     Left::Exited => new.since > held.since,
                 })
             {
@@ -1577,6 +1581,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
             clients: 0,
             note: None,
             status: None,
+            sent: envelope.ts,
         };
     };
     let (state, waiting) = state_of(&status.state);
@@ -1596,6 +1601,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
         delegates: status.delegates,
         clients: status.clients,
         note: None,
+        sent: envelope.ts,
     }
 }
 
@@ -1669,6 +1675,7 @@ pub(crate) fn recent_rows(result: &Value) -> (Vec<Row>, Option<usize>) {
                         clients,
                         note: None,
                         status,
+                        sent: 0,
                     })
                 })
                 .collect()
