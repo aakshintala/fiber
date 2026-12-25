@@ -143,6 +143,9 @@ enum Outcome {
     /// Stored, with this note: an empty or unreadable model list, or a
     /// reviewer save that failed naming its key. The credential stands.
     StoredWithNote(String),
+    /// Stored, but the provider rejected the key: the seam's message.
+    /// The credential stands.
+    Rejected(String),
 }
 
 /// A reviewer read in flight after a stored credential.
@@ -1011,10 +1014,14 @@ impl Login {
                 }
             }
             Err(error) => {
-                self.mode = Mode::Ended(Ended {
-                    name,
-                    outcome: Outcome::StoredWithNote(noted(error.message, &carried)),
-                });
+                let rejected = error.code == ErrorCode::AuthenticationFailed;
+                let note = noted(error.message, &carried);
+                let outcome = if rejected {
+                    Outcome::Rejected(note)
+                } else {
+                    Outcome::StoredWithNote(note)
+                };
+                self.mode = Mode::Ended(Ended { name, outcome });
             }
         }
         None
@@ -1550,6 +1557,15 @@ impl Login {
                         &format!("✓ Logged in to {name}."),
                         inner,
                         Style::new().fg(Role::Success.color()),
+                    );
+                    rows.extend(wrapped_rows(note, inner, Style::new()));
+                    (rows, overlay::legend(&[("Esc", "back")]))
+                }
+                Outcome::Rejected(note) => {
+                    let mut rows = wrapped_rows(
+                        &format!("Stored the key, but {name} rejected it."),
+                        inner,
+                        Style::new().fg(Role::Error.color()),
                     );
                     rows.extend(wrapped_rows(note, inner, Style::new()));
                     (rows, overlay::legend(&[("Esc", "back")]))
