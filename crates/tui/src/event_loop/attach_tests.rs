@@ -3471,18 +3471,17 @@ fn tail_open_prepared(
         (lp.step(commands, &rx)).expect("event loop result succeeds"),
         None
     );
-    // The step on `commands` sent the raise: what the hub does with it is
-    // a new wait.
-    let raised = Deadline::after(DEADLINE);
+    // The step on `commands` sent the raise: what the hub does with it,
+    // and then what the reader sees, are new waits, each with its own bound.
     if want_full && !want_drop {
-        raised.recv_or_fail(&full_seen, "the hub to read the raise");
+        Deadline::after(DEADLINE).recv_or_fail(&full_seen, "the hub to read the raise");
     }
     if want_drop {
-        raised.recv_or_fail(&hub_done, "the hub to drop the stream");
-        raised.recv_or_fail(&reader_done, "the reader to reach EOF");
+        Deadline::after(DEADLINE).recv_or_fail(&hub_done, "the hub to drop the stream");
+        Deadline::after(DEADLINE).recv_or_fail(&reader_done, "the reader to reach EOF");
     } else if !replay && !manual {
-        raised.recv_or_fail(&hub_done, "the hub to hang up");
-        raised.recv_or_fail(&reader_done, "the reader to reach EOF");
+        Deadline::after(DEADLINE).recv_or_fail(&hub_done, "the hub to hang up");
+        Deadline::after(DEADLINE).recv_or_fail(&reader_done, "the reader to reach EOF");
     }
     TailOpen {
         lp,
