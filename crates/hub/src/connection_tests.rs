@@ -7645,6 +7645,27 @@ mod env_validation_tests {
     }
 }
 
+/// No second `session_left` follows the one already read. A line sent late
+/// would be missed by reading now, so this waits for every follower to end,
+/// which queues all they will ever send, then closes a second session: the
+/// feed's queue is ordered, so its `session_left` must be the next line.
+fn assert_no_second_session_left(temp: &Temp, hub: &Arc<Hub>, feed: &mut Client) {
+    let followers = Arc::clone(hub);
+    crate::testkit::await_true("every follower ends", move || {
+        followers.feed.followers_ended() == followers.feed.followers()
+    });
+    let id = crate::testkit::id(0x1678);
+    let session = crate::fake::FakeSession::bind(&temp.dir, &id);
+    let mut client = Client::connect(hub);
+    client.hello();
+    client.send(&json!({"id": "c_next", "session_id": id, "command": "close", "args": {}}));
+    while client.next("the next close's acknowledgement")["kind"] != "command_accepted" {}
+    session.close();
+    let next = feed.next("the second session's session_left");
+    assert_eq!(next["kind"], "session_left", "{next}");
+    assert_eq!(next["payload"]["session_id"], Value::String(id), "{next}");
+}
+
 /// A `close` passed before any scan saw the session is still followed by
 /// that session's `session_left` (`docs/invocation.md`, "The hub").
 #[test]
@@ -7691,9 +7712,7 @@ fn a_close_before_the_scan_sees_the_session_is_followed_by_session_left() {
     let left = feed.next("the session_left");
     assert_eq!(left["kind"], "session_left");
     assert_eq!(left["payload"]["session_id"], Value::String(id.clone()));
-    // No second one was queued ahead of the next command's answer.
-    feed.send(&command("c_after", "dismiss", json!({"session": id})));
-    assert_eq!(feed.next("the refusal")["kind"], "command_rejected");
+    assert_no_second_session_left(&temp, &hub, &mut feed);
     stop_within(&hub.feed);
 }
 
@@ -7728,9 +7747,7 @@ fn a_closed_session_that_sent_no_status_still_gets_its_session_left() {
     assert_eq!(left["kind"], "session_left");
     assert_eq!(left["payload"]["session_id"], Value::String(id.clone()));
     assert_eq!(hub.feed.followers(), 1, "one follower");
-    // No second one was queued ahead of the next command's answer.
-    feed.send(&command("c_after", "dismiss", json!({"session": id})));
-    assert_eq!(feed.next("the refusal")["kind"], "command_rejected");
+    assert_no_second_session_left(&temp, &hub, &mut feed);
     stop_within(&hub.feed);
 }
 
@@ -7785,9 +7802,7 @@ fn a_scan_landing_during_a_close_leaves_one_follower() {
 
     assert_eq!(feed.next("the status")["kind"], "session_status");
     assert_eq!(feed.next("the session_left")["kind"], "session_left");
-    // Nothing else was queued ahead of the next command's answer.
-    feed.send(&command("c_after", "dismiss", json!({"session": id})));
-    assert_eq!(feed.next("the refusal")["kind"], "command_rejected");
+    assert_no_second_session_left(&temp, &hub, &mut feed);
     stop_within(&hub.feed);
 }
 
