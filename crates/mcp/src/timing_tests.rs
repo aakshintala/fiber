@@ -859,7 +859,7 @@ fn a_missed_startup_deadline_still_completes_once() {
             ))
             .unwrap_or(());
         });
-        ready.wait(fakes::Deadline::after(WITHIN));
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         setup.fake.advance_when_parked(
             Some(until),
             None,
@@ -911,7 +911,7 @@ fn a_shutdown_during_launch_still_completes_once() {
             ))
             .unwrap_or(());
         });
-        ready.wait(fakes::Deadline::after(WITHIN));
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         assert!(
             setup
                 .fake

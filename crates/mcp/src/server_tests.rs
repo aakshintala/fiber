@@ -438,7 +438,7 @@ fn a_server_that_misses_its_startup_deadline_is_left_out() {
         .expect("a silent server misses its deadline");
         done.send(error).expect("collected");
     });
-    ready.wait(fakes::Deadline::after(WITHIN));
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     setup
         .fake
         .advance_when_parked(Some(deadline), None, timeout, &Deadline::after(WITHIN));
@@ -1053,7 +1053,7 @@ fn hold_the_spawn() -> HeldSpawn {
     *super::lock(&BEFORE_SPAWN) = Some(std::sync::Arc::new(move || {
         super::lock(&reached_tx).send(()).unwrap_or(());
         // A dropped sender, or the bound, lets the start go on.
-        match Deadline::after(WITHIN).recv(&super::lock(&release_rx)) {
+        match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&super::lock(&release_rx)) {
             Ok(()) | Err(_) => {}
         }
     }));
@@ -1088,7 +1088,7 @@ fn starting_held(
         setup.dir.path(),
         timeout,
     );
-    Deadline::after(WITHIN)
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&held.reached)
         .unwrap_or_else(|_| panic!("the start reaches its spawn within {WITHIN:?}"));
     (held, result)
@@ -1098,7 +1098,7 @@ fn starting_held(
 #[track_caller]
 fn release_and_await_the_late_reap(held: HeldSpawn) {
     held.release.send(()).unwrap_or(());
-    let pid = Deadline::after(WITHIN)
+    let pid = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&held.reaped)
         .unwrap_or_else(|_| panic!("the late child is reaped within {WITHIN:?}"));
     assert!(
@@ -1115,16 +1115,19 @@ fn a_held_spawn_ends_the_start_at_its_deadline() {
     let timeout = Duration::from_secs(5);
     let deadline = setup.fake.now().checked_add(timeout).expect("deadline");
     let (held, result) = starting_held(&setup, &marker, timeout);
-    setup
-        .fake
-        .advance_when_parked(Some(deadline), None, timeout, &Deadline::after(WITHIN));
-    let outcome = Deadline::after(WITHIN)
+    setup.fake.advance_when_parked(
+        Some(deadline),
+        None,
+        timeout,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let outcome = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&result)
         .unwrap_or_else(|_| panic!("the held start ends at its deadline within {WITHIN:?}"));
     assert_eq!(outcome.err(), Some(StartError::Deadline));
     release_and_await_the_late_reap(held);
     assert!(support::group::live().is_empty());
-    watchdog.stand_down(fakes::Deadline::after(WITHIN));
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 /// Where [`super::before_lock`] reports, if anywhere.
@@ -1488,7 +1491,7 @@ fn a_stopped_start_whose_server_exits_on_sigterm_returns_without_the_clock_movin
         &workspace,
         Duration::from_secs(600),
     );
-    ready.wait(fakes::Deadline::after(WITHIN));
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     assert!(
         setup
             .fake

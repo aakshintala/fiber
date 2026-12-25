@@ -24,7 +24,7 @@ use crate::test_support::Watchdog;
 use super::SPAWNING;
 
 /// How long a test waits on a child before it fails.
-const WITHIN: Duration = Duration::from_secs(10);
+const DEADLINE: Duration = Duration::from_secs(10);
 
 /// How long the child waits at the fork for the parent's release, in seconds:
 /// a parent that died lets the child go on and exit.
@@ -73,7 +73,7 @@ fn forks_under_the_lock<T: Send + 'static>(
         let mut bytes = [0; 4];
         let _sent = reported.send(pid_read.read_exact(&mut bytes).map(|()| bytes));
     });
-    let pid = Deadline::after(WITHIN)
+    let pid = Deadline::after(DEADLINE)
         .recv(&pid)
         .expect("the child reported before the deadline")
         .expect("the child wrote its pid");
@@ -83,19 +83,19 @@ fn forks_under_the_lock<T: Send + 'static>(
     let held = matches!(SPAWNING.try_lock(), Err(TryLockError::WouldBlock));
     go_write.write_all(b"\n").expect("the child is released");
 
-    let (mut child, value) = Deadline::after(WITHIN)
+    let (mut child, value) = Deadline::after(DEADLINE)
         .recv(&spawned)
         .expect("the spawn returned before the deadline");
     let (waited, status) = mpsc::channel();
     thread::spawn(move || {
         let _sent = waited.send(child.wait());
     });
-    let status = Deadline::after(WITHIN)
+    let status = Deadline::after(DEADLINE)
         .recv(&status)
         .expect("the child exited before the deadline")
         .expect("the wait succeeded");
     assert!(status.success(), "the child exited with {status}");
-    watchdog.stand_down(Deadline::after(WITHIN));
+    watchdog.stand_down(Deadline::after(DEADLINE));
     (value, held)
 }
 

@@ -459,7 +459,7 @@ fn a_silent_server_fails_its_deadline_while_the_other_declares() {
     // Only the silent server parks on the clock: the held server waits
     // on the test's release, so the advance ends the silent start
     // without touching the other one.
-    ready.wait(fakes::Deadline::after(WITHIN));
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     fake.advance_when_parked(
         Some(deadline),
         None,
@@ -749,7 +749,7 @@ fn a_server_that_misses_its_deadline_is_left_out() {
             ))
             .expect("collected");
         });
-        ready.wait(fakes::Deadline::after(WITHIN));
+        ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         setup.fake.advance_when_parked(
             Some(deadline),
             None,
@@ -1021,7 +1021,7 @@ fn a_required_server_that_misses_its_deadline_yields_required_failed() {
         ))
         .expect("collected");
     });
-    ready.wait(fakes::Deadline::after(WITHIN));
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     setup.fake.advance_when_parked(
         Some(deadline),
         None,

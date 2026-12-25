@@ -337,12 +337,13 @@ impl Server {
     /// Runs the handshake on a wire already open: `initialize`,
     /// `notifications/initialized`, the capability-gated `tools/list` and
     /// `prompts/list` until `deadline` on `clock`, then the opened server.
-    /// The caller has subscribed `shared` to `clock`. Consumes the attempt's connection guard once the full tool
-    /// list is in hand, before any prompt discovery: a prompt that errors
-    /// or pages past the tool boundary writes no second line. A failure
-    /// stops or shuts the server exactly once, so neither transport
-    /// repeats the failure path: `stop` then "Fiber is shutting down."
-    /// when stopping, else `shutdown`.
+    /// The caller has subscribed `shared` to `clock`. Consumes the
+    /// attempt's connection guard once the full tool list is in hand,
+    /// before any prompt discovery: a prompt that errors or pages past the
+    /// tool boundary writes no second line. A failure stops or shuts the
+    /// server exactly once, so neither transport repeats the failure path:
+    /// `stop` then "Fiber is shutting down." when stopping, else
+    /// `shutdown`.
     pub(crate) fn open_observed(
         shared: Arc<Shared>,
         writer: Arc<mpsc::SyncSender<Vec<u8>>>,
