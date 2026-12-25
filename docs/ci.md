@@ -875,11 +875,8 @@ summary that a target behind `main` was not proven. The draft target, notes
 range and cleanup all use the one resolved SHA. Cleanup fails if that SHA was
 not resolved.
 
-After this workflow change merges, a rehearsal must pass before the next
-release. It counts only when its summary shows the target behind `main`.
-Because this change modifies `release.yml`, run the qualifying rehearsal after
-at least one more commit has merged. Only `main` can run it: the `release`
-environment deploys only from `main`.
+Only `main` can run a rehearsal: the `release` environment deploys only from
+`main`.
 
 A nightly runs in its own concurrency group (`release-nightly`) and no
 longer shares the backstop pushes' group (`ci-main`). A nightly may overlap
