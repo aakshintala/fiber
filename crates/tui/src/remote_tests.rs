@@ -56,7 +56,7 @@ impl Hub {
         expected["operation"] = json!(operation);
         assert_eq!(line["args"], expected);
         self.reply(&line, answer);
-        deadline.recv_or_fail(&rx, "seam answer")
+        Deadline::start().recv_or_fail(&rx, "seam answer")
     }
     fn reply(&self, line: &Value, result: Value) {
         let response=serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":result}})).unwrap();
@@ -153,6 +153,7 @@ fn hooks_remote_waits_for_a_worker_link_and_uses_only_the_hub() {
             }
         });
         hub.router.attach(client);
+        let deadline = Deadline::start();
         hub.lines = lines;
         let line = deadline.recv_or_fail(&hub.lines, "hooks operation after attach");
         assert_eq!(line["command"], "configure");
@@ -168,6 +169,7 @@ fn hooks_remote_waits_for_a_worker_link_and_uses_only_the_hub() {
         };
         assert_eq!(line["args"], args);
         hub.reply(&line, answer);
+        let deadline = Deadline::start();
         assert_eq!(
             deadline.recv_or_fail(&rx, "hooks worker answer"),
             Ok(expected)
@@ -205,6 +207,7 @@ fn hooks_remote_preserves_rejections_and_inflight_connection_loss() {
                     message: "connection lost".into(),
                 }
             };
+            let deadline = Deadline::start();
             assert_eq!(deadline.recv_or_fail(&rx, "hooks rejection"), Err(expected));
         }
     }
@@ -336,7 +339,7 @@ fn provider_install_preserves_rejection_code_and_message() {
         json!({"operation":"install_provider","workspace":"/remote/ws","provider":"openai"})
     );
     hub.reject(&line, "fetch_failed", "source unavailable");
-    let error = deadline
+    let error = Deadline::start()
         .recv_or_fail(&rx, "provider install rejection")
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::FetchFailed);
@@ -389,7 +392,7 @@ fn import_pending_without_a_pending_answer_stays_down() {
             Err((code, message)) => hub.reject(&line, code, message),
             Ok(answer) => hub.reply(&line, answer),
         }
-        assert!(!deadline.recv_or_fail(&rx, "seam answer"));
+        assert!(!Deadline::start().recv_or_fail(&rx, "seam answer"));
     }
 }
 
@@ -853,7 +856,6 @@ fn ownership_and_settings_merge_keep_the_clients_rows_on_the_client() {
 #[test]
 fn no_workspace_reads_use_the_global_parent_and_cache_per_connection() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let deadline = Deadline::start();
     for first in [true, false] {
         let (tx, rx) = mpsc::channel();
         let remote = Arc::clone(&hub.remote);
@@ -864,17 +866,22 @@ fn no_workspace_reads_use_the_global_parent_and_cache_per_connection() {
             tx.send(outcome).unwrap_or(());
         });
         if first {
-            let line = deadline.recv_or_fail(&hub.lines, "global file");
+            let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
             assert_eq!(line["args"], json!({"operation":"global_file"}));
             hub.reply(&line, json!({"file":"/hub/.fiber/config.json"}));
         }
-        let line = deadline.recv_or_fail(&hub.lines, "settings at global parent");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "settings at global parent");
         assert_eq!(
             line["args"],
             json!({"operation":"settings","workspace":"/hub/.fiber"})
         );
         hub.reply(&line, json!({"rows":[]}));
-        assert!(deadline.recv_or_fail(&rx, "settings").unwrap().is_empty());
+        assert!(
+            Deadline::start()
+                .recv_or_fail(&rx, "settings")
+                .unwrap()
+                .is_empty()
+        );
     }
 }
 
@@ -951,14 +958,17 @@ fn reviewer_discovery_waits_for_the_link_before_sending() {
     });
     hub.router.attach(client);
     hub.lines = lines;
-    let line = d.recv_or_fail(&hub.lines, "reviewer after attach");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "reviewer after attach");
     assert_eq!(
         line["args"],
         json!({"operation":"reviewer_models","name":"acme"})
     );
     hub.reply(&line, json!({"models":["m"],"selected":"m","notices":[]}));
     assert_eq!(
-        d.recv_or_fail(&rx, "reviewer answer").unwrap().selected,
+        Deadline::start()
+            .recv_or_fail(&rx, "reviewer answer")
+            .unwrap()
+            .selected,
         Some("m".into())
     );
 }
@@ -966,21 +976,21 @@ fn reviewer_discovery_waits_for_the_link_before_sending() {
 #[test]
 fn reviewer_discovery_sends_the_entered_label() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
         tx.send(remote.reviewer_models("acme", Some("entered"), fakes::clock::FakeClock::new()))
             .unwrap();
     });
-    let line = d.recv_or_fail(&hub.lines, "labeled reviewer request");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "labeled reviewer request");
     assert_eq!(
         line["args"],
         json!({"operation":"reviewer_models","name":"acme","label":"entered"})
     );
     hub.reply(&line, json!({"models":["m"],"notices":[]}));
     assert_eq!(
-        d.recv_or_fail(&rx, "labeled reviewer answer")
+        Deadline::start()
+            .recv_or_fail(&rx, "labeled reviewer answer")
             .unwrap()
             .models,
         ["m"]
@@ -990,7 +1000,6 @@ fn reviewer_discovery_sends_the_entered_label() {
 #[test]
 fn hub_rejections_keep_their_code_and_message_and_global_failure_is_empty() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     for global in [false, true] {
         let (tx, rx) = mpsc::channel();
         let remote = Arc::clone(&hub.remote);
@@ -1002,10 +1011,10 @@ fn hub_rejections_keep_their_code_and_message_and_global_failure_is_empty() {
             };
             tx.send(result).unwrap();
         });
-        let line = d.recv_or_fail(&hub.lines, "rejected request");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "rejected request");
         let response=serde_json::from_value(json!({"kind":"command_rejected","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"code":"stale_request","message":"hub message"}})).unwrap();
         assert!(hub.router.route(&crate::link::Line::Hub(response)));
-        let result = d.recv_or_fail(&rx, "rejected answer");
+        let result = Deadline::start().recv_or_fail(&rx, "rejected answer");
         if global {
             assert_eq!(result.unwrap(), PathBuf::new());
         } else {
@@ -1032,7 +1041,6 @@ fn browser_login_is_a_remote_device_login_through_the_seam() {
         }
     }
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     let (tx, shown) = mpsc::channel();
     let login =
         hub.remote
@@ -1042,19 +1050,21 @@ fn browser_login_is_a_remote_device_login_through_the_seam() {
     thread::spawn(move || {
         tx.send(login.run()).unwrap();
     });
-    let start = d.recv_or_fail(&hub.lines, "device start through Configure");
+    let start = Deadline::start().recv_or_fail(&hub.lines, "device start through Configure");
     assert_eq!(start["command"], "device_login");
     assert_eq!(start["args"], json!({"name":"acme"}));
     hub.reply(&start, json!({"url":"url","code":"code"}));
+    let after_start = Deadline::start();
     assert_eq!(
-        d.recv_or_fail(&shown, "device code through Configure"),
+        after_start.recv_or_fail(&shown, "device code through Configure"),
         ("url".into(), "code".into())
     );
-    let result = d.recv_or_fail(&hub.lines, "device result through Configure");
+    let result = after_start.recv_or_fail(&hub.lines, "device result through Configure");
     assert_eq!(result["command"], "device_login_result");
     hub.reply(&result, json!({"path":"hub credential"}));
     assert_eq!(
-        d.recv_or_fail(&rx, "device stored through Configure")
+        Deadline::start()
+            .recv_or_fail(&rx, "device stored through Configure")
             .unwrap(),
         Stored {
             path: "hub credential".into(),
@@ -1157,14 +1167,13 @@ fn ordinary_copy_cleanup_failure_is_best_effort() {
 #[test]
 fn fetch_and_store_preserve_text_version_and_stale_rejections() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
         tx.send(remote.fetch_file(Path::new("/w"), Path::new("/hub/config.json")))
             .unwrap();
     });
-    let line = d.recv_or_fail(&hub.lines, "read_config");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "read_config");
     assert_eq!(line["command"], "read_config");
     assert_eq!(
         line["args"],
@@ -1172,7 +1181,7 @@ fn fetch_and_store_preserve_text_version_and_stale_rejections() {
     );
     hub.reply(&line, json!({"text":"{}\n","version":"v1"}));
     assert_eq!(
-        d.recv_or_fail(&rx, "fetched copy").unwrap(),
+        Deadline::start().recv_or_fail(&rx, "fetched copy").unwrap(),
         ("{}\n".into(), "v1".into())
     );
     for stale in [false, true] {
@@ -1187,7 +1196,7 @@ fn fetch_and_store_preserve_text_version_and_stale_rejections() {
             ))
             .unwrap();
         });
-        let line = d.recv_or_fail(&hub.lines, "write_config");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "write_config");
         assert_eq!(line["command"], "write_config");
         assert_eq!(
             line["args"],
@@ -1197,7 +1206,9 @@ fn fetch_and_store_preserve_text_version_and_stale_rejections() {
             let response=serde_json::from_value(json!({"kind":"command_rejected","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"code":"stale_request","message":"file changed"}})).unwrap();
             assert!(hub.router.route(&crate::link::Line::Hub(response)));
             assert_eq!(
-                d.recv_or_fail(&rx, "stale write").unwrap_err(),
+                Deadline::start()
+                    .recv_or_fail(&rx, "stale write")
+                    .unwrap_err(),
                 ConfigureError {
                     code: ErrorCode::StaleRequest,
                     message: "file changed".into()
@@ -1205,7 +1216,7 @@ fn fetch_and_store_preserve_text_version_and_stale_rejections() {
             );
         } else {
             hub.reply(&line, json!(null));
-            d.recv_or_fail(&rx, "stored copy").unwrap();
+            Deadline::start().recv_or_fail(&rx, "stored copy").unwrap();
         }
     }
 }
@@ -1213,7 +1224,6 @@ fn fetch_and_store_preserve_text_version_and_stale_rejections() {
 #[test]
 fn fetch_file_global_reads_hub_global_files_but_refuses_project_files() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     // A hub-global file resolves the parent, then reads there: the
     // global file answers once, and the read names the parent.
     let (tx, rx) = mpsc::channel();
@@ -1222,10 +1232,10 @@ fn fetch_file_global_reads_hub_global_files_but_refuses_project_files() {
         tx.send(remote.fetch_file_global(Path::new("/hub/rules")))
             .unwrap();
     });
-    let line = d.recv_or_fail(&hub.lines, "global file");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
     assert_eq!(line["args"], json!({"operation": "global_file"}));
     hub.reply(&line, json!({"file": "/hub/config.json"}));
-    let line = d.recv_or_fail(&hub.lines, "read_config");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "read_config");
     assert_eq!(line["command"], "read_config");
     assert_eq!(
         line["args"],
@@ -1233,7 +1243,7 @@ fn fetch_file_global_reads_hub_global_files_but_refuses_project_files() {
     );
     hub.reply(&line, json!({"text":"global\n","version":"v1"}));
     assert_eq!(
-        d.recv_or_fail(&rx, "fetched copy").unwrap(),
+        Deadline::start().recv_or_fail(&rx, "fetched copy").unwrap(),
         ("global\n".into(), "v1".into())
     );
     // A project-scoped file has no address without a workspace: the
@@ -1253,7 +1263,6 @@ fn fetch_file_global_reads_hub_global_files_but_refuses_project_files() {
 #[test]
 fn store_file_global_writes_hub_global_files_but_refuses_project_files() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     // A hub-global file resolves the parent, then writes there.
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
@@ -1261,17 +1270,17 @@ fn store_file_global_writes_hub_global_files_but_refuses_project_files() {
         tx.send(remote.store_file_global(Path::new("/hub/rules"), "global\n", "v1"))
             .unwrap();
     });
-    let line = d.recv_or_fail(&hub.lines, "global file");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
     assert_eq!(line["args"], json!({"operation": "global_file"}));
     hub.reply(&line, json!({"file": "/hub/config.json"}));
-    let line = d.recv_or_fail(&hub.lines, "write_config");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "write_config");
     assert_eq!(line["command"], "write_config");
     assert_eq!(
         line["args"],
         json!({"workspace":"/hub","path":"/hub/rules","text":"global\n","version":"v1"})
     );
     hub.reply(&line, json!(null));
-    d.recv_or_fail(&rx, "stored copy").unwrap();
+    Deadline::start().recv_or_fail(&rx, "stored copy").unwrap();
     // A project-scoped file has no address without a workspace: the
     // write fails naming write_config, and no line is sent.
     for file in ["/hub/projects/p/rules", "/hub/projects/p/config.json"] {
@@ -1292,14 +1301,13 @@ fn store_file_global_writes_hub_global_files_but_refuses_project_files() {
 #[test]
 fn search_maps_ranked_rows_errors_and_stale_without_taking_credits() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let d = Deadline::start();
     let (tx, rx) = mpsc::channel();
     hub.router.set_feed(tx, crate::link::Credits::new(0));
     for fresh in [true, false] {
         hub.remote
             .search(Path::new("/hub/ws"), "../src", fresh, 19)
             .unwrap();
-        let line = d.recv_or_fail(&hub.lines, "remote file search");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "remote file search");
         let mut args = json!({"workspace":"/hub/ws","text":"../src"});
         if fresh {
             args["fresh"] = json!(true);
@@ -1308,7 +1316,7 @@ fn search_maps_ranked_rows_errors_and_stale_without_taking_credits() {
         assert_eq!(line["args"], args);
         hub.reply(&line, json!({"rows":["../src/","README.md"]}));
         assert!(
-            matches!(d.recv_or_fail(&rx,"ranked file rows"),crate::Input::Files {generation:19,result:Ok(rows)} if rows==["../src/","README.md"])
+            matches!(Deadline::start().recv_or_fail(&rx,"ranked file rows"),crate::Input::Files {generation:19,result:Ok(rows)} if rows==["../src/","README.md"])
         );
     }
     for (code, message, expected) in [
@@ -1318,12 +1326,12 @@ fn search_maps_ranked_rows_errors_and_stale_without_taking_credits() {
         hub.remote
             .search(Path::new("/hub/ws"), "x", false, 20)
             .unwrap();
-        let line = d.recv_or_fail(&hub.lines, "rejected search");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "rejected search");
         let response=serde_json::from_value(json!({"kind":"command_rejected","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"code":code,"message":message}})).unwrap();
         assert!(hub.router.route(&crate::link::Line::Hub(response)));
         if let Some(expected) = expected {
             assert!(
-                matches!(d.recv_or_fail(&rx,"search rejection"),crate::Input::Files {generation:20,result:Err(message)} if message==expected)
+                matches!(Deadline::start().recv_or_fail(&rx,"search rejection"),crate::Input::Files {generation:20,result:Err(message)} if message==expected)
             );
         } else {
             assert!(rx.try_recv().is_err());
@@ -1332,10 +1340,10 @@ fn search_maps_ranked_rows_errors_and_stale_without_taking_credits() {
     hub.remote
         .search(Path::new("/hub/ws"), "~/", false, 21)
         .unwrap();
-    let line = d.recv_or_fail(&hub.lines, "accepted search error");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "accepted search error");
     hub.reply(&line, json!({"error":"permission denied"}));
     assert!(
-        matches!(d.recv_or_fail(&rx,"search walk error"),crate::Input::Files {generation:21,result:Err(message)} if message=="permission denied")
+        matches!(Deadline::start().recv_or_fail(&rx,"search walk error"),crate::Input::Files {generation:21,result:Err(message)} if message=="permission denied")
     );
 }
 
@@ -1732,21 +1740,20 @@ fn catalogue_rejection_keeps_the_hub_message() {
     use crate::catalogue::Refresh;
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
     hub.remote.set_workspace(Some(PathBuf::from("/remote/ws")));
-    let deadline = Deadline::start();
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
         tx.send(remote.catalogue_reader()(Refresh::Cached))
             .unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "models line");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "models line");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/remote/ws", "refresh": "cached"})
     );
     hub.reject(&line, "config_invalid", "bad config");
     assert_eq!(
-        deadline.recv_or_fail(&rx, "rejected catalogue"),
+        Deadline::start().recv_or_fail(&rx, "rejected catalogue"),
         Err("bad config".to_owned())
     );
 }
@@ -1755,7 +1762,6 @@ fn catalogue_rejection_keeps_the_hub_message() {
 fn catalogue_reads_use_the_workspace_in_use() {
     use crate::catalogue::Refresh;
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let deadline = Deadline::start();
     // A relative global file answer is an io_failed naming global_file,
     // with no models line, on the worker path.
     for file in ["config.json", ""] {
@@ -1764,10 +1770,10 @@ fn catalogue_reads_use_the_workspace_in_use() {
         thread::spawn(move || {
             tx.send(remote.models(Refresh::Cached)).unwrap_or(());
         });
-        let line = deadline.recv_or_fail(&hub.lines, "global file");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
         assert_eq!(line["args"], json!({"operation": "global_file"}));
         hub.reply(&line, json!({"file": file}));
-        let error = deadline
+        let error = Deadline::start()
             .recv_or_fail(&rx, "relative global file")
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::IoFailed, "file {file:?}");
@@ -1814,17 +1820,17 @@ fn catalogue_reads_use_the_workspace_in_use() {
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Cached)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "cold global file");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "cold global file");
     assert_eq!(line["args"], json!({"operation": "global_file"}));
     hub.reply(&line, json!({"file": "/hub/.fiber/config.json"}));
-    let line = deadline.recv_or_fail(&hub.lines, "cold models line");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "cold models line");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/hub/.fiber", "refresh": "cached"})
     );
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
     assert!(
-        deadline
+        Deadline::start()
             .recv_or_fail(&rx, "cold catalogue")
             .unwrap()
             .models
@@ -1845,13 +1851,17 @@ fn catalogue_reads_use_the_workspace_in_use() {
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Stale)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "cached models line");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "cached models line");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/hub/.fiber", "refresh": "stale"})
     );
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
-    assert!(deadline.recv_or_fail(&rx, "cached catalogue").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&rx, "cached catalogue")
+            .is_ok()
+    );
     assert!(
         hub.lines.try_recv().is_err(),
         "a cached read asks global_file again"
@@ -1864,14 +1874,14 @@ fn catalogue_reads_use_the_workspace_in_use() {
         thread::spawn(move || {
             tx.send(remote.models(Refresh::Cached)).unwrap_or(());
         });
-        let line = deadline.recv_or_fail(&hub.lines, "models at a set workspace");
+        let line = Deadline::start().recv_or_fail(&hub.lines, "models at a set workspace");
         assert_eq!(
             line["args"],
             json!({"operation": "models", "workspace": workspace, "refresh": "cached"})
         );
         hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
         assert!(
-            deadline
+            Deadline::start()
                 .recv_or_fail(&rx, "catalogue at a set workspace")
                 .is_ok()
         );
@@ -1884,26 +1894,34 @@ fn catalogue_reads_use_the_workspace_in_use() {
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Cached)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "waiting models line");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "waiting models line");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/wait", "refresh": "cached"})
     );
     hub.remote.set_workspace(Some(PathBuf::from("/later")));
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
-    assert!(deadline.recv_or_fail(&rx, "waiting catalogue").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&rx, "waiting catalogue")
+            .is_ok()
+    );
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Cached)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "later models line");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "later models line");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/later", "refresh": "cached"})
     );
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
-    assert!(deadline.recv_or_fail(&rx, "later catalogue").is_ok());
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&rx, "later catalogue")
+            .is_ok()
+    );
 }
 
 #[test]
@@ -1913,23 +1931,22 @@ fn an_empty_stored_workspace_reads_at_the_global_file() {
     // No call site stores an empty path, but a stored one still reads
     // as a cold read does: no empty path crosses into the hub.
     hub.remote.set_workspace(Some(PathBuf::new()));
-    let deadline = Deadline::start();
     let (tx, rx) = mpsc::channel();
     let remote = Arc::clone(&hub.remote);
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Cached)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "global file");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "global file");
     assert_eq!(line["args"], json!({"operation": "global_file"}));
     hub.reply(&line, json!({"file": "/hub/.fiber/config.json"}));
-    let line = deadline.recv_or_fail(&hub.lines, "models at global parent");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "models at global parent");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/hub/.fiber", "refresh": "cached"})
     );
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
     assert!(
-        deadline
+        Deadline::start()
             .recv_or_fail(&rx, "catalogue")
             .unwrap()
             .models
@@ -1977,14 +1994,14 @@ fn catalogue_reads_wait_for_the_link_and_end_on_reconnect() {
     });
     hub.router.attach(client);
     hub.lines = lrx;
-    let line = deadline.recv_or_fail(&hub.lines, "models after attach");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "models after attach");
     assert_eq!(
         line["args"],
         json!({"operation": "models", "workspace": "/remote/ws", "refresh": "cached"})
     );
     hub.reply(&line, json!({"models": [], "notices": [], "lists": []}));
     assert!(
-        deadline
+        Deadline::start()
             .recv_or_fail(&rx, "catalogue after attach")
             .unwrap()
             .models
@@ -1996,10 +2013,10 @@ fn catalogue_reads_wait_for_the_link_and_end_on_reconnect() {
     thread::spawn(move || {
         tx.send(remote.models(Refresh::Cached)).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "models before the drop");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "models before the drop");
     assert_eq!(line["command"], "configure");
     hub.router.detach();
-    let error = deadline
+    let error = Deadline::start()
         .recv_or_fail(&rx, "catalogue after the drop")
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::IoFailed);
@@ -2413,13 +2430,12 @@ fn workspace_store(remote: &Remote) -> Result<(), ConfigureError> {
 #[test]
 fn workspace_fetch_and_store_preserve_text_version_and_stale() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
-    let deadline = Deadline::start();
     let (tx, rx) = mpsc::channel();
     let remote = hub.remote.clone();
     thread::spawn(move || {
         tx.send(workspace_fetch(remote.as_ref())).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "inflight workspace read");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "inflight workspace read");
     assert_eq!(line["command"], "read_workspace_file");
     // Canned hub answer in sorted wire order (`docs/invocation.md`, "What the hub speaks").
     assert_eq!(
@@ -2431,7 +2447,7 @@ fn workspace_fetch_and_store_preserve_text_version_and_stale() {
         json!({"text":"hub text","version":"0123456789abcdef"}),
     );
     assert_eq!(
-        deadline.recv_or_fail(&rx, "workspace read answer"),
+        Deadline::start().recv_or_fail(&rx, "workspace read answer"),
         Ok(("hub text".to_owned(), "0123456789abcdef".to_owned()))
     );
     let (tx, rx) = mpsc::channel();
@@ -2439,14 +2455,17 @@ fn workspace_fetch_and_store_preserve_text_version_and_stale() {
     thread::spawn(move || {
         tx.send(workspace_store(remote.as_ref())).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "inflight workspace write");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "inflight workspace write");
     assert_eq!(line["command"], "write_workspace_file");
     assert_eq!(
         line["args"],
         json!({"path":"src/a.rs","text":"new","version":"v1","workspace":"/remote/ws"})
     );
     hub.reply(&line, json!({}));
-    assert_eq!(deadline.recv_or_fail(&rx, "workspace write answer"), Ok(()));
+    assert_eq!(
+        Deadline::start().recv_or_fail(&rx, "workspace write answer"),
+        Ok(())
+    );
     // A hub-side edit in between stays unwritten: the stale rejection
     // carries through with its code and message.
     let (tx, rx) = mpsc::channel();
@@ -2454,11 +2473,11 @@ fn workspace_fetch_and_store_preserve_text_version_and_stale() {
     thread::spawn(move || {
         tx.send(workspace_store(remote.as_ref())).unwrap_or(());
     });
-    let line = deadline.recv_or_fail(&hub.lines, "inflight stale workspace write");
+    let line = Deadline::start().recv_or_fail(&hub.lines, "inflight stale workspace write");
     let response=serde_json::from_value(json!({"kind":"command_rejected","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"code":"stale_request","message":"src/a.rs changed since it was read."}})).unwrap();
     assert!(hub.router.route(&crate::link::Line::Hub(response)));
     assert_eq!(
-        deadline.recv_or_fail(&rx, "stale workspace write answer"),
+        Deadline::start().recv_or_fail(&rx, "stale workspace write answer"),
         Err(ConfigureError {
             code: ErrorCode::StaleRequest,
             message: "src/a.rs changed since it was read.".to_owned(),

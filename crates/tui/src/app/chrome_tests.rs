@@ -628,9 +628,9 @@ fn clicking_the_directory_or_the_mode_opens_the_session_status_view() {
 }
 
 #[test]
-fn draft_width_is_the_inset_except_on_home() {
-    // The session box wraps past its stripe and gap; the home box draws
-    // at its own width (`docs/tui.md`, "Look", "The input box").
+fn draft_width_is_the_inset_on_home_too() {
+    // Both boxes wrap past the stripe and gap (`docs/tui.md`, "The input
+    // box").
     assert_eq!(attached(60, 12).draft_width(), 57);
     assert_eq!(attached(3, 12).draft_width(), 1);
     assert_eq!(attached(2, 12).draft_width(), 2);
@@ -638,5 +638,5 @@ fn draft_width_is_the_inset_except_on_home() {
     home.set_home(launch());
     home.set_size(60, 12);
     assert!(home.on_home());
-    assert_eq!(home.draft_width(), 60);
+    assert_eq!(home.draft_width(), 58);
 }

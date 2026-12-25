@@ -259,7 +259,8 @@ fn the_start_pick_lists_the_hubs_models() {
     pair.main
         .write_all(b"\x1b[B\x1b[B")
         .unwrap_or_else(|err| panic!("write: {err}"));
-    let second = crate::pty_watch::watched(&frames, "the hub's second model", &wait);
+    let navigation_wait = Deadline::start();
+    let second = crate::pty_watch::watched(&frames, "the hub's second model", &navigation_wait);
     assert_eq!(
         *calls.lock().unwrap_or_else(|err| panic!("lock: {err}")),
         0,
@@ -283,7 +284,8 @@ fn the_start_pick_lists_the_hubs_models() {
     pair.main
         .write_all(&[0x03, 0x03])
         .unwrap_or_else(|err| panic!("write: {err}"));
-    let rest = crate::pty_watch::watched(&frames, "the restore bytes", &wait);
+    let restore_wait = Deadline::start();
+    let rest = crate::pty_watch::watched(&frames, "the restore bytes", &restore_wait);
     assert!(
         rest.ends_with(RESTORE),
         "the last chunk ends with the restore bytes: {rest:?}"
