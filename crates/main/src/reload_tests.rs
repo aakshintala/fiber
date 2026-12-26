@@ -2008,7 +2008,7 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
         &[(
             "pkg",
             manifest("fiber.test/guard"),
-            "fiber.tool('guard_tool',{description='d',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end}); fiber.hook('before_tool',{timeout=5000,on_failure='blocking',run=function() end})",
+            "fiber.tool('guard_tool',{description='d',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end}); fiber.hook('before_tool',{timeout=5000,on_failure='blocking',run=function() return {refuse='guard hook ran'} end})",
             true,
         )],
     );
@@ -2115,6 +2115,50 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
         "a required package must refuse both; reload: {reload:?}, start: {start:?}"
     );
     assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
+    // The running tool still answers, and its hook still runs: it refuses
+    // the call it guards.
+    let guard = old
+        .tools()
+        .into_iter()
+        .find(|(_, tool)| tool.definition().name == "guard_tool")
+        .map(|(_, tool)| tool)
+        .expect("the guard tool is still declared");
+    assert_eq!(
+        tool_text(&guard, &serde_json::Map::new()),
+        "ok",
+        "the running tool still answers"
+    );
+    let arguments = serde_json::Map::new();
+    let declared = contract::shapes::DeclaredEffects {
+        effects: vec![contract::shapes::Effect::Reads],
+        reversible: true,
+        paths: Some(vec!["note.txt".to_owned()]),
+        confined: false,
+    };
+    let session = old.clone();
+    let answer = fakes::within(
+        "the running guard hook",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            contract::hook::Hooks::before_tool(
+                &*session,
+                &contract::hook::BeforeToolCall {
+                    tool: "guard_tool",
+                    arguments: &arguments,
+                    declared: &declared,
+                },
+            )
+        },
+    );
+    assert!(
+        matches!(
+            &answer.outcome,
+            contract::hook::BeforeToolOutcome::Refused(refusal)
+                if refusal.reason == "guard hook ran"
+        ),
+        "the running hook still refuses: {:?}",
+        answer.outcome
+    );
 }
 
 #[test]
