@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# The self-test for `scripts/install-candidate` (`docs/agents/release-qa.md`).
+# It runs the script, the real `scripts/install.sh` and the real loopback
+# server over fixture release files. It symlinks this checked-in script as
+# `curl`: that entry point logs each URL, serves a GitHub release download
+# from the fixture directory and hands a loopback request to the real curl.
+# Nothing reaches the network. Written for bash 3.2 as well as 5.
+#
+# Usage: scripts/test-install-candidate
+set -euo pipefail
+
+fake_curl() {
+  local url='' out='' previous=''
+  for arg in "$@"; do
+    if [ "$previous" = -o ]; then out=$arg; fi
+    case $arg in http://* | https://*) url=$arg ;; esac
+    previous=$arg
+  done
+  printf '%s\n' "$url" >> "$CANDIDATE_TEST_CALLS"
+  case $url in
+    http://127.0.0.1:*) exec "$CANDIDATE_TEST_CURL" "$@" ;;
+    https://github.com/aakshintala/fiber/releases/download/v1.2.0-rc.3/*)
+      cp "$CANDIDATE_TEST_ASSETS/${url##*/}" "$out" 2> /dev/null || exit 22
+      exit 0
+      ;;
+  esac
+  exit 22
+}
+
+if [ "${0##*/}" = curl ]; then
+  fake_curl "$@"
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-install-candidate.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "scripts/test-install-candidate: $1" >&2
+  exit 1
+}
+
+version=1.2.0-rc.3
+calls=$tmp/calls
+assets=$tmp/assets
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/scratch" "$tmp/payload"
+ln -s "$top/scripts/test-install-candidate" "$tmp/bin/curl"
+real_curl=$(command -v curl)
+
+# The candidate's `fiber`: it reports its version, records what it was asked
+# and reads an archive from the base the installer passed on.
+cat > "$tmp/payload/fiber" <<'STUB'
+#!/bin/sh
+case $1 in
+  --version) echo 'fiber 1.2.0-rc.3 (abc1234)' ;;
+  release-install)
+    printf '%s %s %s\n' "$1" "$2" "$3" >> "$CANDIDATE_TEST_FIBER"
+    curl -fsS -o /dev/null "$4/download/v$2/fiber-extensions.tar.gz" || exit 1
+    curl -fsS -o /dev/null "$4/download/v$2/fiber-docs.tar.gz.sha256" || exit 1
+    ;;
+  setup)
+    shift
+    printf 'setup %s\n' "$*" >> "$CANDIDATE_TEST_FIBER"
+    ;;
+esac
+STUB
+printf '#!/bin/sh\n' > "$tmp/payload/fiber-keeper"
+chmod +x "$tmp/payload/fiber" "$tmp/payload/fiber-keeper"
+
+digest() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1"
+  else
+    shasum -a 256 "$1"
+  fi
+}
+
+write_assets() {
+  rm -rf "$assets"
+  mkdir -p "$assets"
+  cp "$top/scripts/install.sh" "$assets/install.sh"
+  for target in aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+    tar -czf "$assets/fiber-$target.tar.gz" -C "$tmp/payload" fiber fiber-keeper
+    (cd "$assets" && digest "fiber-$target.tar.gz" > "fiber-$target.tar.gz.sha256")
+  done
+  for name in docs extensions; do
+    printf '%s\n' "$name" > "$assets/fiber-$name.tar.gz"
+    (cd "$assets" && digest "fiber-$name.tar.gz" > "fiber-$name.tar.gz.sha256")
+  done
+}
+
+run() {
+  : > "$calls"
+  : > "$tmp/fiber-calls"
+  rm -rf "$tmp/dest"
+  env PATH="$tmp/bin:$PATH" HOME="$tmp/home" TMPDIR="$tmp/scratch" \
+    FIBER_CHANNEL=nightly FIBER_VERSION=0.0.1 FIBER_INSTALL_DIR="$tmp/dest" \
+    CANDIDATE_TEST_CALLS="$calls" CANDIDATE_TEST_ASSETS="$assets" \
+    CANDIDATE_TEST_CURL="$real_curl" CANDIDATE_TEST_FIBER="$tmp/fiber-calls" \
+    bash "$top/scripts/install-candidate" "$@" > "$tmp/out" 2>&1 < /dev/null
+}
+
+# The scratch directory is empty again and the server no longer answers.
+expect_cleanup() {
+  [ -z "$(ls -A "$tmp/scratch")" ] || fail "$1 left scratch files: $(ls "$tmp/scratch")"
+  local url
+  url=$(grep -m 1 '^http://127.0.0.1:' "$calls" || true)
+  if [ -n "$url" ] && "$real_curl" -sS --max-time 5 -o /dev/null "$url" 2> /dev/null; then
+    fail "$1 left the local server running."
+  fi
+}
+
+write_assets
+run "$version" --no-path -- --model 'a model' --no-hub || fail "install failed: $(cat "$tmp/out")"
+[ -x "$tmp/dest/fiber" ] && [ -x "$tmp/dest/fiber-keeper" ] || fail "the binaries were not installed."
+base=$(grep -m 1 '^http://127.0.0.1:' "$calls" | sed 's|^\(http://127.0.0.1:[0-9]*\)/.*|\1|')
+[ -n "$base" ] || fail "install.sh did not use a loopback server: $(cat "$calls")"
+grep -q "^$base/latest/download/fiber-.*\.tar\.gz$" "$calls" ||
+  fail "install.sh did not fetch from latest/download: $(cat "$calls")"
+grep -q "^$base/download/v$version/fiber-extensions.tar.gz$" "$calls" ||
+  fail "the release files are not under download/v$version: $(cat "$calls")"
+if grep -q -e 'releases.json' -e 'api.github.com' "$calls"; then
+  fail "an inherited FIBER_CHANNEL reached install.sh: $(cat "$calls")"
+fi
+grep -Fqx "release-install $version --base-url" "$tmp/fiber-calls" ||
+  fail "the requested version was not installed: $(cat "$tmp/fiber-calls")"
+grep -Fqx 'setup --model a model --no-hub' "$tmp/fiber-calls" ||
+  fail "the setup arguments changed: $(cat "$tmp/fiber-calls")"
+expect_cleanup 'a passing install'
+
+run "v$version" --no-setup --no-path || fail "a leading v was refused: $(cat "$tmp/out")"
+
+for bad in '' 1.2.0 1.2.0-nightly.20261211 1.2.0-rc 1.2.0-rc.0 1.2.0-rc.01 1.2-rc.1 '1.2.0-rc.1/..'; do
+  if run "$bad"; then fail "accepted version '$bad'"; fi
+  grep -Fq 'not a candidate version' "$tmp/out" || fail "'$bad' was not named: $(cat "$tmp/out")"
+  [ ! -s "$calls" ] || fail "'$bad' made a request."
+done
+for flag in --channel --base-url; do
+  if run "$version" "$flag" nightly; then fail "accepted $flag"; fi
+  grep -Fq -- "$flag is set by this script" "$tmp/out" || fail "$flag was not refused: $(cat "$tmp/out")"
+  [ ! -s "$calls" ] || fail "$flag made a request."
+done
+
+rm "$assets/fiber-docs.tar.gz.sha256"
+if run "$version"; then fail 'accepted a missing release file'; fi
+grep -Fq 'fiber-docs.tar.gz.sha256 could not be downloaded' "$tmp/out" ||
+  fail "the missing file was not named: $(cat "$tmp/out")"
+[ ! -e "$tmp/dest" ] || fail 'a failed download installed something.'
+expect_cleanup 'a failed download'
+
+write_assets
+cat > "$tmp/bin/python3" <<'STUB'
+#!/bin/sh
+echo 'fixture server startup failed' >&2
+exit 1
+STUB
+chmod +x "$tmp/bin/python3"
+if run "$version"; then fail 'accepted a failed server start'; fi
+grep -Fq 'the local server did not print its port: fixture server startup failed' "$tmp/out" ||
+  fail "the failed server was not diagnosed: $(cat "$tmp/out")"
+expect_cleanup 'a failed server start'
+rm "$tmp/bin/python3"
+
+for target in aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+  printf '%064d  fiber-%s.tar.gz\n' 0 "$target" > "$assets/fiber-$target.tar.gz.sha256"
+done
+if run "$version" --no-setup --no-path; then fail 'accepted a wrong checksum'; fi
+grep -Fq 'does not match its .sha256 file' "$tmp/out" || fail "install.sh did not verify: $(cat "$tmp/out")"
+[ ! -e "$tmp/dest/fiber" ] || fail 'a wrong checksum installed a binary.'
+expect_cleanup 'a failed install'
+
+echo 'scripts/test-install-candidate: ok'

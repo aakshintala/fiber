@@ -26,9 +26,18 @@ fake_curl() {
   done
   case $url in
     */releases/tags/*-nightly.*) route='release' ;;
+    */releases/tags/*-rc.*) route="release-${url##*/}" ;;
     */releases/tags/*) route='stable' ;;
-    */actions/workflows/release.yml/runs\?*) route='runs' ;;
-    */actions/runs/*/jobs\?*) route='jobs' ;;
+    */releases\?per_page=100\&page=*) route="releases-${url##*page=}" ;;
+    */actions/workflows/release.yml/runs\?*page=1) route='runs' ;;
+    */actions/workflows/release.yml/runs\?*) route="runs-${url##*page=}" ;;
+    */actions/runs/*/jobs\?*)
+      route=${url#*/actions/runs/}
+      route="jobs-${route%%/*}-${url##*page=}"
+      # The nightly run's first page keeps the plain name.
+      [ "$route" != jobs-6202-1 ] || route='jobs'
+      ;;
+    */actions/runs/*) route="run-${url##*/}" ;;
     *)
       printf 'test-release-pack: fake curl received an unexpected URL: %s\n' "$url" >&2
       exit 2
@@ -40,6 +49,8 @@ fake_curl() {
   code=200
   if [ -f "$code_file" ]; then
     code=$(cat "$code_file")
+  elif [ ! -f "$response" ]; then
+    code=404
   fi
   if [ "$code" = transport-error ]; then
     exit 28
@@ -218,7 +229,7 @@ JSON
 JSON
   else
     cat > "$fixtures/$response_mode/jobs.json" <<JSON
-{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion"}]}
+{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion","started_at":"2026-12-23T07:00:00Z"}]}
 JSON
   fi
 }
@@ -301,13 +312,20 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$RELEASE_PACK_TEST_GH_CALLS"
 case $1/$2 in
   release/view)
+    case ${RELEASE_PACK_TEST_GH_DRAFT:-} in
+      missing) echo 'release not found' >&2; exit 1 ;;
+      error) echo 'HTTP 502' >&2; exit 1 ;;
+    esac
     case " $* " in
+      *' --jq .body '*) cat "$RELEASE_PACK_TEST_GH_BODY" ;;
       *' --jq .isDraft '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_DRAFT" ;;
       *' --jq .targetCommitish '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_TARGET" ;;
       *) exit 2 ;;
     esac
     ;;
-  release/delete) ;;
+  release/delete | release/create | release/upload | release/edit)
+    if [ "${RELEASE_PACK_TEST_GH_FAIL:-}" = "$2" ]; then exit 1; fi
+    ;;
   *) exit 2 ;;
 esac
 GH
@@ -496,6 +514,183 @@ public_releases=$(grep -c '^public release ' "$calls" || true)
 [ "$token_releases" = 3 ] || fail "workflow-token release lookup ran $token_releases times, wanted 3"
 [ "$public_releases" = 3 ] || fail "public release lookup ran $public_releases times, wanted 3"
 
+# Candidate evidence: the run is the one the release page links, and the
+# smoke that started last decides over every published build of the commit.
+repo_url=https://github.com/aakshintala/fiber
+
+# candidate_build <n> <run> <smoke status> <conclusion> <start>: a published
+# candidate of the selected commit, tagged at origin.
+candidate_build() {
+  local number=$1 run=$2 status=$3 conclusion=$4 start=$5 tag body
+  tag=v1.2.3-rc.$number
+  body=$(printf 'Run: %s/actions/runs/%s/attempts/1\r\nCommit: %s' "$repo_url" "$run" "$selected")
+  git -C "$repo" tag -f "$tag" "$selected" > /dev/null
+  git -C "$repo" push -q -f origin "refs/tags/$tag"
+  jq -nc --arg tag "$tag" --arg commit "$selected" --arg body "$body" \
+    '{tag_name: $tag, draft: false, prerelease: true, target_commitish: $commit, body: $body}' \
+    > "$fixtures/token/release-$tag.json"
+  printf '{"path":".github/workflows/release.yml","event":"workflow_dispatch","head_branch":"main","head_sha":"%s","repository":{"full_name":"aakshintala/fiber"}}\n' \
+    "$unrelated" > "$fixtures/token/run-$run.json"
+  jq -nc --arg status "$status" --arg conclusion "$conclusion" --arg start "$start" \
+    '{jobs: [{name: "Candidate publish", status: "completed", conclusion: "success"},
+      {name: "Candidate install smoke", status: $status, conclusion: $conclusion,
+       started_at: (if $start == "" then null else $start end)}]}' \
+    > "$fixtures/token/jobs-$run-1.json"
+}
+
+drop_candidates() {
+  local tag
+  for tag in $(git -C "$repo" tag --list 'v1.2.3-rc.*'); do
+    git -C "$repo" tag -d "$tag" > /dev/null
+    git -C "$repo" push -q origin ":refs/tags/$tag"
+  done
+}
+
+expect_accepted() {
+  run_preflight "$valid_merge" || fail "$1 was refused: $(cat "$stderr")"
+  grep -Fqx "release-commit=$selected" "$stdout" || fail "$1 enabled no release: $(cat "$stdout")"
+}
+
+edit_json() {
+  jq "$2" "$1" > "$1.new"
+  mv "$1.new" "$1"
+}
+
+early=2026-12-23T01:00:00Z
+late=2026-12-23T09:00:00Z
+release_1=$fixtures/token/release-v1.2.3-rc.1.json
+
+# The nightly tag goes, leaving a candidate alone.
+git -C "$repo" tag -d "$nightly_tag" > /dev/null
+git -C "$repo" push -q origin ":refs/tags/$nightly_tag"
+
+one_candidate() {
+  prepare_api completed success
+  candidate_build 1 7001 "${1:-completed}" "${2:-success}" "${3-$early}"
+}
+
+one_candidate
+expect_accepted 'a candidate with a passing smoke'
+grep -Fq '/actions/runs/7001/jobs?filter=latest&per_page=100&page=1' "$calls" || fail "the linked run was not read: $(cat "$calls")"
+if grep -Fq '/actions/workflows/release.yml/runs' "$calls"; then
+  fail 'a candidate alone was looked up by head_sha'
+fi
+
+one_candidate completed failure
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+one_candidate completed timed_out
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+one_candidate completed cancelled
+expect_rejection "$valid_merge" 'candidate install smoke was cancelled'
+one_candidate completed skipped
+expect_rejection "$valid_merge" 'candidate install smoke was skipped'
+one_candidate in_progress ''
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+one_candidate queued '' ''
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+one_candidate completed success ''
+expect_rejection "$valid_merge" 'candidate install smoke has no readable start time'
+one_candidate completed success yesterday
+expect_rejection "$valid_merge" 'candidate install smoke has no readable start time'
+
+one_candidate
+edit_json "$release_1" '.draft = true'
+expect_rejection "$valid_merge" 'candidate release is a draft'
+one_candidate
+edit_json "$release_1" '.target_commitish = "main"'
+expect_rejection "$valid_merge" 'candidate release does not match the selected commit'
+for body in 'no link' 'Run: https://github.com/other/fiber/actions/runs/7001/attempts/1'; do
+  one_candidate
+  edit_json "$release_1" ".body = \"$body\""
+  expect_rejection "$valid_merge" 'links no run of aakshintala/fiber'
+done
+for body in "Run: $repo_url/actions/runs/7001" \
+  "Run: $repo_url/actions/runs/7001/attempts/1\\nRun: $repo_url/actions/runs/7002/attempts/1"; do
+  one_candidate
+  edit_json "$release_1" ".body = \"$body\""
+  expect_rejection "$valid_merge" 'malformed or ambiguous run link'
+done
+for change in '.path = ".github/workflows/ci.yml"' '.event = "push"' '.head_branch = "x"' \
+  '.repository.full_name = "other/fiber"'; do
+  one_candidate
+  edit_json "$fixtures/token/run-7001.json" "$change"
+  expect_rejection "$valid_merge" 'not a release dispatch from main'
+done
+one_candidate
+rm "$fixtures/token/run-7001.json"
+expect_rejection "$valid_merge" 'candidate publishing run is missing'
+one_candidate
+printf 'transport-error\n' > "$fixtures/token/jobs-7001-1.code"
+printf 'transport-error\n' > "$fixtures/public/jobs-7001-1.code"
+expect_rejection "$valid_merge" 'could not read candidate release evidence after retries'
+[ "$(grep -c '^token jobs-7001-1 ' "$calls")" = 3 ] || fail 'the unreadable candidate jobs were not retried'
+one_candidate
+edit_json "$fixtures/token/jobs-7001-1.json" '.jobs[0].conclusion = "failure"'
+expect_rejection "$valid_merge" 'no successful publish in its latest attempt'
+one_candidate
+edit_json "$fixtures/token/jobs-7001-1.json" 'del(.jobs[1])'
+expect_rejection "$valid_merge" 'candidate install smoke is missing'
+# The publisher and smoke on the listing's second page are found.
+one_candidate
+mv "$fixtures/token/jobs-7001-1.json" "$fixtures/token/jobs-7001-2.json"
+jq -nc '{jobs: [range(100) | {name: "Other \(.)"}]}' > "$fixtures/token/jobs-7001-1.json"
+expect_accepted 'a smoke on the second page of jobs'
+
+# A rerun: the latest attempt's listing decides.
+one_candidate completed failure
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+candidate_build 1 7001 completed success "$late"
+expect_accepted 'a rerun that passed'
+
+# Several candidates: the smoke that started last decides, in either order.
+one_candidate completed success
+candidate_build 2 7002 completed failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+candidate_build 1 7001 completed failure "$early"
+candidate_build 2 7002 completed success "$late"
+expect_accepted 'a later passing candidate'
+
+# A nightly and a candidate of one commit, in either order.
+drop_candidates
+git -C "$repo" tag "$nightly_tag" "$selected"
+git -C "$repo" push -q origin "refs/tags/$nightly_tag"
+
+# mixed <nightly conclusion> <start> <candidate conclusion or running> <start>
+mixed() {
+  prepare_api completed "$1"
+  edit_json "$fixtures/token/jobs.json" ".jobs[1].started_at = \"$2\""
+  if [ "$3" = running ]; then
+    candidate_build 1 7001 in_progress '' "$4"
+  else
+    candidate_build 1 7001 completed "$3" "$4"
+  fi
+}
+
+mixed failure "$early" success "$late"
+expect_accepted 'a candidate that passed after a failed nightly'
+mixed success "$late" failure "$early"
+expect_accepted 'a nightly that passed after a failed candidate'
+mixed success "$early" failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+mixed failure "$late" success "$early"
+expect_rejection "$valid_merge" 'nightly install smoke failed'
+mixed success "$early" running "$late"
+expect_rejection "$valid_merge" 'candidate install smoke is still running'
+mixed success "$late" failure "$late"
+expect_rejection "$valid_merge" 'candidate install smoke failed'
+drop_candidates
+
+# A second page of runs holds a later nightly smoke.
+prepare_api completed success
+jq -nc --arg commit "$selected" \
+  '{workflow_runs: ([range(99) | {id: ., head_sha: "x", event: "push"}] + [{id: 6202, head_sha: $commit, event: "schedule"}])}' \
+  > "$fixtures/token/runs.json"
+jq -nc --arg commit "$selected" '{workflow_runs: [{id: 6300, head_sha: $commit, event: "schedule"}]}' \
+  > "$fixtures/token/runs-2.json"
+jq --arg late "$late" '.jobs[1].conclusion = "failure" | .jobs[1].started_at = $late' \
+  "$fixtures/token/jobs.json" > "$fixtures/token/jobs-6300-1.json"
+expect_rejection "$valid_merge" 'nightly install smoke failed'
+
 # A stable tag is an already-published release and skips the build without
 # asking for nightly evidence.
 git -C "$repo" tag v1.2.3 "$valid_merge"
@@ -572,6 +767,163 @@ grep -Fq 'refusing to delete a release this run did not create' "$stderr" ||
 if grep -Fq 'release delete' "$gh_calls"; then
   fail 'rehearsal cleanup deleted a mismatched release target'
 fi
+
+# A candidate at the current commit is not a nightly and cannot suppress one.
+needed=$(printf '%s refs/tags/v1.3.0-rc.1\n' "$selected" |
+  bash "$top/scripts/release-pack" nightly-needed "$selected")
+[ "$needed" = publish ] || fail "candidate suppressed nightly: $needed"
+
+# Candidate preflight runs on main's checkout. The workflow-changing commit is
+# main's head, so a commit behind that change is refused.
+git -C "$repo" checkout -q --detach "$valid_merge"
+main_commit=$valid_merge
+
+prepare_candidate_api() {
+  rm -rf "$fixtures"
+  mkdir -p "$fixtures/token" "$fixtures/public"
+  printf '404\n' > "$fixtures/token/stable.code"
+  printf '404\n' > "$fixtures/public/stable.code"
+  printf '[]\n' > "$fixtures/token/releases-1.json"
+  : > "$calls"
+}
+
+run_candidate() {
+  env \
+    PATH="$tmp/bin:$PATH" \
+    GH_TOKEN=fixture-token-do-not-print \
+    GITHUB_REPOSITORY=aakshintala/fiber \
+    RELEASE_PACK_TEST_FIXTURES="$fixtures" \
+    RELEASE_PACK_TEST_CALLS="$calls" \
+    bash "$top/scripts/release-pack" candidate-preflight "$repo" "$@" \
+    > "$stdout" 2> "$stderr"
+}
+
+expect_candidate() {
+  want=$1
+  shift
+  run_candidate workflow_dispatch refs/heads/main "$@" || fail "candidate preflight refused $*: $(cat "$stderr")"
+  grep -Fqx "candidate-version=$want" "$stdout" || fail "candidate preflight did not pick $want: $(cat "$stdout")"
+  grep -Fqx "release-commit=$1" "$stdout" || fail "candidate preflight lost the commit: $(cat "$stdout")"
+}
+
+expect_candidate_rejection() {
+  reason=$1
+  shift
+  if run_candidate "$@"; then
+    fail "candidate preflight accepted $*"
+  fi
+  grep -Fq "$reason" "$stderr" || fail "candidate refusal did not say '$reason': $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "candidate refusal wrote output that could enable a build: $(cat "$stdout")"
+}
+
+prepare_candidate_api
+dispatch='workflow_dispatch refs/heads/main'
+# shellcheck disable=SC2086 # dispatch is two words
+{
+  expect_candidate_rejection 'only by a manual dispatch' push refs/heads/main "$selected" 1.4.0
+  expect_candidate_rejection 'dispatched from main' workflow_dispatch refs/heads/other "$selected" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch "${selected%?}" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch main 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch '' 1.4.0
+  expect_candidate_rejection 'does not exist' $dispatch 0000000000000000000000000000000000000000 1.4.0
+  expect_candidate_rejection 'not on main' $dispatch "$unrelated" 1.4.0
+  for bad in '' v1.4.0 1.4 1.4.0-rc.1 01.4.0 '1.4.0 '; do
+    expect_candidate_rejection 'three dot-separated numbers' $dispatch "$selected" "$bad"
+  done
+  # v1.2.3 was tagged above: that version is released.
+  expect_candidate_rejection 'already released' $dispatch "$selected" 1.2.3
+  git -C "$repo" checkout -q --detach "$workflow_diff_merge"
+  expect_candidate_rejection '.github/workflows/' $dispatch "$selected" 1.4.0
+  git -C "$repo" checkout -q --detach "$main_commit"
+
+  prepare_candidate_api
+  write_stable_response token false
+  expect_candidate_rejection 'already published' $dispatch "$selected" 1.4.0
+
+  prepare_candidate_api
+  rm "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+  printf '{"message":"no"}\n' > "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+}
+
+prepare_candidate_api
+expect_candidate 1.4.0-rc.1 "$selected" 1.4.0
+for tag in v1.4.0-rc.2 v1.4.0-rc.9 v1.5.0-rc.30; do
+  git -C "$repo" tag "$tag" "$selected"
+  git -C "$repo" push -q origin "refs/tags/$tag"
+done
+expect_candidate 1.4.0-rc.10 "$selected" 1.4.0
+# A release or draft holds its number with or without a tag, on any page.
+jq -nc '[range(100) | {tag_name: "v0.\(.).0"}]' > "$fixtures/token/releases-1.json"
+printf '[{"tag_name":"v1.4.0-rc.10","draft":true},{"tag_name":"v1.4.0-rc.x"}]\n' > "$fixtures/token/releases-2.json"
+expect_candidate 1.4.0-rc.11 "$selected" 1.4.0
+grep -Fq 'releases?per_page=100&page=2' "$calls" || fail 'candidate numbering did not read the second page'
+
+# Publishing a candidate creates a pre-release that links its run, and never
+# touches a tag or release that exists.
+assets=$tmp/candidate-assets
+mkdir -p "$assets"
+: > "$assets/install.sh"
+: > "$assets/fiber-docs.tar.gz"
+: > "$assets/fiber-docs.tar.gz.sha256"
+printf 'the notes\n' > "$assets/notes.md"
+run_url="Run: https://github.com/aakshintala/fiber/actions/runs/77/attempts/2"
+
+candidate_pack() {
+  : > "$gh_calls"
+  (cd "$assets" && env PATH="$tmp/bin:$PATH" \
+    GITHUB_REPOSITORY=aakshintala/fiber GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 \
+    VERSION=1.4.0-rc.12 RELEASE_COMMIT="$selected" \
+    RELEASE_PACK_TEST_GH_CALLS="$gh_calls" RELEASE_PACK_TEST_GH_DRAFT="${gh_draft:-missing}" \
+    RELEASE_PACK_TEST_GH_FAIL="${gh_fail:-}" RELEASE_PACK_TEST_GH_BODY="$tmp/gh-body" \
+    RELEASE_PACK_TEST_GH_TARGET="$selected" \
+    bash "$top/scripts/release-pack" "$@" > "$stdout" 2> "$stderr")
+}
+
+candidate_pack publish-candidate "$repo" notes.md || fail "candidate publish failed: $(cat "$stderr")"
+grep -Fq "release create v1.4.0-rc.12 --draft --prerelease --target $selected" "$gh_calls" ||
+  fail "the candidate draft is not a pre-release of its commit: $(cat "$gh_calls")"
+grep -Fq 'release edit v1.4.0-rc.12 --draft=false' "$gh_calls" || fail 'the candidate was not published'
+[ "$(head -n 1 "$assets/candidate-notes.md")" = "$run_url" ] || fail "the notes do not link the run: $(cat "$assets/candidate-notes.md")"
+grep -Fqx "Commit: $selected" "$assets/candidate-notes.md" || fail 'the notes do not name the commit'
+grep -Fqx 'the notes' "$assets/candidate-notes.md" || fail 'the notes lost their text'
+
+for gh_draft in true false error; do
+  if candidate_pack publish-candidate "$repo" notes.md; then
+    fail "candidate publish went ahead over a release in state $gh_draft"
+  fi
+  if grep -qE 'release (create|delete|upload|edit)' "$gh_calls"; then
+    fail "a refused publish changed a release: $(cat "$gh_calls")"
+  fi
+done
+gh_draft=missing
+git -C "$repo" tag v1.4.0-rc.12 "$selected"
+git -C "$repo" push -q origin refs/tags/v1.4.0-rc.12
+if candidate_pack publish-candidate "$repo" notes.md; then fail 'candidate publish went ahead over a tag'; fi
+grep -Fq 'the tag v1.4.0-rc.12 already exists' "$stderr" || fail "the tag was not named: $(cat "$stderr")"
+if grep -qE 'release (create|delete)' "$gh_calls"; then fail 'a tag refusal changed a release'; fi
+git -C "$repo" push -q origin :refs/tags/v1.4.0-rc.12
+gh_fail=upload
+if candidate_pack publish-candidate "$repo" notes.md; then fail 'a failed upload published'; fi
+if grep -Fq 'release edit' "$gh_calls"; then fail 'a failed upload published the draft'; fi
+gh_fail=
+
+# Cleanup deletes only the draft that links this run attempt.
+printf '%s\r\nCommit: x\r\n' "$run_url" > "$tmp/gh-body"
+gh_draft=true
+candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup failed: $(cat "$stderr")"
+grep -Fq 'release delete v1.4.0-rc.12 --cleanup-tag -y' "$gh_calls" || fail 'cleanup left this run draft'
+printf '%s\n' "${run_url%2}1" > "$tmp/gh-body"
+candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup of another draft failed: $(cat "$stderr")"
+if grep -Fq 'release delete' "$gh_calls"; then fail 'cleanup deleted another attempt draft'; fi
+printf '%s\n' "$run_url" > "$tmp/gh-body"
+for gh_draft in false missing; do
+  candidate_pack candidate-cleanup 1.4.0-rc.12 || fail "cleanup failed in state $gh_draft"
+  if grep -Fq 'release delete' "$gh_calls"; then fail "cleanup deleted in state $gh_draft"; fi
+done
+gh_draft=error
+if candidate_pack candidate-cleanup 1.4.0-rc.12; then fail 'cleanup passed on an unreadable release'; fi
 
 bash "$top/scripts/test-release-stamp-version"
 printf 'test-release-pack: PASS\n'

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Installs a release candidate, for testers only (`docs/agents/release-qa.md`).
+#
+# Usage: scripts/install-candidate <version> [install.sh args...]
+#
+# <version> is a candidate version such as 1.2.0-rc.1. The script downloads
+# that release's files, lays them out as `latest/download/` and
+# `download/v<version>/`, serves them on loopback and runs the candidate's own
+# `install.sh --base-url` against them. `FIBER_VERSION` and `FIBER_CHANNEL`
+# are unset for that run. Every other argument reaches `install.sh`, which
+# keeps its own checksum checks. It needs curl and python3. Written for
+# bash 3.2 (macOS) as well as 5.
+set -euo pipefail
+
+fail() {
+  printf 'install-candidate: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+[ "$#" -ge 1 ] || fail "usage: scripts/install-candidate <version> [install.sh args...]" 2
+version=${1#v}
+shift
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]] ||
+  fail "$version is not a candidate version such as 1.2.0-rc.1." 2
+for arg in "$@"; do
+  case $arg in
+    --) break ;;
+    --base-url | --channel) fail "$arg is set by this script." 2 ;;
+  esac
+done
+for tool in curl python3 uname mktemp; do
+  command -v "$tool" > /dev/null 2>&1 || fail "needs $tool."
+done
+
+os=$(uname -s)
+cpu=$(uname -m)
+target=
+case $os/$cpu in
+  Darwin/arm64) target=aarch64-apple-darwin ;;
+  # A shell under Rosetta reports x86_64 on an arm64 Mac.
+  Darwin/x86_64)
+    if [ "$(sysctl -n hw.optional.arm64 2> /dev/null || true)" = 1 ]; then
+      target=aarch64-apple-darwin
+    fi
+    ;;
+  Linux/x86_64 | Linux/amd64) target=x86_64-unknown-linux-musl ;;
+  Linux/aarch64 | Linux/arm64) target=aarch64-unknown-linux-musl ;;
+esac
+[ -n "$target" ] || fail "$os $cpu has no release."
+
+tmp=
+server_pid=
+# shellcheck disable=SC2329 # run by the EXIT trap
+cleanup() {
+  if [ -n "$server_pid" ]; then kill "$server_pid" 2> /dev/null || true; fi
+  if [ -n "$tmp" ]; then rm -rf "$tmp"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+tmp=$(mktemp -d)
+files=$tmp/files/download/v$version
+mkdir -p "$files" "$tmp/files/latest"
+
+from=https://github.com/aakshintala/fiber/releases/download/v$version
+for file in install.sh \
+  "fiber-$target.tar.gz" "fiber-$target.tar.gz.sha256" \
+  fiber-docs.tar.gz fiber-docs.tar.gz.sha256 \
+  fiber-extensions.tar.gz fiber-extensions.tar.gz.sha256; do
+  curl -fsSL --proto-redir =https -o "$files/$file" "$from/$file" ||
+    fail "$file could not be downloaded from $from."
+done
+cp -R "$files" "$tmp/files/latest/download"
+
+# Open the FIFO for reading and writing so opening it cannot block if Python
+# fails before printing. Keep its PID before waiting so every exit kills it.
+mkfifo "$tmp/server-ready"
+exec 3<> "$tmp/server-ready"
+python3 -I -u -c '
+import functools, http.server, sys
+
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+print("server bound; printing port", file=sys.stderr, flush=True)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+' "$tmp/files" > "$tmp/server-ready" 2> "$tmp/server.log" &
+server_pid=$!
+port=
+if ! read -r -t 30 port <&3; then
+  if grep -q 'server bound; printing port' "$tmp/server.log"; then
+    fail "the local server bound but bash did not receive its port: $(cat "$tmp/server.log")"
+  fi
+  fail "the local server did not print its port: $(cat "$tmp/server.log")"
+fi
+
+status=0
+env -u FIBER_VERSION -u FIBER_CHANNEL sh "$files/install.sh" \
+  --base-url "http://127.0.0.1:$port" "$@" || status=$?
+exit "$status"

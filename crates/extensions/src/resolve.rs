@@ -54,7 +54,7 @@ pub type VersionKey = ([u64; 3], VersionStage);
 /// A candidate's base version and number: `v1.2.0-rc.10` is
 /// `([1, 2, 0], 10)`. The base is a full triple and the number is ASCII
 /// digits that fit a `u64`; anything else is no candidate.
-fn candidate_parts(text: &str) -> Option<([u64; 3], u64)> {
+pub(crate) fn candidate_parts(text: &str) -> Option<([u64; 3], u64)> {
     let (base, number) = text.rsplit_once("-rc.")?;
     if !number.bytes().all(|b| b.is_ascii_digit()) {
         return None;

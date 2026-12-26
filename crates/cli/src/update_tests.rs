@@ -858,6 +858,31 @@ fn nightly_full_update_replaces_the_binary() {
     assert_eq!(member_version(&world.home), "0.2.0-nightly.20240102");
 }
 
+/// A candidate is a pre-release: the nightly list holds it beside the
+/// nightlies, and `/releases/latest` never lands on it.
+#[test]
+fn neither_channel_selects_a_candidate() {
+    let clock = fakes::clock::FakeClock::new();
+    let observe = extensions::Observe {
+        debug: None,
+        clock: clock.as_ref(),
+    };
+    let list = serde_json::json!([
+        {"tag_name": "v9.0.0-rc.1", "prerelease": true, "draft": false},
+        {"tag_name": "v0.2.0-nightly.20240102", "prerelease": true, "draft": false},
+    ]);
+    for (channel, want) in [
+        (Channel::Stable, "0.2.0"),
+        (Channel::Nightly, "0.2.0-nightly.20240102"),
+    ] {
+        let world = World::new("0.1.0", want, "v0.2.0", Some(list.clone()), OLD_BINARY);
+        let (selected, _) =
+            super::release_version("0.1.0", Some(TAG_COMMIT), channel, &world.bases(), &observe)
+                .unwrap();
+        assert_eq!(selected.version, want);
+    }
+}
+
 #[test]
 fn nightly_without_a_match_names_the_channel() {
     let nightly = serde_json::json!([
