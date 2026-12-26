@@ -566,8 +566,8 @@ fi
 
 if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   /bin/bash scripts/test-script-selftests || exit $?
-  echo "== cargo clippy -q --all-targets -- -D warnings"
-  build_step cargo clippy -q --all-targets "${package_spec_args[@]}" -- -D warnings
+  echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
+  build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   # A per-run nonce in the environment: every descendant inherits it, so
   # the EXIT trap's scan names only this run's leaked processes. uuidgen
   # ships on Linux CI and macOS; the fallback needs only bash and date.
