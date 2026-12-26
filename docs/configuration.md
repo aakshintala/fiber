@@ -163,7 +163,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer request retries at most once (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
-| `tools_default` | `"on"` | no | Mode for built-in names without their own mode, including future built-ins and replacements: `"on"` or `"off"`. It does not apply to other extension or MCP names. |
+| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"` or `"off"`. It does not apply to other extension or MCP names. |
 | `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
 | `tools."<name>".deferred` | the tool's own | yes | Whether the tool is deferred (`docs/tools.md`, "What is deferred by default"). |

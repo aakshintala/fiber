@@ -477,10 +477,9 @@ impl Preamble {
                 .into_iter()
                 .map(|tool| tool.name)
                 .chain(
-                    contract::tool::BUILT_IN_TOOLS
-                        .iter()
-                        .filter(|name| !declared.contains(**name))
-                        .map(|name| (*name).to_owned()),
+                    contract::tool::built_in_names()
+                        .filter(|name| !declared.contains(name))
+                        .map(str::to_owned),
                 )
                 .collect(),
             deferred: deferring.then_some(deferred),

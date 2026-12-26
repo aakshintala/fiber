@@ -753,3 +753,24 @@ fn a_reconnected_tool_whose_mode_is_off_stays_off() {
     let done = completions(&log::read(&started.dir).unwrap());
     assert_eq!(done[0]["error"]["code"], "unknown_tool");
 }
+
+/// `mcp_resources` is built in for modes, though it is not in
+/// `BUILT_IN_TOOLS` (`docs/configuration.md`, "Keys").
+#[test]
+fn mcp_resources_is_a_built_in_for_tools_default() {
+    let ran = Arc::default();
+    let seen = turn(
+        vec![Scripted::text("done")],
+        vec![Arc::new(Fake::new("mcp_resources", &ran)) as Arc<dyn Tool>],
+        modes(true, &[]),
+    );
+    assert!(seen.requests[0].tools.is_empty());
+    assert!(
+        !seen.requests[0]
+            .system_prompt
+            .contains("Guideline for mcp_resources.")
+    );
+    assert!(modes(false, &[("mcp_resources", false)]).any_built_in_off());
+    let notices = modes(false, &[("mcp_resources", false)]).unknown_notices(&Default::default());
+    assert!(notices.is_empty(), "{notices:?}");
+}

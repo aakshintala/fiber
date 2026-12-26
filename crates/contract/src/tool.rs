@@ -42,6 +42,19 @@ pub const BUILT_IN_TOOLS: &[&str] = &[
     "write",
 ];
 
+/// Whether `name` is a built-in tool for `tools_default` and
+/// `tools."<name>".mode`: [`BUILT_IN_TOOLS`] and `mcp_resources`, which
+/// an extension replaces without a `replaces` entry
+/// (`docs/extensions.md`, "What a package holds").
+pub fn is_built_in(name: &str) -> bool {
+    built_in_names().any(|built_in| built_in == name)
+}
+
+/// The names [`is_built_in`] answers for.
+pub fn built_in_names() -> impl Iterator<Item = &'static str> {
+    BUILT_IN_TOOLS.iter().copied().chain(["mcp_resources"])
+}
+
 // The names of the built-in tools that text Fiber writes leans on
 // (`docs/tools.md`, "Which tools the model sees"): the loop asks whether
 // one is on by these, as it does by `provider::TOOL_SEARCH`.

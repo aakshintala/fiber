@@ -44,15 +44,13 @@ impl ToolModes {
     /// `tools_default` for a built-in's name, whoever holds it, else on.
     pub fn on(&self, name: &str) -> bool {
         self.tools.get(name).copied().unwrap_or_else(|| {
-            !(self.default_off && contract::tool::BUILT_IN_TOOLS.contains(&name))
+            !(self.default_off && contract::tool::is_built_in(name))
         })
     }
 
     /// Whether any of Fiber's built-in tools is off.
     pub fn any_built_in_off(&self) -> bool {
-        contract::tool::BUILT_IN_TOOLS
-            .iter()
-            .any(|name| !self.on(name))
+        contract::tool::built_in_names().any(|name| !self.on(name))
     }
 
     /// The built-in and registered names that are off.
@@ -60,9 +58,8 @@ impl ToolModes {
         &self,
         tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
     ) -> std::collections::BTreeSet<String> {
-        contract::tool::BUILT_IN_TOOLS
-            .iter()
-            .copied()
+        contract::tool::built_in_names()
+            .map(|name| -> &str { name })
             .chain(tools.keys().map(String::as_str))
             .filter(|name| !self.on(name))
             .map(str::to_owned)
@@ -78,7 +75,7 @@ impl ToolModes {
         self.tools
             .keys()
             .filter(|name| {
-                !contract::tool::BUILT_IN_TOOLS.contains(&name.as_str())
+                !contract::tool::is_built_in(name)
                     && !tools.contains_key(*name)
             })
             .map(|name| contract::events::Notice {
