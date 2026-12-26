@@ -176,6 +176,24 @@ fn a_long_lock_path_with_a_space_keeps_the_reason_and_copies_without_ellipsis() 
 }
 
 #[test]
+fn a_literal_ellipsis_in_a_shortened_path_is_copied_as_drawn() {
+    let message = format!(
+        "{}: permission denied.",
+        LOCK.replace("/s_0123", "/…s_0123")
+    );
+    let (row, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+    let drawn = row_to_string(&row);
+    assert!(
+        drawn.contains("…s_0123456789abcdef.lock"),
+        "the path must be shortened and keep its last component: {drawn:?}"
+    );
+    assert!(
+        copied.contains("…s_0123456789abcdef.lock: permission denied."),
+        "a literal ellipsis in the path is text, not decoration: copied={copied:?}"
+    );
+}
+
+#[test]
 fn a_message_with_no_path_is_cut_at_its_end() {
     let message = "the provider refused the request and gave no reason";
     assert_eq!(

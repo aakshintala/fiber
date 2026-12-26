@@ -437,13 +437,14 @@ fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
 /// returns the byte ranges of the "…" the cuts added: decoration the copy
 /// leaves out.
 fn shorten_paths(message: &str, mut excess: usize) -> (String, Vec<Range<usize>>) {
-    let mut paths: Vec<(Range<usize>, String)> = path_spans(message)
+    // Each path's cut text, and the "…" that cut added within it.
+    let mut paths: Vec<(Range<usize>, String, Vec<Range<usize>>)> = path_spans(message)
         .into_iter()
-        .filter_map(|span| Some((span.clone(), message.get(span)?.to_owned())))
+        .filter_map(|span| Some((span.clone(), message.get(span)?.to_owned(), Vec::new())))
         .collect();
-    paths.sort_by_key(|(_, path)| std::cmp::Reverse(format::width(path)));
+    paths.sort_by_key(|(_, path, _)| std::cmp::Reverse(format::width(path)));
     for keep_last in [true, false] {
-        for (span, cut) in &mut paths {
+        for (span, cut, marks) in &mut paths {
             if excess == 0 {
                 break;
             }
@@ -461,22 +462,26 @@ fn shorten_paths(message: &str, mut excess: usize) -> (String, Vec<Range<usize>>
             };
             let now = format::width(cut);
             let max = now.saturating_sub(excess + slashes.len()).max(least);
-            let shorter = format!("{}{slashes}", crate::text::cut_path(trimmed, max));
+            let (cut_text, cut_marks) = crate::text::cut_path_marked(trimmed, max);
+            let shorter = format!("{cut_text}{slashes}");
             excess = excess.saturating_sub(now.saturating_sub(format::width(&shorter)));
             *cut = shorter;
+            // The slashes come after the cut, so the marks keep their offsets.
+            *marks = cut_marks;
         }
     }
-    // Rebuilt in reading order, so each added "…" is found where it lands.
-    paths.sort_by_key(|(span, _)| span.start);
+    // Rebuilt in reading order, so each added "…" lands where it is found.
+    paths.sort_by_key(|(span, _, _)| span.start);
     let mut out = String::with_capacity(message.len());
     let mut decor = Vec::new();
     let mut at = 0;
-    for (span, cut) in paths {
+    for (span, cut, marks) in paths {
         out.push_str(message.get(at..span.start).unwrap_or_default());
         let base = out.len();
         decor.extend(
-            cut.match_indices('…')
-                .map(|(i, mark)| base + i..base + i + mark.len()),
+            marks
+                .into_iter()
+                .map(|mark| base + mark.start..base + mark.end),
         );
         out.push_str(&cut);
         at = span.end;
