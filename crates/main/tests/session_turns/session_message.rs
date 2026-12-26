@@ -133,7 +133,11 @@ fn read_log(setup: &Setup, id: &str) -> Vec<Value> {
 fn a_fiber_ask_session_messages_a_hub_started_session_and_a_fiber_ask_target_is_closing() {
     let setup = Setup::new();
     let deadline = setup.deadline;
-    let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let t_prompt = "sit idle and wait for a message";
     let b_prompt = "hold the line open for a message";
     let e_prompt = "say goodbye and exit";
@@ -335,7 +339,11 @@ fn a_fiber_ask_session_messages_a_hub_started_session_and_a_fiber_ask_target_is_
 fn a_hub_started_session_messages_itself_and_takes_it_as_steering_at_its_next_step() {
     let setup = Setup::new();
     let deadline = setup.deadline;
-    let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let prompt = "message yourself with the word pineapple";
     // The sent text shares no word with the prompt, so only the framed
     // session-message item can carry it into the next model request.
@@ -708,7 +716,11 @@ fn message_input<'a>(log: &'a [Value], from: &str) -> Option<&'a Value> {
 fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
     let setup = Setup::new();
     let deadline = setup.deadline;
-    let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a gated message";
     let s_prompt = "send one session message to the gated target";
@@ -850,7 +862,11 @@ fn a_target_hook_refuses_sibling_senders_and_rewrites_its_children() {
 fn delivered_is_answered_only_after_the_hook_returns() {
     let setup = Setup::new();
     let deadline = setup.deadline;
-    let _guard = support::SessionGuard::arm(deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let t_id = ::support::mint("s_");
     let t_prompt = "sit idle and wait for a held message";
     let s_prompt = "send one session message to the held target";

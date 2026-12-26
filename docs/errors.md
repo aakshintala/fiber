@@ -438,7 +438,7 @@ the lines that carry it.
 | `unknown_stop_reason` | model call, turn | the reply ended with a stop or finish reason Fiber does not map | — |
 | `unknown_tool` | tool call | the model named a tool that does not exist | — |
 | `unreachable` | tool call | `session_message` named an id no running session has | — |
-| `unreadable_reply` | extension call, permission request, compaction | a model replied, but not in the format Fiber asked for, such as a reviewer verdict that could not be read on the second ask (`docs/permissions.md`, "What happens on a block") | — |
+| `unreadable_reply` | extension call, permission request, compaction | a model replied, but not in the format Fiber asked for, such as a second-stage reviewer verdict that could not be read on the second ask (`docs/permissions.md`, "What happens on a block") | — |
 | `unsupported_file` | extension call, tool call | a file tool was given a directory, device or file it cannot handle | — |
 | `usage` | exit, driver command (`rewind`), hub command | the invocation or its environment is wrong, including an unknown `--hub` name; exits 2; or a hub configuration operation is refused by the configuration or credential writer | — |
 | `version_conflict` | exit, driver command (`rewind`) | `fiber update` finds a major conflict among its first-party update request, install/update floors and bundled extensions, with no third-party extension involved; reinstall with `install.sh`. Other conflicts, including any involving a third-party extension, mean an install needs two majors of one dependency, no tag meets a minimum, or the versions cannot be settled; pick compatible versions. Not retried automatically (`docs/extensions.md`, "Versions") | — |
