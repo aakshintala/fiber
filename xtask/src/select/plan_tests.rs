@@ -355,6 +355,73 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
     }
 }
 
+/// The pull request's plan when one path changed (`docs/ci.md`, "Runners").
+fn pull_request_plan_for(entry: ChangedPath) -> Plan {
+    plan_with_changed_paths(
+        plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                head_ref: String::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        &[entry],
+    )
+}
+
+#[test]
+fn a_present_rust_path_containing_worktree_selects_only_the_macos_test_leg() {
+    let unreadable = ChangedPath {
+        path: "crates/worktree/src/create.rs".into(),
+        state: PathState::Present(None),
+    };
+    for entry in [
+        changed("crates/worktree/src/create.rs", Some("plain")),
+        changed(
+            "crates/main/tests/screens/resume_missing_worktree.rs",
+            Some("plain"),
+        ),
+        unreadable,
+    ] {
+        let path = entry.path.clone();
+        let plan = pull_request_plan_for(entry);
+        assert!(plan.jobs["test"], "{path}");
+        assert_eq!(
+            plan.test_runners.as_slice(),
+            &MACOS_TEST_RUNNERS[..],
+            "{path}"
+        );
+        assert!(!plan.jobs["clippy_macos"], "{path}");
+    }
+}
+
+#[test]
+fn a_deleted_or_non_rust_path_containing_worktree_selects_neither_macos_job() {
+    for entry in [
+        changed("crates/worktree/src/create.rs", None),
+        changed("crates/worktree/Cargo.toml", Some("plain")),
+        changed("docs/worktree.md", Some("plain")),
+        changed("crates/worktree/src/create.rs.snap", Some("plain")),
+    ] {
+        let path = entry.path.clone();
+        let plan = pull_request_plan_for(entry);
+        assert!(!plan.jobs["test"], "{path}");
+        assert_eq!(
+            plan.test_runners.as_slice(),
+            &BOTH_TEST_RUNNERS[..],
+            "{path}"
+        );
+        assert!(!plan.jobs["clippy_macos"], "{path}");
+    }
+}
+
 #[test]
 fn changed_paths_restore_missing_macos_job_keys() {
     let mut plan = plan(
@@ -427,7 +494,10 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
         let plan = plan_with_changed_paths(
             initial,
             false,
-            &[changed("scripts/test-x", Some("target_os"))],
+            &[
+                changed("scripts/test-x", Some("target_os")),
+                changed("crates/worktree/src/create.rs", Some("plain")),
+            ],
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
