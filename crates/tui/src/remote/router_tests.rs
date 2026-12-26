@@ -81,11 +81,7 @@ fn cold_global_file_on_a_silent_open_hub_has_a_ten_second_deadline() {
         assert_eq!(line["command"], "configure");
         assert_eq!(line["args"], json!({"operation":"global_file"}));
         let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
-        assert!(
-            clock.await_parked(until, Deadline::start()),
-            "cold global_file freezes on an open silent hub: no injected-clock 10-second deadline"
-        );
-        clock.advance(LOOP_ASK_TIMEOUT);
+        clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
         Deadline::start().recv_or_fail(&rx, "global_file returns after ten seconds")
     });
     let error = result.expect_err("a silent hub must report connection lost");

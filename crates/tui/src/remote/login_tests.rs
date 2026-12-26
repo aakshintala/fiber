@@ -150,11 +150,12 @@ fn silent_cancel_returns_after_ten_seconds_and_discards_late_answer() {
     let cancelled = cancel(&login);
     let command = hub.line(&Deadline::start(), "device_login_cancel");
     let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
-    assert!(
-        clock.await_parked(until, Deadline::start()),
-        "cancel must use the injected deadline"
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
     );
-    clock.advance(Duration::from_secs(10));
     Deadline::start().recv_or_fail(&cancelled, "cancel returns after ten seconds");
     let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":command["id"],"result":null}})).unwrap();
     assert!(!hub.router.route(&crate::link::Line::Hub(answer)));
