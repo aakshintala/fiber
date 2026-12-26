@@ -280,7 +280,7 @@ fn hooks_source(setup: &Setup) -> String {
     fakes::git::git(&repo, &["init", "-q"]);
     write_json(
         &repo.join("extensions/hooks/extension.json"),
-        &json!({"name":"github.com/aakshintala/fiber/extensions/hooks","version":"0.1.0","fiber":env!("CARGO_PKG_VERSION"),"api":1}),
+        &json!({"name":"github.com/aakshintala/fiber/extensions/hooks","version":"0.1.0","fiber":"0.0.0","api":1}),
     );
     fakes::git::git(&repo, &["add", "."]);
     fakes::git::git(&repo, &["commit", "-qm", "hooks fixture"]);
