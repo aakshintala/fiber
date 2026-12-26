@@ -972,7 +972,9 @@ fn a_second_answer_for_one_id_changes_nothing() {
         ),
     );
     // Declining answers with a `reply` the accept then cancels.
+    let shown = app.panel().expect("the question is shown").request;
     let effect = app.on_click(crate::mouse::TargetId::Form(
+        shown,
         crate::approvals::form::Spot::Chat,
     ));
     let (id, line) = sent_id(effect);

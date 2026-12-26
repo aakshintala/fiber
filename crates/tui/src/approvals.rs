@@ -4,6 +4,7 @@
 
 use contract::events::EventKind;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use contract::commands::{Reply, ReplyAnswer};
 use contract::events::{
@@ -37,10 +38,23 @@ pub(crate) const KINDS: [EventKind; 5] = [
     EventKind::InteractionResolved,
 ];
 
+/// How long after the shown request ends and the panel moves on Enter and
+/// clicks on the panel do nothing (`docs/tui.md`, "Approvals and
+/// questions").
+const HOLD: Duration = Duration::from_millis(500);
+
+/// Names one queued request, its session and request id together, in a form
+/// a click target can copy: its place in the order the queue took requests
+/// in, never used again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RequestKey(u64);
+
 /// One unanswered request in the queue: an approval, a question form or a
 /// one-question interaction.
 #[derive(Debug, Clone)]
 struct Request {
+    /// What the click targets drawn for it carry.
+    target: RequestKey,
     session: SessionId,
     request_id: String,
     /// What it asks.
@@ -94,6 +108,8 @@ pub(crate) struct Mark {
 /// The request panel as it draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Panel {
+    /// The request it shows, which its click targets carry.
+    pub(crate) request: RequestKey,
     /// Its lines, before wrapping: the header, then the request's rows.
     pub(crate) lines: Vec<String>,
     /// Their styled runs, on an approval and on a question alike: the
@@ -107,6 +123,9 @@ pub(crate) struct Panel {
     pub(crate) spots: Vec<PanelSpot>,
     /// The approval's choice-label targets; none on a question.
     pub(crate) approval_spots: Vec<ApprovalSpot>,
+    /// The byte length of "Approval k of n" at the start of line 0, the
+    /// target that moves to the next request; `None` on a question.
+    pub(crate) approval_title: Option<usize>,
     /// The line holding the question's cursor; `None` on an approval, which
     /// keeps its top when it does not fit.
     pub(crate) cursor: Option<usize>,
@@ -136,12 +155,14 @@ pub(crate) struct ApprovalSpot {
     pub(crate) choice: Choice,
 }
 
-/// Who a question panel asks for and where it sits in the queue: the
-/// asking session's name when it has one, else its id, `place` only when
-/// more than one request waits, and the form's question count, `None` on
-/// a one-question panel (`docs/tui.md`, "A question form").
+/// Which request a question panel shows, who it asks for and where it sits
+/// in the queue: the asking session's name when it has one, else its id,
+/// `place` only when more than one request waits, and the form's question
+/// count, `None` on a one-question panel (`docs/tui.md`, "A question
+/// form").
 #[derive(Debug, Clone)]
 pub(super) struct Title {
+    pub(super) request: RequestKey,
     pub(super) session: String,
     pub(super) place: Option<(usize, usize)>,
     pub(super) questions: Option<usize>,
@@ -204,9 +225,40 @@ pub(crate) struct Queue {
     /// Declines sent and not yet answered, by `reply` command id: the
     /// session whose turn a `cancel` ends once the decline is accepted.
     declines: HashMap<String, SessionId>,
+    /// How many requests the queue has taken in: the last [`RequestKey`].
+    taken: u64,
+    /// The injected clock's time at this input; `None` before the loop
+    /// sets it.
+    now: Option<Instant>,
+    /// When the shown request last ended with another taking its place.
+    moved_on: Option<Instant>,
 }
 
 impl Queue {
+    /// Sets the time from the injected clock, once per input.
+    pub(crate) fn set_now(&mut self, now: Instant) {
+        self.now = Some(now);
+    }
+
+    /// Whether a click on a target drawn for `request` acts: the panel
+    /// still shows that request, and has not just moved on to it
+    /// (`docs/tui.md`, "Approvals and questions").
+    pub(crate) fn takes_click(&self, request: RequestKey) -> bool {
+        !self.held()
+            && self
+                .shown_index()
+                .and_then(|at| self.requests.get(at))
+                .is_some_and(|shown| shown.target == request)
+    }
+
+    /// Whether the panel moved on less than [`HOLD`] ago because the
+    /// request it showed ended.
+    fn held(&self) -> bool {
+        self.moved_on
+            .zip(self.now)
+            .is_some_and(|(moved_on, now)| now.saturating_duration_since(moved_on) < HOLD)
+    }
+
     /// The request panel, while it is open: `approval` or `question`, the
     /// session asking, and its place among the requests waiting. A question
     /// fits its rows to `width` columns. The session's name comes from
@@ -240,6 +292,7 @@ impl Queue {
                 let (lines, marks, caret) = approval.render(k, waiting.len(), &session, width);
                 let approval_spots = approval.spots(&lines);
                 Panel {
+                    request: request.target,
                     lines,
                     marks,
                     alert: matches!(
@@ -251,12 +304,14 @@ impl Queue {
                     ),
                     spots: Vec::new(),
                     approval_spots,
+                    approval_title: Some(approval::title(k, waiting.len()).len()),
                     cursor: None,
                     caret,
                 }
             }
             Ask::Form(form) => {
                 let title = Title {
+                    request: request.target,
                     session,
                     place: (waiting.len() > 1).then_some((k, waiting.len())),
                     questions: Some(form.question_count()),
@@ -265,6 +320,7 @@ impl Queue {
             }
             Ask::One(question) => {
                 let title = Title {
+                    request: request.target,
                     session,
                     place: (waiting.len() > 1).then_some((k, waiting.len())),
                     questions: None,
@@ -295,7 +351,8 @@ impl Queue {
 
     /// Handles a key while the panel is open; `None` when the panel is
     /// closed or the key is not the panel's. ⌥A moves to the next request
-    /// waiting; Esc puts an approval aside and declines a question.
+    /// waiting; Esc puts an approval aside and declines a question. Enter
+    /// does nothing just after the panel moved on.
     pub(crate) fn on_key(&mut self, key: &Key) -> Option<PanelKey> {
         let at = self.shown_index()?;
         if *key == Key::AltA {
@@ -305,6 +362,9 @@ impl Queue {
             if let Some(next) = next {
                 self.show(next);
             }
+            return Some(PanelKey::Handled);
+        }
+        if *key == Key::Enter && self.held() {
             return Some(PanelKey::Handled);
         }
         let request = self.requests.get_mut(at)?;
@@ -408,6 +468,7 @@ impl Queue {
         );
         request.answered_by = Some(id.to_owned());
         self.show_after(at);
+        self.hold_if_open();
         Some(line)
     }
 
@@ -560,6 +621,7 @@ impl Queue {
                 };
                 if self.shown.as_ref() == Some(&key) {
                     self.show_after(at);
+                    self.hold_if_open();
                 }
                 self.requests.remove(at);
             }
@@ -663,8 +725,9 @@ impl Queue {
             let next = self.waiting_indices().find(|at| *at >= kept_before);
             match next {
                 Some(next) => self.show(next),
-                None => self.shown = None,
+                None => self.close(),
             }
+            self.hold_if_open();
         }
     }
 
@@ -684,7 +747,9 @@ impl Queue {
         if self.requests.iter().any(|request| request.key() == key) {
             return;
         }
+        self.taken = self.taken.saturating_add(1);
         self.requests.push(Request {
+            target: RequestKey(self.taken),
             session: session.clone(),
             request_id,
             ask: ask(&mut self.calls),
@@ -726,7 +791,22 @@ impl Queue {
         let next = self.waiting_indices().find(|index| *index > at);
         match next {
             Some(next) => self.show(next),
-            None => self.shown = None,
+            None => self.close(),
+        }
+    }
+
+    /// Closes the panel. A wait still running ends with it: a request that
+    /// opens the panel by arriving was not moved on to.
+    fn close(&mut self) {
+        self.shown = None;
+        self.moved_on = None;
+    }
+
+    /// The request shown has ended, whoever ended it: when the panel moved
+    /// on to another, Enter and clicks wait out [`HOLD`] from now.
+    fn hold_if_open(&mut self) {
+        if self.shown.is_some() {
+            self.moved_on = self.now;
         }
     }
 

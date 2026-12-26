@@ -795,7 +795,7 @@ fn switch_level_on_default_reviewer_is_allowed_and_leaves_no_reviewer() {
     assert_eq!(made.thinking, Some(ThinkingLevel::High));
     let failure = reviewer_failed(made.reviewer);
     assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
 }
 
 /// A reviewer on the new session provider reuses the session's read: the
@@ -2420,7 +2420,7 @@ fn a_provider_local_collision_is_allowed_and_leaves_no_reviewer() {
     assert_eq!(made.model.reference, "fake/r");
     let failure = reviewer_failed(made.reviewer);
     assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
 }
 
 /// `Switching` sharing a debug writer, as `parts_in` shares it: both
