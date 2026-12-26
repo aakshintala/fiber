@@ -257,6 +257,25 @@ fn scoped_recent_only_looks_up_its_project_and_reads_projects_once() {
 }
 
 #[test]
+fn exit_order_drives_listing_and_retention_not_status_age() {
+    let temp = Temp::new();
+    let mut newer_status = temp.row(1, "p", Left::Exited, Some("idle"));
+    let mut later_exit = temp.row(2, "p", Left::Exited, Some("idle"));
+    newer_status.status.as_mut().unwrap().started = 2;
+    newer_status.status.as_mut().unwrap().since = 200;
+    later_exit.status.as_mut().unwrap().started = 1;
+    later_exit.status.as_mut().unwrap().since = 100;
+    temp.append(&newer_status);
+    temp.append(&later_exit);
+    assert_eq!(page_of(&temp.dir, None, Some("p")), [id(2), id(1)]);
+    let rows = newest_first(read_all(&temp.dir));
+    assert_eq!(
+        archive_candidates(&rows, None, 1, &BTreeSet::new(), |_| Ok(())),
+        BTreeSet::from([newer_status.session_id.clone()])
+    );
+}
+
+#[test]
 fn project_filters_by_exact_key() {
     let temp = Temp::new();
     temp.append(&temp.row(1, "a", Left::Exited, None));
@@ -758,6 +777,7 @@ fn archived_partitions_pages_and_totals_by_newest_row() {
     temp.append(&only);
     assert_eq!(page_of(&temp.dir, None, None), [id(2), id(1)]);
     assert_eq!(total_of(&temp.dir, false), 2);
+    // File recency orders archived rows even when a status is missing.
     assert_eq!(archived_page_of(&temp.dir, None, None), [id(4), id(3)]);
     assert_eq!(total_of(&temp.dir, true), 2);
 }
