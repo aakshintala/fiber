@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Self-test the scan runner without building or invoking external linters.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/repo/scripts" "$work/bin"
+cp scripts/check scripts/check-docs "$work/repo/scripts/"
+cat >"$work/repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "$1" != preflight ] || echo ready
+SH
+chmod +x "$work/repo/scripts/"*
+git -C "$work/repo" init -q
+git -C "$work/repo" -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm fixture
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+printf '%s\n' "$*" >>"$TRACE"
+if [ "${2-}" = select ]; then
+  printf '%s\n' mode=crates packages= package_specs= library_specs= extension_packages=
+fi
+case " ${FAIL_SCANS-} " in *" ${2-} "*) echo "fixture failure: ${2-}" >&2; exit 1;; esac
+SH
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" TRACE="$work/trace"
+run_failure() {
+  : >"$TRACE"
+  if (cd "$work/repo" && bash scripts/check --base HEAD "$@") >"$work/out" 2>&1; then
+    echo "expected failure: $*" >&2; exit 1
+  fi
+  if grep -Eq '^(clippy|nextest) ' "$TRACE"; then echo 'unexpected build' >&2; exit 1; fi
+}
+export FAIL_SCANS=loop-tool-names
+run_failure --scans
+grep -Fx 'scripts/check: failed: scan:loop-tool-names' "$work/out"
+export FAIL_SCANS='loop-tool-names budget-bounds'
+run_failure --scans
+grep -Fx 'scripts/check: failed: scan:loop-tool-names scan:budget-bounds' "$work/out"
+run_failure
+grep -Fx 'scripts/check: failed: scan:loop-tool-names scan:budget-bounds' "$work/out"
+run_failure --scans scan:loop-tool-names
+grep -Fx 'scripts/check: failed: scan:loop-tool-names' "$work/out"
+[ "$(wc -l <"$TRACE")" -eq 1 ]
+grep -Fx 'xtask loop-tool-names' "$TRACE"
+run_failure --scans scan:unknown
+if grep -q '^scripts/check: failed:' "$work/out"; then exit 1; fi
+echo 'test-check-scans: ok'

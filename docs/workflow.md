@@ -140,8 +140,9 @@ those.
     run that selects `main` tests comes after `cargo build -p main
     --examples`, with the same environment variables, because a jig older
     than its sources is refused (`docs/testing/fakes.md`, "Jigs").
-  - Nothing else: the `cargo xtask` checks, the full suite and the
-    benchmarks run in CI.
+  - The full suite and benchmarks run in CI.
+- As the last step before the job ends, run `scripts/check --scans` to catch
+  source scan failures without building workspace crates other than xtask.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
   process-group id into 1 signals every process the user owns. It runs the
   mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
