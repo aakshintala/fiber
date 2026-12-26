@@ -1362,7 +1362,7 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
-        run: printf 'Candidate `%s`, built from `%s`, install smoke result `%s`.\n' "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+        run: printf "Candidate \`%s\`, built from \`%s\`, install smoke result \`%s\`.\n" "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
 
   nightly-update-check:
     name: Nightly update check

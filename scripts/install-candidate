@@ -71,18 +71,27 @@ for file in install.sh \
 done
 cp -R "$files" "$tmp/files/latest/download"
 
-# The server binds a free loopback port and is listening before it prints
-# it, so reading the line is the readiness wait.
-exec 3< <(python3 -I -u -c '
-import functools, http.server, os, sys
+# Open the FIFO for reading and writing so opening it cannot block if Python
+# fails before printing. Keep its PID before waiting so every exit kills it.
+mkfifo "$tmp/server-ready"
+exec 3<> "$tmp/server-ready"
+python3 -I -u -c '
+import functools, http.server, sys
 
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-print(server.server_address[1], os.getpid(), flush=True)
+print("server bound; printing port", file=sys.stderr, flush=True)
+print(server.server_address[1], flush=True)
 server.serve_forever()
-' "$tmp/files" 2> "$tmp/server.log")
+' "$tmp/files" > "$tmp/server-ready" 2> "$tmp/server.log" &
+server_pid=$!
 port=
-read -r -t 30 port server_pid <&3 || fail "the local server did not start: $(cat "$tmp/server.log")"
+if ! read -r -t 30 port <&3; then
+  if grep -q 'server bound; printing port' "$tmp/server.log"; then
+    fail "the local server bound but bash did not receive its port: $(cat "$tmp/server.log")"
+  fi
+  fail "the local server did not print its port: $(cat "$tmp/server.log")"
+fi
 
 status=0
 env -u FIBER_VERSION -u FIBER_CHANNEL sh "$files/install.sh" \

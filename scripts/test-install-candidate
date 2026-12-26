@@ -150,6 +150,18 @@ grep -Fq 'fiber-docs.tar.gz.sha256 could not be downloaded' "$tmp/out" ||
 expect_cleanup 'a failed download'
 
 write_assets
+cat > "$tmp/bin/python3" <<'STUB'
+#!/bin/sh
+echo 'fixture server startup failed' >&2
+exit 1
+STUB
+chmod +x "$tmp/bin/python3"
+if run "$version"; then fail 'accepted a failed server start'; fi
+grep -Fq 'the local server did not print its port: fixture server startup failed' "$tmp/out" ||
+  fail "the failed server was not diagnosed: $(cat "$tmp/out")"
+expect_cleanup 'a failed server start'
+rm "$tmp/bin/python3"
+
 for target in aarch64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
   printf '%064d  fiber-%s.tar.gz\n' 0 "$target" > "$assets/fiber-$target.tar.gz.sha256"
 done
