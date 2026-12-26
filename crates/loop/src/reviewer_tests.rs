@@ -3067,6 +3067,37 @@ mod supervised {
     }
 
     #[test]
+    fn failed_review_result_names_error_code() {
+        let tool = Arc::new(ProbeTool::new());
+        let mut session = harness(
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
+            Arc::clone(&tool),
+        );
+        session.reviewer(vec![fakes::Scripted::failed(contract::shapes::Failure {
+            code: contract::ErrorCode::InvalidRequest,
+            message: "failed the reply".into(),
+            provider: None,
+            retry_after_ms: None,
+        })]);
+        session.prompt("go");
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        assert!(tool.ran().is_empty());
+        let lines = session.lines();
+        let result = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ToolCallCompleted)
+            .expect("the blocked call has a result");
+        assert!(
+            format!("{:?}", result.payload).contains("invalid_request"),
+            "failed review result must name its error code: {:?}",
+            result.payload
+        );
+    }
+
+    #[test]
     fn first_stage_provider_failure_does_not_send_second_stage() {
         for budget in [None, Some(100.0)] {
             let tool = Arc::new(ProbeTool::new());
