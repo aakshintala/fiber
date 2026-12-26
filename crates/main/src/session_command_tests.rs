@@ -1004,7 +1004,6 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
 
-    let wait = Duration::from_secs(10);
     let home = fakes::TempDir::new("fiber-hub-early-eof");
     let sessions = home.path().join("projects/-p/sessions");
     let clock = fakes::clock::FakeClock::new();
@@ -1042,7 +1041,7 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         )
     });
     let socket = home.path().join("run/hub");
-    let bind = fakes::Deadline::after(Duration::from_secs(10));
+    let bind = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut client = loop {
         if let Ok(stream) = UnixStream::connect(&socket) {
             break stream;
@@ -1050,13 +1049,23 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         assert!(!bind.left().is_zero(), "the hub binds run/hub");
         std::thread::yield_now();
     };
-    client.set_read_timeout(Some(wait)).unwrap();
-    let mut lines = BufReader::new(client.try_clone().unwrap()).lines();
-    let mut read_until = |wanted: &dyn Fn(&serde_json::Value) -> bool| loop {
-        let line = lines.next().expect("the hub stays up").expect("a hub line");
-        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        if wanted(&value) {
-            return value;
+    let reader = client.try_clone().unwrap();
+    let (line_tx, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if line_tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let read_until = |wanted: &dyn Fn(&serde_json::Value) -> bool| {
+        let deadline = fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+        loop {
+            let line = deadline.recv(&lines).expect("the wanted hub line");
+            let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if wanted(&value) {
+                return value;
+            }
         }
     };
     // `sessions` answers only after the first scan of `run/`.
@@ -1103,12 +1112,12 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
             let (connected_tx, connected) = std::sync::mpsc::channel();
             forwarding = Some(std::thread::spawn(move || {
                 let (mut hub, _) = listener.accept().unwrap();
-                hub.set_read_timeout(Some(wait)).unwrap();
+                hub.set_read_timeout(Some(fakes::MUST_SUCCEED_WITHIN)).unwrap();
                 let mut line = String::new();
                 BufReader::new(hub.try_clone().unwrap()).read_line(&mut line).unwrap();
                 assert!(line.contains("c_hub_feed_"), "the summary connection: {line}");
                 let mut target = UnixStream::connect(backing).unwrap();
-                target.set_read_timeout(Some(wait)).unwrap();
+                target.set_read_timeout(Some(fakes::MUST_SUCCEED_WITHIN)).unwrap();
                 target.write_all(line.as_bytes()).unwrap();
                 connected_tx.send(()).unwrap();
                 match std::io::copy(&mut target, &mut hub) {
@@ -1127,7 +1136,8 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
                 id.0
             )
             .unwrap();
-            fakes::Deadline::after(Duration::from_secs(10))
+            // Twice the floor: this wait contains the proxy's socket waits.
+            fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
                 .recv(&connected)
                 .expect("the hub connected after quiesce");
             Ok(())
