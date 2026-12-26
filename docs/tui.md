@@ -367,7 +367,10 @@ hub link is down.
 
 When the hub accepts the fork, the terminal opens the child. An accepted fork
 whose answer names no session shows a notice. While one fork waits for its
-answer, another pick sends nothing.
+answer, another pick sends nothing. The hub's `fork` is not resent: a dropped
+connection ends the wait with "No answer before the connection was lost.", and
+a child it made appears in the list. If the person has opened another session
+or gone home when the hub answers, the terminal does not switch.
 
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
@@ -2261,13 +2264,15 @@ count. The terminal holds one and sends it as the new session's first `prompt`.
 same rules while they wait for their answer. The notice then says the new
 session is still opening, or the session is still moving. A repeated `/clear`
 or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
-which is not resent, so a dropped connection ends that wait. A resent `/cd`
-refused `duplicate_command` stays pending, since its first answer may have
-gone with the lost connection: a held message goes back in the box with a
-notice, and Enter holds and sends nothing until the move answers or the
-session leaves. When a session the person has since left answers `/fork` or
+which is not resent, so a dropped connection ends that wait with "No answer
+before the connection was lost.", and another `/clear` sends a new one. A resent
+`/fork` or `/cd` refused `duplicate_command` stays pending, since the first copy
+may still be running, or its answer may have gone with the lost connection: a
+held message goes back in the box with a notice, and Enter holds and sends
+nothing until the command answers or the session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
-with a notice. `/rewind` needs no such rule: its view takes every Enter until
+with a notice. A fork does not switch the terminal once the person has left its
+session, even if they have opened that session again. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
 `fiber resume <id>` and `fiber continue` hold a message for the session they
@@ -2284,7 +2289,8 @@ never starts a session.
 - If the open is refused, the connection drops, the session opens read only or
   closes first, or the person leaves for home or another session, the held
   message is sent nowhere and goes back in the box by the rule above. After a
-  dropped connection the session opens again, and Enter holds again.
+  dropped connection the session opens again, and Enter holds again. A person
+  who leaves before the open goes out drops the open.
 - Text typed and not entered stays in the box when the session opens, or when
   its open is refused.
 

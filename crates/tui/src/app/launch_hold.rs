@@ -114,8 +114,12 @@ impl App {
     }
 
     /// The person left the launch's session for home or another session:
-    /// a held message goes back in home's box. False with none held.
+    /// a held message goes back in home's box. False with none held. An open
+    /// not yet sent is dropped, so no later message goes to its session.
     pub(super) fn launch_left(&mut self) -> bool {
+        if matches!(self.home.launch.open_at, OpenAt::Session(_, _)) {
+            self.home.launch.open_at = OpenAt::Home;
+        }
         let Some(held) = self.launch_hold.end() else {
             return false;
         };
