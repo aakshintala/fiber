@@ -1172,6 +1172,7 @@ impl App {
         self.drop_items();
         self.sessions_dropped();
         self.images_disconnected();
+        self.recent_disconnected();
         self.picker_disconnected();
         self.find_lost();
         self.call_view_lost();
