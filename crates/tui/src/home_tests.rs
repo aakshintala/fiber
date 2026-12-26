@@ -1402,6 +1402,23 @@ fn keeper_ids_hold_sixteen_lowercase_hex_digits() {
 }
 
 #[test]
+fn archived_only_project_has_a_start_action() {
+    let mut sessions = Sessions::default();
+    sessions.archived_scoped(
+        PROJECT,
+        recent_rows(&result(vec![recent_row("s_a", "a", "exited", None)])).0,
+    );
+    let key = sessions
+        .row(&SessionId("s_a".to_owned()))
+        .unwrap_or_else(|| panic!("the archived row"))
+        .key;
+    let sections = sessions.sections(None);
+    // `docs/tui.md`, "The session list": the section header has a
+    // "+" that starts a session in that project.
+    assert_eq!(sections[0].start, Some(key));
+}
+
+#[test]
 fn archived_scoped_reconciles_an_exited_row_into_the_archived_map() {
     let mut sessions = Sessions::default();
     sessions.recent(
