@@ -124,14 +124,6 @@ impl Doctor {
         self.activate(at, width, height)
     }
 
-    /// The report facts currently exposed to the doctor view slot.
-    pub(crate) fn slot_value(&self) -> serde_json::Value {
-        serde_json::json!({
-            "version": &self.report.fiber.version,
-            "ready": matches!(&self.report.verdict, DoctorVerdict::Ready),
-        })
-    }
-
     /// Builds the root or detail frame at the view's current dimensions.
     pub(crate) fn frame(&self, width: usize, height: usize) -> Frame {
         let detail = self.detail;

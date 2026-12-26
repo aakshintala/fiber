@@ -924,26 +924,6 @@ impl Skills {
         self.said = vec![message.to_owned()];
     }
 
-    /// The source values read by the skills body, without selection or
-    /// scroll position.
-    pub(crate) fn slot_value(&self) -> serde_json::Value {
-        let text = self.text.as_ref().and_then(|text| {
-            self.infos.get(text.info_index).map(|info| {
-                serde_json::json!({
-                    "open": true,
-                    "name": info.name,
-                    "path": text.path.to_string_lossy(),
-                    "text": text.raw,
-                })
-            })
-        });
-        serde_json::json!({
-            "skills": self.infos,
-            "disabled": {"project": self.off.project, "everywhere": self.off.everywhere},
-            "text": text.unwrap_or_else(|| serde_json::json!({"open": false})),
-        })
-    }
-
     /// The shared frame: a grouped list and, when it fits, the focused
     /// skill's metadata and Markdown text in a separate pane.
     pub(crate) fn frame(&self, width: usize, height: usize) -> Frame {

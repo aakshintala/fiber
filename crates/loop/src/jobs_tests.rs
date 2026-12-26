@@ -165,6 +165,15 @@ fn delegate_finished(id: &str, text: String) -> DelegateFinished {
     }
 }
 
+#[test]
+fn an_empty_delegate_message_names_no_final_message_or_file() {
+    let mut finished = delegate_finished("j_empty", String::new());
+    finished.artifact_absolute = Some("/session/artifacts/final.md".into());
+    let text = super::delegate_text(&finished);
+    assert!(text.contains("no final message"), "{text}");
+    assert!(!text.contains("final.md"), "{text}");
+}
+
 /// `id`'s end as a delegate notice: its finish rides with its completion.
 fn delegate_held(id: &str, text: String) -> Delivery {
     Delivery::Job(JobNotice {
