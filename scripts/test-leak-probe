@@ -18,7 +18,9 @@ cd "$(git rev-parse --show-toplevel)"
 # The arguments are the `-p` options of the caller's test build. The probe
 # names the same packages and picks its binary with a filterset, so Cargo
 # builds the same targets with the same features and reuses that build.
-# `-p main --test leak_probe` compiles the workspace again.
+# `-p main --test leak_probe` compiles the workspace again when the selection
+# holds `xtask` or `bench`: they turn on features of `syn`, `bytemuck` and
+# `pulldown-cmark` that `main` alone leaves off.
 packages=("$@")
 [ ${#packages[@]} -gt 0 ] || packages=(-p main)
 

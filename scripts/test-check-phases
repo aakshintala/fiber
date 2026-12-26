@@ -88,6 +88,14 @@ called "leak-probe $specs"
 called 'fiber extension test extensions/hooks'
 ! grep -Eq '^cargo (run -q|build .*--bin fiber)' "$CARGO_TRACE" || fail "fiber was built again"
 
+# A named build target puts the binary under that target's directory.
+mkdir -p "$work/target/some-target/debug"
+mv "$work/target/debug/fiber" "$work/target/some-target/debug/fiber"
+CARGO_BUILD_TARGET=some-target run
+[ "$code" -eq 0 ] || fail "run with a build target exited $code"
+called 'fiber extension test extensions/hooks'
+mv "$work/target/some-target/debug/fiber" "$work/target/debug/fiber"
+
 FAIL_TESTS=1 run
 [ "$code" -eq 100 ] || fail "failing test run exited $code, not 100"
 failed='selection,self-tests,lint,example build,test build,test run,leak scan'

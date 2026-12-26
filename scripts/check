@@ -255,7 +255,13 @@ if [ "$rules" = 1 ]; then
         *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
       esac
     done <<<"$test_selection"
-    phase "test build and run"
+    phase "test build"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run --no-run"
+      build_step cargo nextest run --no-run -p "$spec"
+    done <<<"$test_selection"
+    phase "test run"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       echo "== $spec: cargo nextest run (selected tests)"
@@ -693,10 +699,12 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
         ;;
     esac
     target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+    # Cargo puts a build for a named target under that target's directory.
+    fiber_bin=$target_dir${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber
     echo "== fiber extension test"
     for package in $extension_packages; do
       echo "== fiber extension test $package"
-      "$target_dir/debug/fiber" extension test "$package"
+      "$fiber_bin" extension test "$package"
     done
   fi
   # A crate with no library has no doc-tests, and cargo refuses to look.
