@@ -928,6 +928,19 @@ fn drawn_text(app: &App) -> String {
         .collect()
 }
 
+#[test]
+fn a_usage_renderer_draws_through_the_session_view_path() {
+    let mut app = attached();
+    let _ = app.open_session_view(SessionView::Usage);
+    assert!(!drawn_text(&app).contains("badge"));
+    let renderer = Rc::new(SlotRenderer::filling(
+        &["view:usage"],
+        SlotScript::AppendFirst(" badge".to_owned()),
+    ));
+    app.install_renderer(renderer);
+    assert!(drawn_text(&app).contains("badge"));
+}
+
 /// What a `view:context` renderer was given: each input, and each set of
 /// built-in rows as text.
 #[derive(Debug, Default)]
