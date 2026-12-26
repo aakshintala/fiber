@@ -3595,6 +3595,67 @@ fn a_failing_models_records_one_discovery_failure_beside_its_notice() {
     assert!(providers.take_discovery_failures().is_empty());
 }
 
+/// A Lua provider whose `credential()` refuses and whose `models()` fails the
+/// test if it runs: a stored sign-in the refresh refuses.
+fn lua_refused_credential(
+    setup: &Setup,
+    dir: &str,
+    provider: &str,
+) -> std::sync::Arc<extensions::LuaProvider> {
+    let ext = setup.home().join(dir);
+    write(
+        &ext.join("providers").join(format!("{provider}.lua")),
+        &format!(
+            "fiber.provider(\"{provider}\", {{ \
+             credential = {{ timeout = 1000, run = function() \
+             error(\"sign-in refused\", 0) end }}, \
+             models = {{ timeout = 1000, run = function() \
+             error(\"models ran\", 0) end }} }})\n"
+        ),
+    );
+    let extension = std::sync::Arc::new(extensions::LuaExtension::new(
+        "acme-ext",
+        ext,
+        setup.home(),
+        fakes::clock::FakeClock::new(),
+    ));
+    extensions::LuaProvider::new(extension, provider)
+}
+
+#[test]
+fn a_refused_model_credential_records_one_discovery_failure_beside_its_notice() {
+    let setup = Setup::new();
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &Secret::new("stored".into()),
+    )
+    .unwrap();
+    let mut providers = installed_ext(&setup, "acme", "acme-ext", &[provider("acme", &["a"])]);
+    let lua = lua_refused_credential(&setup, "ext", "acme");
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    // The refusal reaches the session as one notice naming the extension.
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].code, ErrorCode::ExtensionFailed);
+    assert_eq!(notices[0].extension.as_deref(), Some("acme-ext"));
+    // The reload reads the record, so the refused lookup is recorded once,
+    // with the same code and message as its notice.
+    let failures = providers.take_discovery_failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].provider, "acme");
+    assert_eq!(failures[0].extension.as_deref(), Some("acme-ext"));
+    assert_eq!(failures[0].error.code, ErrorCode::ExtensionFailed);
+    assert_eq!(failures[0].error.message, notices[0].message);
+    assert!(providers.take_discovery_failures().is_empty());
+}
+
 #[test]
 fn two_failing_registrations_of_one_provider_record_two_failures() {
     let setup = Setup::new();

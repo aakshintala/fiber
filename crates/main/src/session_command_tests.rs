@@ -45,6 +45,35 @@ fn accepted_start_overrides_omit_ignored_extension_short_name() {
 }
 
 #[test]
+fn accepted_start_overrides_drop_an_ignored_member_of_an_extension_object() {
+    let home = fakes::TempDir::new("main-start-extension-object-typo");
+    let overrides = vec![r#"extensions.memory={"enabled":true,"typo":1}"#.to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    // The notice names the extension's full name, as config reports it.
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice
+                .message
+                .contains("github.com/aakshintala/fiber/extensions/memory")
+            && notice.message.contains("typo")
+    }));
+    // `docs/events.md`, "Session and turn": the ignored member is omitted,
+    // and its accepted sibling in the same object stays, under the spelling
+    // the person typed.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        [r#"extensions.memory={"enabled":true}"#]
+    );
+}
+
+#[test]
 fn accepted_start_overrides_drop_only_ignored_object_members() {
     let overrides = vec![
         r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#.to_owned(),

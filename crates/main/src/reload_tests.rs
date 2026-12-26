@@ -1263,9 +1263,9 @@ fn provider_reload_models_error_records_the_discovery_failure() {
 fn a_refused_model_credential_is_a_reload_extension_failure() {
     let fixture = Fixture::new();
     // Codex, installed as its first-party package, with no model cache and
-    // a stored sign-in its `credential()` refuses. `models()` never runs,
-    // and the lookup that failed must reach the reload's result as well as
-    // its notice.
+    // a stored sign-in its `credential()` refuses. `models()` would succeed
+    // if it ran, so only the refusal can fail the lookup, and that failure
+    // must reach the reload's result as well as its notice.
     let codex = "github.com/aakshintala/fiber/providers/codex";
     let mut data: serde_json::Value = serde_json::from_str(include_str!(
         "../../../providers/codex/providers/codex.json"
@@ -1280,7 +1280,7 @@ fn a_refused_model_credential_is_a_reload_extension_failure() {
     );
     std::fs::write(
         fixture.rig.home.join("extensions/codex/providers/codex.lua"),
-        "fiber.provider(\"codex\", { credential = { timeout = 1000, run = function() error(\"sign-in refused\", 0) end }, models = { timeout = 1000, run = function() error(\"models ran\", 0) end } })",
+        "fiber.provider(\"codex\", { credential = { timeout = 1000, run = function() error(\"sign-in refused\", 0) end }, models = { timeout = 1000, run = function() return {} end } })",
     )
     .unwrap();
     config::store_credential(
@@ -1312,6 +1312,23 @@ fn a_refused_model_credential_is_a_reload_extension_failure() {
     // The result and the notice agree on the code and the message.
     assert_eq!(failures[0].error.code, notice.code);
     assert_eq!(failures[0].error.message, notice.message);
+    // The expected failure is the refused credential, not a `models()` error:
+    // the code is `extension_failed` and the message is the credential
+    // refusal's own text (`Error::ModelCredential`).
+    assert_eq!(
+        failures[0].error.code,
+        contract::ErrorCode::ExtensionFailed,
+        "{:?}",
+        failures[0].error
+    );
+    assert!(
+        failures[0]
+            .error
+            .message
+            .contains("could not refresh the stored credential"),
+        "{}",
+        failures[0].error.message
+    );
 }
 
 #[test]
