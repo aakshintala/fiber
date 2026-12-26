@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# The arithmetic of a test run split into partitions (`docs/ci.md`, "Test
+# partitions"). `scripts/check` calls it; nothing here builds.
+#
+# Usage: scripts/partition-results selected LIST_JSON
+#        scripts/partition-results merge DIR
+#
+# `selected` prints how many tests a run of `cargo nextest list
+# --message-format json` selected, ignored tests left out.
+#
+# `merge` reads every result.txt under DIR, each beside its partition's
+# junit.xml, and writes to DIR what one whole run would have left:
+#
+#   junit.xml                every partition's test cases, in one report
+#   flaky-tests.txt          the tests that passed on retry (scripts/flaky-tests)
+#   collection-complete.txt  `true` when the partitions add up, else `false`
+#   head-failures.txt        the failed tests' nextest ids, one per line
+#
+# It exits 1, naming each reason, when a partition is missing, unfinished or
+# failed, or when the tests run are not exactly the tests selected.
+# head-failures.txt can excuse a failed run whose tests also fail at the base,
+# so it is written only when those tests are the whole failure: not when the
+# partitions do not add up, nor when one failed with no failed test, such as
+# on a leaked process.
+set -euo pipefail
+usage() {
+  echo "usage: scripts/partition-results selected LIST_JSON | merge DIR" >&2
+  exit 2
+}
+[ $# -eq 2 ] || usage
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+case $1 in
+  selected)
+    exec python3 -I - "$2" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    suites = json.load(handle)["rust-suites"].values()
+print(sum(
+    case["filter-match"]["status"] == "matches"
+    for suite in suites
+    for case in suite.get("testcases", {}).values()
+))
+PYEOF
+    ;;
+  merge) ;;
+  *) usage ;;
+esac
+
+dir=$2
+rm -f "$dir/junit.xml" "$dir/flaky-tests.txt" "$dir/collection-complete.txt" "$dir/head-failures.txt"
+code=0
+python3 -I - "$dir" <<'PYEOF' || code=$?
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+out = Path(sys.argv[1])
+# Why the partitions do not make one whole run, and why that run failed.
+gaps, failures = [], []
+# Whether some partition failed with no failed test to show for it.
+unexplained = False
+records = {}
+totals, selections = set(), set()
+
+for path in sorted(out.rglob("result.txt")):
+    fields = dict(
+        line.split("=", 1) for line in path.read_text().splitlines() if "=" in line
+    )
+    match = re.fullmatch(r"(\d+)/(\d+)", fields.get("partition", ""))
+    if match is None:
+        gaps.append(f"{path} names no partition")
+        continue
+    index, total = int(match[1]), int(match[2])
+    totals.add(total)
+    if index in records:
+        gaps.append(f"partition {index} is there twice")
+        continue
+    records[index] = (path.parent, fields)
+
+if not records:
+    gaps.append(f"no partition result under {out}")
+if len(totals) > 1:
+    gaps.append(f"the partitions come from different splits: {sorted(totals)}")
+for index in range(1, max(totals, default=0) + 1):
+    if index not in records:
+        gaps.append(f"partition {index} is missing")
+
+merged = ET.Element("testsuites", {"name": "nextest-run"})
+suites, seen, failed = {}, {}, set()
+
+
+def add_counts(into, source):
+    for key in ("tests", "disabled", "errors", "failures"):
+        if key in source.attrib:
+            into.set(key, str(int(into.get(key, "0")) + int(source.get(key))))
+
+
+for index, (folder, fields) in sorted(records.items()):
+    name = f"partition {index}"
+    if fields.get("selected", "").isdigit():
+        selections.add(int(fields["selected"]))
+    else:
+        gaps.append(f"{name} recorded no selected total")
+    status = fields.get("exit")
+    if status is None:
+        gaps.append(f"{name} did not finish")
+    elif status != "0":
+        failures.append(f"{name} failed (exit {status})")
+    ran = 0
+    broken = False
+    try:
+        report = ET.parse(folder / "junit.xml").getroot()
+    except FileNotFoundError:
+        gaps.append(f"{name} has no junit.xml")
+        continue
+    except ET.ParseError as err:
+        gaps.append(f"{name} has a malformed junit.xml: {err}")
+        continue
+    add_counts(merged, report)
+    for suite in report.iter("testsuite"):
+        key = suite.get("name")
+        if key in suites:
+            add_counts(suites[key], suite)
+        else:
+            suites[key] = ET.SubElement(merged, "testsuite", suite.attrib)
+        for case in suite.iter("testcase"):
+            suites[key].append(case)
+            ran += 1
+            test = f"{case.get('classname')} {case.get('name')}"
+            if test in seen:
+                gaps.append(f"{test} ran in partitions {seen[test]} and {index}")
+            seen[test] = index
+            if case.find("failure") is not None or case.find("error") is not None:
+                failed.add(test)
+                broken = True
+    if status not in (None, "0") and not broken:
+        unexplained = True
+    print(f"partition {index}: {ran} tests run, exit {status}")
+
+if len(selections) > 1:
+    gaps.append(f"the partitions selected different totals: {sorted(selections)}")
+elif selections:
+    selected = selections.pop()
+    if selected == 0:
+        gaps.append("no test was selected")
+    if len(seen) != selected:
+        gaps.append(f"the partitions ran {len(seen)} tests, but {selected} were selected")
+
+ET.ElementTree(merged).write(out / "junit.xml", encoding="UTF-8", xml_declaration=True)
+(out / "collection-complete.txt").write_text("false\n" if gaps else "true\n")
+if not gaps and not unexplained:
+    (out / "head-failures.txt").write_text("".join(f"{test}\n" for test in sorted(failed)))
+for reason in gaps + failures:
+    print(f"scripts/partition-results: {reason}", file=sys.stderr)
+print(f"tests run: {len(seen)} under nextest, from {len(records)} partitions")
+sys.exit(1 if gaps or failures else 0)
+PYEOF
+if [ -f "$dir/junit.xml" ]; then "$script_dir/flaky-tests" "$dir/junit.xml" >"$dir/flaky-tests.txt"; fi
+exit "$code"

@@ -1,0 +1,263 @@
+#!/usr/bin/env bash
+# Self-test for `scripts/check`'s --archive, --partition and --merge modes
+# (`docs/ci.md`, "Test partitions"). It copies the script into a scratch
+# repository holding a small workspace, archives that workspace's tests with
+# the real nextest, deletes the build, runs the partitions from the archive
+# alone and merges them. The merged files are then given to the xtask commands
+# CI gives them to.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+fail() { echo "test-check-partitions: $1" >&2; exit 1; }
+
+work=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$work"' EXIT
+repo=$work/repo
+mkdir -p "$work/tmp" "$work/bin" "$repo/scripts" "$repo/.config" \
+  "$repo/main/src" "$repo/main/tests" "$repo/fakes/src" "$repo/fakes/examples"
+
+cargo build -q -p xtask
+xtask=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/debug/xtask
+real_cargo=$(command -v cargo)
+export TMPDIR="$work/tmp" CARGO_NET_OFFLINE=true NEXTEST_PROFILE=ci
+unset CARGO_TARGET_DIR NEXTEST_RETRIES FIBER_CHECK_RUN GITHUB_ACTIONS
+
+cp scripts/check scripts/partition-results scripts/flaky-tests "$repo/scripts/"
+cp .config/nextest.toml "$repo/.config/"
+cat >"$repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "$1" != preflight ] || echo "scratch space adequate"
+SH
+# The scan has its own self-test; here it says whether it ran, and leaks on demand.
+cat >"$repo/scripts/leak-scan" <<'SH'
+#!/bin/bash
+[ -n "$1" ] && echo "scanned" && exit "${FIXTURE_LEAK:-0}"
+SH
+chmod +x "$repo/scripts/check-resources" "$repo/scripts/leak-scan"
+: >"$repo/.gitattributes"
+printf 'target\n' >"$repo/.gitignore"
+
+# cargo, with the two answers scripts/check needs from Fiber's own xtask, and
+# no clippy, which only Fiber's pinned toolchain is sure to have.
+cat >"$work/bin/cargo" <<SH
+#!/bin/bash
+case "\${1-} \${2-}" in
+  "xtask select") printf '%s\n' mode=crates packages=main package_specs=main library_specs= extension_packages= ;;
+  "xtask threads") echo 2 ;;
+  clippy*) ;;
+  *) exec "$real_cargo" "\$@" ;;
+esac
+SH
+chmod +x "$work/bin/cargo"
+
+cat >"$repo/Cargo.toml" <<'EOT'
+[workspace]
+members = ["main", "fakes"]
+resolver = "3"
+EOT
+cat >"$repo/fakes/Cargo.toml" <<'EOT'
+[package]
+name = "fakes"
+version = "0.0.0"
+edition = "2024"
+EOT
+: >"$repo/fakes/src/lib.rs"
+echo 'fn main() {}' >"$repo/fakes/examples/process-extension.rs"
+# The repo config's `binary(=main_journeys)` override needs a binary so named.
+cat >"$repo/main/Cargo.toml" <<'EOT'
+[package]
+name = "main"
+version = "0.0.0"
+edition = "2024"
+
+[[test]]
+name = "main_journeys"
+path = "tests/main_journeys.rs"
+test = false
+EOT
+: >"$repo/main/tests/main_journeys.rs"
+cat >"$repo/main/src/main.rs" <<'EOT'
+fn main() {}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unit_one() {}
+    #[test]
+    fn unit_two() {}
+    #[test]
+    #[ignore = "never selected"]
+    fn unit_ignored() {}
+}
+EOT
+cat >"$repo/main/tests/area.rs" <<'EOT'
+#[test]
+fn starts_the_binary() {
+    let bin = env!("CARGO_BIN_EXE_main");
+    assert!(std::process::Command::new(bin).status().unwrap().success());
+}
+#[test]
+fn starts_the_example() {
+    let exe = std::env::current_exe().unwrap();
+    let example = exe.ancestors().map(|dir| dir.join("examples/process-extension")).find(|path| path.exists()).unwrap();
+    assert!(std::process::Command::new(example).status().unwrap().success());
+}
+#[test]
+fn red_at_base() {
+    assert!(std::env::var_os("FIXTURE_RED").is_none(), "red");
+}
+EOT
+commit() {
+  git -C "$repo" add -A
+  git -C "$repo" -c user.email=test@example.invalid -c user.name=test commit -qm "$1"
+}
+git -C "$repo" init -q -b main
+(cd "$repo" && "$real_cargo" generate-lockfile)
+commit base
+# The one test the branch adds passes only on its second attempt.
+cat >"$repo/main/tests/added.rs" <<'EOT'
+#[test]
+fn passes_on_retry() {
+    let marker = std::path::PathBuf::from(std::env::var_os("FIXTURE_MARKER").unwrap());
+    if !marker.exists() {
+        std::fs::write(&marker, b"").unwrap();
+        panic!("first attempt fails");
+    }
+}
+EOT
+commit head
+total=6
+export FIXTURE_MARKER="$work/marker"
+
+# Runs scripts/check from $work with the given arguments; sets code and out.
+out=$work/out
+check() {
+  code=0
+  (cd "$work" && PATH="$work/bin:$PATH" bash "$repo/scripts/check" "$@") >"$out" 2>&1 || code=$?
+}
+expect() { # expect CODE WHAT
+  [ "$code" -eq "$1" ] || { cat "$out" >&2; fail "$2 exited $code, not $1"; }
+}
+says() { grep -Fq -- "$1" "$out" || { cat "$out" >&2; fail "the output does not say: $1"; }; }
+# Runs all $2 partitions into $1, whatever each one's exit code.
+partitions() {
+  local index
+  for ((index = 1; index <= $2; index++)); do
+    check --partition "$index/$2" --archive-file tests.tar.zst --results "$1"
+    cat "$out" >>"$work/partitions.out"
+  done
+}
+# A merge of the good results in $work/good after `$2 DIR` spoils a copy: it
+# must fail saying $1, mark the collection incomplete and excuse no failure.
+spoiled() {
+  rm -rf "$work/spoiled"
+  cp -R "$work/good" "$work/spoiled"
+  "$2" "$work/spoiled"
+  check --merge spoiled
+  expect 1 "a merge where $1"
+  says "$1"
+  says 'scripts/check: FAIL (exit 1)'
+  [ "$(cat "$work/spoiled/collection-complete.txt")" = false ] || fail "a merge where $1 is marked complete"
+  [ ! -e "$work/spoiled/head-failures.txt" ] || fail "a merge where $1 wrote head-failures.txt"
+}
+
+for bad in '--partition 1/3' '--partition 4/3 --archive-file a --results b' '--partition 0/3 --archive-file a --results b' \
+  '--partition x --archive-file a --results b' '--archive-file a' '--merge a --archive b' '--merge a --platform-only' '--merge'; do
+  # shellcheck disable=SC2086
+  check $bad
+  expect 2 "scripts/check $bad"
+  says 'scripts/check --partition N/M'
+done
+
+check --archive tests.tar.zst --base HEAD
+expect 0 "--archive"
+[ -s "$work/tests.tar.zst" ] || fail "--archive wrote no archive"
+# Another machine has the checkout and the archive, and no build.
+rm -rf "$repo/target"
+
+partitions good 3
+grep -Fq "of $total selected, partition 3/3" "$work/partitions.out" || { cat "$work/partitions.out" >&2; fail "a partition does not report its count"; }
+[ "$(grep -c '^scanned$' "$work/partitions.out")" -eq 3 ] || fail "the leak scan did not run in every partition"
+[ "$(cat "$work"/good/partition-*/result.txt | grep -c '^exit=0$')" -eq 3 ] || { cat "$work/partitions.out" >&2; fail "a partition failed"; }
+check --merge good
+expect 0 "the merge of three good partitions"
+says "tests run: $total under nextest, from 3 partitions"
+says 'scripts/check: PASS'
+[ "$(grep -c '<testcase ' "$work/good/junit.xml")" -eq "$total" ] || fail "the merged junit.xml does not hold $total tests"
+[ "$(cat "$work/good/collection-complete.txt")" = true ] || fail "the merged collection is not complete"
+if [ ! -f "$work/good/head-failures.txt" ] || [ -s "$work/good/head-failures.txt" ]; then fail "a passing merge does not leave an empty head-failures.txt"; fi
+[ "$(cut -f1 "$work/good/flaky-tests.txt")" = 'main::added passes_on_retry' ] || fail "flaky-tests.txt is not the one retried test"
+grep -Fq 'first attempt fails' "$work/good/flaky-tests.txt" || fail "flaky-tests.txt lost the failure text"
+# The branch added that test, so touched-retries refuses it.
+if (cd "$repo" && "$xtask" touched-retries --base HEAD~1 --list "$work/good/flaky-tests.txt") >"$out" 2>&1; then fail "touched-retries passed a retried new test"; fi
+says passes_on_retry
+
+remove_partition() { rm -r "$1/partition-3"; }
+remove_all() { rm -r "$1"/partition-*; }
+drop_test() { python3 -I - "$1/partition-1/junit.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+tree = ET.parse(sys.argv[1])
+suite = next(tree.getroot().iter("testsuite"))
+suite.remove(suite.find("testcase"))
+tree.write(sys.argv[1])
+PY
+}
+run_twice() { cp "$1/partition-1/junit.xml" "$1/partition-2/junit.xml"; }
+result_twice() { cp -R "$1/partition-1" "$1/again"; }
+other_split() { sed -i.bak 's|^partition=.*|partition=2/4|' "$1/partition-2/result.txt"; }
+other_total() { sed -i.bak 's|^selected=.*|selected=9|' "$1/partition-2/result.txt"; }
+unfinished() { sed -i.bak '/^exit=/d' "$1/partition-2/result.txt"; }
+no_junit() { rm "$1/partition-2/junit.xml"; }
+bad_junit() { echo '<testsuites>' >"$1/partition-2/junit.xml"; }
+spoiled 'partition 3 is missing' remove_partition
+spoiled 'no partition result under' remove_all
+spoiled "the partitions ran $((total - 1)) tests, but $total were selected" drop_test
+spoiled 'ran in partitions 1 and 2' run_twice
+spoiled 'partition 1 is there twice' result_twice
+spoiled 'the partitions come from different splits: [3, 4]' other_split
+spoiled "the partitions selected different totals: [$total, 9]" other_total
+spoiled 'partition 2 did not finish' unfinished
+spoiled 'partition 2 has no junit.xml' no_junit
+spoiled 'partition 2 has a malformed junit.xml' bad_junit
+
+# A failed test fails the merge and reaches the comparison with the base,
+# which allows mutation testing only when the base fails it too.
+FIXTURE_RED=1 partitions red 2
+check --merge red
+expect 1 "the merge with a failed test"
+[ "$(cat "$work/red/head-failures.txt")" = 'main::area red_at_base' ] || fail "head-failures.txt is not the one failed test"
+[ "$(cat "$work/red/collection-complete.txt")" = true ] || fail "a failed test made the collection incomplete"
+eligible() {
+  HEAD_FAILURES="$work/red/head-failures.txt" BASE_LIST="$work/red/head-failures.txt" BASE_EXECUTED="$work/red/head-failures.txt" \
+    BASE_FAILED="$1" MUTANTS_FILTER_OUT="$work/mutants.toml" "$xtask" verdict --mutants-input
+}
+: >"$work/none"
+[ "$(eligible "$work/red/head-failures.txt")" = eligible=true ] || fail "a test red at the base does not leave mutants eligible"
+[ "$(eligible "$work/none")" = eligible=false ] || fail "a newly broken test leaves mutants eligible"
+
+# A leak fails its partition and the merge, and no failed test excuses it.
+cp -R "$work/good" "$work/leaked"
+FIXTURE_LEAK=1 check --partition 2/3 --archive-file tests.tar.zst --results leaked
+expect 1 "a partition with a leaked process"
+check --merge leaked
+expect 1 "the merge with a leaked process"
+says 'partition 2 failed (exit 1)'
+[ ! -e "$work/leaked/head-failures.txt" ] || fail "a leak wrote head-failures.txt"
+
+# More partitions than tests: the empty ones still count as run.
+partitions many $((total + 1))
+check --merge many
+expect 0 "the merge with an empty partition"
+says "partition $((total + 1)): 0 tests run"
+
+# With none of the three modes, one command still builds and runs every test.
+for stub in test-script-selftests test-leak-probe; do
+  printf '#!/bin/bash\nexit 0\n' >"$repo/scripts/$stub"
+  chmod +x "$repo/scripts/$stub"
+done
+check --platform-only --base HEAD
+expect 0 "scripts/check without a partition mode"
+says "tests run: $total under nextest, 0 doc-tests"
+says scanned
+
+echo "test-check-partitions: ok"

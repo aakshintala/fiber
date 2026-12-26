@@ -48,6 +48,8 @@ process through the shell tool under `fiber ask`, with its own nonce, and
 requires the scan to name its PID.
 Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
 the leak probe.
+Each test partition (`docs/ci.md`, "Test partitions") runs the leak scan, not
+the leak probe.
 On macOS `ps` withholds the environment of some processes, such as
 `sh` and `sleep`, so the nonce scan cannot name them. After it the scan
 reads the user's processes reparented to init that started after
