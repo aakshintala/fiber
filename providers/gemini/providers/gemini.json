@@ -273,7 +273,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 32768,
+      "max_output_tokens": 65536,
       "name": "Gemini 4 Carbon",
       "protocol": "google-generative-ai",
       "thinking_default": "medium",
