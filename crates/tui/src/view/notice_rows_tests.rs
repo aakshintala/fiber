@@ -161,6 +161,24 @@ fn a_long_path_is_cut_from_the_left_so_the_reason_stays() {
 }
 
 #[test]
+fn a_long_lock_path_with_a_space_keeps_the_reason_and_copies_without_ellipsis() {
+    let message = format!(
+        "{}: permission denied.",
+        LOCK.replace("northern-region", "northern region")
+    );
+    let (row, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+    let drawn = row_to_string(&row);
+    assert!(
+        drawn.contains('…'),
+        "the path must be shortened: {drawn:?}"
+    );
+    assert!(
+        drawn.contains(": permission denied.") && !copied.contains('…'),
+        "reason must stay readable and copy must omit decoration; drawn={drawn:?}; copied={copied:?}"
+    );
+}
+
+#[test]
 fn a_message_with_no_path_is_cut_at_its_end() {
     let message = "the provider refused the request and gave no reason";
     assert_eq!(
