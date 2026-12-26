@@ -3116,7 +3116,7 @@ fn review_note_keeps_both_lines() {
 fn review_note_marks_the_flag_spelled_with_octal_and_unicode_escapes() {
     for command in [
         r"pip install $'\055\055\142\162\145\141\153\055\163\171\163\164\145\155\055\160\141\143\153\141\147\145\163' x",
-        r"pip install $'--break-system-packages' x",
+        r"pip install $'\u002d\u002dbreak-system-packages' x",
         r"pip install $'\U0000002d\U0000002dbreak-system-packages' x",
     ] {
         assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
@@ -3178,7 +3178,7 @@ fn remove_quotes_decodes_each_ansi_c_escape() {
         (r"$'\?'", "?"),
         (r"$'\0'", "\u{0}"),
         (r"$'\101'", "A"),
-        (r"$'A'", "A"),
+        (r"$'\u0041'", "A"),
         (r"$'\U00000041'", "A"),
         (r"$'\q'", r"\q"),
     ] {
