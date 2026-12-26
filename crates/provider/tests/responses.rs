@@ -1330,6 +1330,23 @@ fn a_stream_ending_response_failed_drops_what_it_streamed() {
         .0,
     );
     assert_eq!(code, ErrorCode::StreamIncomplete);
+    let unknown = decoded(&failed(json!({"code": "future_provider_code"})))
+        .0
+        .unwrap_err()
+        .failure(
+            "provider",
+            provider::LoginAdvice::Omitted,
+            &provider::redact::Secrets::default(),
+        );
+    assert_eq!(
+        unknown
+            .provider
+            .unwrap()
+            .code
+            .as_deref()
+            .map(String::as_str),
+        Some("future_provider_code")
+    );
     let (code, _) = error_code(decoded(&failed(Value::Null)).0);
     assert_eq!(code, ErrorCode::StreamIncomplete);
 }
@@ -2036,6 +2053,10 @@ fn a_usage_limit_in_the_stream_is_quota_exceeded() {
         ),
         (
             json!({"code": null, "type": "usage_limit_reached", "message": "Limited."}),
+            "usage_limit_reached",
+        ),
+        (
+            json!({"code": 42, "type": "usage_limit_reached", "message": "Limited."}),
             "usage_limit_reached",
         ),
     ] {
