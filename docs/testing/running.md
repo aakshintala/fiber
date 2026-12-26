@@ -45,7 +45,8 @@ caller's, and a hub a test starts gets no `SHELL`, so it uses its
 inherited environment (`docs/invocation.md`, "A session's environment").
 When the full run's selection includes `main`, `scripts/test-leak-probe` leaks a
 process through the shell tool under `fiber ask`, with its own nonce, and
-requires the scan to name its PID.
+requires the scan to name its PID. The probe names the same packages as the
+test build and picks its binary with a filterset, so it reuses that build.
 Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
 the leak probe.
 On macOS `ps` withholds the environment of some processes, such as

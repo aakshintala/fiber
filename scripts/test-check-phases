@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Self-test for the phase times `scripts/check` prints (`docs/ci.md`, "On every
+# pull request that changes code"), on success and on a failing phase, and for
+# reusing the test build.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-check-phases: $1" >&2; cat "$work/run.out" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tmp" "$work/fixture/scripts" "$work/bin" "$work/target/debug"
+export TMPDIR="$work/tmp"
+: >"$work/run.out"
+
+# A minimal committed repository holding a copy of scripts/check, with every
+# helper it calls stubbed.
+cp "$top/scripts/check" "$work/fixture/scripts/check"
+cat >"$work/fixture/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "${1-}" != preflight ] || echo 'scratch space adequate'
+SH
+for stub in test-script-selftests leak-scan; do
+  printf '#!/bin/bash\nexit 0\n' >"$work/fixture/scripts/$stub"
+done
+cat >"$work/fixture/scripts/test-leak-probe" <<'SH'
+#!/bin/bash
+echo "leak-probe $*" >>"$CARGO_TRACE"
+SH
+cat >"$work/target/debug/fiber" <<'SH'
+#!/bin/bash
+echo "fiber $*" >>"$CARGO_TRACE"
+SH
+chmod +x "$work/fixture/scripts/"* "$work/target/debug/fiber"
+: >"$work/fixture/.gitattributes"
+git -C "$work/fixture" init -q -b main
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test add scripts .gitattributes
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+
+# A fake cargo records every call. FAIL_TESTS=1 fails the test run.
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+set -euo pipefail
+echo "cargo $*" >>"$CARGO_TRACE"
+case "$*" in
+  'xtask select'*)
+    printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' \
+      'library_specs=log@0.0.0' 'extension_packages=extensions/hooks'
+    ;;
+  'xtask threads'*) echo 2 ;;
+  metadata*) printf '{"target_directory":"%s","version":1}\n' "$FAKE_TARGET" ;;
+  'nextest run --no-run'*) ;;
+  'nextest run'*)
+    echo '3 tests run: 3 passed'
+    [ "${FAIL_TESTS-}" != 1 ] || exit 100
+    ;;
+  'test --doc'*) echo 'test result: ok. 1 passed' ;;
+esac
+SH
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" CARGO_TRACE="$work/calls" FAKE_TARGET="$work/target"
+
+run() {
+  code=0
+  : >"$CARGO_TRACE"
+  (cd "$work/fixture" && bash scripts/check --platform-only --base HEAD) >"$work/run.out" 2>&1 || code=$?
+}
+# The phase names in the order their lines printed, and in the summary.
+timed() { sed -n 's/^== time: \(.*\) [0-9][0-9]*s$/\1/p' "$work/run.out" | paste -sd, -; }
+summarised() {
+  sed -n '/^== phase times (total [0-9][0-9]*s)$/,$p' "$work/run.out" |
+    sed -n 's/^  \(.*\) [0-9][0-9]*s$/\1/p' | paste -sd, -
+}
+called() { grep -Fqx "$1" "$CARGO_TRACE" || fail "missing call: $1"; }
+
+run
+[ "$code" -eq 0 ] || fail "passing run exited $code"
+all='selection,self-tests,lint,example build,test build,test run,leak probe,extension build and tests,doc tests,leak scan'
+[ "$(timed)" = "$all" ] || fail "passing run timed: $(timed)"
+[ "$(summarised)" = "$all" ] || fail "passing run summarised: $(summarised)"
+[ "$(tail -1 "$work/run.out")" = 'scripts/check: PASS' ] || fail "PASS is not the last line"
+
+# The test build, the test run and the leak probe name the same packages.
+specs='-p log@0.0.0 -p main@0.0.0'
+called "cargo nextest run --no-run --cargo-quiet $specs"
+called "leak-probe $specs"
+# With main selected the extension tests run the binary the test build made.
+called 'fiber extension test extensions/hooks'
+! grep -Eq '^cargo (run -q|build .*--bin fiber)' "$CARGO_TRACE" || fail "fiber was built again"
+
+FAIL_TESTS=1 run
+[ "$code" -eq 100 ] || fail "failing test run exited $code, not 100"
+failed='selection,self-tests,lint,example build,test build,test run,leak scan'
+[ "$(timed)" = "$failed" ] || fail "failing run timed: $(timed)"
+[ "$(summarised)" = "$failed" ] || fail "failing run summarised: $(summarised)"
+[ "$(tail -1 "$work/run.out")" = 'scripts/check: FAIL (exit 100)' ] || fail "FAIL is not the last line"
+
+echo "test-check-phases: ok"
