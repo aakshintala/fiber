@@ -351,9 +351,9 @@ pub struct Loop {
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
     reviewer_chain: Vec<Input>,
-    /// How much of the stage-one conversation the previous stage-two request
-    /// covered. `None` starts a new stage-two cache chain.
-    reviewer_stage2_sent: Option<usize>,
+    /// The stage-one conversation covered by the previous stage-two request.
+    /// `None` starts a new stage-two cache chain.
+    reviewer_stage2_sent: Option<Vec<Input>>,
     /// The most recent stage-two request's complete conversation, excluding
     /// every reviewer reply.
     reviewer_stage2_chain: Vec<Input>,
