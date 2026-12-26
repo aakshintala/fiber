@@ -42,14 +42,13 @@ fn logout_lock_reports_contention_and_succeeds_after_release() {
     let home = TempDir::new("logout-lock");
     let file = open(home.path());
     let held = file.lock_for_logout().unwrap();
-    match file.lock_for_logout().unwrap_err() {
-        ConfigError::Io { file, source } => {
-            assert_eq!(file, home.path().join("credentials/acme/default"));
-            assert_eq!(source.kind(), std::io::ErrorKind::WouldBlock);
-            assert_eq!(source.to_string(), "another login or logout holds its lock");
-        }
-        other => panic!("unexpected error: {other:?}"),
-    }
+    let error = file.lock_for_logout().unwrap_err();
+    let ConfigError::Io { file: path, source } = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert_eq!(path, home.path().join("credentials/acme/default"));
+    assert_eq!(source.kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(source.to_string(), "another login or logout holds its lock");
     drop(held);
     assert!(file.lock_for_logout().is_ok());
 }
