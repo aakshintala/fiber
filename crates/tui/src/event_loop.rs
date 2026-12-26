@@ -2407,6 +2407,10 @@ mod loop_tests;
 mod timing_tests;
 
 #[cfg(test)]
+#[path = "event_loop_approval_tests.rs"]
+mod approval_tests;
+
+#[cfg(test)]
 #[path = "event_loop_mouse_tests.rs"]
 mod mouse_tests;
 

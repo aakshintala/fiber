@@ -51,10 +51,15 @@ pub(crate) enum TargetId {
     Home(crate::home::Spot),
     /// A chip, the Send row or the ✕ of the repository offer.
     Offer(crate::offer::Spot),
-    /// A tab or row of the question form on the request panel.
-    Form(crate::approvals::form::Spot),
-    /// A choice label on the approval panel.
-    Approval(crate::approvals::Choice),
+    /// A tab or row of the question on the request panel, and the request
+    /// it was drawn for.
+    Form(crate::approvals::RequestKey, crate::approvals::form::Spot),
+    /// A choice label on the approval panel, and the request it was drawn
+    /// for.
+    Approval(crate::approvals::RequestKey, crate::approvals::Choice),
+    /// "Approval k of n" on the approval panel, and the request it was
+    /// drawn for.
+    ApprovalTitle(crate::approvals::RequestKey),
     /// A tab on the key map, by its index; zero is All.
     KeymapTab(usize),
     /// A configuration view's ✕ or row (`docs/tui.md`, "Swapped views").
