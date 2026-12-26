@@ -1104,6 +1104,7 @@ impl Sessions {
             let start = self
                 .all()
                 .into_iter()
+                .chain(self.archived.values().flatten())
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
             let total = self.totals.get(&row.project).copied();
