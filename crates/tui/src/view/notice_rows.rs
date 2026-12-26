@@ -433,8 +433,10 @@ fn notice_row(code: &str, text: &str, width: usize) -> Line<'static> {
 /// `message` with its paths cut until `excess` columns are gone, longest
 /// path first (`docs/tui.md`, "Notices"). Every path gives up parents, from
 /// the left, before any gives up part of its last component, which is then
-/// cut at its end down to "…". The result can still be too wide.
-fn shorten_paths(message: &str, mut excess: usize) -> String {
+/// cut at its end down to "…". The result can still be too wide. Also
+/// returns the byte ranges of the "…" the cuts added: decoration the copy
+/// leaves out.
+fn shorten_paths(message: &str, mut excess: usize) -> (String, Vec<Range<usize>>) {
     let mut paths: Vec<(Range<usize>, String)> = path_spans(message)
         .into_iter()
         .filter_map(|span| Some((span.clone(), message.get(span)?.to_owned())))
@@ -464,20 +466,42 @@ fn shorten_paths(message: &str, mut excess: usize) -> String {
             *cut = shorter;
         }
     }
-    // Replaced from the end, so the spans still to come keep their places.
-    paths.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-    let mut out = message.to_owned();
+    // Rebuilt in reading order, so each added "…" is found where it lands.
+    paths.sort_by_key(|(span, _)| span.start);
+    let mut out = String::with_capacity(message.len());
+    let mut decor = Vec::new();
+    let mut at = 0;
     for (span, cut) in paths {
-        out.replace_range(span, &cut);
+        out.push_str(message.get(at..span.start).unwrap_or_default());
+        let base = out.len();
+        decor.extend(
+            cut.match_indices('…')
+                .map(|(i, mark)| base + i..base + i + mark.len()),
+        );
+        out.push_str(&cut);
+        at = span.end;
     }
+    out.push_str(message.get(at..).unwrap_or_default());
+    (out, decor)
+}
+
+/// `text` without the decoration at `decor`'s byte ranges. A range that
+/// reaches past `text`, as one cut off the drawn end does, is left out.
+fn without_decoration(text: &str, decor: &[Range<usize>]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for range in decor.iter().filter(|range| range.end <= text.len()) {
+        out.push_str(text.get(at..range.start).unwrap_or_default());
+        at = range.end;
+    }
+    out.push_str(text.get(at..).unwrap_or_default());
     out
 }
 
 /// The byte ranges of the paths in `message`. A path starts with `/` or `~/`
 /// at the start or after a space, quote or backtick, and holds at least one
-/// more `/`. It ends at its closing quote or backtick, else at the next space,
-/// less a trailing `:`, `.` or `,`. A URL and a slash command such as `/cd`
-/// are not paths.
+/// more `/`. It ends at its closing quote or backtick, else where
+/// `unquoted_len` says. A URL and a slash command such as `/cd` are not paths.
 fn path_spans(message: &str) -> Vec<Range<usize>> {
     let mut spans: Vec<Range<usize>> = Vec::new();
     let mut before = ' ';
@@ -495,16 +519,39 @@ fn path_spans(message: &str) -> Vec<Range<usize>> {
             continue;
         };
         let closing = (opener != ' ').then(|| rest.find(opener)).flatten();
-        let len = closing.unwrap_or_else(|| {
-            let word = rest.split(' ').next().unwrap_or_default();
-            word.strip_suffix([':', '.', ',']).unwrap_or(word).len()
-        });
+        let len = closing.unwrap_or_else(|| unquoted_len(rest));
         let root = rest.len() - after.len();
         if rest.get(root..len).is_some_and(|more| more.contains('/')) {
             spans.push(start..start + len);
         }
     }
     spans
+}
+
+/// The byte length of the unquoted path that `rest` starts with. A folder
+/// name may hold a space, so the path runs to the last `: ` before the next
+/// path, or to the end of the message, and the `: ` ends the path and the
+/// reason follows. With no `: ` it runs to the next space, less a trailing
+/// `:`, `.` or `,`.
+fn unquoted_len(rest: &str) -> usize {
+    // A path ends before the space that starts the next one.
+    let next = [" /", " ~/"]
+        .iter()
+        .filter_map(|mark| rest.get(1..)?.find(mark).map(|at| at + 1))
+        .min()
+        .unwrap_or(rest.len());
+    let before = rest.get(..next).unwrap_or(rest);
+    match before.rfind(": ") {
+        Some(colon) => before
+            .get(..colon)
+            .unwrap_or_default()
+            .trim_end_matches(['.', ',', ':'])
+            .len(),
+        None => {
+            let word = rest.split(' ').next().unwrap_or_default();
+            word.strip_suffix([':', '.', ',']).unwrap_or(word).len()
+        }
+    }
 }
 
 /// A notice's drawn row with the text a copy reads: the head and the
@@ -527,7 +574,7 @@ fn notice_row_and_copy(
     // The cells before the closing blank and ✕.
     let room = width.saturating_sub(2);
     let head_width = format::width(&head);
-    let tail = shorten_paths(
+    let (tail, decor) = shorten_paths(
         &tail,
         (head_width + format::width(&tail)).saturating_sub(room),
     );
@@ -535,7 +582,7 @@ fn notice_row_and_copy(
     let (head, tail, copied) = if head_width + tail_width <= room {
         let fill = room - head_width - tail_width;
         let padded = format!("{tail}{}", " ".repeat(fill));
-        let copied = format!("{head}{tail}");
+        let copied = format!("{head}{}", without_decoration(&tail, &decor));
         (head, padded, copied)
     } else if head_width < room {
         // The message is cut with one "…"; the code keeps its columns.
@@ -544,7 +591,7 @@ fn notice_row_and_copy(
         let kept = format::cut(&tail, room - head_width - 1);
         let cut = format!("{kept}…");
         let fill = room - head_width - format::width(&cut);
-        let copied = format!("{head}{kept}");
+        let copied = format!("{head}{}", without_decoration(&kept, &decor));
         (head, format!("{cut}{}", " ".repeat(fill)), copied)
     } else {
         // Even the code does not fit: it is cut with one "…", padded

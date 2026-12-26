@@ -2081,7 +2081,9 @@ Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
 right-aligned. A long path in a notice is cut from the left, then within its
-last component if it must be, so the rest stays whole when it fits. Clicking a
+last component if it must be, so the rest stays whole when it fits. A path
+with a space in it runs to the last ": " after it, so the reason after that
+stays whole. Clicking a
 notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure

@@ -186,6 +186,31 @@ fn copied_above_the_notice_rows() {
     insta::assert_snapshot!("copied_above_the_notice_rows", shown(&app, 60, 10));
 }
 
+#[test]
+fn a_drag_across_a_shortened_notice_path_copies_no_ellipsis() {
+    let mut app = replied(80, 24, "copy this line");
+    app.on_line(session_line(
+        "notice",
+        json!({
+            "code": "io_failed",
+            "message": "/home/someone/clients/northern region/archive/2026/quarterly-reports/checkouts/.fiber/projects/home-someone-quarterly-reports/worktrees/s_0123456789abcdef.lock: permission denied."
+        }),
+        None,
+    ));
+    let text = super::super::text(&draw(&app, 80, 24).0);
+    let row = text
+        .lines()
+        .position(|row| row.contains("permission denied"))
+        .expect("the notice row");
+    let row = u16::try_from(row).expect("a row");
+    let copied = match select(&mut app, 80, 24, (2, row), (76, row)) {
+        Effect::Copy(copied) => copied,
+        other => panic!("a drag over a notice copies it, got {other:?}"),
+    };
+    assert!(copied.contains("permission denied."), "{copied:?}");
+    assert!(!copied.contains('…'), "{copied:?}");
+}
+
 /// Under `NO_COLOR` the selection and the matches keep distinct marks:
 /// the role colours paint to the default, the modifiers stay. The
 /// process-wide box switch is set for this test alone: under nextest
