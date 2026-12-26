@@ -89,6 +89,7 @@ pub(crate) fn fold(segments: &[Segment]) -> Result<Resumed, Error> {
         seen_files: BTreeMap::new(),
         known_hosts: crate::known_hosts::KnownHosts::default(),
         session_blocks: 0,
+        no_reviewer_blocks: false,
         consecutive: 0,
         // The reviewer's input follows the session's compactions
         // (`docs/permissions.md`, "At a compaction").
@@ -582,6 +583,7 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
             )
         {
             resumed.session_blocks += 1;
+            resumed.no_reviewer_blocks |= resolved.decided_by == DecidedBy::NoReviewer;
             resumed.consecutive += 1;
         }
         // A settlement answering a staged-but-uncounted escalation counts

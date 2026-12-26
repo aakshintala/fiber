@@ -1,0 +1,24 @@
+[package]
+name = "measure"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: never part of Fiber's workspace. Builds only after
+# ../prototype.patch is applied, which adds crates/single-call. ../run.sh
+# copies this file to Cargo.toml: under that name it would fail every tool that
+# loads all the repository's manifests without the patch.
+[workspace]
+
+[dependencies]
+serde_json = "1"
+single-call = { path = "../../../crates/single-call" }
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+
+# As Fiber's own release profile.
+[profile.release]
+panic = "abort"
+strip = "symbols"
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

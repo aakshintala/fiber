@@ -1305,6 +1305,22 @@ fn one_question(payload: serde_json::Value) -> Input {
     }))
 }
 
+/// Feeds each of `keys` as its own read, 500 ms apart, so each Enter
+/// answers its own request (`docs/tui.md`, "Approvals and questions").
+#[track_caller]
+fn feed_apart<const N: usize>(lp: &mut Loop<TestBackend>, keys: [&[u8]; N]) {
+    let clock = fakes::clock::FakeClock::new();
+    lp.clock = clock.clone();
+    for bytes in keys {
+        feed(lp, vec![Input::Bytes(bytes.to_vec())]);
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "no code under test waits on the clock (ruling 6179406086)"
+        )]
+        clock.advance(Duration::from_millis(500));
+    }
+}
+
 #[test]
 fn each_approval_choice_goes_to_the_hub_as_a_reply() {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
@@ -1342,12 +1358,7 @@ fn each_approval_choice_goes_to_the_hub_as_a_reply() {
     );
     // Allow once; for this session; in this project; deny with feedback.
     let keys: [&[u8]; 4] = [b"\r", b"\x1b[B\r", b"\x1b[B\x1b[B\r", b"no\r"];
-    feed(
-        &mut lp,
-        keys.iter()
-            .map(|bytes| Input::Bytes(bytes.to_vec()))
-            .collect(),
-    );
+    feed_apart(&mut lp, keys);
     let remember = |scope: &str| serde_json::json!({"scope": scope, "prefix": "npm test"});
     let expected = [
         serde_json::json!({"request_id": "r_1", "decision": "allow"}),
@@ -1420,17 +1431,14 @@ fn each_one_question_kind_goes_to_the_hub_as_a_reply() {
             ),
         ],
     );
-    feed(
+    feed_apart(
         &mut lp,
         [
             b"\r".as_slice(),
             b"\x1b[B\r".as_slice(),
             b" \x1b[B\x1b[B \r".as_slice(),
             b"hi\r".as_slice(),
-        ]
-        .map(|bytes| Input::Bytes(bytes.to_vec()))
-        .into_iter()
-        .collect(),
+        ],
     );
     let expected = [
         serde_json::json!({"request_id": "r_c", "confirmed": true}),

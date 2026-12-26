@@ -872,7 +872,7 @@ fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
     assert_eq!(end.payload["error"]["code"], "blocked");
     assert_eq!(
         end.payload["error"]["message"],
-        "The reviewer blocked 3 calls and no person can answer."
+        "3 calls were blocked and no person can answer."
     );
 
     let notices: Vec<&Envelope> = lines
@@ -899,6 +899,37 @@ fn assert_headless_no_reviewer_blocked(lines: &[Envelope]) {
         assert_eq!(line.payload["status"], "denied");
         assert_eq!(line.payload["reason"], "reviewer");
     }
+}
+
+#[test]
+fn headless_no_reviewer_one_block_is_singular() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![calls_reply("", &[("shell", paris())])],
+        None,
+        vec![tool as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            Err(Failure {
+                code: ErrorCode::NoModel,
+                message: r#loop::NO_MODEL_MESSAGE.to_owned(),
+                retry_after_ms: None,
+                provider: None,
+            }),
+            r#loop::BlockLimits {
+                consecutive: 1,
+                session: 1,
+            },
+        )
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Failed));
+    assert_eq!(
+        line(&session.lines(), "turn_completed").payload["error"]["message"],
+        "1 call was blocked and no person can answer."
+    );
 }
 
 #[test]
@@ -1188,7 +1219,7 @@ fn attended_no_model_escalation_does_not_count_against_block_budget() {
     assert_eq!(end.payload["error"]["code"], "blocked");
     assert_eq!(
         end.payload["error"]["message"],
-        "The reviewer blocked 2 calls and no person can answer."
+        "2 calls were blocked and no person can answer."
     );
 }
 
@@ -2857,7 +2888,7 @@ fn an_unanswered_escalation_past_the_session_limit_ends_the_turn_blocked() {
     assert_eq!(end.payload["error"]["code"], "blocked");
     assert_eq!(
         end.payload["error"]["message"],
-        "The reviewer blocked 1 calls and no person can answer."
+        "The reviewer blocked 1 call and no person can answer."
     );
     assert_eq!(reviewer.requests().len(), 2);
     assert!(tool.ran().is_empty());
@@ -5138,6 +5169,19 @@ fn named_reviewer_model_resolution_failure_notice() {
                 HEADLESS_NO_MODEL_NOTICE
             }
         );
+    }
+}
+
+#[test]
+fn skipped_default_notice_explains_it_in_attended_and_headless_sessions() {
+    for attended in [true, false] {
+        let notice =
+            notice_for_reviewer_failure(no_model_failure(r#loop::SAME_MODEL_MESSAGE), attended);
+        let message = notice.payload["message"].as_str().unwrap();
+        assert!(!message.contains("No reviewer model is set"));
+        assert!(message.contains("default"));
+        assert!(message.contains("session"));
+        assert!(message.contains("reviewer.model"));
     }
 }
 
