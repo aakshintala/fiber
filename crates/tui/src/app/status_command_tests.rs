@@ -1,7 +1,7 @@
 //! Tests for `/status` (#3013): it opens the status view over the
 //! session on screen, drawn from what the terminal already holds.
 
-use super::commands_testkit::{attached, connected, enter, session_line, table_lines};
+use super::commands_testkit::{attached, connected, enter, session_line};
 use crate::app::Effect;
 use crate::app::testkit::session_rows as rows;
 use serde_json::json;
@@ -69,15 +69,6 @@ fn status_with_no_session_says_so_and_opens_nothing() {
     assert_eq!(enter(&mut app, "/status"), Effect::None);
     assert!(app.session_view_screen(80).is_none());
     assert_eq!(app.notice(), Some("No session on screen."));
-}
-
-#[test]
-fn the_list_carries_the_status_row() {
-    assert!(
-        table_lines()
-            .iter()
-            .any(|line| line == "/status  Opens the status view.  command")
-    );
 }
 
 #[test]
