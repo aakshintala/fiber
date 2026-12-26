@@ -234,13 +234,23 @@ impl Error {
             message,
             retry_after_ms,
             provider: said.map(|(status, message)| ProviderFailure {
-                name: provider.to_owned(),
+                name: provider.into(),
                 status,
                 code: match self {
                     Self::ReplyFailed { code, .. } => {
-                        code.as_deref().map(|code| secrets.redact(code))
+                        code.as_deref().map(|code| Box::new(secrets.redact(code)))
                     }
-                    _ => None,
+                    Self::Connection(_)
+                    | Self::Timeout(_)
+                    | Self::Tls(_)
+                    | Self::Stalled { .. }
+                    | Self::Status { .. }
+                    | Self::StreamIncomplete(_)
+                    | Self::UnknownStopReason(_)
+                    | Self::ContextOverflow(_)
+                    | Self::Refused(_)
+                    | Self::QuotaExceeded(_)
+                    | Self::Sign(_) => None,
                 },
                 message,
             }),

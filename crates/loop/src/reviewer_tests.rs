@@ -3114,7 +3114,7 @@ mod supervised {
                 provider: Some(contract::shapes::ProviderFailure {
                     name: "provider".into(),
                     status: Some(200),
-                    code: code.map(str::to_owned),
+                    code: code.map(|code| Box::new(code.to_owned())),
                     message: "private provider prose".into(),
                 }),
                 retry_after_ms: None,

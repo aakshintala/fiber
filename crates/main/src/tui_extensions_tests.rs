@@ -1782,7 +1782,7 @@ fn the_error_line_table_holds_code_message_and_provider() {
     let table = {
         let provider = contract::shapes::ProviderFailure {
             code: None,
-            name: "fake".to_owned(),
+            name: "fake".into(),
             status: Some(401),
             message: "bad key".to_owned(),
         };

@@ -59,7 +59,7 @@ fn forwarded_returns_the_failure_unchanged() {
         retry_after_ms: Some(1),
         provider: Some(contract::shapes::ProviderFailure {
             code: None,
-            name: "acme".to_owned(),
+            name: "acme".into(),
             status: Some(400),
             message: "bad".to_owned(),
         }),

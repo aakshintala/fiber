@@ -230,7 +230,7 @@ fn forwarded_returns_the_failure_unchanged() {
         retry_after_ms: Some(1),
         provider: Some(ProviderFailure {
             code: None,
-            name: "acme".to_owned(),
+            name: "acme".into(),
             status: Some(429),
             message: "slow down".to_owned(),
         }),

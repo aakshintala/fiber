@@ -28,14 +28,14 @@ pub struct Failure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderFailure {
     /// The provider's name.
-    pub name: String,
+    pub name: Box<str>,
     /// The HTTP status; absent when an extension provider's `credential()`
     /// or `sign()` failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
     /// The provider's failure code, when it supplied one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub code: Option<String>,
+    pub code: Option<Box<String>>,
     /// The provider's own message.
     pub message: String,
 }

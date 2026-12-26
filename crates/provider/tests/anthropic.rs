@@ -1572,7 +1572,7 @@ fn an_error_event_mid_stream_fails_the_call_and_drops_what_it_streamed() {
     let said = failure.provider.unwrap();
     assert_eq!(
         (
-            said.name.as_str(),
+            said.name.as_ref(),
             said.status.unwrap(),
             said.message.as_str()
         ),

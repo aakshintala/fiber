@@ -91,7 +91,7 @@ fn protected_warning_lines_say_moved_never_restored_for_a_moved_registration() {
 fn provider_line_names_the_providers_own_message() {
     let failure = ProviderFailure {
         code: None,
-        name: "pa".to_owned(),
+        name: "pa".into(),
         status: Some(400),
         message: "content cannot be empty if is_error is true".to_owned(),
     };
@@ -106,7 +106,7 @@ fn provider_line_names_the_providers_own_message() {
 fn provider_line_renders_without_a_status() {
     let failure = ProviderFailure {
         code: None,
-        name: "codex".to_owned(),
+        name: "codex".into(),
         status: None,
         message: "its credential() failed: login expired".to_owned(),
     };
@@ -122,7 +122,7 @@ fn provider_line_skips_an_empty_or_whitespace_message() {
     for message in ["", "   ", "\n\t "] {
         let failure = ProviderFailure {
             code: None,
-            name: "pa".to_owned(),
+            name: "pa".into(),
             status: Some(400),
             message: message.to_owned(),
         };

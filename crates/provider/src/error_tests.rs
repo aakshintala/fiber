@@ -2603,7 +2603,15 @@ fn reply_failed_preserves_provider_code_in_failure() {
             message: "provider text".into(),
         }
         .failure("provider", crate::LoginAdvice::Omitted, &Secrets::default());
-        assert_eq!(failure.provider.unwrap().code.as_deref(), code);
+        assert_eq!(
+            failure
+                .provider
+                .unwrap()
+                .code
+                .as_deref()
+                .map(String::as_str),
+            code
+        );
     }
 }
 

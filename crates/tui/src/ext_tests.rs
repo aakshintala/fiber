@@ -2241,7 +2241,7 @@ fn every_error_line_field_is_in_the_key() {
     let failure = |name: &str, status: Option<u16>, message: &str| {
         &*Box::leak(Box::new(contract::shapes::ProviderFailure {
             code: None,
-            name: name.to_owned(),
+            name: name.into(),
             status,
             message: message.to_owned(),
         }))
