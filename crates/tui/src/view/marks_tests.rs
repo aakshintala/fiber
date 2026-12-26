@@ -203,9 +203,9 @@ fn a_drag_across_a_shortened_notice_path_copies_no_ellipsis() {
         .position(|row| row.contains("permission denied"))
         .expect("the notice row");
     let row = u16::try_from(row).expect("a row");
-    let copied = match select(&mut app, 80, 24, (2, row), (76, row)) {
-        Effect::Copy(copied) => copied,
-        other => panic!("a drag over a notice copies it, got {other:?}"),
+    let effect = select(&mut app, 80, 24, (2, row), (76, row));
+    let Effect::Copy(copied) = effect else {
+        panic!("a drag over a notice copies it, got {effect:?}");
     };
     assert!(copied.contains("permission denied."), "{copied:?}");
     assert!(!copied.contains('…'), "{copied:?}");
