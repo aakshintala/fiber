@@ -94,6 +94,21 @@ fn an_extension_needing_a_newer_fiber_is_refused_and_nothing_is_installed() {
     }
 }
 
+/// The base allowance is for a release's own archives: a personal install on
+/// a candidate or nightly still needs the stable version.
+#[test]
+fn a_personal_install_on_a_candidate_or_nightly_needs_the_stable_base() {
+    let setup = Setup::new();
+    let mut needs = manifest("acme");
+    needs["fiber"] = json!("1.2.0");
+    let source = setup.source("local", &needs, &[]);
+    for running in ["1.2.0-rc.1", "1.2.0-nightly.20240101"] {
+        let err = install(&setup.home(), &source, running).unwrap_err();
+        assert!(matches!(err, Error::NeedsNewerFiber { .. }), "{err:?}");
+    }
+    assert!(!setup.home().join("extensions/acme").exists());
+}
+
 #[test]
 fn an_extension_for_another_api_major_is_refused() {
     let setup = Setup::new();

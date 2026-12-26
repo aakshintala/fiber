@@ -356,6 +356,27 @@ def usage(seq, generation, tokens):
 
 
 class FiberSetupTests(Case):
+    def test_container_explicitly_selects_package_reviewer_even_for_same_model(self):
+        env = fiber_tree(self.root)
+        for provider in ("codex", "openai", "anthropic"):
+            with self.subTest(provider=provider):
+                package = eval_fiber.REPO / "providers" / provider / "providers" / f"{provider}.json"
+                reviewer = f"{provider}/{json.loads(package.read_text())['reviewer_model']}"
+                box = FakeBox()
+                session = fiber_session(box, env, self.root / provider, provider)
+                session.model = reviewer
+                asyncio.run(session.prepare())
+                home = "/home/agent/.fiber"
+                copied = box.dirs.get(home, {})
+                config = json.loads(
+                    copied.get("config.json")
+                    or box.files.get(f"{home}/config.json", "{}")
+                )
+                self.assertEqual(config.get("reviewer", {}).get("model"), reviewer)
+                if provider == "codex":
+                    self.assertEqual(config["providers"]["codex"]["credential"], LABEL)
+                self.assert_no_key_in_a_command(box)
+
     def test_all_tools_installs_every_first_party_extension(self):
         env = fiber_tree(self.root)
         box = FakeBox()
@@ -372,9 +393,11 @@ class FiberSetupTests(Case):
                 "init memory muse openai opencode openrouter vertex".split()
             ),
         )
-        # A fresh install writes no configuration.
+        # A fresh install writes no settings but the reviewer's model, which
+        # the kit names so that the reviewer is never off by default.
         self.assertEqual(
-            [t for t in box.dirs if t.endswith("/.fiber")], []
+            json.loads(box.dirs["/home/agent/.fiber"]["config.json"]),
+            {"reviewer": {"model": "openai/gpt-6-luna"}},
         )
         self.assertIn("/tmp/fiber-bin/fiber", box.files)
         self.assertIn("/tmp/fiber-bin/fiber-keeper", box.files)

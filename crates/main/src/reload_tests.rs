@@ -1260,6 +1260,78 @@ fn provider_reload_models_error_records_the_discovery_failure() {
 }
 
 #[test]
+fn a_refused_model_credential_is_a_reload_extension_failure() {
+    let fixture = Fixture::new();
+    // Codex, installed as its first-party package, with no model cache and
+    // a stored sign-in its `credential()` refuses. `models()` would succeed
+    // if it ran, so only the refusal can fail the lookup, and that failure
+    // must reach the reload's result as well as its notice.
+    let codex = "github.com/aakshintala/fiber/providers/codex";
+    let mut data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/providers/codex.json"
+    ))
+    .unwrap();
+    data["models"] = json!([]);
+    crate::test_support::install_extension(
+        &fixture.rig.home,
+        "extensions/codex",
+        serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap(),
+        &[("codex", data)],
+    );
+    std::fs::write(
+        fixture.rig.home.join("extensions/codex/providers/codex.lua"),
+        "fiber.provider(\"codex\", { credential = { timeout = 1000, run = function() error(\"sign-in refused\", 0) end }, models = { timeout = 1000, run = function() return {} end } })",
+    )
+    .unwrap();
+    config::store_credential(
+        &fixture.rig.home,
+        "codex",
+        "default",
+        &config::Secret::new("stored".to_owned()),
+    )
+    .unwrap();
+    let prepared = fixture.prepare();
+    // The refused lookup reaches the session as a notice naming Codex.
+    let notice = prepared
+        .notices
+        .iter()
+        .find(|notice| notice.extension.as_deref() == Some(codex))
+        .unwrap_or_else(|| panic!("no notice for codex in {:?}", prepared.notices));
+    let failures: Vec<_> = prepared
+        .extension_failures
+        .iter()
+        .filter(|failure| failure.provider == "codex")
+        .collect();
+    assert_eq!(
+        failures.len(),
+        1,
+        "codex's refused lookup is recorded once: {:?} for notice {notice:?}",
+        prepared.extension_failures
+    );
+    assert_eq!(failures[0].extension.as_deref(), Some(codex));
+    // The result and the notice agree on the code and the message.
+    assert_eq!(failures[0].error.code, notice.code);
+    assert_eq!(failures[0].error.message, notice.message);
+    // The expected failure is the refused credential, not a `models()` error:
+    // the code is `extension_failed` and the message is the credential
+    // refusal's own text (`Error::ModelCredential`).
+    assert_eq!(
+        failures[0].error.code,
+        contract::ErrorCode::ExtensionFailed,
+        "{:?}",
+        failures[0].error
+    );
+    assert!(
+        failures[0]
+            .error
+            .message
+            .contains("could not refresh the stored credential"),
+        "{}",
+        failures[0].error.message
+    );
+}
+
+#[test]
 fn provider_reload_models_error_survives_a_failing_placeholder_fill() {
     let mut fixture = Fixture::new();
     fixture.install_fake(fake_models_without_levels());

@@ -51,8 +51,9 @@ because yard merges a passing ticket by itself and that merge publishes the
 release.
 
 The go/no-go for a stable release requires a passing install smoke on the
-nightly it is cut from (`docs/ci.md`, "The nightly install smoke"). Stable
-preflight enforces it. It also requires hands-on QA, as follows:
+nightly or candidate it is cut from (`docs/ci.md`, "The nightly install smoke"
+and "Candidate runs"). Stable preflight enforces it. It also requires hands-on
+QA, as follows:
 
 - Except for an urgent fix below, in the weekly phase stable releases are
   weekly, only when that week's scoped pass is complete and finds no major. A
@@ -89,8 +90,11 @@ benchmarks. The release tag points at that commit, and `fiber --version`
 reports it. The changelog section describes changes through the selected
 commit only.
 
-Stable preflight requires a published nightly built from the selected commit,
-with a successful latest install-smoke attempt. It also requires the selected
+Stable preflight requires a published nightly or candidate built from the
+selected commit, and a passing install smoke: the latest attempt of the run
+that published the build. When the commit has more than one published build,
+the smoke that started last decides, so a later failed or running smoke
+refuses and a later pass clears an earlier failure. It also requires the selected
 SHA to exist, to be an ancestor of the release merge, and to have the same
 `.github/workflows/` tree as that merge. The workflow checks these conditions
 before any stable build (`docs/ci.md`, "Releases").
@@ -99,9 +103,9 @@ Do not merge a pull request that changes `.github/workflows/` between choosing
 the release commit and publishing. That change would make the selected commit
 ineligible and could leave the release unable to publish.
 
-A code fix already on a published nightly can use this ordinary release flow.
-Keep regular merges open. Select the nightly's commit in a new release pull
-request once its smoke passes.
+A code fix already on a published nightly or candidate can use this ordinary
+release flow. Keep regular merges open. Select that build's commit in a new
+release pull request once its smoke passes.
 
 On every push to `main`, stable preflight checks the release merge's package
 version and named source. If the version is stable and its `v<version>` tag is
@@ -110,12 +114,13 @@ release version. It publishes the merge's changelog section and points the tag
 at the named commit. A failure before publication leaves no tag or Release,
 so the next push retries the same named commit. A code fix merged later is not
 in that retry; release it with a new pull request that names a later commit
-after its nightly build and smoke pass. Nobody creates a version tag by hand.
+after its nightly or candidate build and smoke pass. Nobody creates a version
+tag by hand.
 
 A workflow fix needs a different retry path. Do not retry the old named
 commit after changing a workflow: its workflow tree no longer matches the
 release merge. Name a later commit that contains the fix after that commit has
-a published nightly build and a successful smoke.
+a published nightly or candidate build and a successful smoke.
 
 After a stable release, the release workflow reads the Linux x86_64
 benchmark report from its own run and writes a patch that lowers the ceilings
@@ -154,7 +159,44 @@ no fallback that publishes from the last green commit.
 
 A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes are never a red nightly. A red nightly pauses no merges: it is a red `main` bug, and its fix pull request merges as soon as it is green and reviewed (`docs/workflow.md`, "Merging"). A failed install smoke is a red nightly of this kind: the nightly it checked stays published. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
 
-A green rerun that skipped the failed scope proves nothing: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. To get a nightly that re-executes the failed scope on the same day, delete that day's nightly pre-release and its tag, then dispatch `release.yml` again from `main` (`gh workflow run release.yml --ref main`). Without the tag, preflight decides `publish`. A failure before the publish leaves no tag, so the same dispatch needs no deletion.
+A green rerun that skipped the failed scope proves nothing: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. To get a nightly that re-executes the failed scope on the same day, delete that day's nightly pre-release and its tag, then dispatch `release.yml` again from `main` (`gh workflow run release.yml --ref main`). Without the tag, preflight decides `publish`. A failure before the publish leaves no tag, so the same dispatch needs no deletion. None of this is needed to test a chosen commit: build a candidate.
+
+### Release candidates
+
+A candidate is a build of a chosen commit for testing, made whenever it is
+needed. It leaves the nightlies alone. Start one from `main`:
+
+```sh
+gh workflow run release.yml --ref main -f candidate_commit=<full commit id> -f candidate_version=1.2.0
+```
+
+The run publishes a GitHub pre-release tagged `v1.2.0-rc.<n>`, built from that
+commit. `<n>` is one more than the highest number any candidate tag or Release
+of that version holds, drafts included where the workflow token lists them.
+`fiber --version` prints the candidate version and the commit, and the run's
+summary names the full commit.
+
+The run refuses, before anything builds, when:
+
+- only one of the two inputs is given, or `rehearse` is set
+- it was not dispatched from `main`
+- the commit is not a full 40-character id, is absent, or is not on `main`
+- the commit's `.github/workflows/` tree differs from `main`'s
+- the version is not three dot-separated numbers, or is already released
+
+A candidate goes through the same build, release gate, signing and install
+smoke as a nightly (`docs/ci.md`, "Candidate runs"). It is published draft
+first, and publishing refuses a tag or Release of its name that already exists,
+so no published nightly, candidate or tag is ever deleted or replaced. A run
+that fails before it publishes leaves no tag and no Release. A published
+candidate whose smoke fails stays published, and stable preflight does not
+accept it. Its release page links the run that built it. Old candidates are
+kept.
+
+The stable channel, the nightly channel and the nightly's skip check ignore
+candidates. A tester installs one with `scripts/install-candidate`
+(`docs/agents/release-qa.md`, "Installing a candidate"); `install.sh` and
+`fiber update` take no candidate version.
 
 ### Rehearsing the publish path
 
