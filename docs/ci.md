@@ -217,6 +217,19 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 
 The selector has its own tests.
 
+## The listed files
+
+A pull request's mutation testing blocks a merge only for the files where a
+fault is dangerous: permissions and the command reviewer, saved sessions,
+crashes, cancelling and processes, and secrets. `xtask/mutants-paths.txt` lists
+them as `cargo mutants --file` globs, and `scripts/mutants-file-args` hands the
+same list to Selection and to every mutants shard. In a listed file a missed or
+timed-out mutant fails `CI`. A diff that touches none of them starts no shard.
+The scheduled run still mutates all code over its rotation and reports
+survivors elsewhere without asking for a test. An `xtask` test fails when a
+pattern matches no file. Taking a path off the list weakens a check and needs a
+second role's agreement.
+
 ## On every pull request that changes code
 
 On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
@@ -469,7 +482,8 @@ On Linux x86_64 alone:
 - cargo-deny's licence, source and ban checks
 - the built-in tool definitions within their byte budget, with each
   definition's size printed
-- mutation testing: `cargo-mutants --in-diff`, split across runners. It runs
+- mutation testing: `cargo-mutants --in-diff` on the listed files ("The listed
+  files"), split across runners. It runs
   on a ready pull request and on a draft pull request whose head branch starts
   with `yard/` or that carries the label `mutants`, never on a push to `main`;
   another unlabelled draft skips it, and adding the label starts a run. A ready
@@ -502,12 +516,13 @@ On Linux x86_64 alone:
   newest scenario log under `mutants.out/log/`. Each shard prints its mutant
   list before the run and uploads `mutants.out` as a shard-named artifact, even
   if the run fails.
-  Selection lists the diff's mutants (`cargo mutants --in-diff --list`) to its
+  Selection lists the diff's mutants in the listed files
+  (`cargo mutants --in-diff --file --list`) to its
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
-  counts the diff's mutants
-  (`cargo mutants --list`) and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants starts none. Recent runs (#1461, #1395)
+  counts those mutants and plans one shard per 15 of them, rounded up, at
+  most 16; a diff with no mutants, such as one that touches no listed file,
+  starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
@@ -548,12 +563,14 @@ On Linux x86_64 alone:
   Both baseline and shard jobs install zsh and fish for the completion tests.
   Each shard always uploads `mutants.out`, including survivors and logs. A
   shard that finishes with only missed and timed-out mutants is green: its job
-  summary lists each missed and each timed-out mutant's file and line. A mutant
+  summary lists each missed and each timed-out mutant's file and line in a
+  listed file, and counts the rest per package. A mutant
   times out when its test run passes the 120-second `--timeout`, either because
   it loops or because no test catches it before a slow suite runs that long.
   Any other failure, such as a failed preflight test or an out-of-memory kill,
-  is red. Survivors are filed after
-  each full rotation as per-crate "kill or exempt" tickets. The
+  is red. Survivors in listed files are filed after
+  each full rotation as per-crate "kill or exempt" tickets; elsewhere the
+  per-package counts are the whole report. The
   initial job limit is a generous 360 minutes because scheduled cold-run history
   is not available; each mutation step has a 300-minute limit. This report gates
   no pull request or merge.
@@ -739,8 +756,8 @@ that has one ("On every pull request that changes code"). When `main` is quiet,
 that next backstop does not run until the next push, so a replaced commit has
 no backstop result or stored release binary until then.
 
-The backstop runs no mutants. Each pull request already tests its own diff
-("On every pull request that changes code"), and a second run on `main` would
+The backstop runs no mutants. Each pull request already tests its own diff's
+listed files ("On every pull request that changes code"), and a second run on `main` would
 repeat that cost.
 
 When lint, the tests or the release job fail, the backstop opens an issue, or

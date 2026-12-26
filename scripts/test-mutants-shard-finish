@@ -3,7 +3,8 @@
 # status mapping the scheduled mutants workflow reads in its mutants
 # step. Each case pins the exit status and what reaches the step summary,
 # including a description that itself holds colons and the empty-input,
-# missing-file and non-numeric edges.
+# missing-file and non-numeric edges, and the split between the listed
+# files and the per-package counts.
 set -euo pipefail
 top=$(git rev-parse --show-toplevel)
 finish=$top/scripts/mutants-shard-finish
@@ -21,10 +22,10 @@ fail() {
 # A missed.txt holding two missed mutants, one whose description holds
 # colons.
 cat >mutants.out/missed.txt <<'EOF'
-crates/tui/src/login_view.rs:411:23: delete ! in Login::draw
-crates/hub/src/session.rs:87:5: replace Ok(()): () with Err(()): ()
+crates/cli/src/login/browser.rs:411:23: delete ! in Login::draw
+crates/hub/src/delete.rs:87:5: replace Ok(()): () with Err(()): ()
 EOF
-printf '%s\n' 'Missed mutants:' 'crates/tui/src/login_view.rs:411' 'crates/hub/src/session.rs:87' >"$tmp/want2.txt"
+printf '%s\n' 'Missed mutants:' 'crates/cli/src/login/browser.rs:411' 'crates/hub/src/delete.rs:87' >"$tmp/want2.txt"
 
 # Status 0 exits 0 silently: empty stdout and an empty summary.
 GITHUB_STEP_SUMMARY="$tmp/summary0.txt" "$finish" 0 >"$tmp/got0.txt" 2>"$tmp/err0.txt" \
@@ -65,13 +66,13 @@ GITHUB_STEP_SUMMARY="$tmp/summary-missing.txt" "$finish" 2 >"$tmp/got-missing.tx
 # Status 3 (at least one mutant timed out) exits 0 and lists the missed and
 # the timed-out mutants; cargo-mutants exits 3 even when it also has misses.
 cat >mutants.out/missed.txt <<'EOF'
-crates/hub/src/session.rs:87:5: replace Ok(()): () with Err(()): ()
+crates/hub/src/delete.rs:87:5: replace Ok(()): () with Err(()): ()
 EOF
 cat >mutants.out/timeout.txt <<'EOF'
-xtask/src/flake_report.rs:697:15: replace += with -= in report
+crates/log/src/search/read.rs:697:15: replace += with -= in report
 EOF
-printf '%s\n' 'Missed mutants:' 'crates/hub/src/session.rs:87' \
-  'Timed-out mutants:' 'xtask/src/flake_report.rs:697' >"$tmp/want3.txt"
+printf '%s\n' 'Missed mutants:' 'crates/hub/src/delete.rs:87' \
+  'Timed-out mutants:' 'crates/log/src/search/read.rs:697' >"$tmp/want3.txt"
 GITHUB_STEP_SUMMARY="$tmp/summary3.txt" "$finish" 3 >"$tmp/got3.txt" 2>"$tmp/err3.txt" \
   || fail "status 3 exited $?"
 [ -s "$tmp/got3.txt" ] && fail "status 3 printed stdout when the summary is set"
@@ -80,11 +81,36 @@ cmp -s "$tmp/want3.txt" "$tmp/summary3.txt" || fail "status 3 summary differs: $
 
 # Status 3 with only timeouts lists them alone.
 : >mutants.out/missed.txt
-printf '%s\n' 'Timed-out mutants:' 'xtask/src/flake_report.rs:697' >"$tmp/want-timeouts.txt"
+printf '%s\n' 'Timed-out mutants:' 'crates/log/src/search/read.rs:697' >"$tmp/want-timeouts.txt"
 GITHUB_STEP_SUMMARY="$tmp/summary-timeouts.txt" "$finish" 3 >/dev/null 2>"$tmp/err-timeouts.txt" \
   || fail "status 3 with only timeouts exited $?"
 cmp -s "$tmp/want-timeouts.txt" "$tmp/summary-timeouts.txt" \
   || fail "status 3 with only timeouts summary differs: $(cat "$tmp/summary-timeouts.txt")"
+
+# Outside the listed files a mutant is counted by package, never listed. A
+# `*` in the list stays in one directory, and a `.` matches only itself.
+cat >mutants.out/missed.txt <<'EOF'
+crates/main/src/keeper_child.rs:1:1: replace a with b
+crates/main/src/keeper/x.rs:2:1: replace a with b
+crates/tui/src/app.rs:3:1: replace a with b
+crates/tui/src/view.rs:4:1: replace a with b
+crates/loop/src/permissionxrs:5:1: replace a with b
+EOF
+cat >mutants.out/timeout.txt <<'EOF'
+xtask/src/flake_report.rs:697:15: replace += with -= in report
+crates/tui/src/app.rs:6:1: replace a with b
+EOF
+printf '%s\n' 'Missed mutants:' 'crates/main/src/keeper_child.rs:1' \
+  'Missed or timed out outside the listed files, by package:' \
+  'loop: 1' 'main: 1' 'tui: 3' 'xtask: 1' >"$tmp/want-split.txt"
+GITHUB_STEP_SUMMARY="$tmp/summary-split.txt" "$finish" 3 >/dev/null 2>"$tmp/err-split.txt" \
+  || fail "status 3 with unlisted mutants exited $?"
+cmp -s "$tmp/want-split.txt" "$tmp/summary-split.txt" \
+  || fail "split summary differs: $(cat "$tmp/summary-split.txt")"
+: >mutants.out/missed.txt
+cat >mutants.out/timeout.txt <<'EOF'
+crates/log/src/search/read.rs:697:15: replace += with -= in report
+EOF
 
 # A summary that cannot be written fails the shard, so a green shard never
 # hides its timed-out mutants. A directory fails at the open, on every
