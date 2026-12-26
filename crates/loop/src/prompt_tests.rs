@@ -231,8 +231,8 @@ fn opening_md_bytes_are_pinned() {
 fn messages_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/messages.md"),
-        7444,
-        0xe2962c0763a3cfd4,
+        7535,
+        0xc468083a607aa1cc,
     );
 }
 
@@ -292,6 +292,7 @@ fn messages_md_holds_every_section_the_doc_names() {
         "session-message",
         "session-message-unnamed",
         "delegate-finished",
+        "delegate-finished-empty",
         "delegate-questions",
         "fork-task",
         "extension-section",
@@ -495,6 +496,7 @@ impl contract::tool::Tool for BuildTool {
         _: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: contract::shapes::DeclaredEffects {
                 effects: vec![contract::shapes::Effect::Reads],
                 reversible: true,

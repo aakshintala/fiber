@@ -265,8 +265,7 @@ impl ContextFold {
         self.largest.truncate(LARGEST_SHOWN);
     }
 
-    /// The source fields the swapped-view slot reads, without formatted
-    /// rows or terminal-owned interaction state.
+    /// The definition index for an actionable tool-definition row.
     pub(crate) fn definition_at_action(&self, action: usize) -> Option<usize> {
         definition_groups(self)
             .into_iter()
@@ -310,35 +309,6 @@ impl ContextFold {
                 .and_then(|(_, action)| action.clone()),
             Page::SystemPrompt | Page::ToolDefinitions | Page::ToolDefinition(_) => None,
         }
-    }
-
-    /// The source fields the swapped-view slot reads, without formatted
-    /// rows or terminal-owned interaction state.
-    pub(crate) fn slot_value(&self) -> serde_json::Value {
-        serde_json::json!({
-            "preamble": self.preamble,
-            "system_prompt": self.system_prompt,
-            "tool_definitions": self.tool_definitions,
-            "system": self.system,
-            "tools": self.tools,
-            "results": self.results,
-            "results_history": self.results_history.iter().map(|result| serde_json::json!({
-                "tool": result.largest.tool,
-                "summary": result.largest.summary,
-                "action": result.largest.action,
-                "content": result.content.decode(),
-                "bytes": result.largest.bytes,
-            })).collect::<Vec<_>>(),
-            "largest": self.largest.iter().map(|largest| serde_json::json!({
-                "tool": largest.tool,
-                "summary": largest.summary,
-                "action": largest.action,
-                "bytes": largest.bytes,
-            })).collect::<Vec<_>>(),
-            "names": self.names,
-            "summaries": self.summaries,
-            "forked": self.forked,
-        })
     }
 }
 

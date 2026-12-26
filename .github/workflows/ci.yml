@@ -763,6 +763,7 @@ jobs:
           JUNIT: target/nextest/ci/junit.xml
           OUT: ${{ runner.temp }}/new-breaks/head-failures.txt
         run: |
+          touch "$OUT"
           python3 "${{ runner.temp }}/new-breaks/extract.py" "$JUNIT" "$OUT"
           sort -u -o "$OUT" "$OUT"
       # A pull request fails only on the tests it newly broke (docs/ci.md,

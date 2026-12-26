@@ -286,6 +286,7 @@ impl Tool for CountingTool {
             .and_then(Value::as_str)
             .map(|path| vec![path.to_owned()]);
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -1446,6 +1447,7 @@ fn rewrite_yields_both_fields_or_neither() {
     let tool = Arc::new(CountingTool::new("ok"));
     let arguments: Map<String, Value> = serde_json::from_value(json!({"path": "a.txt"})).unwrap();
     let effects = Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: vec![Effect::Reads],
             reversible: true,

@@ -2666,6 +2666,8 @@ fn a_disabled_process_package_warm_cache_names_an_omission_once() {
                 }]),
             )
             .unwrap();
+            config::store_credential(&setup.home(), "acme", "default", &Secret::new("key".into()))
+                .unwrap();
             let configuration = config(&setup, &["extensions.acme.enabled=false"]);
             let (providers, notices) =
                 Providers::load_enabled(&setup.home(), &configuration).unwrap();
@@ -2679,6 +2681,84 @@ fn a_disabled_process_package_warm_cache_names_an_omission_once() {
                 "The model `acme/gone` was left out of the model list: no serving endpoint with a matching name."
             );
         },
+    );
+}
+
+#[test]
+fn credential_controls_static_and_cached_omission_notices_and_later_admission() {
+    for cached in [false, true] {
+        let setup = Setup::new();
+        let marked = json!({"id":"gone", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000, "omit_reason":"no endpoint"});
+        let mut data = provider("acme", &[]);
+        if !cached {
+            data["models"] = json!([marked.clone()]);
+        }
+        let source = setup.source("acme", &manifest("acme"), &[data]);
+        install(&setup.home(), &source, "0.1.0").unwrap();
+        if cached {
+            write_model_cache(&setup.home(), "acme", &json!([marked.clone()])).unwrap();
+        }
+        let configuration = config(&setup, &[]);
+        let (mut providers, notices) =
+            Providers::load_enabled(&setup.home(), &configuration).unwrap();
+        assert!(!notices.iter().any(|n| n.code == ErrorCode::ModelOmitted));
+        assert!(providers.resolve("acme/gone").is_err());
+        config::store_credential(&setup.home(), "acme", "default", &Secret::new("key".into()))
+            .unwrap();
+        let notices = providers.set_models("acme", vec![serde_json::from_value(marked).unwrap()]);
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|n| n.code == ErrorCode::ModelOmitted)
+                .count(),
+            1
+        );
+        let (_, notices) = Providers::load_enabled(&setup.home(), &configuration).unwrap();
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|n| n.code == ErrorCode::ModelOmitted)
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn lua_warm_cache_omission_requires_a_credential() {
+    let setup = Setup::new();
+    let source = setup.source("acme", &manifest("acme-ext"), &[provider("acme", &[])]);
+    install(&setup.home(), &source, "0.1.0").unwrap();
+    let marked = json!({"id":"gone", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1", "context_window":1000, "omit_reason":"no endpoint"});
+    write_model_cache(&setup.home(), "acme", &json!([marked])).unwrap();
+    let configuration = config(&setup, &[]);
+    let (mut providers, notices) = Providers::load_enabled(&setup.home(), &configuration).unwrap();
+    assert!(!notices.iter().any(|n| n.code == ErrorCode::ModelOmitted));
+    let lua = lua_acme(&setup, "ext", "error(\"must not run\")");
+    config::delete_credential(&setup.home(), "acme", "default").unwrap();
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &configuration,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(!notices.iter().any(|n| n.code == ErrorCode::ModelOmitted));
+    assert!(providers.resolve("acme/gone").is_err());
+    config::store_credential(&setup.home(), "acme", "default", &Secret::new("key".into())).unwrap();
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &configuration,
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert_eq!(
+        notices
+            .iter()
+            .filter(|n| n.code == ErrorCode::ModelOmitted)
+            .count(),
+        1
     );
 }
 

@@ -1,6 +1,7 @@
 //! Session-side keeper lifetime, line transport and bounded start attempts.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -109,6 +110,9 @@ struct Client {
     done: Mutex<Option<mpsc::Sender<()>>>,
 }
 pub(crate) struct Host {
+    /// What the keeper's own environment adds, so every command it starts
+    /// inherits it.
+    added_env: Vec<(String, OsString)>,
     slot: Arc<Mutex<Option<Arc<Client>>>>,
     /// Keepers that handed their jobs over, each kept until its last job's
     /// ending is confirmed. None of them is the slot a new command starts in.
@@ -273,10 +277,19 @@ impl Host {
     pub(crate) fn idle(clock: Arc<dyn Clock>) -> Arc<Self> {
         Self::new(Arc::new(|| Err(std::io::Error::other("no keeper"))), clock)
     }
+    #[cfg(test)]
     fn new(spawner: Spawner, clock: Arc<dyn Clock>) -> Arc<Self> {
+        Self::new_adding(spawner, clock, Vec::new())
+    }
+    fn new_adding(
+        spawner: Spawner,
+        clock: Arc<dyn Clock>,
+        added_env: Vec<(String, OsString)>,
+    ) -> Arc<Self> {
         #[cfg(test)]
         let (client_sender, clients) = mpsc::channel();
         Arc::new(Self {
+            added_env,
             slot: Arc::new(Mutex::new(None)),
             retained: Arc::new(Mutex::new(Vec::new())),
             spawner,
@@ -308,7 +321,8 @@ impl Host {
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
         let keeper = keeper_path(&fiber);
-        Self::new(
+        let added_env = vec![("FIBER_HOME".to_owned(), home.clone().into_os_string())];
+        Self::new_adding(
             Arc::new(move || {
                 let (stream, child_end) = UnixStream::pair()?;
                 let mut command = Command::new(&keeper);
@@ -319,7 +333,7 @@ impl Host {
                     .stdout(Stdio::from(std::os::fd::OwnedFd::from(child_end)))
                     .stderr(Stdio::null());
                 support::group::detach(&mut command, false);
-                let mut child = command.spawn().map_err(|error| {
+                let mut child = support::spawn::spawn(&mut command).map_err(|error| {
                     io::Error::new(error.kind(), keeper_message(&keeper, error))
                 })?;
                 let Some(lifeline) = child.stdin.take() else {
@@ -338,6 +352,7 @@ impl Host {
                 })
             }),
             clock,
+            added_env,
         )
     }
     /// Keep the guard until the session closes. Only durable job ends confirm,
@@ -503,6 +518,9 @@ impl Host {
     }
 }
 impl CommandHost for Host {
+    fn added_env(&self) -> Vec<(String, OsString)> {
+        self.added_env.clone()
+    }
     fn start(
         &self,
         spec: Spawn,

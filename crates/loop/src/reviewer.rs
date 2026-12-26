@@ -41,6 +41,10 @@ pub use shown::{
 pub const NO_MODEL_MESSAGE: &str =
     "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.";
 
+/// A default equal to the session model is deliberately not used.
+pub const SAME_MODEL_MESSAGE: &str =
+    "The default reviewer is the session's own model, so it isn't used. Set reviewer.model.";
+
 /// What a `no_model` notice says when no person can answer.
 const NO_MODEL_HEADLESS_MESSAGE: &str =
     "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
@@ -1259,6 +1263,7 @@ impl Loop {
         } else {
             DecidedBy::NoReviewer
         };
+        self.no_reviewer_blocks |= reviewer.is_none();
         let permission_reason =
             if reviewer.is_none() && self.no_answer_possible() && reason == NO_MODEL_MESSAGE {
                 NO_MODEL_HEADLESS_MESSAGE.to_owned()
@@ -1287,10 +1292,27 @@ impl Loop {
         {
             self.turn_blocked = Some(Failure {
                 code: ErrorCode::Blocked,
-                message: format!(
-                    "The reviewer blocked {} calls and no person can answer.",
-                    self.session_blocks
-                ),
+                message: if self.no_reviewer_blocks {
+                    format!(
+                        "{} {} blocked and no person can answer.",
+                        self.session_blocks,
+                        if self.session_blocks == 1 {
+                            "call was"
+                        } else {
+                            "calls were"
+                        }
+                    )
+                } else {
+                    format!(
+                        "The reviewer blocked {} {} and no person can answer.",
+                        self.session_blocks,
+                        if self.session_blocks == 1 {
+                            "call"
+                        } else {
+                            "calls"
+                        }
+                    )
+                },
                 retry_after_ms: None,
                 provider: None,
             });

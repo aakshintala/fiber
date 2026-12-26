@@ -13,7 +13,7 @@ use super::super::{render, text};
 use super::{draw, draw_noted, height};
 use crate::app::{App, Effect};
 use crate::approvals::form::Spot;
-use crate::approvals::{Panel, PanelSpot, Queue};
+use crate::approvals::{Panel, PanelSpot, Queue, RequestKey};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::{Target, TargetId, hit};
@@ -138,7 +138,7 @@ fn spots(targets: &[Target]) -> Vec<(Spot, Rect)> {
     targets
         .iter()
         .filter_map(|target| {
-            if let TargetId::Form(spot) = target.id {
+            if let TargetId::Form(_, spot) = target.id {
                 Some((spot, target.rect))
             } else {
                 None
@@ -151,7 +151,7 @@ fn spots(targets: &[Target]) -> Vec<(Spot, Rect)> {
 fn rect_of(targets: &[Target], spot: Spot) -> Option<Rect> {
     targets
         .iter()
-        .find(|target| target.id == TargetId::Form(spot))
+        .find(|target| matches!(target.id, TargetId::Form(_, drawn) if drawn == spot))
         .map(|target| target.rect)
 }
 
@@ -165,8 +165,11 @@ fn press(app: &mut App, keys: &[Key]) {
 /// Draws `app` at 60 by 12 and clicks the target `spot`.
 fn click(app: &mut App, spot: Spot) -> Effect {
     let (_, targets) = screen(app, 60, 12);
-    assert!(rect_of(&targets, spot).is_some(), "{spot:?} not drawn");
-    app.on_click(TargetId::Form(spot))
+    let target = targets
+        .iter()
+        .find(|target| matches!(target.id, TargetId::Form(_, drawn) if drawn == spot))
+        .unwrap_or_else(|| panic!("{spot:?} not drawn"));
+    app.on_click(target.id)
 }
 
 /// The panel's lines.
@@ -275,6 +278,7 @@ fn form_two_of_two_behind_an_approval() {
 /// when `form`.
 fn numbered(count: usize, form: bool) -> Panel {
     Panel {
+        request: RequestKey::default(),
         lines: (0..count).map(|line| format!("l{line}")).collect(),
         marks: Vec::new(),
         alert: false,
@@ -284,6 +288,7 @@ fn numbered(count: usize, form: bool) -> Panel {
             spot: Spot::Chat,
         }],
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: form.then(|| count.saturating_sub(1)),
         caret: None,
     }
@@ -426,16 +431,20 @@ fn a_narrow_submit_tab_keeps_chat_about_this_clickable() {
         .expect("chat row drawn");
     let line = shown.lines().nth(row).unwrap_or_default();
     let col = line.find("Chat").unwrap_or_default().saturating_add(1);
+    let chat = TargetId::Form(
+        app.panel().expect("a question is shown").request,
+        Spot::Chat,
+    );
     assert_eq!(
         hit(
             &targets,
             u16::try_from(col).unwrap_or(u16::MAX),
             u16::try_from(row).unwrap_or(u16::MAX)
         ),
-        Some(TargetId::Form(Spot::Chat)),
+        Some(chat),
         "{shown}"
     );
-    let line = sent(app.on_click(TargetId::Form(Spot::Chat)));
+    let line = sent(app.on_click(chat));
     assert_eq!(
         line,
         json!({"command": "reply", "session_id": S_A,
@@ -574,11 +583,13 @@ fn a_caret_on_a_line_scrolled_off_is_not_drawn() {
 /// stripe draws.
 fn approval(lines: &[&str], alert: bool) -> Panel {
     Panel {
+        request: RequestKey::default(),
         lines: lines.iter().map(|line| (*line).to_owned()).collect(),
         marks: Vec::new(),
         alert,
         spots: Vec::new(),
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: None,
         caret: None,
     }
@@ -748,7 +759,7 @@ fn one_question_panels_have_no_tab_row_or_tab_target() {
         assert!(
             !targets
                 .iter()
-                .any(|target| matches!(target.id, TargetId::Form(Spot::Tab(_)))),
+                .any(|target| matches!(target.id, TargetId::Form(_, Spot::Tab(_)))),
             "{shown}"
         );
         let prompt = match kind {
@@ -804,7 +815,7 @@ fn the_words_row_keeps_its_caret_target_and_copy_text() {
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::Form(Spot::Words))
+            .any(|target| matches!(target.id, TargetId::Form(_, Spot::Words)))
     );
 
     use crate::keys::{Button, Mouse, MouseKind};
@@ -1390,11 +1401,13 @@ fn without_stripes_the_first_column_keeps_the_tint() {
 /// A one-line panel of `text` with `marks`.
 fn marked(text: &str, marks: Vec<crate::approvals::Mark>) -> Panel {
     Panel {
+        request: RequestKey::default(),
         lines: vec![text.to_owned()],
         marks,
         alert: false,
         spots: Vec::new(),
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: None,
         caret: None,
     }

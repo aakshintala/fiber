@@ -117,12 +117,13 @@ impl Browser for SystemBrowser {
             Ok(()) | Err(_) => {}
         }
         // The URL is shown, so a browser that will not start is not an error.
-        let spawned = Command::new(&self.program)
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+        let spawned = support::spawn::spawn(
+            Command::new(&self.program)
+                .arg(url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        );
         if let Ok(mut child) = spawned {
             // Reaps the child so it is not left a zombie.
             let reaper =

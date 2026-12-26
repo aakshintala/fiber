@@ -30,6 +30,9 @@ do
   /bin/bash "scripts/test-$test_name"
 done
 
+echo "== ci-failure-collector self-test"
+python3 scripts/test-ci-failure-collector.py
+
 echo "== reviewer-eval-drift-bite self-test"
 reviewer_eval_tmp=$(mktemp -d)
 reviewer_eval_check_tmp=

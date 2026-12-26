@@ -1469,25 +1469,22 @@ fn click_registration_matrix() {
 }
 
 #[test]
-fn view_on_key_on_a_builtin_is_reported_once_and_keeps_click_registration() {
-    let (_, mut vm) = vm("fiber.slot('view:settings', { timeout = 100, \
-         render = function() return {} end, \
-         on_key = { timeout = 50, run = function() return true end }, \
-         on_click = { timeout = 50, run = function(input) return input.click == 'badge' end } })");
-
-    let rejected = vm.key_rejections();
-    assert_eq!(rejected.len(), 1, "{rejected:?}");
-    assert!(rejected[0].reason.contains("view:settings"), "{rejected:?}");
-    assert!(rejected[0].reason.contains("on_key"), "{rejected:?}");
-    assert!(vm.key_rejections().is_empty(), "the notice is taken once");
-    assert!(vm.slots().contains_key("view:settings"));
-    assert!(!handled(
-        vm.run_on_key("view:settings", OnKeyInput::Key("enter"), Some("s1"))
-            .unwrap()
-    ));
-    assert!(handled(
-        vm.run_click("view:settings", "badge", Some("s1")).unwrap()
-    ));
+fn builtin_view_slots_are_refused_and_owned_surfaces_load() {
+    for slot in crate::tui_vm::BUILT_IN_VIEW_SLOTS {
+        let message = refused(&format!(
+            "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end }})"
+        ));
+        assert!(
+            message.contains(&format!("`{slot}` is not a slot name")),
+            "{message}"
+        );
+    }
+    for slot in ["view:inspector", "overlay:settings"] {
+        let (_, vm) = vm(&format!(
+            "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end }})"
+        ));
+        assert!(vm.slots().contains_key(slot));
+    }
 }
 
 #[test]

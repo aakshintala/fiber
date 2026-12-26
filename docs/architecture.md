@@ -47,7 +47,7 @@ ephemeral event where it is display-only.
 | Module | Job |
 |---|---|
 | `contract` | The vocabulary every other module speaks: what an event looks like, what a command looks like, and what a tool, a provider and a hook must each be able to do, and the clock seam and the `Cancel` trait, re-exported from `support`. It contains no behaviour beyond checking that a value fits the vocabulary, and pure conversions of its own values, such as a wall time to milliseconds or to a UTC date. Parsing a command line (`CommandLine::deserialize`) and matching an answer to an interaction (`Interaction::fit`) count as checking that a value fits. |
-| `support` | Shared mechanisms with no domain knowledge: clock traits, process and manual clocks, deadlines and clock waits; the cancel signal and trait; process groups, ancestry and socket identity; poison-tolerant locks, admission and stoppable reads; line framing and counted body reads; one-line text and pacing; stable project keys; lowercase hex, percent-decoding and SHA-256; id generation, atomic writes and scrubbed `git` commands. |
+| `support` | Shared mechanisms with no domain knowledge: clock traits, process and manual clocks, deadlines and clock waits; the cancel signal and trait; process groups, ancestry and socket identity; poison-tolerant locks, admission and stoppable reads; line framing and counted body reads; one-line text and pacing; stable project keys; lowercase hex, percent-decoding and SHA-256; id generation, atomic writes, scrubbed `git` commands and starting child processes one at a time. |
 | `log` | Owns the session directory. The only thing that opens `events.jsonl`, holds the lock, mints `seq` and decides fsync order. Also hands events to whoever is watching. |
 | `diag` | The diagnostics leaf: the writer behind the per-process files in `logs/`, the operation timer (`diag::timed`) every timed place goes through, and the usage, rate and allocation folds. `log` re-exports its paths, and `tui` depends on it instead of on `log`. |
 | `loop` | Runs turns and steps (`docs/loop.md`). The only thing that decides what happens next. |
@@ -285,7 +285,7 @@ Fiber uses blocking threads and no async runtime.
 | status | `session_status`: it folds the log as it is written into the session's status line (`docs/events.md`) | the session |
 | status-git | one branch read for `session_status.git`, handing its result to the status thread | only while a read is in flight; the status thread joins it before folding its result |
 | printer | the session's stdout, as a watcher: the `fiber ask` run's output, and the hub's drain of a hub-started session | the session |
-| one per blocking wait | one wait and nothing else: a command's exit, a web fetch's deadline, one Lua host call's HTTP request, a background refresh, a switch's credential read, the shutdown bound | the wait |
+| one per blocking wait | one wait and nothing else: a command's exit, a web fetch's deadline, one Lua host call's HTTP request, a background refresh, a switch's credential read, a stdio MCP server's process start, the shutdown bound | the wait |
 | late-cost | Pending cost lookups: a call recorded without the vendor's own figure gets one lookup 30 seconds later on the session's clock (`docs/model-routing.md`, "Cost"). The thread calls `cost()` and hands any figure back; only the loop writes it | the session, from the first deferred lookup until the loop stops; an in-flight lookup may finish after the loop stops |
 
 A client is a reader and a writer on the session's socket, and every client

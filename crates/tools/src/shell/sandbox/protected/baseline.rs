@@ -427,17 +427,21 @@ fn inside_modules(modules: &Path, gitdir: &Path) -> bool {
 
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn gitlinks(worktree: &Path) -> Result<Vec<PathBuf>, String> {
-    let out = support::git::command("git")
-        .arg("-C")
-        .arg(worktree)
-        .args(["ls-files", "--stage", "-z"])
-        .output()
-        .map_err(|source| {
-            format!(
-                "the Git links in {} could not be listed: {source}",
-                worktree.display()
-            )
-        })?;
+    let out = support::spawn::spawn(
+        support::git::command("git")
+            .arg("-C")
+            .arg(worktree)
+            .args(["ls-files", "--stage", "-z"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped()),
+    )
+    .and_then(std::process::Child::wait_with_output)
+    .map_err(|source| {
+        format!(
+            "the Git links in {} could not be listed: {source}",
+            worktree.display()
+        )
+    })?;
     if !out.status.success() {
         return Err(format!(
             "the Git links in {} could not be listed: {}",

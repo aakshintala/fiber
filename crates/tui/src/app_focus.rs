@@ -459,8 +459,9 @@ impl App {
             | TargetId::Offer(_)
             | TargetId::Panel(_)
             | TargetId::Rail(_)
-            | TargetId::Form(_)
-            | TargetId::Approval(_)
+            | TargetId::Form(..)
+            | TargetId::Approval(..)
+            | TargetId::ApprovalTitle(_)
             | TargetId::KeymapTab(_)
             | TargetId::Item(_)
             | TargetId::View(_) => None,

@@ -5935,6 +5935,7 @@ impl Tool for ReadOnlyStub {
             .expect("a command string");
         match self.table.get(command) {
             Some((subject, prefix)) => Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,

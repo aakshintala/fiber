@@ -2259,7 +2259,10 @@ fn approval_wrapped_choice_targets_stay_on_visible_label_cells() {
     let session_targets = targets
         .iter()
         .filter(|target| {
-            target.id == crate::mouse::TargetId::Approval(crate::approvals::Choice::Session)
+            matches!(
+                target.id,
+                crate::mouse::TargetId::Approval(_, crate::approvals::Choice::Session)
+            )
         })
         .copied()
         .collect::<Vec<_>>();
@@ -2378,7 +2381,10 @@ fn approval_feedback_line_keeps_its_target_and_caret() {
     }
     let (buffer, targets) = approval_frame(&app);
     assert!(targets.iter().any(|target| {
-        target.id == crate::mouse::TargetId::Approval(crate::approvals::Choice::Deny)
+        matches!(
+            target.id,
+            crate::mouse::TargetId::Approval(_, crate::approvals::Choice::Deny)
+        )
     }));
     let rows = crate::app::testkit::rows(&buffer);
     let deny = rows

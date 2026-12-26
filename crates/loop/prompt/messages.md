@@ -114,6 +114,10 @@ Fiber: monitor {job_id} printed:
 Fiber: delegate {job_id} finished. Its final message:
 {text}
 
+## delegate-finished-empty
+
+Fiber: delegate {job_id} finished. It wrote no final message.
+
 ## delegate-questions
 
 It ended waiting for answers to these questions:
