@@ -151182,11 +151182,58 @@ index d68af12..0000000
 -        .expect("close ended the loop")
 -        .unwrap();
 -}
+diff --git a/crates/loop/tests/support/events.rs b/crates/loop/tests/support/events.rs
+index 790fa7d..d761927 100644
+--- a/crates/loop/tests/support/events.rs
++++ b/crates/loop/tests/support/events.rs
+@@ -13,11 +13,11 @@
+ 
+ use contract::events::{
+     AskStep, CallStatus, Empty, Environment, Event, EventKind, FiberStarted, InputItem,
+-    OpeningMessage, PermissionRequested, RuleScope, StandingRule, SteeringApplied, TextCompleted,
+-    ToolCallCompleted, ToolCallRequested, ToolCallStarted, TurnStarted,
++    OpeningMessage, PermissionRequested, RuleScope, StandingRule, TextCompleted, ToolCallCompleted,
++    ToolCallRequested, ToolCallStarted, TurnStarted,
+ };
+ use contract::provider::Input;
+-use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
++use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin};
+ use contract::{ActionId, CommandId, Envelope, RequestId};
+ use serde_json::json;
+ 
+@@ -122,18 +122,6 @@ pub(crate) fn kinds_of(lines: &[Envelope]) -> Vec<EventKind> {
+     lines.iter().map(|l| l.kind()).collect()
+ }
+ 
+-pub(crate) fn steering(text: &str) -> Event {
+-    Event::SteeringApplied(SteeringApplied {
+-        content: vec![ContentPart::Text { text: text.into() }],
+-        sender: Sender {
+-            origin: Origin::Driver,
+-            command_id: Some(CommandId("c_2".into())),
+-        },
+-        git: None,
+-        changed_by: None,
+-    })
+-}
+-
+ pub(crate) fn result_of(input: &Input) -> (&ActionId, &str, bool) {
+     let Input::ToolResult {
+         action_id,
 diff --git a/crates/loop/tests/support/mod.rs b/crates/loop/tests/support/mod.rs
-index 5cbef1d..c0d3a03 100644
+index 5cbef1d..c3cf569 100644
 --- a/crates/loop/tests/support/mod.rs
 +++ b/crates/loop/tests/support/mod.rs
-@@ -46,9 +46,6 @@ use r#loop::{BlockLimits, Loop, Model, Reviewer, TurnCancel};
+@@ -28,7 +28,7 @@ use contract::events::{
+ };
+ use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
+ use contract::provider::{
+-    CallError, Delta, Input, ModelCall, ModelRequest, Provider, Reply, ReplyAction, ToolDefinition,
++    Delta, Input, ModelCall, ModelRequest, Provider, ReplyAction, ToolDefinition,
+ };
+ use contract::rules::{Rules, RulesError, StandingRules};
+ use contract::shapes::{
+@@ -46,15 +46,12 @@ use r#loop::{BlockLimits, Loop, Model, Reviewer, TurnCancel};
  use serde_json::{Map, Value, json};
  
  mod events;
@@ -151196,6 +151243,827 @@ index 5cbef1d..c0d3a03 100644
  
  #[allow(unused_imports, reason = "each test target uses some helpers")]
  pub(crate) use events::{
+     assistant, compaction_done, compaction_started, completed_event, fiber_started,
+     hosted_requested, job_completed, job_started, kinds_of, message_started, opening_of, requested,
+-    result_of, standing_request, started, steering, text_of, texts, user_turn,
++    result_of, standing_request, started, text_of, texts, user_turn,
+ };
+ /// How long a turn may take before a test fails instead of hanging: the
+ /// shared must-succeed bound.
+@@ -432,122 +429,6 @@ impl Tool for TestTool {
+     }
+ }
+ 
+-/// A provider that defers, delegating every call to the scripted provider
+-/// that records the requests. Reload tests wrap their scripted provider in
+-/// this to drive deferral rebuilds through [`Session::wrapped`].
+-struct Deferring {
+-    inner: Arc<ScriptedProvider>,
+-}
+-
+-impl Provider for Deferring {
+-    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+-        self.inner.call(request)
+-    }
+-
+-    fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+-        self.inner.wire_tools(tools)
+-    }
+-
+-    fn cost_lookup(&self) -> Option<Arc<dyn contract::provider::CostLookup>> {
+-        self.inner.cost_lookup()
+-    }
+-
+-    fn defers(&self) -> bool {
+-        true
+-    }
+-}
+-
+-/// Wraps `inner` in the deferring provider above.
+-pub(crate) fn deferring(inner: Arc<ScriptedProvider>) -> Arc<dyn Provider> {
+-    Arc::new(Deferring { inner })
+-}
+-
+-/// A registered tool with its own deferral flag set, delegating every call
+-/// to the inner test tool. Reload tests register this to drive the
+-/// preamble's deferred set through the reloader.
+-struct Deferred {
+-    inner: Arc<TestTool>,
+-}
+-
+-impl Tool for Deferred {
+-    fn definition(&self) -> ToolDefinition {
+-        let mut definition = self.inner.definition();
+-        definition.deferred = true;
+-        definition
+-    }
+-
+-    fn effects(&self, arguments: &Map<String, Value>) -> Result<Effects, EffectsError> {
+-        self.inner.effects(arguments)
+-    }
+-
+-    fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, emit: &dyn Emit) -> Output {
+-        self.inner.run(arguments, cancel, emit)
+-    }
+-
+-    fn bound(&self) -> Bound {
+-        self.inner.bound()
+-    }
+-}
+-
+-/// Wraps `inner` as a deferred tool.
+-pub(crate) fn deferred(inner: Arc<TestTool>) -> Arc<dyn Tool> {
+-    Arc::new(Deferred { inner })
+-}
+-
+-/// A tool named `name` whose calls overwrite `target` with `content`,
+-/// declaring the absolute path. A stand-in for the `write` and `edit`
+-/// tools in section-file tests.
+-pub(crate) struct WriteFile {
+-    pub(crate) name: &'static str,
+-    pub(crate) target: PathBuf,
+-    pub(crate) content: String,
+-    pub(crate) effect: Effect,
+-}
+-
+-impl Tool for WriteFile {
+-    fn definition(&self) -> ToolDefinition {
+-        ToolDefinition {
+-            name: self.name.into(),
+-            description: "The test file write tool.".into(),
+-            input_schema: json!({
+-                "type": "object",
+-                "properties": {"city": {"type": "string"}},
+-                "required": ["city"],
+-                "additionalProperties": false
+-            }),
+-            deferred: false,
+-            hosted: None,
+-        }
+-    }
+-
+-    fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+-        Ok(Effects {
+-            deny_paths: Vec::new(),
+-            declared: DeclaredEffects {
+-                effects: vec![self.effect],
+-                reversible: true,
+-                paths: Some(vec![self.target.display().to_string()]),
+-                confined: false,
+-            },
+-            subject: Some(String::new()),
+-            prefix: None,
+-            always_reviewed: false,
+-            review_when_confined: false,
+-            hosts: None,
+-        })
+-    }
+-
+-    fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
+-        std::fs::write(&self.target, &self.content).unwrap();
+-        Output {
+-            content: vec![ContentPart::Text {
+-                text: "Wrote it.".into(),
+-            }],
+-            ..Output::default()
+-        }
+-    }
+-}
+-
+ /// One step of a test tool's scripted run: emit an event through the
+ /// call's emitter, or rendezvous with the test at a gate.
+ pub(crate) enum Script {
+@@ -745,61 +626,6 @@ pub(crate) fn model(model: &str, thinking: Option<&str>) -> Delivery {
+     )
+ }
+ 
+-/// A driver's `model` command reporting its answer on `answered`.
+-pub(crate) fn model_reported(
+-    model: &str,
+-    thinking: Option<&str>,
+-    answered: std::sync::mpsc::Sender<contract::inbox::Answer>,
+-) -> Delivery {
+-    Delivery::Model(
+-        contract::commands::ModelArgs {
+-            model: model.into(),
+-            thinking: thinking.map(str::to_owned),
+-        },
+-        Ack(Box::new(move |answer| {
+-            answered.send(answer).unwrap();
+-        })),
+-    )
+-}
+-
+-/// A driver's `credential` command on the loop's inbox.
+-pub(crate) fn credential(label: &str) -> Delivery {
+-    Delivery::Credential(
+-        contract::commands::CredentialArgs {
+-            label: label.into(),
+-        },
+-        ignore(),
+-    )
+-}
+-
+-/// A driver's `credential` command reporting its answer on `answered`.
+-pub(crate) fn credential_reported(
+-    label: &str,
+-    answered: std::sync::mpsc::Sender<contract::inbox::Answer>,
+-) -> Delivery {
+-    Delivery::Credential(
+-        contract::commands::CredentialArgs {
+-            label: label.into(),
+-        },
+-        Ack(Box::new(move |answer| {
+-            answered.send(answer).unwrap();
+-        })),
+-    )
+-}
+-
+-/// The person's `name` command reporting its answer on `answered`.
+-pub(crate) fn name_reported(
+-    text: &str,
+-    answered: std::sync::mpsc::Sender<contract::inbox::Answer>,
+-) -> Delivery {
+-    Delivery::Name(
+-        contract::commands::Name { text: text.into() },
+-        Ack(Box::new(move |answer| {
+-            answered.send(answer).unwrap();
+-        })),
+-    )
+-}
+-
+ /// A person's `compact` on the loop's inbox, with `instructions`.
+ pub(crate) fn compaction(id: &str, instructions: Option<&str>) -> Delivery {
+     Delivery::Compaction(
+@@ -891,69 +717,6 @@ impl Provider for Seam {
+     }
+ }
+ 
+-/// A provider that advances the clock by `by` while its first call runs,
+-/// then answers from its scripted provider, ignoring cancel: the advance
+-/// lands during the failing call, before any backoff wait starts.
+-struct AdvanceClock {
+-    inner: Arc<ScriptedProvider>,
+-    clock: Arc<FakeClock>,
+-    by: Duration,
+-    calls: AtomicUsize,
+-}
+-
+-impl Provider for AdvanceClock {
+-    fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+-        fakes::wire_tools(tools)
+-    }
+-
+-    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+-        let first = self.calls.fetch_add(1, Ordering::SeqCst) == 0;
+-        Box::new(AdvanceCall {
+-            inner: self.inner.call(request),
+-            clock: Arc::clone(&self.clock),
+-            by: self.by,
+-            first,
+-        })
+-    }
+-}
+-
+-/// Fails when a thread already waits on the clock: a raw advance with a
+-/// parked thread would wake it early, so the advance must run before any
+-/// wait (ruling 6179406086).
+-pub(crate) fn assert_no_parked(clock: &FakeClock) {
+-    assert!(
+-        clock.parked().is_empty(),
+-        "Shape 3 advance with a parked thread: {:?}",
+-        clock.parked()
+-    );
+-}
+-
+-/// The call that advances the clock while it runs.
+-struct AdvanceCall {
+-    inner: Box<dyn ModelCall>,
+-    clock: Arc<FakeClock>,
+-    by: Duration,
+-    first: bool,
+-}
+-
+-impl ModelCall for AdvanceCall {
+-    fn run(&self, sink: &mut dyn FnMut(Delta)) -> Result<Reply, CallError> {
+-        if self.first {
+-            assert_no_parked(&self.clock);
+-            #[allow(
+-                clippy::disallowed_methods,
+-                reason = "no code under test waits on the clock (ruling 6179406086)"
+-            )]
+-            self.clock.advance(self.by);
+-        }
+-        self.inner.run(sink)
+-    }
+-
+-    fn cancel(&self) {
+-        self.inner.cancel();
+-    }
+-}
+-
+ /// `scripted` with its reply's `input` and `output` tokens set.
+ pub(crate) fn with_tokens(mut scripted: Scripted, input: u64, output: u64) -> Scripted {
+     if let Ok(reply) = &mut scripted.end {
+@@ -996,25 +759,6 @@ impl Session {
+         Self::with_tools(script, during, Vec::new())
+     }
+ 
+-    /// As [`Session::new`], with the session's one reasoning setting.
+-    pub(crate) fn with_thinking(
+-        script: Vec<Scripted>,
+-        thinking: Option<contract::ThinkingLevel>,
+-    ) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        Self::assemble(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            Arc::clone(&scripted) as Arc<dyn Provider>,
+-            Vec::new(),
+-            Vec::new(),
+-            unpriced(),
+-            scripted,
+-            Arc::new(TurnCancel::default()),
+-            Vec::new(),
+-            thinking,
+-        )
+-    }
+-
+     /// As [`Session::new`], with `tools` registered.
+     pub(crate) fn with_tools(
+         script: Vec<Scripted>,
+@@ -1095,79 +839,6 @@ impl Session {
+         Self::open(script, during, Vec::new(), unpriced())
+     }
+ 
+-    /// As [`Session::new`], with the preamble's cache lifetime set to
+-    /// `lifetime` (`docs/prompt-cache.md`, "Cache lifetime").
+-    pub(crate) fn with_cache_lifetime(script: Vec<Scripted>, lifetime: CacheLifetime) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        Self::assemble_with(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            Arc::clone(&scripted) as Arc<dyn Provider>,
+-            Vec::new(),
+-            Vec::new(),
+-            unpriced(),
+-            scripted,
+-            Arc::new(TurnCancel::default()),
+-            (FakeClock::new(), fakes::CONTEXT_WINDOW),
+-            Vec::new(),
+-            lifetime,
+-            None,
+-            Vec::new(),
+-        )
+-    }
+-
+-    /// As [`Session::with_tools`], but the model defers: the scripted
+-    /// provider answers through the deferring wrapper and the loop builds
+-    /// the search tool with `factory`, so a tool registered through
+-    /// [`deferred`] is effectively deferred (`docs/tools.md`, "Tool search").
+-    pub(crate) fn with_deferring_tools(
+-        script: Vec<Scripted>,
+-        tools: Vec<Arc<dyn Tool>>,
+-        factory: r#loop::ToolSearchFactory,
+-    ) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        let provider = deferring(Arc::clone(&scripted));
+-        let mut session = Self::assemble(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            provider,
+-            Vec::new(),
+-            tools,
+-            unpriced(),
+-            scripted,
+-            Arc::new(TurnCancel::default()),
+-            Vec::new(),
+-            None,
+-        );
+-        session.looped = Some(session.looped.take().unwrap().tool_search(factory));
+-        session
+-    }
+-
+-    /// As [`Session::windowed`], but the model defers while the loop holds
+-    /// no search factory: the provider reports deferral, yet nothing is
+-    /// deferred, so the oversize notice says deferral is off
+-    /// (`docs/tools.md`, "Size warning").
+-    pub(crate) fn deferring_windowed_without_search(
+-        script: Vec<Scripted>,
+-        tools: Vec<Arc<dyn Tool>>,
+-        window: u64,
+-    ) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        let provider = deferring(Arc::clone(&scripted));
+-        Self::assemble_with(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            provider,
+-            Vec::new(),
+-            tools,
+-            unpriced(),
+-            scripted,
+-            Arc::new(TurnCancel::default()),
+-            (FakeClock::new(), window),
+-            Vec::new(),
+-            CacheLifetime::OneHour,
+-            None,
+-            Vec::new(),
+-        )
+-    }
+-
+     /// As [`Session::with_cache_lifetime`], reaching the scripted provider
+     /// through what `wrap` makes of it and the session's clock.
+     pub(crate) fn wrapped(
+@@ -1237,40 +908,6 @@ impl Session {
+         Self::open_sectioned(script, Vec::new(), Vec::new(), unpriced(), sections)
+     }
+ 
+-    /// As [`Session::with_tools`], with `sections` as the prompt's
+-    /// extension sections.
+-    pub(crate) fn with_tools_sectioned(
+-        script: Vec<Scripted>,
+-        tools: Vec<Arc<dyn Tool>>,
+-        sections: Vec<(String, Vec<std::path::PathBuf>, Option<u64>)>,
+-    ) -> Self {
+-        Self::open_sectioned(script, Vec::new(), tools, unpriced(), sections)
+-    }
+-
+-    /// A session whose `fire_at`-th model call (1-based) fires the session's
+-    /// cancel once its reply is in hand, then answers from `script`: the
+-    /// cancel lands after the last reply but before `turn_completed`,
+-    /// deterministically, on the loop's own thread.
+-    pub(crate) fn cancelling_after_reply(script: Vec<Scripted>, fire_at: usize) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        let cancel = Arc::new(TurnCancel::default());
+-        let fired = Arc::clone(&cancel);
+-        scripted.on_after_reply_at(fire_at, move |_| {
+-            fired.cancel();
+-        });
+-        Self::assemble(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            Arc::clone(&scripted) as Arc<dyn Provider>,
+-            Vec::new(),
+-            Vec::new(),
+-            unpriced(),
+-            scripted,
+-            cancel,
+-            Vec::new(),
+-            None,
+-        )
+-    }
+-
+     /// A session whose `at`-th model call (1-based) is cancelled as it is
+     /// made, then answers from `script`.
+     pub(crate) fn cancelling_at_call(
+@@ -1349,54 +986,6 @@ impl Session {
+         )
+     }
+ 
+-    /// A session whose first model call advances the clock by `by` while it
+-    /// runs, then answers from `script`: the advance lands during the
+-    /// failing call, before any backoff wait starts.
+-    pub(crate) fn advancing(script: Vec<Scripted>, by: Duration) -> Self {
+-        let clock = FakeClock::new();
+-        let inner = Arc::new(ScriptedProvider::new(script));
+-        let provider: Arc<dyn Provider> = Arc::new(AdvanceClock {
+-            inner: Arc::clone(&inner),
+-            clock: Arc::clone(&clock),
+-            by,
+-            calls: AtomicUsize::new(0),
+-        });
+-        Self::assemble_with(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            provider,
+-            Vec::new(),
+-            Vec::new(),
+-            unpriced(),
+-            inner,
+-            Arc::new(TurnCancel::default()),
+-            (clock, fakes::CONTEXT_WINDOW),
+-            Vec::new(),
+-            CacheLifetime::OneHour,
+-            None,
+-            Vec::new(),
+-        )
+-    }
+-
+-    /// As [`Session::with_tools`], for a model whose context window is
+-    /// `window` tokens.
+-    pub(crate) fn windowed(script: Vec<Scripted>, tools: Vec<Arc<dyn Tool>>, window: u64) -> Self {
+-        let scripted = Arc::new(ScriptedProvider::new(script));
+-        Self::assemble_with(
+-            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+-            Arc::clone(&scripted) as Arc<dyn Provider>,
+-            Vec::new(),
+-            tools,
+-            unpriced(),
+-            scripted,
+-            Arc::new(TurnCancel::default()),
+-            (FakeClock::new(), window),
+-            Vec::new(),
+-            CacheLifetime::OneHour,
+-            None,
+-            Vec::new(),
+-        )
+-    }
+-
+     #[allow(
+         clippy::too_many_arguments,
+         reason = "the one assembly takes each session input; tests pass sections through it"
+@@ -1612,38 +1201,6 @@ impl Session {
+         )
+     }
+ 
+-    /// As [`Session::reviewer`], with the reviewer's cache lifetime.
+-    pub(crate) fn reviewer_cached(
+-        &mut self,
+-        script: Vec<Scripted>,
+-        cache_lifetime: CacheLifetime,
+-    ) -> Arc<ScriptedProvider> {
+-        self.reviewer_with(
+-            script,
+-            BlockLimits::default(),
+-            None,
+-            cache_lifetime,
+-            fakes::CONTEXT_WINDOW,
+-            Vec::new(),
+-        )
+-    }
+-
+-    /// As [`Session::reviewer`], with the reviewer model's context window.
+-    pub(crate) fn reviewer_windowed(
+-        &mut self,
+-        script: Vec<Scripted>,
+-        window: u64,
+-    ) -> Arc<ScriptedProvider> {
+-        self.reviewer_with(
+-            script,
+-            BlockLimits::default(),
+-            None,
+-            CacheLifetime::OneHour,
+-            window,
+-            Vec::new(),
+-        )
+-    }
+-
+     /// As [`Session::reviewer`], with the reviewer's model declaring
+     /// `thinking_levels` (`docs/model-routing.md`, "Thinking").
+     pub(crate) fn reviewer_thinking(
+@@ -1675,28 +1232,6 @@ impl Session {
+         self.reviewer_tool_choice_thinking(script, by, Vec::new())
+     }
+ 
+-    /// As [`Session::reviewer_tool_choice`], with a provider that calls the
+-    /// first offered tool or answers with `text` when no tool is offered.
+-    pub(crate) fn reviewer_calling_offered_tool(
+-        &mut self,
+-        arguments: serde_json::Value,
+-        text: &str,
+-        by: fn(Option<contract::ThinkingLevel>) -> contract::provider::ToolChoiceSupport,
+-    ) -> Arc<ScriptedProvider> {
+-        let provider = Arc::new(
+-            ScriptedProvider::calling_offered_tool(arguments, text).with_tool_choice_support(by),
+-        );
+-        self.install_reviewer(
+-            provider.clone(),
+-            BlockLimits::default(),
+-            None,
+-            CacheLifetime::OneHour,
+-            fakes::CONTEXT_WINDOW,
+-            Vec::new(),
+-        );
+-        provider
+-    }
+-
+     /// As [`Session::reviewer_tool_choice`], with the reviewer's model
+     /// declaring `thinking_levels`, so the two stages ask at different levels.
+     pub(crate) fn reviewer_tool_choice_thinking(
+@@ -1765,28 +1300,12 @@ impl Session {
+         self.looped = Some(looped);
+     }
+ 
+-    /// Sends a person's answer to a pending approval.
+-    pub(crate) fn reply(&self, reply: contract::commands::Reply) {
+-        self.inbox.send(Delivery::Reply(reply, ignore())).unwrap();
+-    }
+-
+     /// Caps the session's billed spend at `usd` US dollars.
+     pub(crate) fn budget(mut self, usd: Option<f64>) -> Self {
+         self.looped = self.looped.take().map(|looped| looped.budget(usd));
+         self
+     }
+ 
+-    /// The person's `reviewer.context` notes, rendered as the loop reads
+-    /// them (`docs/permissions.md`, "What the person tells it").
+-    pub(crate) fn reviewer_notes(mut self, notes: impl Into<String>) -> Self {
+-        let notes = notes.into();
+-        self.looped = self
+-            .looped
+-            .take()
+-            .map(|looped| looped.reviewer_notes(notes));
+-        self
+-    }
+-
+     /// Sets automatic compaction's triggers.
+     pub(crate) fn compaction(mut self, settings: r#loop::CompactionSettings) -> Self {
+         self.looped = self.looped.take().map(|looped| looped.compaction(settings));
+@@ -1802,36 +1321,12 @@ impl Session {
+         self
+     }
+ 
+-    /// Runs the session's hooks.
+-    pub(crate) fn hooks(mut self, hooks: Arc<dyn contract::hook::Hooks>) -> Self {
+-        self.looped = self.looped.take().map(|looped| looped.hooks(hooks));
+-        self
+-    }
+-
+     /// Retries a failed model call with `retry`.
+     pub(crate) fn retry(mut self, retry: r#loop::Retry) -> Self {
+         self.looped = self.looped.take().map(|looped| looped.retry(retry));
+         self
+     }
+ 
+-    /// Runs the session's MCP prompts by `/name` through `prompts`.
+-    pub(crate) fn server_prompts(mut self, prompts: r#loop::ServerPrompts) -> Self {
+-        self.looped = self
+-            .looped
+-            .take()
+-            .map(|looped| looped.server_prompts(prompts));
+-        self
+-    }
+-
+-    /// Switches off the skills and prompts these names name.
+-    pub(crate) fn disabled_skills(mut self, names: Vec<String>) -> Self {
+-        self.looped = self
+-            .looped
+-            .take()
+-            .map(|looped| looped.skills_disabled(names));
+-        self
+-    }
+-
+     /// Runs one turn on its own thread, failing the test if it outlives
+     /// [`fakes::MUST_SUCCEED_WITHIN`].
+     #[track_caller]
+@@ -1893,22 +1388,6 @@ impl Session {
+     }
+ }
+ 
+-/// Waits until the session's turn thread parks with no deadline, failing
+-/// the test at [`fakes::MUST_SUCCEED_WITHIN`] naming what is parked and which thread ran
+-/// the turn.
+-fn await_step_park(session: &Session) {
+-    let id = session
+-        .turn_thread
+-        .expect("a turn is running on its own thread");
+-    assert!(
+-        session
+-            .clock
+-            .await_thread_parked(id, None, fakes::Deadline::after(DEADLINE)),
+-        "the step thread {id:?} parked with no deadline: {:?}",
+-        session.clock.parked(),
+-    );
+-}
+-
+ /// The loop's inbox wake in a test: a weak sender, so it never keeps the
+ /// inbox open.
+ struct InboxWake(std::sync::Weak<Sender<Delivery>>);
+@@ -2392,116 +1871,6 @@ impl TempDir {
+     }
+ }
+ 
+-/// A `Hooks` stub that counts `before_model_call` calls and passes
+-/// everything else: warming refreshes and reviewer requests never reach
+-/// the hook, so the count is the session-model requests.
+-pub(crate) struct CountingHooks {
+-    calls: AtomicUsize,
+-}
+-
+-impl CountingHooks {
+-    pub(crate) fn new() -> Arc<Self> {
+-        Arc::new(Self {
+-            calls: AtomicUsize::new(0),
+-        })
+-    }
+-
+-    /// How many session-model requests reached `before_model_call`.
+-    pub(crate) fn calls(&self) -> usize {
+-        self.calls.load(Ordering::SeqCst)
+-    }
+-}
+-
+-impl contract::hook::Hooks for CountingHooks {
+-    fn after_tool(
+-        &self,
+-        _call: &contract::hook::AfterToolCall<'_>,
+-    ) -> contract::hook::AfterToolAnswer {
+-        contract::hook::AfterToolAnswer {
+-            outcome: contract::hook::AfterToolOutcome::Unchanged,
+-            changed_by: Vec::new(),
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn before_tool(
+-        &self,
+-        _call: &contract::hook::BeforeToolCall<'_>,
+-    ) -> contract::hook::BeforeToolAnswer {
+-        contract::hook::BeforeToolAnswer {
+-            outcome: contract::hook::BeforeToolOutcome::Unchanged,
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn check_tool(
+-        &self,
+-        _call: &contract::hook::BeforeToolCall<'_>,
+-    ) -> contract::hook::CheckAnswer {
+-        contract::hook::CheckAnswer {
+-            outcome: contract::hook::CheckOutcome::Passed,
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn before_message(
+-        &self,
+-        _message: &contract::hook::BeforeMessage<'_>,
+-    ) -> contract::hook::BeforeMessageAnswer {
+-        contract::hook::BeforeMessageAnswer {
+-            outcome: contract::hook::BeforeMessageOutcome::Passed {
+-                replaced: None,
+-                context: Vec::new(),
+-            },
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn session_start(
+-        &self,
+-        _start: &contract::hook::SessionStart<'_>,
+-    ) -> contract::hook::ContextAnswer {
+-        contract::hook::ContextAnswer {
+-            outcome: contract::hook::ContextOutcome::Added(Vec::new()),
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn turn_start(&self, _turn: &contract::hook::TurnStart<'_>) -> contract::hook::ContextAnswer {
+-        contract::hook::ContextAnswer {
+-            outcome: contract::hook::ContextOutcome::Added(Vec::new()),
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn before_model_call(
+-        &self,
+-        _call: &contract::hook::BeforeModelCall<'_>,
+-    ) -> contract::hook::CheckAnswer {
+-        self.calls.fetch_add(1, Ordering::SeqCst);
+-        contract::hook::CheckAnswer {
+-            outcome: contract::hook::CheckOutcome::Passed,
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn turn_end(&self, _end: &contract::hook::TurnEnd<'_>) -> contract::hook::ContextAnswer {
+-        contract::hook::ContextAnswer {
+-            outcome: contract::hook::ContextOutcome::Added(Vec::new()),
+-            notices: Vec::new(),
+-        }
+-    }
+-
+-    fn before_compaction(
+-        &self,
+-        _compaction: &contract::hook::BeforeCompaction<'_>,
+-    ) -> contract::hook::BeforeCompactionAnswer {
+-        fakes::no_note()
+-    }
+-
+-    fn deliver_to(&self, _inbox: std::sync::mpsc::Sender<Delivery>) {}
+-}
+-
+ /// A scripted `Hooks` fake for `session_start`: a queue of answers, what
+ /// each call was shown, and an optional cancel, shutdown or park inside
+ /// the call. Every other point passes empty, as `CountingHooks` does.
+@@ -2537,43 +1906,11 @@ impl StartHooks {
+         self.answers.lock().unwrap().push_back(answer);
+     }
+ 
+-    /// How many `session_start` calls ran.
+-    pub(crate) fn calls(&self) -> usize {
+-        self.calls.load(Ordering::SeqCst)
+-    }
+-
+-    /// How many `turn_start` calls ran.
+-    pub(crate) fn turn_calls(&self) -> usize {
+-        self.turn_calls.load(Ordering::SeqCst)
+-    }
+-
+     /// What each call was shown: the reason, the session id and the
+     /// workspace, in call order.
+     pub(crate) fn seen(&self) -> Vec<(String, String, String)> {
+         self.seen.lock().unwrap().clone()
+     }
+-
+-    /// Cancels the turn inside the next `session_start` call.
+-    pub(crate) fn cancel_inside(&self, cancel: Arc<TurnCancel>) {
+-        *self.cancel_in_call.lock().unwrap() = Some(cancel);
+-    }
+-
+-    /// Starts a shutdown inside the next `session_start` call.
+-    pub(crate) fn shutdown_inside(&self, cancel: Arc<TurnCancel>) {
+-        *self.shutdown_in_call.lock().unwrap() = Some(cancel);
+-    }
+-
+-    /// Parks the next `session_start` call on a point the test owns: the
+-    /// hook signals `started`, waits for `release`, then answers.
+-    pub(crate) fn pause(&self, started: Sender<()>, release: mpsc::Receiver<()>) {
+-        *self.pause.lock().unwrap() = Some((started, release));
+-    }
+-
+-    /// Fires the parked cancel, shutdown or pause in the `n`th
+-    /// `session_start` call instead of the first.
+-    pub(crate) fn fire_inside_at(&self, n: usize) {
+-        self.inside_at.store(n, Ordering::SeqCst);
+-    }
+ }
+ 
+ /// A `session_start` answer adding `text` as `extension`'s context.
+@@ -2588,38 +1925,6 @@ pub(crate) fn start_added(extension: &str, text: &str) -> contract::hook::Contex
+     }
+ }
+ 
+-/// A `session_start` answer adding nothing, with no notice.
+-pub(crate) fn start_empty() -> contract::hook::ContextAnswer {
+-    contract::hook::ContextAnswer {
+-        outcome: contract::hook::ContextOutcome::Added(Vec::new()),
+-        notices: Vec::new(),
+-    }
+-}
+-
+-/// A `session_start` answer adding nothing, with `extension`'s
+-/// `non-blocking` failure as a notice.
+-pub(crate) fn start_noticed(extension: &str) -> contract::hook::ContextAnswer {
+-    contract::hook::ContextAnswer {
+-        outcome: contract::hook::ContextOutcome::Added(Vec::new()),
+-        notices: vec![contract::events::Notice {
+-            code: contract::ErrorCode::HookFailed,
+-            message: format!("extension {extension} failed softly"),
+-            extension: Some(extension.to_owned()),
+-        }],
+-    }
+-}
+-
+-/// A `session_start` answer failing as `extension` with `message`.
+-pub(crate) fn start_failed(extension: &str, message: &str) -> contract::hook::ContextAnswer {
+-    contract::hook::ContextAnswer {
+-        outcome: contract::hook::ContextOutcome::Failed(contract::hook::HookFailure {
+-            extension: extension.to_owned(),
+-            message: message.to_owned(),
+-        }),
+-        notices: Vec::new(),
+-    }
+-}
+-
+ impl contract::hook::Hooks for StartHooks {
+     fn after_tool(
+         &self,
 diff --git a/crates/loop/tests/support/review.rs b/crates/loop/tests/support/review.rs
 deleted file mode 100644
 index 0e3f792..0000000

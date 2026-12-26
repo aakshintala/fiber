@@ -241,7 +241,12 @@ def prune(tree, crate):
                 continue
             if "tests/support" in path.as_posix():
                 # Dead only if dead in every target that compiles the helper.
-                users = [t for t in targets if t[1] == ("test",)]
+                users = [
+                    t
+                    for t in targets
+                    if t[1] == ("test",)
+                    and "\nmod support;" in pathlib.Path(t[2]).read_text()
+                ]
                 if path.name == "events.rs":
                     users += [t for t in targets if t[1] == ("lib",)]
                 if len(seen) < len(users):

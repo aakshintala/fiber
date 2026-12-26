@@ -18,9 +18,9 @@ Base commit: `9584cbfc0e054c56d2a74dab78918cb037e532b4`. Nothing under
 | Product | 25,961 | 25,961 |
 | Unit tests | 85,465 | 5,763 |
 | Integration tests | 74,369 | 17,453 |
-| Shared test helpers and jigs | 6,142 | 2,584 |
-| All test code | 165,976 | 25,800 |
-| Test lines per product line | 6.39 | 0.99 |
+| Shared test helpers and jigs | 6,142 | 2,020 |
+| All test code | 165,976 | 25,236 |
+| Test lines per product line | 6.39 | 0.97 |
 
 The base has 3,579 `#[test]` functions (2,369 under `src/`, 1,210 under
 `tests/`). The smaller set has 255 (64 and 191), and all of them pass.
@@ -74,6 +74,8 @@ It names no file of this crate, so it can be used on another one.
 - No test was merged or rewritten.
 - The first list came to 1.10 lines per product line. Tests were then dropped
   under step 8 until it came to 0.99. No breaking edit or past bug had been run.
+  `cut.py` then removed more unused helpers, which gives 0.97; the list of kept
+  tests did not change.
 - Some areas keep no integration test, among them notes, naming, warming, quota
   notices, server prompts, skills sent again, late extensions, reload, status
   and tool search. A few of these keep a unit test.
@@ -99,5 +101,6 @@ the throwaway repository, and run
 `python3 -I "$notes/cut.py" "$tree" "$notes/kept-tests.txt"`. It removes the
 unlisted tests, then the helpers the compiler reports as unused.
 
-The cut tree still compiles with a few unused-field and unused-macro warnings.
+The cut tree still compiles with some unused-code warnings, such as unused
+fields, variants, imports and macros.
 Clippy was not run on it: it is never merged.
