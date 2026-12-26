@@ -2,7 +2,6 @@
 # Self-test the scan runner without building or invoking external linters.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-top=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/repo/scripts" "$work/bin"
