@@ -579,7 +579,7 @@ fn launch_blocked(
     scripted(setup, Value::Array(steps));
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(setup, &hub);
     let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
@@ -623,7 +623,7 @@ fn no_session_delete_shows_the_shared_notice() {
     let setup = Setup::new();
     scripted(&setup, json!([]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_4 = run.ready();
     // `ready` means the first frame drew, not that the Hub link is up;
@@ -656,7 +656,7 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
     let setup = Setup::new();
     scripted(&setup, json!([{"text": ["first."]}, {"text": ["second."]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = support::DetachedTerminal::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_7 = run.ready();
     let __pty_mark_8 = run.write(b"run it\r");
@@ -1044,7 +1044,7 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
     .unwrap();
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = support::DetachedTerminal::spawn(
         &setup,
         COLS,
@@ -1276,7 +1276,7 @@ fn stale_set_refusal_returns_home_with_the_stopped_parent() {
 fn launch_ready_parent(setup: &Setup) -> (support::DetachedTerminal, SessionGuard, String, Socket) {
     scripted(setup, json!([{"text": ["parent ready"]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
     let _ready = run.ready();
     let hub_log = setup.home().join("logs").join("hub.log");
@@ -1507,7 +1507,7 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
         let setup = Setup::new();
         scripted(&setup, json!([{"text": ["parent ready"]}]));
         let workspace = setup.workspace().to_string_lossy().into_owned();
-        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         let hub = Arc::new(Mutex::new(None));
         let (hub_client, hello) = support::connect_detached_hub(&setup, &hub);
         assert_eq!(hello["kind"], "hub_hello", "the real Hub started");
@@ -1695,7 +1695,7 @@ pub(crate) fn launch_unscanned(
 ) {
     scripted(setup, json!([{"text": ["unscanned ready"]}]));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
     let _ready = run.ready();
     let hub_log = setup.home().join("logs").join("hub.log");

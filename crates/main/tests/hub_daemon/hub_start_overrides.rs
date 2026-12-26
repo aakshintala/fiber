@@ -137,7 +137,7 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(
         &json!({
             "id": "c_start",
@@ -303,7 +303,7 @@ fn hub_start_with_a_malformed_override_rejects_with_the_session_sentence() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     for (id, args, expected_code, expected_name, suffix) in [
         (
             "c_1",
