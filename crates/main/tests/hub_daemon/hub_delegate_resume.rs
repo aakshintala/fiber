@@ -224,7 +224,11 @@ const RESUME: &str = "hub-resume-marker-4c1e8a02";
 #[test]
 fn a_summary_subscription_through_the_hub_follows_a_delegate_into_its_resumed_run() {
     let setup = support::Setup::new();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let server_a = ProviderServer::start_responding(|request: &Request| {
         let text = String::from_utf8_lossy(&request.body);
         if !text.contains(r#""name":"delegate_spawn""#) {

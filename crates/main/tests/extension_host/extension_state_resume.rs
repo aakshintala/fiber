@@ -270,8 +270,11 @@ fn live_rewind_and_its_resume_use_the_same_parent_point_seed() {
         - 1;
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(&setup, &hub);
-    let guard =
-        support::SessionGuard::arm(setup.deadline, &setup.workspace().display().to_string());
+    let guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.workspace().display().to_string(),
+    );
     client.send(&hub_command(
         "sub",
         PARENT,

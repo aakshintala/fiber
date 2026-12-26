@@ -92,8 +92,8 @@ fn rail_cards_match_the_doc() {
     commit_on_main(&setup, &other);
     let here = setup.workspace().to_string_lossy().into_owned();
     let away = other.to_string_lossy().into_owned();
-    let first_guard = SessionGuard::arm(setup.deadline, &here);
-    let second_guard = SessionGuard::arm(setup.deadline, &away);
+    let first_guard = SessionGuard::arm(setup.deadline, &setup.home(), &here);
+    let second_guard = SessionGuard::arm(setup.deadline, &setup.home(), &away);
     let control = support::Socket::connect(setup.deadline, &setup.hub_socket());
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     start_session(&control, &here, "first");
@@ -309,8 +309,8 @@ fn the_hidden_rail_waiting_line_shows_the_rail() {
     let (watch, _) = connect_hub(&setup, &hub);
     let away = second.to_string_lossy().into_owned();
     let elsewhere = third.to_string_lossy().into_owned();
-    let second_guard = SessionGuard::arm(setup.deadline, &away);
-    let third_guard = SessionGuard::arm(setup.deadline, &elsewhere);
+    let second_guard = SessionGuard::arm(setup.deadline, &setup.home(), &away);
+    let third_guard = SessionGuard::arm(setup.deadline, &setup.home(), &elsewhere);
     let control = support::Socket::connect(setup.deadline, &setup.hub_socket());
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     let b = start_session(&control, &away, "second");

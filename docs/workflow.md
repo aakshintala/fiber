@@ -13,12 +13,30 @@ into tickets is not part of it. What must pass to merge is set in `docs/ci.md`,
 
 A ticket that leaves design choices open swaps out of `ready-for-agent`
 for `needs-plan` first; see `docs/agents/triage-labels.md`. Only needs-plan
-tickets get a plan before the build, checked by one advisory Verifier round.
+tickets get a plan before the build, checked by at most two advisory Verifier
+rounds. The planner revises after the first round's findings, and the second
+round checks the revision. Findings still open after two rounds go to Fiber's
+role.
 [Yard](https://github.com/aakshintala/yard) runs that step from Fiber's
 repository settings, so fiber documents it here and builds no enforcement
 for it.
 
 No harness is assumed. Any agent harness can fill any role below.
+
+## Work accepted while Fiber is frozen
+
+Fiber accepts bugs, security fixes, flaky tests, CI and release work,
+documentation that is wrong or missing, dependency updates, and small
+improvements needed by daily use of Fiber or yard. The ticket says which need
+it serves.
+
+New features and refactoring for its own sake are not accepted; triage closes
+them as not planned. New ideas belong to the new framework project.
+
+The tickets open on 25 December that the owner kept after reviewing the
+list will be finished anyway. These include switching tools off, the kit that
+compares tool setups, and removing the slots for built-in views (#6522). The
+other slots that let a script redraw the terminal stay.
 
 ## Roles
 
