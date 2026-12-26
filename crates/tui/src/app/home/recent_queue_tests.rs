@@ -3,6 +3,34 @@
 use super::*;
 
 #[test]
+fn first_page_asks_require_a_project_and_connection() {
+    for (project, connected) in [("", true), ("p", false)] {
+        let mut recent = Recent::default();
+        let mut sessions = Sessions::default();
+        let mut outbox = Outbox::default();
+        assert!(
+            recent
+                .scoped_first(project, &mut sessions, connected, &mut outbox)
+                .is_empty()
+        );
+        assert!(
+            recent
+                .archived_first(project, &mut sessions, connected, &mut outbox)
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn disconnect_discards_waiting_count_asks() {
+    let mut app = App::new(None);
+    app.home.recent.queued.push_back(("p".to_owned(), false));
+    app.home.recent.queued.push_back(("p".to_owned(), true));
+    app.recent_disconnected();
+    assert!(app.home.recent.queued.is_empty());
+}
+
+#[test]
 fn queued_counts_count_as_asked_for_both_kinds_and_wait_for_the_link() {
     let mut recent = Recent::default();
     let mut sessions = Sessions::default();

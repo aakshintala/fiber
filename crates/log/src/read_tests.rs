@@ -63,6 +63,17 @@ fn project_snapshot_reads_once_and_keeps_key_order_for_repeated_lookups() {
 }
 
 #[test]
+fn project_snapshot_checks_legacy_markers() {
+    let home = fakes::TempDir::new("log-project-marker-snapshot");
+    project(home.path(), "hashed", "s_aaaaaaaaaaaaaaaa", false);
+    std::fs::write(home.path().join("projects/hashed/legacy-key"), "old").unwrap();
+    let projects = ProjectDirs::read(home.path());
+    assert!(projects.legacy_marker_matches("hashed", "old"));
+    assert!(!projects.legacy_marker_matches("hashed", "other"));
+    assert!(!projects.legacy_marker_matches("missing", "old"));
+}
+
+#[test]
 fn kind_of_reads_the_kind_string() {
     assert_eq!(
         kind_of(br#"{"kind":"fiber_exited"}"#).as_deref(),
