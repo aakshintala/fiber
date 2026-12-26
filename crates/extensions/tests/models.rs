@@ -590,7 +590,10 @@ fn codex_large_vendor_reply_fits_manifest_cap() {
     );
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap();
-    let cap = manifest["memory_mib"].as_u64().unwrap_or(1) as usize * 1024 * 1024;
+    let cap = usize::try_from(manifest["memory_mib"].as_u64().unwrap_or(1))
+        .expect("manifest memory limit fits usize")
+        * 1024
+        * 1024;
     let models: Vec<_> = (0..13)
         .map(|i| {
             json!({
