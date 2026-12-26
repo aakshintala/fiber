@@ -222,11 +222,18 @@ def _arguments(call: dict) -> object:
 
 def tool_results(events: list[dict]) -> list[ToolResult]:
     calls: dict[str, dict] = {}
+    durable = _durable(events)
+    # An inner call without a tool_call_started never ran (docs/events.md,
+    # "What the reader can tell about work that was in flight"): a denied
+    # request stays out of the record a script's output is read against.
+    started = {
+        e.get("action_id") for e in durable if e.get("kind") == "tool_call_started"
+    }
     # The shell commands each code mode script's inner calls ran, by the
     # script's action id. The log records them, so no quoted string is read.
     inner: dict[str, list[str]] = {}
     results = []
-    for event in _durable(events):
+    for event in durable:
         payload = event.get("payload") or {}
         action = event.get("action_id")
         ran_by = payload.get("ran_by")
@@ -235,6 +242,7 @@ def tool_results(events: list[dict]) -> list[ToolResult]:
             outer = ran_by.get("outer_action_id")
             if (
                 outer
+                and action in started
                 and payload.get("name") == "shell"
                 and isinstance(arguments, dict)
                 and isinstance(arguments.get("command"), str)
