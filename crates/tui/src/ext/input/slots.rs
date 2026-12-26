@@ -154,7 +154,8 @@ pub struct LedgerRow<'a> {
     pub changed_by: Option<&'a [String]>,
     /// What the call is doing, or how it ended.
     pub state: CallState<'a, LedgerResult<'a>, ()>,
-    /// The suffix a form's answer replaces the status with.
+    /// What replaces the status: the suffix of a form's answer, or
+    /// "waiting on you" while an approval is open.
     pub answer: Option<&'a str>,
     /// The recipient's description, for a `delegate_message`, or name, for a
     /// `session_message`, as the terminal held it when the call folded; `None`

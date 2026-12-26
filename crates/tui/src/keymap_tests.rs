@@ -616,3 +616,31 @@ fn columns_spare_step_grows_action_or_stays_unused() {
         }
     );
 }
+
+#[test]
+fn the_below_mark_needs_a_one_line_focused_last_row_and_nothing_above() {
+    use super::marks_below;
+    let heights = [1, 1, 2, 1];
+    assert!(marks_below(0, 1, &heights, 2, 2));
+    // Scrolled: the "↑ N more · ↓ M more" line marks them.
+    assert!(!marks_below(1, 1, &heights, 2, 2));
+    // One body row shows only the focused row.
+    assert!(!marks_below(0, 0, &heights, 1, 1));
+    // Nothing hides below.
+    assert!(!marks_below(0, 3, &heights, 9, 4));
+    // The focus is not the last shown row.
+    assert!(!marks_below(0, 0, &heights, 2, 2));
+    // A focused row of two lines takes the ↓ in its own gutter.
+    assert!(!marks_below(0, 2, &heights, 4, 3));
+}
+
+#[test]
+fn the_below_mark_takes_a_body_row() {
+    use super::fits_marked;
+    // A full body gives up a row, so the focus falls below the window.
+    assert_eq!(fits_marked(0, 1, &[1, 1, 1], 2), 1);
+    // A spare row holds the mark and keeps every row.
+    assert_eq!(fits_marked(0, 1, &[1, 1, 3], 3), 2);
+    // No mark, no row given up.
+    assert_eq!(fits_marked(0, 0, &[1, 1, 1], 2), 2);
+}

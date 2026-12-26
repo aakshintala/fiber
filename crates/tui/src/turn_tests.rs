@@ -1314,14 +1314,29 @@ fn an_open_approval_shows_its_group_ledger_until_resolved() {
     step(&mut app, 0);
     request(&mut app, "a_1", "shell", json!({"command": "rm x"}), 0);
     feed(&mut app, "permission_requested", Some("a_1"), 0, json!({}));
-    assert!(
-        texts(&app)
-            .iter()
-            .any(|line| line.contains("rm x") && line.contains("running"))
+    let row = |app: &App| {
+        texts(app)
+            .into_iter()
+            .find(|line| line.contains('○') && line.contains("rm x"))
+            .unwrap_or_default()
+    };
+    assert!(row(&app).ends_with("waiting on you"), "{}", row(&app));
+    let status = app
+        .lines()
+        .iter()
+        .flat_map(|line| line.spans.clone())
+        .find(|span| span.content == "waiting on you")
+        .expect("the status");
+    assert_eq!(
+        status.style.fg,
+        crate::theme::style(crate::theme::Role::Attention).fg
     );
     feed(&mut app, "permission_resolved", Some("a_1"), 0, json!({}));
     assert_eq!(texts(&app).len(), 9);
     // A group the person opened stays open after the answer.
+    app.open(group(&app));
+    assert!(row(&app).ends_with("running"), "{}", row(&app));
+    app.open(group(&app));
     app.open(group(&app));
     feed(&mut app, "permission_requested", Some("a_1"), 0, json!({}));
     feed(&mut app, "permission_resolved", Some("a_1"), 0, json!({}));

@@ -154,6 +154,61 @@ fn assert_esc_target(text: &str, targets: &[crate::mouse::Target], action: &str)
     );
 }
 
+/// Every binding's key names stand whole on one line of its row at 80x24,
+/// each row read as scrolling down and back up shows it. At 80 columns the
+/// footer takes two lines and covers the table's last row, so that row is
+/// read from the frame's own key column.
+#[test]
+fn keys_attached_80x24_split_no_key_name() {
+    let mut app = attached(80, 24);
+    slash_keys(&mut app);
+    let count = crate::bindings::BINDINGS.len();
+    let grown = crate::rebind::heights(app.keys(), 80);
+    let mut unseen: Vec<_> = crate::bindings::BINDINGS.iter().zip(grown).collect();
+    for name in ["down", "up"] {
+        for _ in 0..count {
+            let shown = screen(&app, 80, 24);
+            // The rows end where the footer starts.
+            let body: Vec<&str> = shown
+                .lines()
+                .take_while(|line| !line.contains("Enter rebind"))
+                .collect();
+            unseen.retain(|(binding, tall)| {
+                let row = body
+                    .iter()
+                    .position(|line| line.split_whitespace().any(|word| word == binding.id))
+                    .and_then(|at| body.get(at..at + tall));
+                let Some(row) = row else { return true };
+                for key in app.keys().labels(binding.id).split_whitespace() {
+                    assert!(
+                        row.iter()
+                            .any(|line| line.split_whitespace().any(|word| word == key)),
+                        "{}: {key} is not whole:\n{shown}",
+                        binding.id
+                    );
+                }
+                false
+            });
+            tap(&mut app, name);
+        }
+    }
+    let ids: Vec<_> = unseen.iter().map(|(binding, _)| binding.id).collect();
+    assert_eq!(ids, ["key_map"], "the rows never on screen");
+    let frame = app.keys_frame(24).expect("the screen is open");
+    for (binding, tall) in unseen {
+        let drawn = &frame.rows[frame.rows.len() - tall..];
+        for key in app.keys().labels(binding.id).split_whitespace() {
+            assert!(
+                drawn
+                    .iter()
+                    .any(|row| row[0].0.split_whitespace().any(|word| word == key)),
+                "{}: {key} is not whole",
+                binding.id
+            );
+        }
+    }
+}
+
 #[test]
 fn keys_attached_80x24() {
     let mut app = attached(80, 24);

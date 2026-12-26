@@ -600,7 +600,7 @@ fn footer_with_esc(text: &str, verb: &str) -> String {
 }
 
 /// Keeps a styled footer and adds the shared Esc suffix when it lacks one.
-fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
+pub(crate) fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     if footer_esc_verb(&text).is_some() {
         return spans.to_vec();

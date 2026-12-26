@@ -235,6 +235,16 @@ fn one_trailing_line_break_is_dropped_from_the_edit() {
 }
 
 #[test]
+fn text_ending_in_a_line_break_gets_no_blank_line_in_the_editor() {
+    // What the person types at the end of the file joins the text's last
+    // line, so a paste token gains no line on a trip.
+    let fake = Fake::new("printf 'x' >> \"$1\"\n");
+    assert_eq!(fake.run("a\n"), Ok("a\nx".to_owned()));
+    assert_eq!(fake.run("a"), Ok("a\nx".to_owned()));
+    assert!(fake.left().is_empty());
+}
+
+#[test]
 fn a_command_with_arguments_gets_the_file_last() {
     let fake = Fake::new("printf '%s:%s' \"$1\" \"$(cat \"$2\")\" > \"$2\"\n");
     let command = fake.command("", " --wait");

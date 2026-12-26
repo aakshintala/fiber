@@ -979,11 +979,30 @@ impl Settings {
         if !compact {
             top.push(Vec::new());
         }
-        if self.search.is_some() {
-            top.push(self.query_row());
+        // A frame too short for every tab row and the list's minimum
+        // keeps the row with the open tab. The query takes as many rows
+        // as the tabs, so an open search moves nothing below it.
+        let mut tabs = self.tab_bar(width);
+        let after = usize::from(!compact);
+        // Wrapped tabs leave the list short enough that a footer on
+        // further rows would cover the focused row, so those rows count.
+        let fixed = if tabs.len() > 1 {
+            let (_, spans) = self.footer_bar(matches!(self.mode, Mode::Field(_)));
+            let parts = crate::swapped::styled_footer_with_esc(&spans, "close");
+            let width = u16::try_from(width).unwrap_or(u16::MAX);
+            2 + crate::swapped::wrapped_footer_rows(&parts, width).len()
         } else {
-            top.push(self.tab_bar(width));
+            3
+        };
+        if fixed + top.len() + tabs.len() + after + MIN_BODY > height {
+            tabs.retain(|row| row.iter().any(|(_, style)| *style == open_tab_style()));
         }
+        if self.search.is_some() {
+            let rows = tabs.len();
+            tabs = vec![self.query_row()];
+            tabs.resize(rows, Vec::new());
+        }
+        top.append(&mut tabs);
         if !compact {
             top.push(Vec::new());
         }
@@ -994,10 +1013,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(3 + top.len() + MIN_BODY)
+            .saturating_sub(fixed + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(3 + top.len() + below.len());
+        let body = height.saturating_sub(fixed + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -1048,47 +1067,33 @@ impl Settings {
         vec![("/ ".to_owned(), Ink::Muted.style()), (query, Style::new())]
     }
 
-    /// The tab bar: the open tab bold in `background` on an `accent`
-    /// fill, the rest dim. A bar wider than the frame drops tabs from
-    /// the left, never the open one.
-    fn tab_bar(&self, width: usize) -> Vec<Span> {
-        let spans: Vec<(SettingsTab, Span)> = SettingsTab::ALL
-            .into_iter()
-            .map(|tab| {
-                let name = format!(" {} ", tab_name(tab));
-                let style = if tab == self.tab {
-                    Style::new()
-                        .fg(Role::Background.color())
-                        .bg(Role::Accent.color())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new().add_modifier(Modifier::DIM)
-                };
-                (tab, (name, style))
-            })
-            .collect();
-        let fits = |from: usize| {
-            let used: usize = spans
-                .iter()
-                .skip(from)
-                .map(|(_, (name, _))| text::width(name) + 1)
-                .sum();
-            used <= width.saturating_add(1)
-        };
-        // The first tab from which the rest fit, or the open one.
-        let start = spans
-            .iter()
-            .enumerate()
-            .find(|(from, (tab, _))| *tab == self.tab || fits(*from))
-            .map_or(0, |(from, _)| from);
-        let mut bar = Vec::new();
-        for (at, (_, span)) in spans.into_iter().enumerate().skip(start) {
-            if at > start {
-                bar.push((" ".to_owned(), Style::new()));
+    /// The tab bar's rows: the open tab bold in `background` on an
+    /// `accent` fill, the rest dim. A bar wider than the frame wraps onto
+    /// further rows, breaking only between tabs.
+    fn tab_bar(&self, width: usize) -> Vec<Vec<Span>> {
+        let mut rows: Vec<Vec<Span>> = Vec::new();
+        let mut used = 0;
+        for tab in SettingsTab::ALL {
+            let name = format!(" {} ", tab_name(tab));
+            let wide = text::width(&name);
+            let style = if tab == self.tab {
+                open_tab_style()
+            } else {
+                Style::new().add_modifier(Modifier::DIM)
+            };
+            match rows.last_mut() {
+                Some(row) if used + 1 + wide <= width => {
+                    row.push((" ".to_owned(), Style::new()));
+                    row.push((name, style));
+                    used += 1 + wide;
+                }
+                Some(_) | None => {
+                    rows.push(vec![(name, style)]);
+                    used = wide;
+                }
             }
-            bar.push(span);
         }
-        bar
+        rows
     }
 
     /// The label a row shows.
@@ -1166,6 +1171,14 @@ impl Settings {
             ctx.height,
         )
     }
+}
+
+/// How the open tab draws.
+fn open_tab_style() -> Style {
+    Style::new()
+        .fg(Role::Background.color())
+        .bg(Role::Accent.color())
+        .add_modifier(Modifier::BOLD)
 }
 
 /// A tab's name.
@@ -3040,7 +3053,36 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let (plain, spans) = if draft.is_some() {
+        let (plain, spans) = self.footer_bar(draft.is_some());
+        Frame {
+            footer_action: false,
+            joins: Vec::new(),
+            title: "Settings".to_owned(),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            // The focused row's mark draws in `accent`, bold.
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below: layout.below,
+            field: None,
+            footer: plain,
+            split_body: None,
+            title_accessory: None,
+            chrome: Some(Chrome {
+                top: layout.top,
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
+                draft,
+                footer: spans,
+            }),
+        }
+    }
+
+    /// The footer's text and styled spans for the current mode, or for an
+    /// open field while `editing`.
+    fn footer_bar(&self, editing: bool) -> (String, Vec<Span>) {
+        if editing {
             footer(&[
                 ("Type", " edit · "),
                 ("Backspace", " erase · "),
@@ -3089,29 +3131,6 @@ impl Settings {
                 ("Delete", " reset · "),
                 ("Ctrl+G", " open file"),
             ])
-        };
-        Frame {
-            footer_action: false,
-            joins: Vec::new(),
-            title: "Settings".to_owned(),
-            command: "/settings".to_owned(),
-            rows,
-            list,
-            // The focused row's mark draws in `accent`, bold.
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
-            below: layout.below,
-            field: None,
-            footer: plain,
-            split_body: None,
-            title_accessory: None,
-            chrome: Some(Chrome {
-                top: layout.top,
-                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
-                draft,
-                footer: spans,
-            }),
         }
     }
 

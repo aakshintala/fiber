@@ -1046,9 +1046,11 @@ pub(super) fn render(
             crate::surface::Edges::BOTH,
         );
     }
+    // The row the placeholder takes over, while it shows.
+    let placeholder_at = (screen.placeholder && placed.top == 0).then_some(0);
     for (at, row) in placed.shown.iter().enumerate() {
         let y = placed.draft_top.saturating_add(to_u16(at));
-        if screen.placeholder && placed.top == 0 && at == 0 {
+        if placeholder_at == Some(at) {
             // The placeholder's prompt is `info` like a draft's; the rest
             // stays dim (`docs/tui.md`, "The input box").
             put_prompt(buf, area, text_x, y, PLACEHOLDER, placed.inner, true);
@@ -1098,7 +1100,13 @@ pub(super) fn render(
         if y < area.bottom() {
             let covered = row
                 .checked_sub(placed.top)
-                .and_then(|at| placed.shown.get(at))
+                .and_then(|at| {
+                    if placeholder_at == Some(at) {
+                        Some(PLACEHOLDER)
+                    } else {
+                        placed.shown.get(at).map(String::as_str)
+                    }
+                })
                 .and_then(|shown| crate::view::cursor::covered_symbol(shown, usize::from(col)));
             let (symbol, style) =
                 crate::view::cursor::cursor_cell(covered.as_deref(), Role::Surface, Role::Text);

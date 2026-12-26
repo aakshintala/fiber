@@ -89,9 +89,10 @@ pub(crate) fn command(
 
 /// Runs `command` on a new temporary file holding `text`, in the
 /// foreground with this process's stdio, and returns the file's text
-/// afterwards. The file holds the text and one line break, and one
-/// trailing line break is dropped from what is read back, so a file left
-/// as it was returns the same text. An error is the notice naming the
+/// afterwards. The file ends with a line break: the text's own, else one
+/// added here, which is dropped from what is read back. So a file left as
+/// it was returns the same text, and the editor's last line is the text's
+/// last line. An error is the notice naming the
 /// cause; the file is removed on every path. A shutdown signal ends the
 /// wait with [`Outcome::Stopped`]: the editor is ended and the draft is
 /// unchanged.
@@ -116,9 +117,11 @@ fn run_in(
         Err(err) => return Outcome::Done(Err(created(err))),
     };
     let failed = |err: io::Error| Outcome::Done(Err(created(err)));
+    let added = !text.ends_with('\n');
+    let end: &[u8] = if added { b"\n" } else { b"" };
     if let Err(err) = file
         .write_all(text.as_bytes())
-        .and_then(|()| file.write_all(b"\n"))
+        .and_then(|()| file.write_all(end))
         .and_then(|()| file.flush())
     {
         return failed(err);
@@ -135,7 +138,7 @@ fn run_in(
             return Outcome::Done(Err(format!("Could not read the edited file: {err}")));
         }
     };
-    if edited.ends_with('\n') {
+    if added && edited.ends_with('\n') {
         edited.pop();
     }
     Outcome::Done(Ok(edited))
