@@ -98,6 +98,42 @@ fn a_failing_session_end_watcher_writes_its_data_directory_and_prints_under_fibe
     );
 }
 
+/// A watcher subscribed only to the final turn still reports its timeout,
+/// even though no later subscribed event remains for the drain to replay.
+#[test]
+fn a_fifo_stuck_final_turn_watcher_reports_its_failure() {
+    let setup = Setup::new_with_fm_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let blocked = setup.workspace().join("blocked.fifo");
+    fakes::fifo(&blocked);
+    let healthy_done = setup.workspace().join("healthy-done");
+    setup.lua(
+        "a-stuck",
+        &format!(
+            "fiber.watch({{\"turn_completed\"}}, {{ timeout = 1000, run = function() host.fs.read({blocked:?}) end }})"
+        ),
+    );
+    setup.lua(
+        "z-healthy",
+        &format!(
+            "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
+        ),
+    );
+    let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
+    assert_eq!(code, Some(0), "{stderr:?}");
+    assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
+    let failures: Vec<_> = stderr
+        .lines()
+        .filter(|line| line.contains("failed at session end"))
+        .collect();
+    assert_eq!(failures.len(), 1, "one final-turn failure: {stderr:?}");
+    assert!(
+        failures[0].contains("fiber.test/a-stuck") && failures[0].contains("watcher:0"),
+        "{failures:?}"
+    );
+}
+
 /// The project's sessions directory, through the canonical workspace,
 /// as the project key names it.
 fn sessions_dir(setup: &Setup) -> std::path::PathBuf {
