@@ -184,7 +184,8 @@ pub(crate) fn cut_path_marked(path: &str, max: usize) -> (String, Vec<Range<usiz
         tail = candidate;
     }
     if width(&tail).saturating_add(width("…/")) <= max {
-        ("…/".to_owned() + &tail, vec![0.."…".len()])
+        let mark = 0.."…".len();
+        ("…/".to_owned() + &tail, std::iter::once(mark).collect())
     } else {
         (tail, Vec::new())
     }
@@ -202,7 +203,7 @@ fn cut_marked(text: &str, max: usize) -> (String, Vec<Range<usize>>) {
     let at = out.len();
     out.push('…');
     let end = out.len();
-    (out, vec![at..end])
+    (out, std::iter::once(at..end).collect())
 }
 
 /// Prose cut at its last fitting word boundary, or mid-word when its
