@@ -178,6 +178,9 @@ pub(crate) struct Turn {
     entry_seqs: Vec<Option<contract::Seq>>,
     /// The `seq` of the line that closed the card.
     end_seq: Option<contract::Seq>,
+    /// Checked call notes that arrived while no note was being written, held
+    /// until the `compaction_completed` that names them.
+    held_call_notes: Vec<compaction::Part>,
 }
 
 /// How a turn ended.
