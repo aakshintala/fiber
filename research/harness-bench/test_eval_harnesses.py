@@ -478,13 +478,15 @@ class FiberEventTests(Case):
             event("tool_call_requested", 4, "a1", name="codemode",
                   arguments={"source": 'host.tool("shell", {command="eval-check"})'}),
             event("tool_call_requested", 5, "a2", name="shell",
-                  arguments={"command": "eval-check"}, ran_by={"extension": "codemode"}),
-            event("tool_call_completed", 6, "a2",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_started", 6, "a2", effects=[], reversible=True),
+            event("tool_call_completed", 7, "a2",
                   content=[{"type": "text", "text": FAIL_LINE}]),
-            event("tool_call_completed", 7, "a1",
+            event("tool_call_completed", 8, "a1",
                   content=[{"type": "text", "text": PASS_LINE}]),
-            preamble(8, "codemode"),
-            usage(9, "g2", (1, 2, 4)),
+            preamble(9, "codemode"),
+            usage(10, "g2", (1, 2, 4)),
         ]
         # A resume may print a durable line again.
         log += log[:4]
@@ -517,6 +519,79 @@ class FiberEventTests(Case):
                 eval_fiber._lua_as_script(source), PASS_LINE, True
             )
             self.assertEqual(eval_protocol.check_passed([script]), ran, source)
+
+    def test_a_printed_check_line_does_not_end_a_fiber_run(self):
+        # The script prints the check's name and its pass line, and runs nothing.
+        script = 'print("eval-check"); print("EVAL_CHECK: PASS")'
+        printed = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_completed", 3, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[
+            fiber_turn(1, printed), fiber_turn(2, []),
+            fiber_turn(3, []), fiber_turn(4, []),
+        ])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertFalse(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 3)
+        self.assertEqual(
+            box.prompts, ["do it", "Keep going.", "Keep going.", "Keep going."]
+        )
+
+    def test_a_shell_run_of_the_check_in_a_script_ends_a_fiber_run(self):
+        script = 'local r = host.tool("shell", {command="eval-check"}); print(r.output)'
+        ran = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_requested", 3, "a2", name="shell",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_started", 4, "a2", effects=[], reversible=True),
+            event("tool_call_completed", 5, "a2",
+                  content=[{"type": "text", "text": PASS_LINE}]),
+            event("tool_call_completed", 6, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[fiber_turn(1, ran)])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertTrue(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 0)
+        self.assertEqual(box.prompts, ["do it"])
+
+    def test_a_denied_inner_check_run_does_not_end_a_fiber_run(self):
+        # The script's shell call is requested, then denied before it starts,
+        # so nothing ran; the script still prints the pass line.
+        script = (
+            'local r = host.tool("shell", {command="eval-check"}); '
+            'print("EVAL_CHECK: PASS")'
+        )
+        denied = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_requested", 3, "a2", name="shell",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_completed", 4, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[
+            fiber_turn(1, denied), fiber_turn(2, []),
+            fiber_turn(3, []), fiber_turn(4, []),
+        ])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertFalse(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 3)
+        self.assertEqual(
+            box.prompts, ["do it", "Keep going.", "Keep going.", "Keep going."]
+        )
 
 
 class HarborAgentTests(Case):
