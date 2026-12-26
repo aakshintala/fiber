@@ -3235,11 +3235,14 @@ height and shares its width, so the overlay does not jump between the steps.
 Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
 body and footer. Esc goes back to the list deleting nothing.
 
-Confirming deletes the stored file only, leaving `providers."<name>".credential` as
-is, then re-lists the rows with the overlay still open: the deleted row is gone,
-and "Removed credentials/acme/work." shows below the list, with ", which beta also
-reads" when siblings share the stored directory. When a configured source covers
-the deleted label its dim row remains, and later sessions use that source. A
+Confirming deletes the stored file and clears the matching global
+`providers."<name>".credential` selection, leaving a project selection untouched.
+The overlay re-lists the rows with the deleted row gone, and "Removed
+credentials/acme/work." shows below the list, with ", which beta also reads" when
+siblings share the stored directory. If the global selection was cleared, stored
+labels remain, and no project selection applies, a separate message says to use
+`/credential` to choose one. When a configured source covers the deleted label
+its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
 list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc

@@ -202,6 +202,7 @@ pub(crate) struct Fake {
     pub(crate) deletes: Mutex<Vec<(String, Option<String>)>>,
     /// What `delete_stored` answers.
     pub(crate) deleted: Mutex<Result<String, ConfigureError>>,
+    pub(crate) selection_note: Mutex<bool>,
     /// The fake home `delete_stored` removes files from, gone on drop.
     home: PathBuf,
     /// Every key asked to store, in order: the name, the label and the key.
@@ -324,6 +325,7 @@ impl Fake {
             logout: Mutex::new(Ok(Vec::new())),
             deletes: Mutex::new(Vec::new()),
             deleted: Mutex::new(Ok("credentials/acme/default".to_owned())),
+            selection_note: Mutex::new(false),
             home: fresh_home(),
             stores: Mutex::new(Vec::new()),
             stored: Mutex::new(Ok(Stored {
@@ -878,6 +880,22 @@ impl Configure for Fake {
             }
         }
         answer
+    }
+
+    fn delete_stored_with_selection(
+        &self,
+        _workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let path = self.delete_stored(name, label)?;
+        Ok((
+            path,
+            self.selection_note
+                .lock()
+                .map(|note| *note)
+                .unwrap_or(false),
+        ))
     }
 
     fn browser_login(

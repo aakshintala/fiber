@@ -1758,6 +1758,30 @@ fn remote_operation_documentation_lists_the_complete_wire_surface() {
 }
 
 #[test]
+fn logout_wire_keeps_the_selection_note_out_of_the_path() {
+    let dirs = Dirs::new();
+    let home = dirs.home();
+    let workspace = dirs.workspace("logout");
+    let seam = Seam::new(home.clone());
+    install(&home);
+    for label in ["work", "home"] {
+        result(
+            &seam,
+            "store_key",
+            json!({"name":"acme","key":"fake","label":label}),
+        );
+    }
+    assert_eq!(
+        result(
+            &seam,
+            "delete_stored",
+            json!({"name":"acme","label":"work","workspace":workspace})
+        ),
+        json!({"path":"credentials/acme/work","selection_note":true})
+    );
+}
+
+#[test]
 fn logout_operations_answer_their_wire_shapes() {
     let dirs = Dirs::new();
     let home = dirs.home();

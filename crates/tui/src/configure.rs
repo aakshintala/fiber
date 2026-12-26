@@ -637,11 +637,22 @@ pub trait Configure: Send + Sync {
     /// a command is not deletable and carries its origin.
     fn logout_rows(&self) -> Result<Vec<LogoutRow>, ConfigureError>;
 
-    /// Deletes the stored credential `name` holds under `label` (`None`
-    /// for a secret), through the same steps as `fiber logout`: the file
-    /// only, leaving `providers."<name>".credential` as is. Answers the
-    /// file under Fiber home, such as `credentials/acme/work`.
+    /// Deletes a stored credential and clears a matching global selection;
+    /// a project selection is untouched. Answers its path under Fiber home.
     fn delete_stored(&self, name: &str, label: Option<String>) -> Result<String, ConfigureError>;
+
+    /// Like `delete_stored`, also returning whether the view should explain
+    /// that no credential is selected when stored labels remain. The workspace
+    /// determines whether a project selection still applies.
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let _ = workspace;
+        self.delete_stored(name, label).map(|path| (path, false))
+    }
 
     /// Both person layers' notes for `workspace`'s project, each with its
     /// file, its own `reviewer.context` and its version.

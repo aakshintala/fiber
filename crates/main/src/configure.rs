@@ -471,7 +471,18 @@ impl tui::Configure for Seam {
     }
 
     fn delete_stored(&self, name: &str, label: Option<String>) -> Result<String, ConfigureError> {
-        logout::delete(&self.home, name, label)
+        self.delete_stored_with_selection(&self.home, name, label)
+            .map(|(path, _)| path)
+    }
+
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let config = self.load(workspace)?;
+        logout::delete(&self.home, name, label, &config)
     }
 
     fn reviewer_notes(&self, workspace: &Path) -> Result<tui::ReviewerNotes, ConfigureError> {
