@@ -711,7 +711,7 @@ fn logout_deletes_the_one_stored_key_and_names_it() {
 }
 
 #[test]
-fn logging_in_then_out_leaves_the_global_label_and_no_key() {
+fn logging_out_clears_the_global_label_and_next_login_saves_it_again() {
     let setup = Setup::new();
     setup.install("acme", None, None);
     setup
@@ -720,12 +720,16 @@ fn logging_in_then_out_leaves_the_global_label_and_no_key() {
         .unwrap();
     setup.logout(Some("acme")).0.unwrap();
     assert_eq!(setup.stored("acme", "default"), None);
-    // The label stays: the next login has nothing to write and still works.
-    assert_eq!(setup.global()["providers"]["acme"]["credential"], "default");
+    assert!(
+        setup.global()["providers"]["acme"]
+            .get("credential")
+            .is_none()
+    );
     setup
         .login(Some("acme"), false, "", &mut Fake::new(KEY))
         .0
         .unwrap();
+    assert_eq!(setup.global()["providers"]["acme"]["credential"], "default");
 }
 
 #[test]
