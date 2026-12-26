@@ -229,7 +229,7 @@ fn unquoted(node: Node, src: &str) -> String {
 /// Shell quote removal as Bash does it: drop the quotes and the `$` of
 /// `$'...'` and `$"..."`, decode the escapes of `$'...'`, drop a
 /// backslash-newline, and keep a backslash that double quotes do not escape.
-fn remove_quotes(raw: &str) -> String {
+pub(super) fn remove_quotes(raw: &str) -> String {
     let mut cooked = String::with_capacity(raw.len());
     let mut quote = None;
     // Inside `$'...'`, where a backslash starts an ANSI-C escape.
