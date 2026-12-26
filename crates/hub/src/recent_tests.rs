@@ -193,6 +193,20 @@ fn the_newest_row_of_each_session_wins_newest_first() {
 }
 
 #[test]
+fn exited_rows_follow_their_displayed_status_age_not_exit_order() {
+    let temp = Temp::new();
+    let mut newer = temp.row(1, "p", Left::Exited, Some("idle"));
+    let mut older = temp.row(2, "p", Left::Exited, Some("idle"));
+    newer.status.as_mut().unwrap().started = 1;
+    newer.status.as_mut().unwrap().since = 200;
+    older.status.as_mut().unwrap().started = 2;
+    older.status.as_mut().unwrap().since = 100;
+    temp.append(&newer);
+    temp.append(&older);
+    assert_eq!(page_of(&temp.dir, None, Some("p")), [id(1), id(2)]);
+}
+
+#[test]
 fn project_filters_by_exact_key() {
     let temp = Temp::new();
     temp.append(&temp.row(1, "a", Left::Exited, None));
@@ -694,7 +708,8 @@ fn archived_partitions_pages_and_totals_by_newest_row() {
     temp.append(&only);
     assert_eq!(page_of(&temp.dir, None, None), [id(2), id(1)]);
     assert_eq!(total_of(&temp.dir, false), 2);
-    assert_eq!(archived_page_of(&temp.dir, None, None), [id(4), id(3)]);
+    // Rows without a displayed status age follow those with one.
+    assert_eq!(archived_page_of(&temp.dir, None, None), [id(3), id(4)]);
     assert_eq!(total_of(&temp.dir, true), 2);
 }
 
