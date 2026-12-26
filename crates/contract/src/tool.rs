@@ -59,6 +59,9 @@ pub fn built_in_names() -> impl Iterator<Item = &'static str> {
 // (`docs/tools.md`, "Which tools the model sees"): the loop asks whether
 // one is on by these, as it does by `provider::TOOL_SEARCH`.
 
+/// The tool that reads a file: off, no cut notice tells the model to use it.
+pub const FILE_READER: &str = "read";
+
 /// The tool that loads a skill: off, the model is told of no skills.
 pub const SKILL_LOADER: &str = "skill";
 

@@ -406,7 +406,8 @@ impl Loop {
     /// Tells the log whether `read` is off, so the cut notices written
     /// from anywhere in the session follow it.
     pub(crate) fn sync_read(&self) {
-        self.log.set_read_off(self.is_off("read"));
+        self.log
+            .set_read_off(self.is_off(contract::tool::FILE_READER));
     }
 
     /// The names that are off: what a running tool is told it may not send
