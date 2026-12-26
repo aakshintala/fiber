@@ -8531,6 +8531,46 @@ fn home_with_archived_row() -> App {
 }
 
 #[test]
+fn reconnect_removes_archived_sessions_deleted_elsewhere() {
+    let mut app = home_with_archived_row();
+    app.disconnected();
+    let lines = commands(app.on_line(hello()));
+    let archived = archived_ask_id(&lines);
+    app.on_line(accepted(&archived, json!({"sessions": [], "total": 0})));
+    let deleted = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(app.home.sessions.row(&deleted).is_none());
+    assert!(!app.home.sessions.has_archived());
+}
+
+#[test]
+fn reconnect_keeps_archived_row_keys_and_replaces_the_first_page() {
+    let mut app = home_with_archived_row();
+    let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
+    let rows = crate::home::recent_rows(&json!({"sessions": [
+        exited("s_cccccccccccccccc", "deleted elsewhere")
+    ]}))
+    .0;
+    app.home.sessions.archived_scoped("-w", rows);
+    app.disconnected();
+    let lines = commands(app.on_line(hello()));
+    let archived = archived_ask_id(&lines);
+    app.on_line(accepted(
+        &archived,
+        json!({
+            "sessions": [exited("s_bbbbbbbbbbbbbbbb", "filed work")], "total": 1
+        }),
+    ));
+    assert_eq!(row_key(&app, "s_bbbbbbbbbbbbbbbb"), key);
+    assert_eq!(app.home.sessions.archived_loaded("-w"), 1);
+    assert!(
+        app.home
+            .sessions
+            .row(&contract::SessionId("s_cccccccccccccccc".to_owned()))
+            .is_none()
+    );
+}
+
+#[test]
 fn archived_status_unarchives_the_row_without_duplicating_it() {
     let mut app = home_with_archived_row();
     let id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());

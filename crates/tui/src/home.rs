@@ -1349,6 +1349,22 @@ impl Sessions {
         self.dirty.contains(project)
     }
 
+    /// Replaces a project's archived rows with a fresh first page,
+    /// retaining keys for sessions still present. Later pages append
+    /// through `archived_scoped`; rows deleted while disconnected must
+    /// not survive a fresh answer.
+    pub(crate) fn archived_first_scoped(&mut self, project: &str, rows: Vec<Row>) {
+        let old = self.archived.remove(project).unwrap_or_default();
+        self.archived_scoped(project, rows);
+        if let Some(rows) = self.archived.get_mut(project) {
+            for row in rows {
+                if let Some(kept) = old.iter().find(|kept| kept.id == row.id) {
+                    row.key = kept.key;
+                }
+            }
+        }
+    }
+
     /// Appends an archived project-scoped `recent` page: rows of other
     /// projects stay untouched. An id an earlier archived page already
     /// listed is skipped, so archived pages accumulate newest first. An

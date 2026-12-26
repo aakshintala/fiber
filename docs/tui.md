@@ -332,6 +332,10 @@ each row.
 
 Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
 read only: the hub replays its log (`docs/invocation.md`, "Lifecycle"), and

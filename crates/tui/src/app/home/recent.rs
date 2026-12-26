@@ -38,7 +38,7 @@ fn unscoped_out(outbox: &Outbox) -> bool {
 /// Whether an archived scoped `recent` ask for `project` is out.
 fn archived_out(outbox: &Outbox, project: &str) -> bool {
     outbox.tags().any(|(_, waiting)| {
-        matches!(waiting, Waiting::Recent(RecentAsk::Archived(asked)) if asked == project)
+        matches!(waiting, Waiting::Recent(RecentAsk::Archived(asked) | RecentAsk::ArchivedPage(asked)) if asked == project)
     })
 }
 
@@ -99,6 +99,8 @@ pub(super) enum Outcome {
     },
     /// An archived scoped recent answer for one project.
     Archived {
+        /// Whether this replaces the project's loaded archived rows.
+        first: bool,
         /// The project whose archived rows and total this answer owns.
         project: String,
         /// Its archived rows and total, or a refusal or malformed answer.
@@ -179,7 +181,7 @@ impl Recent {
                     result,
                 });
             }
-            RecentAsk::Archived(project) => {
+            RecentAsk::Archived(project) | RecentAsk::ArchivedPage(project) => {
                 let result = if accepted {
                     scoped_result(payload).ok_or_else(|| Notice::from_payload(payload))
                 } else {
@@ -189,6 +191,7 @@ impl Recent {
                     sessions.clear_archived_dirty(project);
                 }
                 return Some(Outcome::Archived {
+                    first: matches!(ask, RecentAsk::Archived(_)),
                     project: project.clone(),
                     result,
                 });
@@ -409,9 +412,14 @@ impl Recent {
         project: &str,
         rows: Vec<Row>,
         total: usize,
+        first: bool,
         sessions: &mut Sessions,
     ) -> bool {
-        sessions.archived_scoped(project, rows);
+        if first {
+            sessions.archived_first_scoped(project, rows);
+        } else {
+            sessions.archived_scoped(project, rows);
+        }
         sessions.note_archived_total(project, total);
         sessions.is_archived_dirty(project)
     }
@@ -437,7 +445,7 @@ impl Recent {
         let id = CommandId(support::mint("c_"));
         outbox.wait(
             &id.0,
-            Waiting::Recent(RecentAsk::Archived(project.to_owned())),
+            Waiting::Recent(RecentAsk::ArchivedPage(project.to_owned())),
         );
         Some(recent_line(&id, Some(project), before, true))
     }
@@ -523,7 +531,12 @@ impl Recent {
     ) -> Vec<Sent> {
         self.fed = false;
         outbox.settle_where(|waiting| matches!(waiting, Waiting::Recent(RecentAsk::Scoped(_))));
-        outbox.settle_where(|waiting| matches!(waiting, Waiting::Recent(RecentAsk::Archived(_))));
+        outbox.settle_where(|waiting| {
+            matches!(
+                waiting,
+                Waiting::Recent(RecentAsk::Archived(_) | RecentAsk::ArchivedPage(_))
+            )
+        });
         let projects: Vec<String> = sessions
             .sections(launch_project)
             .into_iter()
@@ -714,13 +727,21 @@ impl App {
                     Some(Vec::new())
                 }
             },
-            Outcome::Archived { project, result } => match result {
+            Outcome::Archived {
+                project,
+                first,
+                result,
+            } => match result {
                 Ok((rows, total)) => {
                     self.session_labels(&rows);
                     let home = &mut self.home;
-                    let dirty =
-                        home.recent
-                            .answer_archived(&project, rows, total, &mut home.sessions);
+                    let dirty = home.recent.answer_archived(
+                        &project,
+                        rows,
+                        total,
+                        first,
+                        &mut home.sessions,
+                    );
                     home.refill_picker();
                     let outbox = &mut self.outbox;
                     let mut lines: Vec<String> = if dirty {

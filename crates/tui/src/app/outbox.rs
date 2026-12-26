@@ -173,8 +173,10 @@ pub(crate) enum RecentAsk {
     Page,
     /// A page scoped to one project.
     Scoped(String),
-    /// An archived page scoped to one project.
+    /// The first archived page scoped to one project.
     Archived(String),
+    /// A later archived page scoped to one project.
+    ArchivedPage(String),
 }
 
 /// The hub connection, as the terminal sees it.
