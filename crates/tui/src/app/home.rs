@@ -1463,12 +1463,22 @@ impl App {
         else {
             return;
         };
+        // Fold headers borrow a session's key. Removing their first
+        // session can therefore change the header's identity as well;
+        // prefer a surviving successor over an anchor before the row.
         let next = before
             .iter()
-            .take(at)
-            .rev()
+            .skip(at + 1)
             .find_map(|stop| now.iter().position(|left| left == stop))
-            .map_or(0, |anchor| anchor.saturating_add(1));
+            .or_else(|| {
+                before
+                    .iter()
+                    .take(at)
+                    .rev()
+                    .find_map(|stop| now.iter().position(|left| left == stop))
+                    .map(|anchor| anchor.saturating_add(1))
+            })
+            .unwrap_or(0);
         self.focus = now
             .get(next)
             .or_else(|| now.last())

@@ -9661,6 +9661,28 @@ fn answered(app: &mut App, command: &str) {
 }
 
 #[test]
+fn deleting_the_first_archived_row_selects_the_next_session() {
+    let mut app = home_with_archived_row();
+    let rows = crate::home::recent_rows(&json!({"sessions": [
+        exited("s_cccccccccccccccc", "more filed work")
+    ]}))
+    .0;
+    app.home.sessions.archived_scoped("-w", rows);
+    app.home.sessions.open_archived("-w");
+    drawn(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
+    ask_row_delete(&mut app, key, &["s_bbbbbbbbbbbbbbbb"]);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    answered(&mut app, &sents[0].id.0);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
+}
+
+#[test]
 fn an_archived_row_hands_the_selection_to_the_row_in_its_place() {
     let mut app = three_exited();
     focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
