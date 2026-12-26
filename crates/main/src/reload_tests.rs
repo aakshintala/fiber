@@ -114,7 +114,6 @@ fn empty_servers(rig: &Rig, clock: &Arc<dyn contract::clock::Clock>) -> mcp::Sta
 }
 
 struct Fixture {
-    rig: Rig,
     state: Arc<State>,
     replacements: Arc<Mutex<Vec<doors::Replacement>>>,
     commands_synced: Arc<Mutex<r#loop::RunnableCommands>>,
@@ -126,6 +125,8 @@ struct Fixture {
     /// provider rebuilds it so the pre-reload snapshot sees the fake.
     delegates: Arc<crate::delegates::Delegates>,
     servers: Vec<FakeServer>,
+    /// Session services own real children and must drop before their files.
+    rig: Rig,
 }
 
 impl Fixture {
@@ -1953,6 +1954,174 @@ fn reload_lists_a_repository_package_disabled_in_configuration() {
             .any(|extension| extension.name == "x"),
         "the disabled repository package still lists: {:?}",
         prepared.extensions
+    );
+}
+
+/// Installs a real process peer, including a tool and a command that asks
+/// the session loop for an inner tool call.
+fn install_reload_process(fixture: &Fixture, actions: serde_json::Value) {
+    let (program, args) = fakes::ProcessFixture::command("peer", Some(&actions));
+    crate::test_support::install_extension(
+        &fixture.rig.home,
+        "extensions/process-reload",
+        json!({
+            "name": "fiber.test/process-reload", "version": "v1", "fiber": "0.1.0", "api": 1,
+            "process": {"program": program, "args": args, "exit_timeout_ms": 1000, "required": true}
+        }),
+        &[],
+    );
+}
+
+fn reload_process_plan(marker: &std::path::Path) -> serde_json::Value {
+    json!([
+        {"read": {}},
+        {"write_file": {"path": marker, "value": true}},
+        {"send": {"id": "tool", "command": "call", "args": {"call": "fiber.tool", "args": ["process-probe", {
+            "description": "Probe", "input_schema": {"type": "object"},
+            "effects": {"effects": [], "reversible": true}, "timeout": 5000, "run": true
+        }]}}},
+        {"read_until": {"path": "payload.command_id", "equals": "tool"}},
+        {"send": {"id": "command", "command": "call", "args": {"call": "fiber.command", "args": ["process-wait", {
+            "description": "Wait for the loop", "timeout": 5000, "run": true
+        }]}}},
+        {"read_until": {"path": "payload.command_id", "equals": "command"}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"loop": [
+            {"read": {"as": "request"}},
+            {"if": {"path": "request.kind", "equals": "extension_request", "then": [
+                {"if": {"path": "request.payload.registration", "equals": "command", "then": [
+                    {"send": {"id": "inner", "command": "call", "args": {"call": "host.tool", "args": ["read", {}], "request_id": {"$ref": "request.payload.request_id"}}}},
+                    {"read_until": {"path": "payload.command_id", "equals": "inner"}},
+                ]}},
+                {"send": {"id": "reply", "command": "reply", "args": {"request_id": {"$ref": "request.payload.request_id"}, "result": "probe-ok"}}},
+            ]}},
+        ]}
+    ])
+}
+
+fn activate_reload_process(fixture: &Fixture) -> Arc<extensions::SessionExtensions> {
+    let config = config::Config::load(fixture.state.sources.clone()).unwrap();
+    let old = Arc::new(
+        extensions::SessionExtensions::load_session_with_diagnostics(
+            &fixture.rig.home,
+            &config,
+            fixture.state.template.clock.clone(),
+            Arc::new(fakes::NoLock),
+            None,
+            extensions::StateSeed::new(),
+            extensions::RepositorySet::default(),
+            extensions::StartContext {
+                session_id: contract::SessionId("s_0000000000000001".into()),
+                reason: contract::events::ExtensionReason::New,
+                workspace: fixture.rig.workspace.clone(),
+                data_dirs: extensions::DataDirBases {
+                    home: fixture.rig.home.clone(),
+                    project: fixture.state.sources.project.clone(),
+                },
+                drive: None,
+                event_cursor: 0,
+            },
+            Default::default(),
+            None,
+        ),
+    );
+    assert!(old.notices().is_empty(), "{:?}", old.notices());
+    fixture.state.current.swap(old.clone());
+    old
+}
+
+#[test]
+fn required_process_reload_refusal_keeps_current_and_old_child_answering() {
+    let fixture = Fixture::new();
+    let marker = fixture.rig.workspace.join("required-process-child.json");
+    install_reload_process(&fixture, reload_process_plan(&marker));
+    let old = activate_reload_process(&fixture);
+    install_reload_process(&fixture, json!([{"read": {}}]));
+    fixture.rig.write_global(&json!({
+        "model": "scripted/s.json",
+        "extensions": {"fiber.test/process-reload": {"startup_timeout_ms": 0}}
+    }));
+    let state = fixture.state.clone();
+    let rejected = fakes::within(
+        "required process reload refusal",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            state
+                .prepare_inner(
+                    &r#loop::ReloadRoute {
+                        model: "scripted/s.json".into(),
+                        credential: None,
+                    },
+                    super::Preparation::Explicit,
+                )
+                .err()
+                .unwrap()
+        },
+    );
+    assert_eq!(rejected.code, contract::ErrorCode::ExtensionRequiredFailed);
+    assert!(
+        rejected.message.contains("process-reload"),
+        "{}",
+        rejected.message
+    );
+    assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
+    let tools = old.tools();
+    assert_eq!(
+        tool_text(
+            prepared_tool(&tools, "process-probe"),
+            &serde_json::Map::new()
+        ),
+        "probe-ok"
+    );
+}
+
+#[test]
+fn installed_process_reload_returns_before_old_inner_call_and_reaps_old_child() {
+    use contract::extension::ExtensionDoor;
+    use contract::hook::Hooks;
+    let fixture = Fixture::new();
+    let marker = fixture.rig.workspace.join("installed-process-child.json");
+    install_reload_process(&fixture, reload_process_plan(&marker));
+    let old = activate_reload_process(&fixture);
+    let pids = fakes::matching(marker.to_str().unwrap(), fakes::MUST_SUCCEED_WITHIN).unwrap();
+    assert_eq!(pids.len(), 1);
+    let (sender, inbox) = std::sync::mpsc::channel();
+    old.deliver_to(sender);
+    let release = old
+        .command(
+            &contract::CommandId("old-command".into()),
+            "process-wait",
+            "",
+        )
+        .unwrap();
+    release();
+    let contract::inbox::Delivery::InnerCall(inner) =
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv_or_fail(&inbox, "old process inner call")
+    else {
+        panic!("expected an inner tool call");
+    };
+    (inner.taken)();
+    let prepared = fixture.prepare();
+    fakes::within(
+        "nonblocking reload installation",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || (prepared.installed)(),
+    );
+    assert!(!Arc::ptr_eq(&old, &fixture.state.current.get()));
+    // The loop can now answer this pending inner call. Dropping its answer
+    // sends cancellation; the old command replies and graceful finish drains.
+    drop(inner.answer);
+    assert!(fakes::pids_exit(
+        &pids,
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    let tools = fixture.state.current.get().tools();
+    assert_eq!(
+        tool_text(
+            prepared_tool(&tools, "process-probe"),
+            &serde_json::Map::new()
+        ),
+        "probe-ok"
     );
 }
 

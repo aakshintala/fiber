@@ -1187,8 +1187,11 @@ impl State {
             }
             shared.switching.reloaded(next);
             let old = shared.current.get();
-            shared.current.swap(extensions);
-            let _ = old.finish_processes(&support::cancel::Token::new());
+            shared.current.swap(extensions.clone());
+            // Callbacks may need this loop to answer an inner host call or
+            // acknowledge reload before they can finish. The installed set
+            // retains the shutdown worker for session-end cleanup.
+            let _ = extensions.retire_processes(old);
         });
         #[cfg(test)]
         {
