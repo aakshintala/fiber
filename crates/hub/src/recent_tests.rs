@@ -198,20 +198,61 @@ fn scoped_recent_only_looks_up_its_project_and_reads_projects_once() {
         let temp = Temp::new();
         for project in 0..100 {
             for session in 0..100 {
-                let mut row = temp.row(project * 100 + session, &format!("p{project}"), Left::Exited, None);
+                let mut row = temp.row(
+                    project * 100 + session,
+                    &format!("p{project}"),
+                    Left::Exited,
+                    None,
+                );
                 row.archived = archived;
+                row.workspace = temp.dir.to_string_lossy().into_owned();
                 temp.append(&row);
             }
         }
-        LOOKUP_WORK.with_borrow_mut(|work| *work = (0, Vec::new()));
-        let (page, total) = page_with_total(&temp.dir, None, Some("p42"), &BTreeSet::new(), false).unwrap();
+        let _previous = log::lookup_work::take();
+        let (page, total) =
+            page_with_total(&temp.dir, None, Some("p42"), &BTreeSet::new(), false).unwrap();
         assert_eq!(total, if archived { 0 } else { 100 });
         assert_eq!(page.len(), if archived { 0 } else { RECENT_PAGE });
-        LOOKUP_WORK.with_borrow(|(reads, keys)| {
-            assert!(*reads <= 1, "projects directory reads: {reads}");
-            assert_eq!(keys.len(), 100);
-            assert!(keys.iter().all(|key| key == "p42"));
-        });
+        let (reads, keys) = log::lookup_work::take();
+        assert!(reads <= 1, "projects directory reads: {reads}");
+        assert_eq!(keys.len(), 100);
+        assert!(keys.iter().all(|key| key == "p42"));
+
+        let hub = crate::testkit::hub(
+            &temp.dir,
+            std::sync::Arc::new(crate::fake::FakeStarter::bind_and_hold(&temp.dir)),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_keep_exited(0);
+        let _previous = log::lookup_work::take();
+        let answer = crate::feed::recent_for_hub(
+            &hub,
+            &serde_json::json!({"project": "p42"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(answer["total"], if archived { 0 } else { 100 });
+        let (reads, keys) = log::lookup_work::take();
+        assert!(reads <= 1, "hub projects directory reads: {reads}");
+        assert_eq!(keys.len(), 200);
+        assert!(keys.iter().all(|key| key == "p42"));
+        if archived {
+            let answer = crate::feed::recent_for_hub(&hub, &serde_json::Map::new())
+                .unwrap()
+                .unwrap();
+            assert_eq!(answer["sessions"].as_array().unwrap().len(), 0);
+            assert_eq!(answer["archived_projects"].as_array().unwrap().len(), 100);
+            let (reads, keys) = log::lookup_work::take();
+            assert!(
+                reads <= 1,
+                "folded archive projects directory reads: {reads}"
+            );
+            assert_eq!(keys.len(), 20_000);
+        }
     }
 }
 

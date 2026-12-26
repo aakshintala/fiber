@@ -77,14 +77,20 @@ pub(crate) fn recent_for_hub(
         &running,
         |workspace| std::fs::metadata(workspace).map(|_| ()),
     );
-    let pre_archive = recent::listed_from_rows(&hub.home, raw_snapshot.clone(), project);
+    let projects = recent::project_dirs(&hub.home);
+    let pre_archive = recent::listed_from_rows(&hub.home, &projects, raw_snapshot.clone(), project);
     let mut snapshot = newest_snapshot;
     for candidate in snapshot.clone() {
         if candidates.contains(&candidate.session_id) {
             crate::archive::try_archive_into_snapshot(hub, &candidate, &mut snapshot);
         }
     }
-    let rows = recent::listed_from_rows(&hub.home, snapshot.into_iter().rev().collect(), project);
+    let rows = recent::listed_from_rows(
+        &hub.home,
+        &projects,
+        snapshot.into_iter().rev().collect(),
+        project,
+    );
     // The first unscoped page names the projects with archived sessions:
     // it lists none of their rows, so a client learns of them only here.
     let archived_projects: BTreeSet<String> = if before.is_none() && project.is_none() && !archived
