@@ -1430,14 +1430,24 @@ impl Loop {
             PendingOutcome::Rejudged(key) => {
                 let cut = staged.as_ref().map(|staged| staged.cut);
                 if let Some(staged) = staged {
-                    // The stage-1 requests went out in phase B: every send's
-                    // usage still records at write-back, before the fresh
-                    // path judges.
-                    let reviewer = ReviewerUse::Stage1 {
-                        action_id: entry.id.clone(),
-                    };
+                    // Both stages may already have been sent before a grant
+                    // changed this call's judgment. Record every send even
+                    // though neither buffered verdict is applied.
                     for send in staged.sent {
-                        self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+                        self.record_review_usage(
+                            &send,
+                            endpoint,
+                            staged.reviewer_use.clone(),
+                            turn,
+                        )?;
+                    }
+                    if let Some(second) = staged.second {
+                        let reviewer = ReviewerUse::Stage2 {
+                            action_id: entry.id.clone(),
+                        };
+                        for send in second.sent {
+                            self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+                        }
                     }
                 }
                 let Some(prepared) = entry.prepared.take() else {
