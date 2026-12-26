@@ -112,14 +112,51 @@ fn loop_catalogue_reads_have_a_ten_second_deadline() {
             let line = Deadline::start().recv_or_fail(&lines, "catalogue read");
             assert_eq!(line["args"]["operation"], operation);
             let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
-            clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
-            let error = Deadline::start()
+            clock.advance_when_parked(
+                Some(until),
+                None,
+                LOOP_ASK_TIMEOUT,
+                &Deadline::after(Duration::from_secs(10)),
+            );
+            let error = Deadline::after(Duration::from_secs(10))
                 .recv_or_fail(&rx, "catalogue deadline")
                 .unwrap_err();
             assert_eq!(error.message, "connection lost");
             assert!(!router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
         });
     }
+}
+
+#[test]
+fn stale_loss_does_not_disconnect_a_new_connection() {
+    let router = Router::new();
+    let (client, _hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let stale = router.send(configure()).unwrap().epoch();
+    router.detach();
+
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let _detach = DetachOnDrop(Arc::clone(&router));
+    let lines = read(hub);
+    let pending = router.send(configure()).unwrap();
+    assert_ne!(pending.epoch(), stale);
+    let line = Deadline::start().recv_or_fail(&lines, "current request");
+    router.lose_on(stale);
+    assert!(router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&wait(pending), "current answer")
+            .is_ok()
+    );
+    let pending = router.send(configure()).unwrap();
+    let line = Deadline::start().recv_or_fail(&lines, "subsequent request");
+    assert!(router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
+    assert!(
+        Deadline::start()
+            .recv_or_fail(&wait(pending), "subsequent answer")
+            .is_ok()
+    );
 }
 
 #[test]
