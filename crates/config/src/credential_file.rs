@@ -53,6 +53,17 @@ impl CredentialFile {
         read(&self.path)
     }
 
+    /// Takes the lock or reports that another login or logout holds it.
+    pub fn lock_for_logout(&self) -> Result<CredentialLock, ConfigError> {
+        self.try_lock()?.ok_or_else(|| ConfigError::Io {
+            file: self.path.clone(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "another login or logout holds its lock",
+            ),
+        })
+    }
+
     /// Takes the lock without waiting. `None` when another holder has it.
     /// Checks both the credential and lock directories for symbolic links;
     /// the lock's parent is created mode 0700 when absent. Hub-list locks

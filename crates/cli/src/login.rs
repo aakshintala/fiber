@@ -875,16 +875,7 @@ pub fn logout_label(
     label: &str,
 ) -> Result<(bool, bool), CliError> {
     let file = CredentialFile::new(home, stored, label).map_err(CliError::CredentialFile)?;
-    let Some(lock) = file.try_lock()? else {
-        return Err(config::ConfigError::Io {
-            file: home.join("credentials").join(stored).join(label),
-            source: io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "another login or logout holds its lock",
-            ),
-        }
-        .into());
-    };
+    let lock = file.lock_for_logout()?;
     if !delete_credential_held(home, stored, label, &lock)? {
         return Ok((false, false));
     }
