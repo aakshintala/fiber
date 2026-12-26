@@ -489,6 +489,8 @@ pub struct Loop {
 /// `preamble_built` records (`docs/prompt-cache.md`, "The preamble").
 #[derive(Debug, Clone)]
 struct Preamble {
+    /// Whether a built-in tool was off at the build.
+    built_in_off: bool,
     /// The system prompt text as sent.
     system_prompt: String,
     /// The tools as sent, in name order.

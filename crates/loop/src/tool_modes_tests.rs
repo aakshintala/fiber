@@ -590,6 +590,28 @@ fn a_rewound_loop_lists_the_tools_its_parent_declared() {
     }
 }
 
+/// `tool_search` is registered only when a build declares it, so only the
+/// parent's record says it was off.
+#[test]
+fn a_rewound_loop_reports_the_search_as_its_parent_had_it() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let tools = || -> Vec<Arc<dyn Tool>> { vec![Arc::new(Fake::new("read", &ran))] };
+    for off_in_parent in [true, false] {
+        let off = modes(false, &[("tool_search", false)]);
+        let (before, after) = if off_in_parent {
+            (off, ToolModes::default())
+        } else {
+            (ToolModes::default(), off)
+        };
+        let parent = parent(tools(), before);
+        let provider = Arc::new(ScriptedProvider::new(Vec::new()));
+        let (looped, _inbox) = rewound(&parent, tools(), after, provider, None);
+        let rows = Arc::new(Rows::default());
+        let _looped = looped.tool_rows(Rows::setter(&rows));
+        assert_eq!(rows.built_in_off(), Some(off_in_parent));
+    }
+}
+
 #[test]
 fn a_rewound_loop_leaves_off_a_tool_its_parent_did_not_declare() {
     let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();

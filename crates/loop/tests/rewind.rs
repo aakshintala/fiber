@@ -1336,6 +1336,7 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     .unwrap();
     a.append(
         &contract::events::Event::PreambleBuilt(PreambleBuilt {
+            built_in_off: false,
             reason: PreambleReason::Start,
             model: "fake/model-9".into(),
             context_window: fakes::CONTEXT_WINDOW,

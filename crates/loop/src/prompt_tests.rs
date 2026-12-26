@@ -428,6 +428,7 @@ fn sent(name: &str, by: &str, deferred: bool, pad: usize) -> contract::events::S
 
 fn built(window: u64, tools: Vec<contract::events::SentTool>) -> contract::events::PreambleBuilt {
     contract::events::PreambleBuilt {
+        built_in_off: false,
         reason: contract::events::PreambleReason::Start,
         model: "m".into(),
         context_window: window,

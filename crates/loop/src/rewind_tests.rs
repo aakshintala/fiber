@@ -388,6 +388,7 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -513,6 +514,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -664,6 +666,7 @@ fn parent_named(name: &str, by: contract::events::NamedBy) -> Event {
 fn parent_built() -> Event {
     use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
     Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -694,6 +697,7 @@ fn assert_rewound_child_settings_round_trip(
     let child_id = SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID");
     let parent_dir = home.join(parent_id.as_str());
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -1964,6 +1968,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,

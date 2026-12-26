@@ -559,6 +559,7 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
 fn append_reviewer_mode_preamble(log: &Log) {
     log.append(
         &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            built_in_off: false,
             reason: contract::events::PreambleReason::Start,
             model: "scripted/test".to_owned(),
             context_window: 1,

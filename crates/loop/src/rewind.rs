@@ -470,6 +470,7 @@ impl Preamble {
         // text, never as matching nothing.
         let deferring = !deferred.is_empty() || declared.contains(contract::provider::TOOL_SEARCH);
         Self {
+            built_in_off: built.built_in_off,
             system_prompt: built.system_prompt.clone(),
             tools,
             off: left_out

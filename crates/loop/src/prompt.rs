@@ -656,6 +656,8 @@ pub(crate) fn build(
     let tool_choice = "auto".to_owned();
     let cache_lifetime = inputs.cache_lifetime;
     let event = contract::events::PreambleBuilt {
+        // The loop sets it from the modes, beside the budget.
+        built_in_off: false,
         reason,
         model: model.to_owned(),
         context_window: inputs.context_window,

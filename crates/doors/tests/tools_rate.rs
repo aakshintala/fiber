@@ -54,6 +54,7 @@ fn usage(generation: &str, input: u64, written: u64) -> Event {
 
 fn preamble(reason: PreambleReason) -> Event {
     Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
         reason,
         model: "fake/m".into(),
         context_window: 200_000,

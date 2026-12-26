@@ -294,6 +294,10 @@ pub struct PreambleBuilt {
     /// Each tool registered under a name already taken; empty when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<ToolReplaced>,
+    /// Whether a built-in tool was off at the build; a fork and a rewind
+    /// adopt it with the rest of the preamble. Absent when none was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_in_off: bool,
 }
 
 /// A tool registered under a name already taken, on `preamble_built`.
