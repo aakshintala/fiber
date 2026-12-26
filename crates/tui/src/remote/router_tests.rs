@@ -59,6 +59,40 @@ fn configure() -> HubCommand {
 }
 
 #[test]
+fn cold_global_file_on_a_silent_open_hub_has_a_ten_second_deadline() {
+    let clock = fakes::clock::FakeClock::new();
+    let clock_for_router: Arc<dyn Clock> = clock.clone();
+    let router = Router::with_clock(clock_for_router);
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let lines = read(hub);
+    let remote = super::super::Remote::new(
+        Arc::new(crate::configure_fake::Fake::new(vec![])),
+        "/client".into(),
+        Arc::clone(&router),
+    );
+    let (tx, rx) = mpsc::channel();
+    let result = thread::scope(|scope| {
+        let _detach = DetachOnDrop(Arc::clone(&router));
+        scope.spawn(move || {
+            tx.send(remote.hub_global()).unwrap_or(());
+        });
+        let line = Deadline::start().recv_or_fail(&lines, "cold global_file request");
+        assert_eq!(line["command"], "configure");
+        assert_eq!(line["args"], json!({"operation":"global_file"}));
+        let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+        assert!(
+            clock.await_parked(until, Deadline::start()),
+            "cold global_file freezes on an open silent hub: no injected-clock 10-second deadline"
+        );
+        clock.advance(LOOP_ASK_TIMEOUT);
+        Deadline::start().recv_or_fail(&rx, "global_file returns after ten seconds")
+    });
+    let error = result.expect_err("a silent hub must report connection lost");
+    assert_eq!(error.message, "connection lost");
+}
+
+#[test]
 fn routes_each_answer_once_and_forgets_it() {
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();
