@@ -1326,6 +1326,38 @@ fn a_reviewer_that_could_not_be_set_up_denies_as_no_reviewer() {
     assert!(tool.ran().is_empty());
 }
 
+/// With nobody to answer and no reviewer configured, the model-facing
+/// refusal must not promise escalation to a person.
+#[test]
+fn a_headless_missing_reviewer_refusal_says_no_person_can_answer() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            Err(no_model_failure(r#loop::NO_MODEL_MESSAGE)),
+            r#loop::BlockLimits::default(),
+        )
+    });
+    let lines = go(&mut session);
+    let done = completed(&lines)[0];
+    assert_eq!(done.payload["status"], "denied");
+    assert!(tool.ran().is_empty());
+    let text = text_first(done);
+    assert!(
+        text.contains(HEADLESS_NO_MODEL_NOTICE),
+        "headless tool refusal must explain nobody can answer: {text}"
+    );
+    assert!(!text.contains("goes to a person"), "{text}");
+}
+
 #[test]
 fn the_third_consecutive_block_asks_a_person() {
     let tool = shell(None, None);
