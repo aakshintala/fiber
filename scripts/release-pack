@@ -294,9 +294,17 @@ version_not_decreased() {
 # Reads a CHANGELOG.md on standard input and prints how many note lines the
 # first section for $1 holds. A note line is a non-blank line that is not a
 # heading. Prints nothing when no section has that version.
+# With "raw" as $2, the heading must be exactly "## $1" and a section ends at
+# the next "## " line: the form /release-notes reads in the running binary
+# (crates/tui/src/release_notes.rs, section).
 changelog_notes() {
-  awk -v wanted="$1" '
-    /^##[[:space:]]/ {
+  awk -v wanted="$1" -v mode="${2:-}" '
+    mode == "raw" && /^## / {
+      if (found) exit
+      if ($0 == "## " wanted) found = 1
+      next
+    }
+    mode != "raw" && /^##[[:space:]]/ {
       if (found) exit
       header = substr($0, 4)
       sub(/^[[:space:]]+/, "", header)
@@ -554,9 +562,10 @@ $nightly_tags
 EOF
   [ -n "$matching_tag" ] || fail "no published nightly was built from $selected."
   # The binaries report the notes in the selected source, not the merge's, so
-  # the source must hold this version's section itself.
-  source_notes=$(git -C "$tree" show "$selected:CHANGELOG.md" 2> /dev/null | changelog_notes "$version") || source_notes=
-  [ -n "$source_notes" ] || fail "release commit $selected has no CHANGELOG.md section for $version; its binaries would report no notes for $version."
+  # the source must hold this version's section itself, headed exactly as the
+  # binary reads it.
+  source_notes=$(git -C "$tree" show "$selected:CHANGELOG.md" 2> /dev/null | changelog_notes "$version" raw) || source_notes=
+  [ -n "$source_notes" ] || fail "release commit $selected has no CHANGELOG.md section headed \"## $version\"; its binaries would report no notes for $version."
   [ "$source_notes" -gt 0 ] || fail "release commit $selected has an empty CHANGELOG.md section for $version; its binaries would report no notes for $version."
   repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
   [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."

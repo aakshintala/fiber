@@ -369,6 +369,8 @@ if run_preflight "$valid_merge"; then
 fi
 grep -Fq '1.2.3' "$stderr" ||
   fail "missing selected-source notes refusal did not name 1.2.3: $(cat "$stderr")"
+grep -Fq "$selected" "$stderr" ||
+  fail "missing selected-source notes refusal did not name the release commit $selected: $(cat "$stderr")"
 [ ! -s "$stdout" ] || fail 'missing selected-source notes enabled a build'
 
 # A selected source whose section for the version is empty refuses the same
@@ -377,7 +379,7 @@ git -C "$repo" checkout -q --detach "$before"
 cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 # Changelog
 
-## [1.2.3] - 2026-12-23
+## 1.2.3
 
 ### Bug fixes
 
@@ -410,9 +412,9 @@ grep -Fq 'empty CHANGELOG.md section for 1.2.3' "$stderr" ||
   fail "empty selected-source section was not refused naming 1.2.3: $(cat "$stderr")"
 [ ! -s "$stdout" ] || fail 'empty selected-source section enabled a build'
 
-# The later cases release from a source that does hold the 1.2.3 notes, so
-# they reach the checks they test. Their merges name that source, and the tag
-# makes it the published nightly.
+# The binary reads only a heading of exactly "## 1.2.3". A source that names
+# the version in brackets, as the other headings do, has notes it never shows,
+# so it is refused too, naming the heading and the commit.
 git -C "$repo" checkout -q --detach "$before"
 cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 # Changelog
@@ -421,9 +423,53 @@ cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 
 ### Bug fixes
 
-- Source commit with the release notes.
+- Bracketed heading fixture.
 
 ## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with a bracketed release heading'
+bracket_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261226 "$bracket_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261226
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+bracket_merge=$(commit_release_tree 1.2.3 "$bracket_source" 'release naming a bracketed source heading')
+prepare_api completed success
+if run_preflight "$bracket_merge"; then
+  fail "preflight accepted a bracketed 1.2.3 heading the binary does not read: $(cat "$stdout")"
+fi
+grep -Fq '"## 1.2.3"' "$stderr" ||
+  fail "bracketed selected-source heading was not refused naming \"## 1.2.3\": $(cat "$stderr")"
+grep -Fq "$bracket_source" "$stderr" ||
+  fail "bracketed selected-source heading refusal did not name the release commit: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'bracketed selected-source heading enabled a build'
+
+# The later cases release from a source that does hold the 1.2.3 notes, so
+# they reach the checks they test. Their merges name that source, and the tag
+# makes it the published nightly.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## 1.2.3
+
+### Bug fixes
+
+- Source commit with the release notes.
+
+## 1.2.2
 
 ### Improvements
 

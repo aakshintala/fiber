@@ -837,7 +837,8 @@ few retries fails with a message naming that status. A successful rerun clears
 an earlier failed attempt. The check adds no workflow permissions.
 
 The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
-release version, after the nightly checks. The version's section reaches `main`
+release version, headed exactly `## <version>` (the form `/release-notes`
+reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
 in its own pull request before the nightly is chosen, so a release in the
 documented order meets this check (`docs/releasing.md`, "Cutting a release").
 The binaries report the notes from the selected source, while the publish step
