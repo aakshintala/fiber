@@ -227,7 +227,8 @@ by content.
   and its notice gives the offset to continue from.
 - The model reads the rest with the ordinary `read` tool on that path. There is
   no dedicated tool for it. A read of `artifacts/` has only the `reads` effect,
-  so it is never reviewed.
+  so it is never reviewed. With `read` off, the cut notice keeps the byte count
+  and the path, and does not say to read it with `read`.
 - There is no cap across one step's results. When they overflow the context
   window, the overflow rule in `docs/compaction.md` ("Overflow") moves them to
   the session's `artifacts/`.

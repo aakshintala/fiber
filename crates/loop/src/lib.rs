@@ -822,7 +822,7 @@ impl Loop {
         let spend_trip = std::sync::Arc::new(std::sync::Mutex::new(usage::Tripwire::from_ledger(
             &ledger, None,
         )));
-        Ok(Self {
+        let looped = Self {
             kept: Vec::new(),
             status_tap: None,
             log,
@@ -927,7 +927,9 @@ impl Loop {
             message_waiting: false,
             #[cfg(test)]
             window: None,
-        })
+        };
+        looped.sync_read();
+        Ok(looped)
     }
 
     /// Shares the door's steering queue: a reader admits into it at once,

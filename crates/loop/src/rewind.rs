@@ -251,6 +251,7 @@ impl Loop {
                 .log
                 .append(&Event::PreambleBuilt(built.clone()), None, None)?;
             rewound.preamble = Some(Preamble::logged(&built, tools));
+            rewound.sync_read();
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
             // request renders logged searches as text. With one and a

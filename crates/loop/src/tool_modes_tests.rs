@@ -28,6 +28,8 @@ struct Fake {
     /// The deferred tools a run reports it loaded.
     loads: Option<&'static str>,
     ran: Arc<Mutex<Vec<&'static str>>>,
+    /// Bytes of text its result holds.
+    says: usize,
     returned: Arc<Mutex<Vec<String>>>,
 }
 
@@ -40,6 +42,7 @@ impl Fake {
             inner: None,
             loads: None,
             ran: Arc::clone(ran),
+            says: 0,
             returned: Arc::default(),
         }
     }
@@ -79,7 +82,9 @@ impl Tool for Fake {
 
     fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
         self.ran.lock().unwrap().push(self.name);
+        let text = "x".repeat(self.says);
         Output {
+            content: vec![ContentPart::Text { text }],
             loaded: self.loads.map(|name| vec![name.to_owned()]),
             ..Output::default()
         }
@@ -773,4 +778,23 @@ fn mcp_resources_is_a_built_in_for_tools_default() {
     assert!(modes(false, &[("mcp_resources", false)]).any_built_in_off());
     let notices = modes(false, &[("mcp_resources", false)]).unknown_notices(&Default::default());
     assert!(notices.is_empty(), "{notices:?}");
+}
+
+/// With `read` off, the loop tells the log, so a cut notice names no tool
+/// (`docs/tools.md`, "Bounded results").
+#[test]
+fn a_result_cut_with_read_off_does_not_say_to_read_it() {
+    for off in [true, false] {
+        let ran = Arc::default();
+        let mut big = Fake::new("shell", &ran);
+        big.says = 40 * 1024;
+        let seen = turn(
+            vec![calls("shell"), Scripted::text("done")],
+            vec![Arc::new(Fake::new("read", &ran)), Arc::new(big)],
+            modes(false, &[("read", !off)]),
+        );
+        let sent = format!("{:?}", seen.requests[1]);
+        assert!(sent.contains("bytes cut"), "{off}");
+        assert_eq!(sent.contains("read it with"), !off, "{off}");
+    }
 }

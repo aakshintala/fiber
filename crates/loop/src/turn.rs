@@ -311,6 +311,7 @@ impl Loop {
             deferred,
             off,
         });
+        self.sync_read();
         #[cfg(test)]
         pause_preamble_for_test();
         self.publish_preamble_rows(dropped.as_deref());

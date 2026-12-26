@@ -20,7 +20,7 @@ use contract::inbox::{Ack, Delivery, Handshake, Rejection};
 use contract::shapes::{ContentPart, Process};
 use contract::tool::{Bound, Output, Tool};
 use contract::{CommandId, ErrorCode};
-use log::{cut_joined, cut_notice};
+use log::cut_joined;
 use serde_json::{Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -335,7 +335,7 @@ fn answered_spilled(
             let output = if removed == 0 {
                 format!("{head}{tail}")
             } else {
-                let notice = cut_notice(removed, Ok(&kept.path));
+                let notice = log.cut_notice(removed, Ok(&kept.path));
                 cut_joined(&head, &notice, &tail)
             };
             Ok(Some(CommandResult::Shell {
@@ -359,7 +359,8 @@ fn answered_spilled(
             let Some(process) = process else {
                 return Err(no_process(error));
             };
-            let notice = cut_notice(removed, Err(unsaved.message.as_str()));
+            // A lost output's notice names no tool, so `read`'s mode is moot.
+            let notice = log::cut_notice(removed, Err(unsaved.message.as_str()), false);
             let output = cut_joined(&head, &notice, &tail);
             Ok(Some(CommandResult::Shell {
                 output,

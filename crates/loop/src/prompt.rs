@@ -43,9 +43,10 @@ impl ToolModes {
     /// Whether the tool named `name` is on: its own mode wins, else
     /// `tools_default` for a built-in's name, whoever holds it, else on.
     pub fn on(&self, name: &str) -> bool {
-        self.tools.get(name).copied().unwrap_or_else(|| {
-            !(self.default_off && contract::tool::is_built_in(name))
-        })
+        self.tools
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| !(self.default_off && contract::tool::is_built_in(name)))
     }
 
     /// Whether any of Fiber's built-in tools is off.
@@ -74,10 +75,7 @@ impl ToolModes {
     ) -> Vec<contract::events::Notice> {
         self.tools
             .keys()
-            .filter(|name| {
-                !contract::tool::is_built_in(name)
-                    && !tools.contains_key(*name)
-            })
+            .filter(|name| !contract::tool::is_built_in(name) && !tools.contains_key(*name))
             .map(|name| contract::events::Notice {
                 code: contract::ErrorCode::ConfigKeyIgnored,
                 message: format!(

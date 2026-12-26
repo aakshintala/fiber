@@ -62,14 +62,14 @@ fn finished_in(text: &str) -> DelegateFinished {
 #[test]
 fn a_short_text_is_kept_whole_with_its_fields() {
     let (_home, _log) = world();
-    let cut = super::bounded(finished_in("Done."));
+    let cut = super::bounded(finished_in("Done."), false);
     assert_eq!(cut, finished_in("Done."));
 }
 
 #[test]
 fn exactly_16_kib_is_not_cut() {
     let (_home, _log) = world();
-    let cut = super::bounded(finished_in(&"x".repeat(16_384)));
+    let cut = super::bounded(finished_in(&"x".repeat(16_384)), false);
     assert_eq!(cut.text.len(), 16_384);
 }
 
@@ -77,7 +77,7 @@ fn exactly_16_kib_is_not_cut() {
 fn one_byte_more_is_cut_and_the_notice_names_the_absolute_file() {
     let (_home, log) = world();
     let full = "y".repeat(16_385);
-    let cut = super::bounded(finished_in(&full));
+    let cut = super::bounded(finished_in(&full), false);
     assert!(cut.text.starts_with(&full[..16_384]));
     assert!(cut.text.contains("[1 bytes cut."));
     assert!(cut.text.contains("/delegate/s_d/artifacts/final.md"));
@@ -94,7 +94,7 @@ fn one_byte_more_is_cut_and_the_notice_names_the_absolute_file() {
 #[test]
 fn a_cut_text_with_no_file_names_no_path() {
     let (_home, _log) = world();
-    let cut = super::bounded(finished(&"z".repeat(16_385)));
+    let cut = super::bounded(finished(&"z".repeat(16_385)), false);
     assert!(
         cut.text
             .contains("[1 bytes cut. The full output could not be saved:")
