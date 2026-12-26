@@ -167,7 +167,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 16
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.list.outputs.matrix) }}
     steps:
       - *checkout

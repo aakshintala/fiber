@@ -1054,9 +1054,10 @@ and uploads the lists, the sample and the rebuilt crate.
 change and its place in the function, not its line. An edit without exactly one
 match is reported as unmatched and runs against the original tests only.
 
-The unedited tests of each set must pass before any edit runs. At most 16 shards
-then run `cargo mutants --in-place --baseline=skip --timeout 120` on their
-edits, once per set, testing `crates/loop` only, under the same `mutants`
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
 profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
 line per edit and set: caught, missed, timeout or does not build, with its build
 and test seconds. A missed edit does not fail the job. Each shard uploads those
