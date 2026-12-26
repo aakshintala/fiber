@@ -648,6 +648,93 @@ fn codex_large_vendor_reply_fits_manifest_cap() {
 }
 
 #[test]
+fn codex_large_vendor_reply_reports_memory_error() {
+    let setup = Setup::new();
+    let package = setup.root().join("codex-memory");
+    write(
+        &package.join("providers/codex.lua"),
+        include_str!("../../../providers/codex/providers/codex.lua"),
+    );
+    let models: Vec<_> = (0..13)
+        .map(|i| json!({"slug": format!("vendor-{i}"), "display_name": "Vendor", "visibility": "list", "description": "x".repeat(70_000)}))
+        .collect();
+    let body = json!({"models": models}).to_string();
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: json!({"method":"GET", "url":"https://chatgpt.com/backend-api/codex/models?client_version=0.180.0"}),
+            reply: Ok((200, body.into_bytes())),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "codex-memory",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_memory_cap(std::num::NonZeroUsize::new(1024 * 1024).unwrap())
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "codex");
+    let error = fakes::within(
+        "codex.memory",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: None,
+                placeholders: Default::default(),
+                token: Some(Secret::new("fake-token".to_owned())),
+                headers: Some(
+                    [(
+                        "chatgpt-account-id".to_owned(),
+                        Secret::new("fake-account".to_owned()),
+                    )]
+                    .into_iter()
+                    .collect(),
+                ),
+            })
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.to_lowercase().contains("memory"), "{error}");
+    assert!(!error.contains("not a JSON object"), "{error}");
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn codex_cached_vendor_only_window_without_catalog() {
+    let setup = Setup::new();
+    let data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/providers/codex.json"
+    ))
+    .unwrap();
+    installed(&setup, &[("codex", data)]);
+    write_model_cache(
+        &setup.home(),
+        "codex",
+        &json!([{
+            "id": "gpt-vendor-only", "protocol": "openai-responses",
+            "base_url": "https://chatgpt.com/backend-api/codex"
+        }]),
+    )
+    .unwrap();
+    let disabled = config(&setup, &["model_lists.models_dev=false"]);
+    let (providers, notices) = Providers::load_enabled(&setup.home(), &disabled).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers
+            .resolve("codex/gpt-vendor-only")
+            .unwrap()
+            .model
+            .context_window,
+        Some(272_000)
+    );
+}
+
+#[test]
 fn codex_package_window_pins_vendor_only_models_with_or_without_catalog() {
     let setup = Setup::new();
     let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/codex");
