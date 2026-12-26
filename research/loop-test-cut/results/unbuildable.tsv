@@ -1,0 +1,125 @@
+5e1bd0b91	the original set does not build: error[E0425]: cannot find value `SAME_MODEL_MESSAGE` in crate `r#loop`
+c353f0e08	the original set does not build: error[E0609]: no field `no_reviewer_blocks` on type `resume::Resumed`
+57ae57d82	the original set does not build: error[E0063]: missing field `deny_paths` in initializer of `Effects`
+535147733	the original set does not build: error[E0063]: missing field `project_path` in initializer of `contract::events::SessionStatus`
+cd4978589	the original set does not build: error[E0061]: this method takes 4 arguments but 5 arguments were supplied
+de340ca4a	the original set does not build: error[E0560]: struct `rewind::Rewound` has no field named `overrides`
+d8c897c20	the original set does not build: error[E0432]: unresolved import `super::ShutdownCause`
+5aa32a23a	no product change under crates/loop/src
+c3f26a452	the original set does not build: error[E0425]: cannot find function `estimate_parts` in module `super`
+75555c197	does not come out cleanly of the original copy
+c0a8f4082	no product change under crates/loop/src
+85a6d235b	the original set does not build: error[E0599]: no method named `with_reviewer_enabled` found for enum `loop::Continuation` in the current scope
+4146cf033	no product change under crates/loop/src
+5ac869711	no product change under crates/loop/src
+9b5bf275a	not a fix: adds or changes a feature
+43f0b8e4f	no product change under crates/loop/src
+9c11faf12	not a fix: adds or changes a feature
+b05e1582b	does not come out cleanly of the original copy
+63e0390bb	not a fix: adds or changes a feature
+a449c60d8	no product change under crates/loop/src
+a812a92f1	not a fix: adds or changes a feature
+58dfcc994	no product change under crates/loop/src
+0a0da0e57	does not come out cleanly of the original copy
+36c9ed584	the original set does not build: error[E0425]: cannot find function `valid_skill_header` in the crate root
+f264cbcef	does not come out cleanly of the original copy
+916fca1ed	the original set does not build: error[E0609]: no field `preamble_baseline` on type `&mut Loop`
+dcf3f7f52	does not come out cleanly of the original copy
+44b0938d4	does not come out cleanly of the original copy
+45b653604	no product change under crates/loop/src
+ec704706a	not a fix: adds or changes a feature
+a335399e1	does not come out cleanly of the original copy
+c64e87231	no product change under crates/loop/src
+20363feee	does not come out cleanly of the original copy
+dc955eeb2	does not come out cleanly of the original copy
+95fadb6b9	not a fix: refactor, cleanup, citation or test-only change
+4caead266	not a fix: adds or changes a feature
+863591281	not a fix: refactor, cleanup, citation or test-only change
+aa6b85780	does not come out cleanly of the original copy
+1cef978f3	not a fix: adds or changes a feature
+3344649f4	not a fix: adds or changes a feature
+0209695a0	no product change under crates/loop/src
+a7af77b28	no product change under crates/loop/src
+a2e0590b2	no product change under crates/loop/src
+cb9fecdef	not a fix: adds or changes a feature
+fe08663e0	no product change under crates/loop/src
+4ec96fa39	no product change under crates/loop/src
+1eb0f181f	no product change under crates/loop/src
+431aa88d5	not a fix: refactor, cleanup, citation or test-only change
+86ea84d53	no product change under crates/loop/src
+0e73c5b7c	no product change under crates/loop/src
+56cb402ab	no product change under crates/loop/src
+0db027453	no product change under crates/loop/src
+bccc12a91	not a fix: refactor, cleanup, citation or test-only change
+210cd18c8	no product change under crates/loop/src
+59e81cf4e	no product change under crates/loop/src
+84e9b312b	no product change under crates/loop/src
+b50229e17	changes which process group is killed (bounds the git probe and kills its group); not taken out on this host
+5a7a66b48	not a fix: refactor, cleanup, citation or test-only change
+081858194	not a fix: adds or changes a feature
+dc1ba8243	no product change under crates/loop/src
+7db32695b	not a fix: refactor, cleanup, citation or test-only change
+48425b1b8	the original set does not build: error[E0432]: unresolved import `super::date_in_zone`
+f4fefe6ce	the original set does not build: error[E0433]: cannot find `GitRead` in `super`
+27bbda896	no product change under crates/loop/src
+f40cd9cb5	no product change under crates/loop/src
+b7f00bb09	changes which process is killed (adds the kill of the in-flight git child); not taken out on this host
+e43bfe732	not a fix: refactor, cleanup, citation or test-only change
+bdb6817d5	does not come out cleanly of the original copy
+bb0003a85	not a fix: refactor, cleanup, citation or test-only change
+1edaf3fa0	no product change under crates/loop/src
+f943245bb	no product change under crates/loop/src
+0ea8e759c	does not come out cleanly of the original copy
+909b928fb	no product change under crates/loop/src
+b89041bd9	a hunk of crates/loop/src/jobs.rs mixes product and test lines
+cc572ef03	not a fix: refactor, cleanup, citation or test-only change
+bcda71939	a hunk of crates/loop/src/jobs.rs mixes product and test lines
+28968eb17	not a fix: refactor, cleanup, citation or test-only change
+f93cfae7d	does not come out cleanly of the original copy
+2c5cae6e9	does not come out cleanly of the original copy
+1dbf22d95	does not come out cleanly of the original copy
+d30c2b70a	a hunk of crates/loop/src/compaction/note.rs mixes product and test lines
+df7a6818a	no product change under crates/loop/src
+e3a23e014	does not come out cleanly of the original copy
+0b72116a7	no product change under crates/loop/src
+7745de00d	not a fix: refactor, cleanup, citation or test-only change
+56cf7d847	not a fix: refactor, cleanup, citation or test-only change
+87a587b77	no product change under crates/loop/src
+d4e57ff27	changes which processes are killed (fast path for owned kills); not taken out on this host
+764d88dd3	does not come out cleanly of the original copy
+8e3b33a57	the original set does not build: error[E0063]: missing fields `arguments` and `changed_by` in initializer of `contract::events::PermissionRequested`
+3b442c6c6	the original set does not build: error[E0063]: missing field `extension_failures` in initializer of `contract::events::Reloaded`
+28aa40532	no product change under crates/loop/src
+70e02859b	changes which running jobs a resumed session settles, and so which may be signalled; not taken out on this host
+1d2c11a7c	does not come out cleanly of the original copy
+332a9f0c0	not a fix: refactor, cleanup, citation or test-only change
+271eb9b2c	no product change under crates/loop/src
+680922a35	not a fix: adds or changes a feature
+0cefc2c1e	not a fix: refactor, cleanup, citation or test-only change
+2a9e9f09e	not a fix: refactor, cleanup, citation or test-only change
+04a7f126b	does not come out cleanly of the original copy
+813bc4daf	a hunk of crates/loop/src/turn.rs mixes product and test lines
+a9e59345a	not a fix: adds or changes a feature
+39fceea9b	no product change under crates/loop/src
+b67f89598	not a fix: adds or changes a feature
+d525d5fe2	not a fix: adds or changes a feature
+c1f40771b	does not come out cleanly of the original copy
+9aa0a9725	not a fix: refactor, cleanup, citation or test-only change
+588b5672c	no product change under crates/loop/src
+65c0cd83f	no product change under crates/loop/src
+7e1f074b4	does not come out cleanly of the original copy
+a869bfe8a	not a fix: refactor, cleanup, citation or test-only change
+0f5d8434a	does not come out cleanly of the original copy
+109aad3b4	not a fix: adds or changes a feature
+328cf0fe9	does not come out cleanly of the original copy
+bb882bc26	no product change under crates/loop/src
+11d309c8a	not a fix: refactor, cleanup, citation or test-only change
+d19c0900e	not a fix: refactor, cleanup, citation or test-only change
+07f75def9	not a fix: adds or changes a feature
+edb3f98db	not a fix: refactor, cleanup, citation or test-only change
+9da192d85	the original set does not build: error[E0061]: this function takes 1 argument but 2 arguments were supplied
+020ba474d	no product change under crates/loop/src
+137f1c8c4	not a fix: adds or changes a feature
+df32d2cfa	does not come out cleanly of the original copy
+c562fffa7	does not come out cleanly of the original copy
+9e38d62be	no product change under crates/loop/src
