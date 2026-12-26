@@ -74,7 +74,10 @@ Fiber's own tests are Rust, run by cargo. Two exceptions. The first is an
 extension's tests, Fiber's first-party extensions included: they are cases run
 by `fiber extension test` ("Testing an extension"). The second is a shell
 script under `scripts/`: it is tested by its own `scripts/test-<name>`
-self-test, which `scripts/check` runs. Behaviour a case cannot observe, such as
+self-test, listed in `scripts/test-script-selftests`, which `scripts/check`
+runs when a change can affect it (`docs/ci.md`, "Script self-tests"). A
+self-test runs at the same time as the others, so it uses its own scratch
+directory and port, and changes nothing in the checkout. Behaviour a case cannot observe, such as
 a file an extension writes, is tested at binary level in `crates/main/tests`.
 
 ## What a test asserts

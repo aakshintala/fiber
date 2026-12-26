@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Self-test for when and how `scripts/test-script-selftests` runs the script
+# self-tests (`docs/ci.md`, "Script self-tests").
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-script-selftest-selection: $1" >&2; exit 1; }
+# The backstop on main sets this, and it alone makes every case run them.
+unset GITHUB_REF GITHUB_ACTIONS
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+repo=$work/repo
+mkdir -p "$work/tmp" "$work/bin" "$repo/scripts"
+export TMPDIR="$work/tmp"
+
+# A fixture repository holding the real runner, its input list and scripts/check.
+# Every self-test is a stub that records its own name.
+cp "$top/scripts/check" "$top/scripts/test-script-selftests" \
+  "$top/scripts/script-selftest-inputs" "$repo/scripts/"
+for file in "$top"/scripts/test-*; do
+  name=${file##*/}
+  [ "$name" != test-script-selftests ] || continue
+  case $name in
+    *.py) printf 'open("%s/ran", "a").write("%s\\n")\n' "$work" "$name" >"$repo/scripts/$name" ;;
+    *) printf '#!/bin/bash\necho "%s out"\necho "%s" >>"%s/ran"\n' "$name" "$name" "$work" >"$repo/scripts/$name" ;;
+  esac
+done
+cat >"$repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "$1" != preflight ] || echo ready
+SH
+chmod +x "$repo"/scripts/*
+: >"$repo/.gitattributes"
+git() { command git -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"; }
+git init -q -b main
+git add .
+git commit -qm fixture
+git checkout -q -b topic
+
+run() {
+  : >"$work/ran"
+  code=0
+  (cd "$repo" && bash scripts/test-script-selftests "$@") >"$work/out" 2>&1 || code=$?
+}
+expect_all() {
+  run "${@:2}"
+  [ "$code" -eq 0 ] || { cat "$work/out" >&2; fail "$1: exited $code"; }
+  grep -qx test-leak-scan "$work/ran" || fail "$1: did not run them"
+  grep -qx test-reviewer-eval-drift "$work/ran" || fail "$1: did not run them all"
+}
+expect_skip() {
+  run --base main
+  [ "$code" -eq 0 ] || { cat "$work/out" >&2; fail "$1: exited $code"; }
+  [ ! -s "$work/ran" ] || fail "$1: ran them"
+  grep -q '^== script self-tests: skipped' "$work/out" || fail "$1: did not say it skipped"
+}
+# change PATH [LINE]: an uncommitted new file.
+change() {
+  mkdir -p "$repo/$(dirname "$1")"
+  printf '%s\n' "${2-x}" >"$repo/$1"
+}
+reset() { git reset -q --hard main; git clean -qfd; }
+
+expect_skip "empty diff"
+change crates/tui/src/view.rs 'fn main() {}'
+expect_skip "Rust-only diff, uncommitted"
+git add .
+git commit -qm rust
+expect_skip "Rust-only diff, committed"
+reset
+
+for path in scripts/new-script .github/workflows/ci.yml .gitattributes \
+  .config/nextest.toml .cargo/config.toml rust-toolchain.toml Cargo.toml \
+  crates/main/Cargo.toml Cargo.lock xtask/src/main.rs \
+  research/session-search/Cargo.lock docs/performance.md providers/a/b.toml \
+  extensions/a/init.lua crates/loop/examples/review.rs \
+  crates/loop/tests/support/review.rs \
+  crates/loop/tests/fixtures/reviewer_eval/calls.jsonl; do
+  change "$path"
+  expect_all "$path" --base main
+  reset
+done
+
+for path in crates/new/tests/a.rs crates/new/src/a_tests.rs crates/new/src/tests.rs; do
+  change "$path" 'fn nothing() {}'
+  expect_skip "$path without the process fixture"
+  change "$path" 'use fakes::ProcessFixture;'
+  expect_all "$path, untracked" --base main
+  git add .
+  git commit -qm fixture-use
+  expect_all "$path, committed" --base main
+  reset
+done
+
+# Moving a file away from an input still counts.
+git checkout -q main
+change xtask/src/old.rs
+git add .
+git commit -qm old
+git checkout -q -B topic
+mkdir -p "$repo/crates/a"
+git mv xtask/src/old.rs crates/a/old.rs
+git commit -qm move
+expect_all "a file moved out of an input" --base main
+reset
+
+expect_all "no diff base"
+expect_all "an unknown base" --base no-such-rev
+GITHUB_REF=refs/heads/main expect_all "the run on main in CI" --base main
+git checkout -q main
+expect_all "the branch main" --base main
+git checkout -q topic
+
+# A failure fails the run, the others still run, and each one's output stays
+# together.
+printf '#!/bin/bash\necho first\nsleep 0.5\necho last\nexit 3\n' >"$repo/scripts/test-look-diff"
+run --jobs 4
+[ "$code" -eq 1 ] || fail "a failing self-test exited $code, not 1"
+grep -qx 'test-script-selftests: failed: look-diff' "$work/out" || fail "the failure was not named"
+grep -qx test-reviewer-eval-drift "$work/ran" || fail "a failure stopped the rest"
+block=$(grep -A3 -x '== look-diff self-test' "$work/out")
+[ "$block" = "$(printf '== look-diff self-test\nfirst\nlast\n== look-diff self-test failed')" ] ||
+  { cat "$work/out" >&2; fail "one self-test's output was split"; }
+
+# Through scripts/check: the failing self-test fails the check.
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+if [ "${1-}" = xtask ] && [ "${2-}" = select ]; then
+  printf '%s\n' mode=crates packages=log package_specs=log@0.0.0 library_specs= extension_packages=
+fi
+SH
+chmod +x "$work/bin/cargo"
+code=0
+(cd "$repo" && PATH="$work/bin:$PATH" bash scripts/check --platform-only --base main) >"$work/check.out" 2>&1 || code=$?
+[ "$code" -eq 1 ] || { cat "$work/check.out" >&2; fail "check with a failing self-test exited $code, not 1"; }
+grep -q '^scripts/check: FAIL (exit 1)' "$work/check.out" || fail "check did not report the failure"
+
+echo "test-script-selftest-selection: ok"

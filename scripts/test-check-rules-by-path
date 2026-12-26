@@ -59,6 +59,11 @@ cat >"$work/fixture/scripts/leak-scan" <<'SH'
 #!/bin/bash
 exit 0
 SH
+# `scripts/test-script-selftest-selection` covers when the self-tests run.
+cat >"$work/fixture/scripts/test-script-selftests" <<'SH'
+#!/bin/bash
+exit 0
+SH
 chmod +x "$work/fixture/scripts/check" "$work/fixture/scripts/check-docs" "$work/fixture/scripts/check-resources" "$work/fixture/scripts/test-leak-probe" "$work/fixture/scripts/leak-scan"
 git -C "$work/fixture" init -q -b main
 git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test add scripts
@@ -175,7 +180,7 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     if not fields or fields[0] != "CALL":
         continue
     if len(fields) > 2 and fields[1] == "xtask" and fields[2] not in {
-        "select", "rules-tests", "check-docs", "ci-needs",
+        "select", "rules-tests", "threads", "check-docs", "ci-needs",
         "signal-sites", "spawn-sites", "support-tests", "compiled-in",
         "image-isolation", "tui-isolation", "crate-edges", "preserve-order",
         "session-paths", "fiber-home-paths", "loop-tool-names", "must-succeed",
