@@ -1042,7 +1042,7 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         )
     });
     let socket = home.path().join("run/hub");
-    let bind = fakes::Deadline::after(wait);
+    let bind = fakes::Deadline::after(Duration::from_secs(10));
     let mut client = loop {
         if let Ok(stream) = UnixStream::connect(&socket) {
             break stream;
@@ -1127,7 +1127,9 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
                 id.0
             )
             .unwrap();
-            fakes::Deadline::after(wait).recv(&connected).expect("the hub connected after quiesce");
+            fakes::Deadline::after(Duration::from_secs(10))
+                .recv(&connected)
+                .expect("the hub connected after quiesce");
             Ok(())
         })
         .expect("the session serves");
