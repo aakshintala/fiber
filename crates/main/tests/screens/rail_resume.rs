@@ -93,8 +93,9 @@ fn hold_commands(setup: &Setup) -> mpsc::Receiver<(UnixStream, String)> {
         let mut replies = hub.try_clone().unwrap();
         let mut output = terminal.try_clone().unwrap();
         let forwarding = thread::spawn(move || {
-            let _ = std::io::copy(&mut replies, &mut output);
-            let _ = output.shutdown(Shutdown::Both);
+            // Disconnects can interrupt forwarding or close an already-closed socket.
+            std::io::copy(&mut replies, &mut output).unwrap_or(0);
+            output.shutdown(Shutdown::Both).unwrap_or(());
         });
         let mut input = BufReader::new(terminal);
         let mut hub = hub;
@@ -106,7 +107,7 @@ fn hold_commands(setup: &Setup) -> mpsc::Receiver<(UnixStream, String)> {
                 Ok(_) => {}
             }
             let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if value["command"] == "commands"
+            if value.get("command").and_then(serde_json::Value::as_str) == Some("commands")
                 && let Some(held) = held.take()
             {
                 held.send((hub.try_clone().unwrap(), line)).unwrap();
@@ -118,7 +119,7 @@ fn hold_commands(setup: &Setup) -> mpsc::Receiver<(UnixStream, String)> {
         }
         // A held line cannot keep the client alive: EOF drops all its
         // pending commands, just as an ordinary terminal disconnect does.
-        let _ = hub.shutdown(Shutdown::Both);
+        hub.shutdown(Shutdown::Both).unwrap_or(());
         forwarding.join().unwrap();
     });
     line
