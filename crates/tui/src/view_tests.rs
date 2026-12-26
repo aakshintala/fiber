@@ -6630,6 +6630,26 @@ fn read_only_bar_long_path() {
     );
 }
 
+#[test]
+fn read_only_bar_long_path_at_60_columns() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    app.on_line(turn_started(S_A, "run it"));
+    app.set_unwritable(
+        contract::SessionId(S_A.to_owned()),
+        "/workspace/projects/one/two/configuration.rs".to_owned(),
+    );
+    let shown = sized(&mut app, 60, HEIGHT);
+    assert!(
+        shown.contains("`config…` no longer exists. Read only."),
+        "the path is cut with an ellipsis and the sentence is whole: {shown}"
+    );
+    assert!(
+        shown.contains(super::READ_ONLY_FORK_ACTION_LABEL),
+        "the full fork action stays visible: {shown}"
+    );
+}
+
 /// A read-only attach at a narrow width keeps the clipped sentence and action,
 /// with no path because the sentence takes the available room.
 #[test]
