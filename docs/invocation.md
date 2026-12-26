@@ -1158,9 +1158,11 @@ own log is complete. The resumed parent reads that delegate's log, writes its
 `usage_recorded` lines it is missing (`docs/loop.md`, "Spending budget").
 
 If the keeper itself dies, a command whose output goes to a pipe the keeper
-held dies at its next write, and anything else keeps running unwatched
-(macOS arm64, `research/shutdown/crash-cleanup.md`); its job completes
-`orphaned` on resume (`docs/events.md`, "Resume").
+held dies at its next write, and any other command keeps running unwatched
+(macOS arm64, `research/shutdown/crash-cleanup.md`). A delegate stops within
+the shutdown bound, because its lifeline closes (`docs/delegates.md`,
+"Lifetime"). Each job it leaves completes `orphaned` on resume
+(`docs/events.md`, "Resume").
 
 **The terminal and the hub.** Closing the terminal closes its connections,
 and each session follows "Lifecycle". Stopping the hub ends its relays, and
