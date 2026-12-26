@@ -489,19 +489,6 @@ impl App {
             .map(|screen| screen.frame(&self.keyboard.keys, self.keys_width(), height))
     }
 
-    /// The `/keys` screen's source-value slot and input, when open.
-    pub(crate) fn keys_slot_input(
-        &self,
-        flat: bool,
-    ) -> Option<(&'static str, crate::ext::ValueInput)> {
-        let screen = self.keyboard.screen.as_ref()?;
-        let mut value = screen.slot_value(&self.keyboard.keys);
-        if let Some(fields) = value.as_object_mut() {
-            fields.insert("flat".to_owned(), serde_json::json!(flat));
-        }
-        Some(("view:keys", crate::ext::ValueInput::new(value, flat)))
-    }
-
     /// Handles Esc on the screen the same way its key path does: it
     /// cancels a capture or clash, or closes the screen while browsing.
     pub(super) fn keys_screen_esc(&mut self) -> Effect {
