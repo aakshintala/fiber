@@ -274,8 +274,8 @@ fn the_feed_shows_sessions_across_projects_and_recent_lists_the_exited() {
     }
     let first_text = first.to_string_lossy().into_owned();
     let second_text = second.to_string_lossy().into_owned();
-    let first_guard = SessionGuard::arm(setup.deadline, &first_text);
-    let second_guard = SessionGuard::arm(setup.deadline, &second_text);
+    let first_guard = SessionGuard::arm(setup.deadline, &setup.home(), &first_text);
+    let second_guard = SessionGuard::arm(setup.deadline, &setup.home(), &second_text);
     let a = start_session(&control, &first_text, "first");
     let b = start_session(&control, &second_text, "second");
     // A `fiber ask` the hub did not start: it finds it in `run/`.
@@ -389,7 +389,7 @@ fn a_killed_session_is_crashed_until_dismissed() {
     let (watch, _) = connect_hub(&setup, &hub);
     feed(&watch);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let control = client(&setup);
     let id = start_session(&control, &workspace, "doomed");
     assert!(server.await_requests(1, setup.deadline), "the turn runs");
@@ -547,7 +547,7 @@ fn attention_reaches_a_client_without_a_feed_for_a_standing_ask_and_a_finished_t
     // `watch` never sends a command: it hears only attention.
     let (watch, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let control = client(&setup);
     let id = start_session(&control, &workspace, "run it");
     // The waiting attention is the watcher's first line.
@@ -618,7 +618,7 @@ fn start_and_close(
     workspace: &Path,
 ) -> (String, String) {
     let text = workspace.to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &text);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &text);
     let key = project_key(&setup.home(), workspace);
     let id = start_session(control, &text, "first");
     // The session runs once the hub follows it: only then can `close`

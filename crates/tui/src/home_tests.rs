@@ -116,6 +116,40 @@ fn section_row(id: &str, project: &str, started: u64) -> Row {
 }
 
 #[test]
+fn exited_rows_show_the_smaller_status_age_first() {
+    let mut sessions = Sessions::default();
+    let older = recent_row(
+        "s_aaaaaaaaaaaaaaaa",
+        "older",
+        "exited",
+        Some(payload(
+            json!({"state": "idle", "started": 1, "since": 100}),
+        )),
+    );
+    let newer = recent_row(
+        "s_bbbbbbbbbbbbbbbb",
+        "newer",
+        "exited",
+        Some(payload(
+            json!({"state": "idle", "started": 2, "since": 200}),
+        )),
+    );
+    let mut older = older;
+    older["ts"] = json!(400);
+    let mut newer = newer;
+    newer["ts"] = json!(300);
+    let (rows, _) = recent_rows(&result(vec![older, newer]));
+    sessions.scoped(rows);
+    let sections = sessions.sections(Some(PROJECT));
+    let names: Vec<_> = sections[0]
+        .exited
+        .iter()
+        .map(|row| row.name.as_str())
+        .collect();
+    assert_eq!(names, ["newer", "older"]);
+}
+
+#[test]
 fn sections_put_the_launch_project_first_then_first_start_order() {
     let mut sessions = Sessions::default();
     for (id, project) in [("s_a", "other"), ("s_b", PROJECT), ("s_c", "third")] {

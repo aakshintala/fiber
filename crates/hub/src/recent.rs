@@ -137,7 +137,7 @@ pub(crate) fn read_all(home: &Path) -> Vec<RecentRow> {
         .collect()
 }
 
-/// The newest row of each session, newest first.
+/// The latest row of each session, newest file entry first.
 pub(crate) fn newest_first(rows: Vec<RecentRow>) -> Vec<RecentRow> {
     let mut seen = BTreeSet::new();
     rows.into_iter()
