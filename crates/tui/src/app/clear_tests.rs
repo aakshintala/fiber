@@ -148,6 +148,32 @@ fn reply(app: &mut App, text: &str) {
 }
 
 #[test]
+fn clear_written_before_disconnect_does_not_block_later_clear() {
+    let mut app = homed();
+    app.on_line(clear_status(SESSION, "/w", "fake/m", None));
+    let first = sent(enter(&mut app, "/clear"));
+    let start = start_line(&first);
+    app.outbox.wrote(&start.to_string());
+    app.disconnected();
+    app.on_line(crate::app::testkit::hello());
+    assert!(app.connected(), "the new hub hello restores the connection");
+    assert!(
+        !app.outbox
+            .reconnect_lines()
+            .iter()
+            .any(|(_, line)| line == &start.to_string()),
+        "the unanswered hub start is not retained for replay"
+    );
+    let effect = enter(&mut app, "/clear");
+    assert!(
+        matches!(effect, Effect::Send(_) | Effect::SendTracked(_)),
+        "a later /clear must dispatch a fresh start, got {effect:?}"
+    );
+    let next = sent(effect);
+    assert_ne!(start_line(&next)["id"], start["id"]);
+}
+
+#[test]
 fn clear_start_and_close_tags_follow_answers_refusals_and_lost_lines() {
     use crate::app::outbox::Waiting;
     for ending in ["answer", "refusal", "lost"] {
