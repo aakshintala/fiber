@@ -4442,6 +4442,134 @@ fn open_mode(app: &App) -> Option<crate::model_picker::Mode> {
 }
 
 #[test]
+fn silent_global_file_on_remote_home_leaves_input_responsive() {
+    use std::time::Duration;
+    use support::clock::Clock;
+
+    struct Detach(Arc<Router>);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            self.0.detach();
+        }
+    }
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let _detach = Detach(Arc::clone(&router));
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let remote = Arc::new(Remote::new(
+        Arc::new(Fake::new(vec![])),
+        PathBuf::from("/client"),
+        router.clone(),
+    ));
+    let mut app = remote_home_named(None, None);
+    app.set_remote(remote);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        app.on_line(hub_hello());
+        done.send(app).unwrap();
+    });
+    let (lines_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(hub).lines().map_while(Result::ok) {
+            if lines_tx
+                .send(serde_json::from_str::<Value>(&line).unwrap())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let first = Deadline::start().recv_or_fail(&lines, "import_pending request");
+    assert_eq!(first["args"]["operation"], "import_pending");
+    let response = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":first["id"],"result":{"pending":false}}})).unwrap();
+    assert!(router.route(&Line::Hub(response)));
+    let line = Deadline::start().recv_or_fail(&lines, "global_file request");
+    assert_eq!(line["args"]["operation"], "global_file");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
+    );
+    let mut app = Deadline::start().recv_or_fail(&finished, "home after timeout");
+    assert!(shown_notices(&app).contains("connectionlost"));
+    assert_eq!(app.top_surface(), crate::app::Surface::WorkspacePicker);
+    let _ = app.on_key(Key::Char('x'), clock.now());
+    let picker = app.home_screen().unwrap().picker.unwrap();
+    assert_eq!(picker.typed.unwrap().text, "~/x");
+    let response = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":{"file":"/hub/config.json"}}})).unwrap();
+    assert!(!router.route(&Line::Hub(response)));
+}
+
+#[test]
+fn owed_remote_start_pick_times_out_on_a_silent_models_request() {
+    use std::time::Duration;
+
+    struct Detach(Arc<Router>);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            self.0.detach();
+        }
+    }
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let _detach = Detach(Arc::clone(&router));
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let remote = Arc::new(Remote::new(
+        Arc::new(Fake::new(vec![])),
+        PathBuf::from("/client"),
+        Arc::clone(&router),
+    ));
+    let mut app = remote_home_named(None, None);
+    app.set_remote(Arc::clone(&remote));
+    app.set_models(Some(remote.catalogue_reader()));
+    app.owe_start_pick();
+    let (lines_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(hub).lines().map_while(Result::ok) {
+            if lines_tx
+                .send(serde_json::from_str::<Value>(&line).unwrap())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        app.on_line(hub_hello());
+        done.send(app).unwrap_or(());
+    });
+    for (operation, result) in [
+        ("import_pending", json!({"pending":false})),
+        ("global_file", json!({"file":"/hub/config.json"})),
+        ("settings", chip_settings_scoped("[]").2.unwrap()),
+    ] {
+        let line = Deadline::start().recv_or_fail(&lines, operation);
+        assert_eq!(line["args"]["operation"], operation);
+        let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":result}})).unwrap();
+        assert!(router.route(&Line::Hub(answer)));
+    }
+    let line = Deadline::start().recv_or_fail(&lines, "models request");
+    assert_eq!(line["args"]["operation"], "models");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
+    );
+    let app = Deadline::start().recv_or_fail(&finished, "startup pick deadline");
+    assert!(shown_notices(&app).contains("connectionlost"));
+    assert!(app.model_picker.open.is_none());
+    let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":{"models":[],"notices":[],"lists":[]}}})).unwrap();
+    assert!(!router.route(&Line::Hub(answer)));
+}
+
+#[test]
 fn the_chip_read_runs_before_the_start_pick_and_not_twice() {
     let (mut app, hub) = scripted_remote(vec![pending(), global_file(), chip_settings()]);
     // Before the link the start pick owes but writes nothing.

@@ -14,7 +14,7 @@
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::SessionError;
@@ -232,12 +232,13 @@ fn open(lock: &Path, create_parent: bool) -> Result<File, io::Error> {
         && let Some(parent) = lock.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent)?;
+        support::private_fs::create_private_dir(parent)?;
     }
     OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
+        .mode(0o600)
         .truncate(false)
         .open(lock)
 }

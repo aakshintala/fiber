@@ -330,7 +330,7 @@ Live sessions come from the hub's feed, across every project, grouped by the
 then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
-Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -367,7 +367,10 @@ hub link is down.
 
 When the hub accepts the fork, the terminal opens the child. An accepted fork
 whose answer names no session shows a notice. While one fork waits for its
-answer, another pick sends nothing.
+answer, another pick sends nothing. The hub's `fork` is not resent: a dropped
+connection ends the wait with "No answer before the connection was lost.", and
+a child it made appears in the list. If the person has opened another session
+or gone home when the hub answers, the terminal does not switch.
 
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
@@ -2044,7 +2047,9 @@ conversation's width: " ⇄ " and "compaction" bold, both in `secondary`, then t
 trigger after " · ", dim; right-aligned, the sizes bold ("402k → 32k") and
 " · 14:20" dim. While the note is written the sizes read "writing the note…"
 dim; a failed or cancelled compaction reads "<outcome> · the context is
-unchanged" in `attention`.
+unchanged" in `attention`, and it shows no "▸ note". A compaction the model started with its tool writes
+no `compaction_started`, so its band opens at `compaction_completed`; if it
+failed, it leaves no band.
 
 ```
  ⇄ compaction · automatic at 400k                         402k → 32k · 14:20
@@ -2259,13 +2264,15 @@ count. The terminal holds one and sends it as the new session's first `prompt`.
 same rules while they wait for their answer. The notice then says the new
 session is still opening, or the session is still moving. A repeated `/clear`
 or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
-which is not resent, so a dropped connection ends that wait. A resent `/cd`
-refused `duplicate_command` stays pending, since its first answer may have
-gone with the lost connection: a held message goes back in the box with a
-notice, and Enter holds and sends nothing until the move answers or the
-session leaves. When a session the person has since left answers `/fork` or
+which is not resent, so a dropped connection ends that wait with "No answer
+before the connection was lost.", and another `/clear` sends a new one. A resent
+`/fork` or `/cd` refused `duplicate_command` stays pending, since the first copy
+may still be running, or its answer may have gone with the lost connection: a
+held message goes back in the box with a notice, and Enter holds and sends
+nothing until the command answers or the session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
-with a notice. `/rewind` needs no such rule: its view takes every Enter until
+with a notice. A fork does not switch the terminal once the person has left its
+session, even if they have opened that session again. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
 `fiber resume <id>` and `fiber continue` hold a message for the session they
@@ -2282,7 +2289,8 @@ never starts a session.
 - If the open is refused, the connection drops, the session opens read only or
   closes first, or the person leaves for home or another session, the held
   message is sent nowhere and goes back in the box by the rule above. After a
-  dropped connection the session opens again, and Enter holds again.
+  dropped connection the session opens again, and Enter holds again. A person
+  who leaves before the open goes out drops the open.
 - Text typed and not entered stays in the box when the session opens, or when
   its open is refused.
 
