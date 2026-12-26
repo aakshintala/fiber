@@ -103,3 +103,13 @@ fn a_cut_text_with_no_file_names_no_path() {
     assert_eq!(cut.artifact, None);
     assert_eq!(cut.artifact_absolute, None);
 }
+
+#[test]
+fn a_cut_notice_names_read_only_when_read_is_on() {
+    for read_off in [true, false] {
+        let cut = super::bounded(finished_in(&"y".repeat(16_385)), read_off);
+        assert!(cut.text.contains("[1 bytes cut."), "{read_off}");
+        assert!(cut.text.contains("/delegate/s_d/artifacts/final.md"));
+        assert_eq!(cut.text.contains("read it with"), !read_off, "{read_off}");
+    }
+}
