@@ -2569,11 +2569,33 @@ impl SessionGuard {
         match fakes::try_matching_exits(&self.workspace, self.deadline) {
             Ok(()) => {}
             Err(err) => panic!(
-                "waited until the deadline for every process holding the workspace path to exit: {err}"
+                "waited until the deadline for every process holding the workspace path to exit: {err}\n{}",
+                workspace_exit_diagnostics(&self.workspace)
             ),
         }
         self.stand_down_watchdog();
     }
+}
+
+/// Captures the session logs and hub resumes alongside the process listing
+/// in a workspace-exit timeout. The listing supplies the remaining PIDs.
+pub(crate) fn workspace_exit_diagnostics(workspace: &str) -> String {
+    let workspace = Path::new(workspace);
+    let Some(root) = workspace.parent() else {
+        return "workspace has no parent; exit logs unavailable".to_owned();
+    };
+    let home = root.join("h");
+    let sessions = log::sessions_dir(&home, &worktree::project(workspace));
+    let hub = fs::read_to_string(home.join("logs/hub.log")).unwrap_or_default();
+    let resumes = hub
+        .lines()
+        .filter(|line| line.contains("\"session_resumed\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "session log tails (last 20 lines):\n{}\nhub resumes:\n{resumes}",
+        session_logs_tail(&sessions)
+    )
 }
 
 impl Drop for SessionGuard {
