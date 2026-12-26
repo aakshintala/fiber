@@ -863,7 +863,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # A target_os pull request runs only the macOS test leg (`docs/ci.md`, "Runners").
+  # A pull request that changes a target_os line or worktree code runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
     name: Tests (${{ matrix.runner }})
     needs: select
@@ -1593,7 +1593,7 @@ jobs:
   bug_red_macos:
     name: Bug red (macOS arm64)
     needs: select
-    if: fromJSON(needs.select.outputs.jobs).bug_red
+    if: fromJSON(needs.select.outputs.jobs).bug_red_macos
     runs-on: macos-26
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
@@ -1633,6 +1633,7 @@ jobs:
       MACOS_STATUS: ${{ needs.bug_red_macos.outputs.status }}
       LINUX_RESULT: ${{ needs.bug_red_linux.result }}
       MACOS_RESULT: ${{ needs.bug_red_macos.result }}
+      MACOS_SELECTED: ${{ fromJSON(needs.select.outputs.jobs).bug_red_macos }}
     steps:
       - *checkout-full
       - run: scripts/bug-red --collect "$LINUX_STATUS" "$MACOS_STATUS"
