@@ -809,7 +809,7 @@ impl Loop {
                 .zip(first_stage)
                 .take_while(|(a, b)| a == b)
                 .count();
-            conversation.extend_from_slice(&first_stage[start..]);
+            conversation.extend_from_slice(first_stage.get(start..).unwrap_or_default());
             conversation
         } else {
             first_stage.to_vec()
