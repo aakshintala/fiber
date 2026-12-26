@@ -79,8 +79,11 @@ pub fn copy_private(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Tightens the existing Fiber-home directories and returns those changed.
-pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
-    let directories = [
+pub fn normalize_startup_tree(
+    home: &Path,
+    extra: impl IntoIterator<Item = PathBuf>,
+) -> io::Result<Vec<PathBuf>> {
+    let mut directories = vec![
         home.to_path_buf(),
         home.join("run"),
         home.join("logs"),
@@ -88,6 +91,7 @@ pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
         home.join("hub/devices"),
         home.join("detached"),
     ];
+    directories.extend(extra);
     let mut changed = Vec::new();
     for directory in directories {
         match fs::symlink_metadata(&directory) {

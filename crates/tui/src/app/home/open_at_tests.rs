@@ -1779,9 +1779,66 @@ fn an_accepted_closing_retry_opens_the_session_and_asks_its_commands() {
     assert_eq!(send.len(), 1, "the skipped commands go out: {send:?}");
     assert_eq!(send[0]["command"], "commands");
     assert_eq!(send[0]["session_id"], "s_aaaaaaaaaaaaaaaa");
-    assert!(!app.gated(&id("s_aaaaaaaaaaaaaaaa")));
+    assert!(
+        app.gated(&id("s_aaaaaaaaaaaaaaaa")),
+        "history is read before opening"
+    );
     assert_eq!(app.session(), Some(&id("s_aaaaaaaaaaaaaaaa")));
     assert_eq!(app.notice(), None);
+}
+
+#[test]
+fn a_closed_session_full_retry_still_requests_conversation_history() {
+    // The normal summary acceptance schedules the chain-aware tail read.
+    let mut normal = home_with_row();
+    let first = commands(normal.open_session(id("s_aaaaaaaaaaaaaaaa"), None, None, false));
+    let summary = first[0]["id"].as_str().expect("summary id");
+    normal.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", summary));
+    assert_eq!(normal.tail_due(), Some(id("s_aaaaaaaaaaaaaaaa")));
+
+    // A fresh terminal reopening a closed session receives a closing
+    // refusal, then a full acceptance. It must request the same history:
+    // the resumed session's replay alone lacks its predecessor's text.
+    let mut resumed = home_with_row();
+    let retry = closing_retry(&mut resumed, None);
+    let full = retry["id"].as_str().expect("retry id");
+    resumed.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full));
+    assert_eq!(
+        resumed.tail_due(),
+        Some(id("s_aaaaaaaaaaaaaaaa")),
+        "a closed-session full retry must read the whole conversation chain"
+    );
+}
+
+#[test]
+fn a_closed_retry_reads_the_tail_then_recovers_an_already_held_full_level() {
+    let mut app = home_with_row();
+    let retry = closing_retry(&mut app, None);
+    let full = retry["id"].as_str().expect("retry id");
+    app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full));
+    assert!(app.tail_due().is_some());
+    app.tail_lines(tail_log());
+    app.install_tail();
+    let raise = raise_line(&mut app);
+    let raise_id = raise["id"].as_str().expect("raise id");
+    let refusal = Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "command_rejected",
+        json!({
+            "command_id": raise_id,
+            "code": "invalid_arguments",
+            "message": "This connection is already subscribed at this level."
+        }),
+    ));
+    let summary = commands(app.on_line(refusal));
+    assert_eq!(summary.len(), 1);
+    assert_eq!(summary[0]["args"], json!({"level": "summary"}));
+    let summary_id = summary[0]["id"].as_str().expect("summary id");
+    let full = commands(app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", summary_id)));
+    assert_eq!(full[0]["args"], json!({"level": "full"}));
+    let full_id = full[0]["id"].as_str().expect("full id");
+    app.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full_id));
+    assert!(!app.gated(&id("s_aaaaaaaaaaaaaaaa")));
 }
 
 #[test]

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Self-test for the clippy step of a full or platform `scripts/check` run
+# (`docs/ci.md`, "On every pull request that changes code"): the step passes
+# --keep-going to cargo so one run lists the lint errors of every crate that
+# can still be built, and cargo's own failure code still reaches the caller.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-check-keep-going: $1" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tmp" "$work/fixture/scripts" "$work/bin"
+export TMPDIR="$work/tmp"
+
+# A minimal committed repository holding a copy of scripts/check. Every
+# helper the platform run calls before clippy is a stub, so only the clippy
+# step's command line and exit status are under test.
+cp "$top/scripts/check" "$work/fixture/scripts/check"
+cat >"$work/fixture/scripts/check-resources" <<'SH'
+#!/bin/bash
+set -euo pipefail
+case "${1-}" in
+  preflight) printf '%s\n' 'scratch space adequate' ;;
+  classify) exit 0 ;;
+  *) exit 2 ;;
+esac
+SH
+for stub in test-script-selftests leak-scan; do
+  printf '#!/bin/bash\nexit 0\n' >"$work/fixture/scripts/$stub"
+done
+chmod +x "$work/fixture/scripts/check" "$work/fixture/scripts/check-resources" \
+  "$work/fixture/scripts/test-script-selftests" "$work/fixture/scripts/leak-scan"
+: >"$work/fixture/.gitattributes"
+git -C "$work/fixture" init -q -b main
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test add scripts .gitattributes
+git -C "$work/fixture" -c user.email=test@example.invalid -c user.name=test commit -qm fixture
+
+# A fake cargo records every call. Its `xtask select` answers with one
+# selected crate, and its `clippy` call fails the way cargo does when a lint
+# error is found: exit 101.
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+set -euo pipefail
+printf 'CALL\t' >>"$CARGO_TRACE"
+printf '%s\t' "$@" >>"$CARGO_TRACE"
+printf '\n' >>"$CARGO_TRACE"
+if [[ "${1-}" = xtask && "${2-}" = select ]]; then
+  printf '%s\n' 'mode=crates' 'packages=log' 'package_specs=log@0.0.0' 'library_specs=log@0.0.0' 'extension_packages='
+elif [[ "${1-}" = clippy ]]; then
+  echo 'error: fake lint failure' >&2
+  exit 101
+fi
+SH
+chmod +x "$work/bin/cargo"
+
+export CARGO_TRACE="$work/cargo.calls"
+: >"$CARGO_TRACE"
+code=0
+(cd "$work/fixture" && PATH="$work/bin:$PATH" bash scripts/check --platform-only --base HEAD) >"$work/run.out" 2>&1 || code=$?
+
+# The option must reach cargo in the clippy call, with the same arguments the
+# step had before (`-q`, `--all-targets`, the package spec, `-D warnings`).
+expected=$(printf 'CALL\tclippy\t-q\t--keep-going\t--all-targets\t-p\tlog@0.0.0\t--\t-D\twarnings\t')
+grep -Fqx "$expected" "$CARGO_TRACE" ||
+  fail "clippy call lacks --keep-going: $(grep -F "$(printf 'CALL\tclippy\t')" "$CARGO_TRACE" || echo none)"
+
+# A lint failure still fails the run with cargo's own code, and the run says so.
+[ "$code" -eq 101 ] || { cat "$work/run.out" >&2; fail "failing clippy run exited $code, not 101"; }
+grep -Fq 'scripts/check: FAIL (exit 101)' "$work/run.out" || { cat "$work/run.out" >&2; fail "failing run did not report FAIL (exit 101)"; }
+
+echo "test-check-keep-going: ok"

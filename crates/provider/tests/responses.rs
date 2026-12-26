@@ -1292,8 +1292,12 @@ fn a_stream_ending_response_failed_drops_what_it_streamed() {
     assert_eq!(failure.code, ErrorCode::ProviderUnavailable);
     let said = failure.provider.unwrap();
     assert_eq!(
+        said.code.as_deref().map(String::as_str),
+        Some("server_error")
+    );
+    assert_eq!(
         (
-            said.name.as_str(),
+            said.name.as_ref(),
             said.status.unwrap(),
             said.message.as_str()
         ),
@@ -1326,6 +1330,23 @@ fn a_stream_ending_response_failed_drops_what_it_streamed() {
         .0,
     );
     assert_eq!(code, ErrorCode::StreamIncomplete);
+    let unknown = decoded(&failed(json!({"code": "future_provider_code"})))
+        .0
+        .unwrap_err()
+        .failure(
+            "provider",
+            provider::LoginAdvice::Omitted,
+            &provider::redact::Secrets::default(),
+        );
+    assert_eq!(
+        unknown
+            .provider
+            .unwrap()
+            .code
+            .as_deref()
+            .map(String::as_str),
+        Some("future_provider_code")
+    );
     let (code, _) = error_code(decoded(&failed(Value::Null)).0);
     assert_eq!(code, ErrorCode::StreamIncomplete);
 }
@@ -2021,19 +2042,57 @@ fn a_usage_limit_in_the_stream_is_quota_exceeded() {
         stream(&[json!({"type": "response.failed",
             "response": {"id": "resp_1", "status": "failed", "error": error}})])
     };
-    for error in [
-        json!({"code": "usage_not_included", "message": "Not included."}),
-        json!({"type": "usage_limit_reached", "message": "Limited."}),
+    for (error, expected) in [
+        (
+            json!({"code": "usage_not_included", "message": "Not included."}),
+            "usage_not_included",
+        ),
+        (
+            json!({"type": "usage_limit_reached", "message": "Limited."}),
+            "usage_limit_reached",
+        ),
+        (
+            json!({"code": null, "type": "usage_limit_reached", "message": "Limited."}),
+            "usage_limit_reached",
+        ),
+        (
+            json!({"code": 42, "type": "usage_limit_reached", "message": "Limited."}),
+            "usage_limit_reached",
+        ),
     ] {
+        let error = decoded(&failed(error)).0.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::QuotaExceeded);
+        let failure = error.failure(
+            "provider",
+            provider::LoginAdvice::Omitted,
+            &provider::redact::Secrets::default(),
+        );
         assert_eq!(
-            error_code(decoded(&failed(error)).0).0,
-            ErrorCode::QuotaExceeded
+            failure
+                .provider
+                .unwrap()
+                .code
+                .as_deref()
+                .map(String::as_str),
+            Some(expected)
         );
     }
     let event = json!({"type": "error", "code": "usage_limit_reached", "message": "Limited."});
+    let error = decoded(&stream(&[event])).0.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::QuotaExceeded);
+    let failure = error.failure(
+        "provider",
+        provider::LoginAdvice::Omitted,
+        &provider::redact::Secrets::default(),
+    );
     assert_eq!(
-        error_code(decoded(&stream(&[event])).0).0,
-        ErrorCode::QuotaExceeded
+        failure
+            .provider
+            .unwrap()
+            .code
+            .as_deref()
+            .map(String::as_str),
+        Some("usage_limit_reached")
     );
     let limited = json!({"code": "rate_limit_exceeded", "message": "Slow down."});
     assert_eq!(

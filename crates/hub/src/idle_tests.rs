@@ -93,6 +93,7 @@ fn serve_mode(
         .spawn(move || {
             let code = crate::serve(
                 &home,
+                |home| support::private_fs::normalize_startup_tree(home, []),
                 mode,
                 move || {
                     Ok(crate::Settings {
@@ -138,6 +139,7 @@ fn serve_mode_env(
         .spawn(move || {
             let code = crate::serve(
                 &home,
+                |home| support::private_fs::normalize_startup_tree(home, []),
                 mode,
                 move || {
                     Ok(crate::Settings {

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File, TryLockError};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -55,11 +56,12 @@ pub(crate) struct Lock {
 /// finished before the lock is returned.
 pub(crate) fn lock(home: &Path, clock: &dyn Clock) -> Result<Lock, Error> {
     let root = config::extensions_dir(home);
-    fs::create_dir_all(&root).map_err(io(&root))?;
+    support::private_fs::create_private_dir(&root).map_err(io(&root))?;
     let path = root.join(".lock");
     let file = File::options()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(&path)
         .map_err(io(&path))?;
     for _ in 0..LOCK_TRIES {

@@ -1532,7 +1532,8 @@ fn with_fix_leaves_a_failed_key_and_a_missing_provider() {
     setup.store("fake", "default", "   ");
     let mut failed = failure(ErrorCode::CredentialFailed, "session text");
     failed.provider = Some(contract::shapes::ProviderFailure {
-        name: "fake".to_owned(),
+        code: None,
+        name: "fake".into(),
         status: None,
         message: "the extension refused".to_owned(),
     });

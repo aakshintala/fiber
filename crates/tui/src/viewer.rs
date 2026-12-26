@@ -5,8 +5,6 @@
 //! safe to delete.
 
 use std::ffi::OsString;
-use std::fs::{self};
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -77,17 +75,17 @@ fn file_name(name: &str) -> Result<&str, String> {
 }
 
 /// Writes `bytes` to `dir/<session>-<name>` through a rename, so a
-/// viewer reading the previous copy sees it whole. The directory is
-/// 0700 and the copy 0600, enforced on an existing directory too.
+/// viewer reading the previous copy sees it whole. A new directory is
+/// 0700 and the copy 0600; an existing directory is tightened without
+/// widening its owner's permissions.
 fn write_copy(
     dir: &Path,
     session: &str,
     name: &str,
     bytes: &[u8],
 ) -> Result<std::path::PathBuf, String> {
-    fs::create_dir_all(dir)
-        .map_err(|error| format!("`{}` could not be written: {error}", dir.display()))?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+    support::private_fs::create_private_dir(dir)
+        .and_then(|()| support::private_fs::normalize_private_dir(dir).map(|_| ()))
         .map_err(|error| format!("`{}` could not be written: {error}", dir.display()))?;
     let path = dir.join(format!("{session}-{name}"));
     support::write_atomic(&path, bytes, 0o600)
