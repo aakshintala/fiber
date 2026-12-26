@@ -1,7 +1,7 @@
 //! Home's feed, recent pages and project counts (`docs/tui.md`, "The
 //! session list"). It owns the request ids and cursor used to fold them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use serde_json::Value;
 
@@ -19,6 +19,8 @@ use contract::commands::hub::{HubCommand, NoArgs};
 pub(super) struct Recent {
     /// `feed` and the first `recent` page went out.
     fed: bool,
+    /// First-appearance and reconnect asks, sharing four in-flight slots.
+    queued: VecDeque<(String, bool)>,
 }
 
 /// Whether a scoped `recent` ask for `project` is out.
@@ -124,6 +126,36 @@ impl Notice {
 }
 
 impl Recent {
+    fn drain_counts(&mut self, connected: bool, outbox: &mut Outbox) -> Vec<Sent> {
+        if !connected {
+            return Vec::new();
+        }
+        let in_flight = outbox
+            .tags()
+            .filter(|(_, waiting)| {
+                matches!(
+                    waiting,
+                    Waiting::Recent(RecentAsk::Scoped(_) | RecentAsk::Archived(_))
+                )
+            })
+            .count();
+        let mut sent = Vec::new();
+        for _ in in_flight..4 {
+            let Some((project, archived)) = self.queued.pop_front() else {
+                break;
+            };
+            let id = CommandId(support::mint("c_"));
+            let ask = if archived {
+                RecentAsk::Archived(project.clone())
+            } else {
+                RecentAsk::Scoped(project.clone())
+            };
+            outbox.wait(&id.0, Waiting::Recent(ask));
+            sent.push(recent_line(&id, Some(&project), None, archived));
+        }
+        sent
+    }
+
     /// Takes the one-time feed and first unscoped page, if not sent yet.
     /// The call after `fed` is cleared settles the old feed and unscoped
     /// recent tags.
@@ -266,6 +298,8 @@ impl Recent {
         if project.is_empty() || !connected {
             return Vec::new();
         }
+        self.queued
+            .retain(|(key, archived)| key != project || *archived);
         if scoped_out(outbox, project) {
             sessions.mark_dirty(project);
             return Vec::new();
@@ -293,6 +327,8 @@ impl Recent {
         if project.is_empty() || !connected {
             return Vec::new();
         }
+        self.queued
+            .retain(|(key, archived)| key != project || !*archived);
         if archived_out(outbox, project) {
             sessions.mark_archived_dirty(project);
             return Vec::new();
@@ -329,13 +365,12 @@ impl Recent {
                     && !before.contains(project)
                     && sessions.total_for(project).is_none()
                     && !scoped_out(outbox, project)
+                    && !self.queued.contains(&(project.clone(), false))
             })
             .collect();
-        let mut out = Vec::new();
-        for project in &projects {
-            out.extend(self.scoped_first(project, sessions, connected, outbox));
-        }
-        out
+        self.queued
+            .extend(projects.into_iter().map(|project| (project, false)));
+        self.drain_counts(connected, outbox)
     }
 
     /// Folds valid rows into the project's stored page and total, returning
@@ -393,13 +428,12 @@ impl Recent {
                     && !before.contains(project)
                     && sessions.archived_total_for(project).is_none()
                     && !archived_out(outbox, project)
+                    && !self.queued.contains(&(project.clone(), true))
             })
             .collect();
-        let mut out = Vec::new();
-        for project in &projects {
-            out.extend(self.archived_first(project, sessions, connected, outbox));
-        }
-        out
+        self.queued
+            .extend(projects.into_iter().map(|project| (project, true)));
+        self.drain_counts(connected, outbox)
     }
 
     /// Folds valid archived rows into the project's stored archived
@@ -529,23 +563,24 @@ impl Recent {
             .into_iter()
             .map(|section| section.project.to_owned())
             .collect();
-        let mut out = Vec::new();
+        self.queued.clear();
         for project in projects {
             if project.is_empty() {
                 continue;
             }
-            let id = CommandId(support::mint("c_"));
-            outbox.wait(&id.0, Waiting::Recent(RecentAsk::Scoped(project.clone())));
-            out.push(recent_line(&id, Some(&project), None, false));
-            let id = CommandId(support::mint("c_"));
-            outbox.wait(&id.0, Waiting::Recent(RecentAsk::Archived(project.clone())));
-            out.push(recent_line(&id, Some(&project), None, true));
+            self.queued.push_back((project.clone(), false));
+            self.queued.push_back((project, true));
         }
-        out
+        self.drain_counts(true, outbox)
     }
 }
 
 impl App {
+    /// Drops count asks waiting on a lost connection.
+    pub(in crate::app) fn recent_disconnected(&mut self) {
+        self.home.recent.queued.clear();
+    }
+
     /// Sends one scoped `recent` first page for `project`, recording its
     /// id. While one is in flight for the project, marks it dirty instead
     /// of duplicating the ask: the answer sends exactly one follow-up.
@@ -629,7 +664,7 @@ impl App {
                 .answer(&tag, accepted, payload, &mut home.sessions)?
         };
         self.outbox.settled(id);
-        match answer {
+        let mut lines = match answer {
             Outcome::Feed(notice) => {
                 if let Some(notice) = notice {
                     self.notices.push(notice.code, notice.message);
@@ -765,7 +800,15 @@ impl App {
                     Some(Vec::new())
                 }
             },
-        }
+        }?;
+        lines.extend(
+            self.home
+                .recent
+                .drain_counts(connected, &mut self.outbox)
+                .into_iter()
+                .map(|sent| self.outbox.fold_line(sent)),
+        );
+        Some(lines)
     }
 
     /// Asks the next `recent` page past the focused last row. When the
@@ -784,6 +827,10 @@ impl App {
         Some(Effect::SendTracked(vec![sent]))
     }
 }
+
+#[cfg(test)]
+#[path = "recent_queue_tests.rs"]
+mod queue_tests;
 
 /// A scoped `recent` answer's rows and total: `None` when the payload
 /// carries no readable command answer (a missing, null or foreign
