@@ -3108,8 +3108,13 @@ mod supervised {
                 ],
                 Arc::clone(&tool),
             );
-            session.reviewer(vec![fakes::Scripted::failed(contract::shapes::Failure {
-                code: contract::ErrorCode::InvalidRequest,
+            session.looped = Some(session.looped.take().unwrap().retry(crate::Retry {
+                attempts: 3,
+                initial: std::time::Duration::ZERO,
+                max: std::time::Duration::ZERO,
+            }));
+            let failure = contract::shapes::Failure {
+                code: contract::ErrorCode::StreamIncomplete,
                 message: "provider failed the reply".into(),
                 provider: Some(contract::shapes::ProviderFailure {
                     name: "provider".into(),
@@ -3118,17 +3123,24 @@ mod supervised {
                     message: "private provider prose".into(),
                 }),
                 retry_after_ms: None,
-            })]);
+            };
+            let reviewer = session.reviewer(vec![
+                fakes::Scripted::failed(failure.clone()),
+                fakes::Scripted::failed(failure),
+            ]);
             session.prompt("go");
             assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert_eq!(reviewer.requests().len(), 2);
             assert!(tool.ran().is_empty());
             let lines = session.lines();
             let result = lines
                 .iter()
                 .find(|line| line.kind() == EventKind::ToolCallCompleted)
                 .unwrap();
-            let text = format!("{:?}", result.payload);
-            assert!(text.contains("invalid_request"), "{text}");
+            let payload = serde_json::to_value(&result.payload).unwrap();
+            let text = payload["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("stream_incomplete"), "{text}");
+            assert_eq!(text.contains("provider code:"), code.is_some(), "{text}");
             assert_eq!(text.contains("upstream_limit"), code.is_some(), "{text}");
             assert!(!text.contains("private provider prose"), "{text}");
         }
