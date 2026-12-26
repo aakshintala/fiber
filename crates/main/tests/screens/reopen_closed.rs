@@ -139,10 +139,7 @@ fn reopened_chain(moved: bool) {
     support::repo_provider::git_init(&setup.workspace());
     let target = setup.workspace().join("c");
     fs::create_dir(&target).unwrap();
-    let ancestor_reply = format!(
-        "Ancestor answer.\n\n{}",
-        "An earlier paragraph.\n\n".repeat(12)
-    );
+    let ancestor_reply = format!("{}Ancestor answer.", "An earlier paragraph.\n\n".repeat(12));
     let server = ProviderServer::start([
         text_reply(&ancestor_reply),
         text_reply(if moved {
@@ -156,14 +153,21 @@ fn reopened_chain(moved: bool) {
     setup.provider(&server);
     let config = setup.home().join("config.json");
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
-    settings["hub"] = json!({"idle_exit_ms": 200});
+    settings
+        .as_object_mut()
+        .unwrap()
+        .insert("hub".to_owned(), json!({"idle_exit_ms": 200}));
     write_json(&config, &settings);
 
     let mut first = terminal(&setup, &[]);
     first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     first.ready();
     prompt(&mut first, "ancestor message", "Ancestor answer.");
-    let parent = log::started_sessions(&setup.home())[0].id.0.clone();
+    let sessions = log::started_sessions(&setup.home());
+    let [parent] = sessions.as_slice() else {
+        panic!("one ancestor session: {}", sessions.len());
+    };
+    let parent = parent.id.0.clone();
     if moved {
         let changed = first.write(b"/cd c\r");
         first.wait_screen(changed, "the moved child", |grid| {
