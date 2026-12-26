@@ -143,13 +143,15 @@ fn a_fifo_stuck_timer_does_not_hold_the_session_end_drain() {
     setup.provider(&server);
     let blocked = setup.workspace().join("timer.fifo");
     fakes::fifo(&blocked);
+    let entered = setup.workspace().join("timer-entered.fifo");
+    fakes::fifo(&entered);
     let healthy_done = setup.workspace().join("healthy-timer-done");
     setup.lua(
         "a-stuck-timer",
         &format!(
             r#"fiber.watch({{"turn_started"}}, {{ timeout = 5000, run = function()
-  host.after(0, function() host.fs.read({blocked:?}) end, {{ timeout = 1000 }})
-  host.exec("true", {{}})
+  host.after(0, function() host.fs.write({entered:?}, "entered\n") host.fs.read({blocked:?}) end, {{ timeout = 1000 }})
+  host.exec("sh", {{"-c", "read _ < \"$1\"", "timer-signal", {entered:?}}})
 end }})
 fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
         ),
@@ -163,7 +165,16 @@ fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
     let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
     assert_eq!(code, Some(0), "{stderr:?}");
     assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
-    assert!(stderr.contains("fiber.test/a-stuck-timer"), "{stderr:?}");
+    for index in [0, 1] {
+        let prefix =
+            format!("fiber: fiber.test/a-stuck-timer watcher:{index} failed at session end:");
+        let failures: Vec<_> = stderr
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .collect();
+        assert_eq!(failures.len(), 1, "{stderr:?}");
+        assert!(failures[0].contains("timer 0"), "{stderr:?}");
+    }
 }
 
 /// The project's sessions directory, through the canonical workspace,
@@ -569,7 +580,8 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     // runs print before the exit and the drain replays neither.
     model.release();
     let held_requests_at_release = held.requests_since(&held_mark).len();
-    drop(held);
+    // Keep the server listening until the final live offer has completed;
+    // dropping it here can turn that offer into a post-seal connection error.
     // The exit wait's bound is minted here, after the final release.
     let completion_wait = setup.deadline.start_wait();
     let output = match completion_wait.recv(&done_rx) {
@@ -604,6 +616,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
             )
         ),
     };
+    drop(held);
     assert!(
         !fakes::group_alive(group),
         "`fiber ask` left a process in its group behind"
