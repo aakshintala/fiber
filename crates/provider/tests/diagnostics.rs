@@ -532,15 +532,7 @@ fn with_the_setting_on_the_line_carries_hashes_and_reported_use() {
             hashes.system.as_ref().is_some_and(|digest| hex64(digest)),
             "the system segment hashes on {protocol}"
         );
-        // A request with no tools sends no tool segment except on
-        // Responses, whose body always holds a tools list.
-        match protocol {
-            "opencode" => assert!(
-                hashes.tools.as_ref().is_some_and(|digest| hex64(digest)),
-                "the always-sent tools list hashes on {protocol}"
-            ),
-            _ => assert_eq!(hashes.tools, None, "no tool segment on {protocol}"),
-        }
+        assert_eq!(hashes.tools, None, "no tool segment on {protocol}");
         assert!(
             !hashes.messages.is_empty(),
             "the conversation hashes on {protocol}"

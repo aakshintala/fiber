@@ -259,16 +259,15 @@ fn wired_tools(request: &ModelRequest, deferring: bool) -> Vec<Value> {
 
 /// The redacted prefix digests of the encoded segments: the instructions,
 /// the tools and each cumulative input prefix as sent. Responses always
-/// sends instructions and a tools list, so both digests are always
-/// present.
+/// sends instructions, so their digest is always present; a request with no
+/// tools sends no list and has no tools digest.
 fn hashes(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> PrefixHashes {
+    let tools = wired_tools(request, deferring);
     PrefixHashes {
         system: Some(crate::cache_diagnostics::segment(&json!(
             request.system_prompt
         ))),
-        tools: Some(crate::cache_diagnostics::segment(&Value::Array(
-            wired_tools(request, deferring),
-        ))),
+        tools: (!tools.is_empty()).then(|| crate::cache_diagnostics::segment(&Value::Array(tools))),
         messages: crate::cache_diagnostics::cumulative(&input(endpoint, request, deferring)),
     }
 }
