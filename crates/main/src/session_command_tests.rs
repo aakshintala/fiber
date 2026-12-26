@@ -19,6 +19,30 @@ use contract::ErrorCode;
 use super::{combine_close_result, report, validate_fork_args};
 
 #[test]
+fn accepted_start_overrides_omit_ignored_extension_short_name() {
+    let home = fakes::TempDir::new("main-start-extension-typo");
+    let overrides = vec!["extensions.memory.typo=1".to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice.message.contains("github.com/aakshintala/fiber/extensions/memory")
+            && notice.message.contains("typo")
+    }));
+    // `docs/events.md`, "Session and turn": an ignored key is omitted.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn accepted_start_overrides_drop_only_ignored_object_members() {
     let overrides = vec![
         r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#.to_owned(),
