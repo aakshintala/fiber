@@ -241,7 +241,10 @@ Each job:
   through clippy and nextest; the whole workspace is built by the backstop
   ("The backstop on `main`")
 - runs clippy with the workspace lints across all targets, so code compiled
-  only for one platform is linted on that platform
+  only for one platform is linted on that platform; it passes `--keep-going`,
+  so the step goes on past a failed crate and lists the lint errors of every
+  crate that can still be built (a crate that depends on a failed one is
+  skipped)
 - runs the selected tests under nextest, and doc-tests with
   `cargo test --doc`
 - scans for processes the tests leaked, failing with their PIDs and commands
