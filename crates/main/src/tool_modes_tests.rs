@@ -70,3 +70,26 @@ fn a_repository_sets_neither_key_and_gets_a_notice_for_each() {
         );
     }
 }
+
+#[test]
+fn the_project_file_sets_both_keys_and_a_global_tool_mode_still_wins() {
+    let rig = Rig::new("fiber-tool-modes");
+    let project = rig.home.join("projects/test");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("config.json"),
+        r#"{"tools_default": "off", "tools": {"read": {"mode": "on"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        rig.home.join("config.json"),
+        r#"{"tools": {"shell": {"mode": "on"}}}"#,
+    )
+    .unwrap();
+    let read = modes(&rig, &[]);
+    assert!(read.default_off);
+    assert_eq!(
+        read.tools.into_iter().collect::<Vec<_>>(),
+        [("read".to_owned(), true), ("shell".to_owned(), true)]
+    );
+}
