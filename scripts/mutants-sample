@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Draw a sample of breaking edits and match it across the two agent-loop test
+sets, for .github/workflows/loop-test-sample.yml (`docs/ci.md`, "Sampled
+breaking edits of the agent loop").
+
+Usage:
+  mutants-sample draw <original.json> <original-tree> <smaller.json>
+      <smaller-tree> <seed> <edits> <sample.json>
+  mutants-sample filters <sample.json> <shard> original|smaller
+  mutants-sample report <sample.json> <shard> original|smaller <outcomes.json>
+  mutants-sample check-tree <smaller-tree>
+
+The lists are `cargo mutants --list --json` of each tree. An edit matches when
+the same change sits at the same place in the same function once comments,
+blank space and test-only code are set aside. Line numbers do not take part.
+"""
+
+import collections
+import json
+import pathlib
+import random
+import re
+import sys
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "research/loop-test-cut"))
+from count import LITERAL, item_end  # noqa: E402
+import cut  # noqa: E402
+
+SHARDS = 16
+SETS = ("original", "smaller")
+RESULTS = {
+    "CaughtMutant": "caught",
+    "MissedMutant": "missed",
+    "Timeout": "timeout",
+    "Unviable": "does not build",
+}
+GATE = re.compile(r"#\[cfg\((?:test|all\(test\b[^\]]*)\)\]")
+
+
+def product_code(text):
+    """`text` with comments and test-only code blanked, at the same offsets."""
+
+    def blank(part):
+        return re.sub(r"[^\n]", " ", part)
+
+    code, shape, pos = [], [], 0
+    while found := LITERAL.search(text, pos):
+        end = found.end()
+        if found["block"]:
+            depth = 1
+            for mark in re.compile(r"/\*|\*/").finditer(text, end):
+                depth += 1 if mark[0] == "/*" else -1
+                end = mark.end()
+                if depth == 0:
+                    break
+        part = text[found.start() : end]
+        comment = found["line"] or found["block"]
+        code += [text[pos : found.start()], blank(part) if comment else part]
+        shape += [text[pos : found.start()], blank(part) if comment else "_" * len(part)]
+        pos = end
+    code = "".join(code) + text[pos:]
+    shape = "".join(shape) + text[pos:]
+    for gate in GATE.finditer(shape):
+        end = item_end(shape, gate.end())
+        code = code[: gate.start()] + blank(code[gate.start() : end]) + code[end:]
+    return code
+
+
+def offset(starts, place):
+    return starts[place["line"] - 1] + place["column"] - 1
+
+
+def keys(mutants, tree):
+    """Each mutant's name with what identifies its change."""
+    files = {}
+    found = {}
+    for mutant in mutants:
+        name = mutant["file"]
+        if name not in files:
+            text = (pathlib.Path(tree) / name).read_text()
+            starts = [0] + [m.end() for m in re.finditer("\n", text)]
+            files[name] = (product_code(text), starts)
+        code, starts = files[name]
+        function = mutant.get("function") or {}
+        whole = function.get("span")
+        first = offset(starts, whole["start"]) if whole else 0
+        last = offset(starts, whole["end"]) if whole else len(code)
+        start = offset(starts, mutant["span"]["start"])
+        end = offset(starts, mutant["span"]["end"])
+        found[mutant["name"]] = (
+            name,
+            mutant["genre"],
+            function.get("function_name"),
+            function.get("return_type"),
+            mutant["replacement"],
+            *(" ".join(code[a:b].split()) for a, b in ((first, start), (start, end), (end, last))),
+        )
+    return found
+
+
+def draw(original, smaller, seed, edits):
+    """The sampled edits, each with its one match in the smaller set or why not."""
+    if edits > len(original):
+        sys.exit(f"asked for {edits} edits, the list holds {len(original)}")
+    counts = collections.Counter(original.values())
+    there = collections.defaultdict(list)
+    for name, key in smaller.items():
+        there[key].append(name)
+    sample = []
+    for number, name in enumerate(random.Random(seed).sample(sorted(original), edits)):
+        key = original[name]
+        matches = there.get(key, [])
+        one = counts[key] == 1 and len(matches) == 1
+        sample.append(
+            {
+                "id": number + 1,
+                "shard": number % SHARDS,
+                "original": name,
+                "smaller": matches[0] if one else None,
+                "why": ""
+                if one
+                else f"{counts[key]} such edits in the original set, {len(matches)} in the smaller",
+            }
+        )
+    return sample
+
+
+def escape(name):
+    return re.sub(r"([\\.+*?()|\[\]{}^$#&~-])", r"\\\1", name)
+
+
+def in_shard(sample, shard):
+    return [edit for edit in sample if edit["shard"] == shard]
+
+
+def filters(sample, shard, which):
+    """cargo-mutants arguments selecting exactly this shard's edits."""
+    out = []
+    for edit in in_shard(sample, shard):
+        if edit[which]:
+            out += ["--re", f"^{escape(edit[which])}$"]
+    return out
+
+
+def report(sample, shard, which, outcomes):
+    """One line for each edit of the shard."""
+    done = {}
+    for outcome in outcomes.get("outcomes", []):
+        scenario = outcome["scenario"]
+        if isinstance(scenario, dict):
+            done[scenario["Mutant"]["name"]] = outcome
+    lines = []
+    for edit in in_shard(sample, shard):
+        name = edit[which]
+        if not name:
+            result = f"unmatched ({edit['why']})"
+        elif name not in done:
+            result = "no result"
+        else:
+            outcome = done[name]
+            result = RESULTS.get(outcome["summary"], outcome["summary"])
+            times = [f"{p['phase'].lower()} {p['duration']:.1f}s" for p in outcome["phase_results"]]
+            result += f" ({', '.join(times)})"
+        shown = " ".join(edit["original"].split())
+        lines.append(f"edit {edit['id']} {which}: {result}: {shown}")
+    return lines
+
+
+def load(path):
+    path = pathlib.Path(path)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def main(args):
+    command, rest = args[0], args[1:]
+    if command == "draw":
+        original, original_tree, smaller, smaller_tree, seed, edits, out = rest
+        sample = draw(
+            keys(load(original), original_tree),
+            keys(load(smaller), smaller_tree),
+            int(seed),
+            int(edits),
+        )
+        pathlib.Path(out).write_text(json.dumps(sample, indent=1) + "\n")
+        unmatched = [e for e in sample if not e["smaller"]]
+        print(f"sampled {len(sample)} edits, {len(unmatched)} unmatched")
+        for edit in unmatched:
+            print(f"edit {edit['id']} unmatched ({edit['why']}): {edit['original']}")
+    elif command == "filters":
+        sample, shard, which = rest
+        assert which in SETS
+        sys.stdout.write("".join(f"{a}\0" for a in filters(load(sample), int(shard), which)))
+    elif command == "report":
+        sample, shard, which, outcomes = rest
+        assert which in SETS
+        print("\n".join(report(load(sample), int(shard), which, load(outcomes))))
+    elif command == "check-tree":
+        found = cut.tree_hash(pathlib.Path(rest[0]).resolve())
+        if found != cut.EXPECTED:
+            sys.exit(f"not the fixed set: {found}, expected {cut.EXPECTED}")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -15,6 +15,7 @@ for test_name in \
   journey-report \
   mutants-rotation \
   mutants-shard-finish \
+  mutants-sample \
   no-lfs \
   session-search-lockfile \
   bug-red \
