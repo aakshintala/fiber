@@ -742,12 +742,13 @@ fn retry_spawn_once<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io
 
 fn listed(program: &Path, pgid: u32, clock: &dyn Clock) -> Option<Vec<(u32, String)>> {
     let mut child = retry_spawn_once(|| {
-        Command::new(program)
-            .args(["-A", "-o", "pid=,pgid=,comm="])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+        support::spawn::spawn(
+            Command::new(program)
+                .args(["-A", "-o", "pid=,pgid=,comm="])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        )
     })
     .ok()?;
     let (tx, rx) = mpsc::channel();

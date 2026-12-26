@@ -194,8 +194,15 @@ is open, the report looks for a closed one. A failure on a commit that
 contains that issue's fix reopens it, with the sighting as a comment, and
 puts `needs-triage` back on it: the fix did not hold, so its root cause was
 wrong. The fix is the most recent `closed` event's `commit_id`: the commit
-that closed the issue. An issue whose latest close has a null `commit_id`
-closed without a pull request or commit, and reopens on any failure. Where
+that closed the issue. When that commit is null, the fix is the commit in
+the newest `Resolved by #<n>, merged as <40-hex sha>.` line in a comment
+by `switchyard-agents[bot]` since the latest `reopened` event. Without such
+a comment the issue reopens on any failure. An unreadable comments listing
+makes the action unknown, so the report writes nothing. A comment's commit
+counts as the fix only when it is on main. When CI's checkout lacks it, when
+it is not an ancestor of main's head, or when main's head can't be read, the
+action is unknown, and the job summary says so. This is checked before the
+commit the failure ran on. Where
 a file has several closed issues, the most recently closed is the one: the
 greatest close time wins, and on a tie the higher issue number. Where the
 issue has several `closed` events, the latest wins the same way: the

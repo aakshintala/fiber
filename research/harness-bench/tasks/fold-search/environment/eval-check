@@ -1,0 +1,7 @@
+#!/bin/sh
+if python3 /opt/eval-visible.py >/dev/null 2>&1; then
+  echo "EVAL_CHECK: PASS"
+else
+  echo "EVAL_CHECK: FAIL"
+  exit 1
+fi

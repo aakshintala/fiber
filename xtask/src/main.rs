@@ -68,7 +68,7 @@
 //!   from models.dev, or from FILE instead of fetching
 //!   (`docs/model-routing.md`)
 //! - `release-publish-reachability [WORKFLOW]`: checks that stable and nightly publish jobs remain reachable across release trigger paths; defaults to `.github/workflows/release.yml`
-//! - `line-cap`, `unsafe-table`, `signal-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
+//! - `line-cap`, `unsafe-table`, `signal-sites`, `spawn-sites`, `support-tests`, `visibility`, `compiled-in`, `dependency-list`, `image-isolation`, `tui-isolation`, `crate-edges`, `preserve-order`, `check-docs`, `ci-needs`, `kinds-ratchet`: the checks
 //! - `doc-citations --print`: prints the allow table for code citations
 //!   (`xtask/doc-citations.allow`); `check-docs` fails what the table
 //!   does not list
@@ -78,7 +78,7 @@
 //!   numbers whose event lists the workflow must fetch, one per line;
 //!   titles decided without events request nothing
 //!   (`docs/testing/running.md`, "Flaky tests")
-//! - `flake-report [--tested-commit SHA]`: reads one JSON object on stdin
+//! - `flake-report [--tested-commit SHA] [--main-ref REF]`: reads one JSON object on stdin
 //!   carrying the flake titles, the complete open and closed exact-title
 //!   issue lookups with their completeness and the requested issues'
 //!   event lists, and prints one JSON object per line:
@@ -88,8 +88,9 @@
 //!   a complete open match prints nothing
 //!   (`docs/testing/running.md`, "Flaky tests"). With `--tested-commit`
 //!   it probes ancestry itself with `git merge-base --is-ancestor`, but
-//!   only for each title's latest closed event's non-null commit; without
-//!   it every fix probes unknown
+//!   only for each title's latest fix; without it every fix probes
+//!   unknown. A fix taken from a bot comment is first probed against
+//!   `--main-ref`, main's head, and is unknown unless it is on it
 //! - `break-glass-audit [--since] [--now EPOCH]`: reads one JSON object on
 //!   stdin carrying the lookups of the last 48 hours of `main` commits, each
 //!   commit's pull requests and each pull request head's `CI` check runs,
@@ -576,6 +577,11 @@ fn run(args: &[String]) -> Result<bool, String> {
             &rules::signal_sites(&rust_files(&workspace_members()?)?),
             "ok",
         ),
+        "spawn-sites" => report(
+            "spawn-sites",
+            &rules::spawn_sites(&rust_files(&workspace_members()?)?),
+            "ok",
+        ),
         "support-tests" => report(
             "support-tests",
             &rules::support_tests(&rust_files(&workspace_members()?)?),
@@ -812,10 +818,14 @@ fn run(args: &[String]) -> Result<bool, String> {
             let input: Value =
                 serde_json::from_str(&body).map_err(|e| format!("flake-report: {e}"))?;
             let tested = optional(rest, "--tested-commit");
-            for decision in flake_report::decide_with(&input, &|fix| {
-                tested
+            let main = optional(rest, "--main-ref");
+            let probe = |fix: &str, commit: &Option<String>| {
+                commit
                     .as_deref()
                     .and_then(|commit| ancestor_of(fix, commit))
+            };
+            for decision in flake_report::decide_with(&input, &|fix| probe(fix, &tested), &|fix| {
+                probe(fix, &main)
             })? {
                 println!("{}", decision.line());
             }

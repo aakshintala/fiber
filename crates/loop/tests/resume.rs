@@ -610,6 +610,10 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
         .find(|l| l.kind() == EventKind::TurnCompleted)
         .unwrap();
     assert_eq!(completed.payload["error"]["code"], "blocked");
+    assert_eq!(
+        completed.payload["error"]["message"],
+        "The reviewer blocked 21 calls and no person can answer."
+    );
 }
 
 #[track_caller]
@@ -788,6 +792,10 @@ fn no_reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
         .find(|l| l.kind() == EventKind::TurnCompleted)
         .unwrap();
     assert_eq!(completed.payload["error"]["code"], "blocked");
+    assert_eq!(
+        completed.payload["error"]["message"],
+        "20 calls were blocked and no person can answer."
+    );
 }
 
 #[test]
@@ -2583,6 +2591,56 @@ fn a_suspended_call_touching_a_configured_credential_file_is_refused_without_ask
         "a denied call never starts"
     );
     assert!(tool.ran().is_empty(), "a denied call never runs");
+}
+
+#[test]
+fn a_suspended_call_named_only_by_its_deny_paths_is_refused_without_asking() {
+    // As above, for a call that declares `executes` with no paths: the
+    // deny's own paths refuse it when the resumed session would run it.
+    let keys = fakes::TempDir::new("fiber-resume-deny-paths");
+    let key = keys.path().join("openrouter");
+    std::fs::write(&key, "sk-file-secret").unwrap();
+    let mut call = support::TestTool::declaring(
+        "read",
+        "sk-file-secret",
+        vec![contract::shapes::Effect::Executes],
+        None,
+    );
+    call.deny_paths = vec![key.display().to_string()];
+    let tool = Arc::new(call);
+    let mut history = History::new(vec![Scripted::text("Hello.")]);
+    history.write(user_turn("one"), None);
+    history.write(message_started(), Some("a_0"));
+    history.write(requested("read", "Paris"), Some("a_1"));
+    history.write(standing_request("r_9"), Some("a_1"));
+    history.write(fiber_started(), None);
+    history.write(fiber_exited(Some("r_9")), None);
+    history.freeze();
+
+    let looped = history.resume_headless_with_files(
+        vec![("builtin".into(), tool.clone() as Arc<dyn Tool>)],
+        vec![key.clone()],
+    );
+    let (looped, finishing) = history.step(looped);
+    assert_eq!(finishing, Some(contract::events::TurnOutcome::Completed));
+    let _ = looped;
+
+    let new = history.new_lines();
+    let resolved: Vec<_> = new
+        .iter()
+        .filter(|l| l.kind() == EventKind::PermissionResolved)
+        .collect();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].payload["decided_by"], "credential_deny");
+    assert_eq!(resolved[0].payload["request_id"], "r_9");
+    assert!(
+        !new.iter().any(|l| matches!(
+            l.kind(),
+            EventKind::PermissionRequested | EventKind::ToolCallStarted
+        )),
+        "nothing is asked and the call never starts"
+    );
+    assert!(tool.ran().is_empty());
 }
 
 #[test]

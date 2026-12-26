@@ -699,16 +699,7 @@ fn diff_command_under_sh_reads_only_a_literal_untracked_star_path() {
     let dir = fakes::TempDir::new("tui-changed-files-git");
     let root = dir.path();
     let setup = |args: &[&str]| {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .unwrap_or_else(|error| panic!("run git {args:?}: {error}"));
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        fakes::git::git(root, args);
     };
     setup(&["init", "-q"]);
     setup(&["config", "user.email", "fiber@example.invalid"]);
@@ -882,16 +873,7 @@ fn numstat_command_output_parses_and_resolves_against_git() {
     let dir = fakes::TempDir::new("tui-changed-files-numstat");
     let root = dir.path();
     let setup = |args: &[&str]| {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .unwrap_or_else(|error| panic!("run git {args:?}: {error}"));
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        fakes::git::git(root, args);
     };
     setup(&["init", "-q"]);
     setup(&["config", "user.email", "fiber@example.invalid"]);
@@ -937,16 +919,7 @@ fn tracking_command_counts_a_final_unterminated_line_as_one() {
     let dir = fakes::TempDir::new("tui-changed-files-unterminated");
     let root = dir.path();
     let setup = |args: &[&str]| {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(root)
-            .output()
-            .unwrap_or_else(|error| panic!("run git {args:?}: {error}"));
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        fakes::git::git(root, args);
     };
     setup(&["init", "-q"]);
     setup(&["config", "user.email", "fiber@example.invalid"]);

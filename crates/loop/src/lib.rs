@@ -366,6 +366,7 @@ pub struct Loop {
     consecutive: u64,
     /// Reviewer blocks this session; never reset.
     session_blocks: u64,
+    no_reviewer_blocks: bool,
     /// Whether the `no_model` notice was written.
     no_model_noticed: bool,
     /// A headless block-budget exhaustion, ending the turn once this step's
@@ -550,6 +551,7 @@ struct Seed {
     known_hosts: known_hosts::KnownHosts,
     reviewed: Vec<reviewer::Reviewed>,
     session_blocks: u64,
+    no_reviewer_blocks: bool,
     consecutive: u64,
     repository: offer::State,
     naming: naming::Naming,
@@ -739,6 +741,7 @@ impl Loop {
                 known_hosts: known_hosts::KnownHosts::default(),
                 reviewed: Vec::new(),
                 session_blocks: 0,
+                no_reviewer_blocks: false,
                 consecutive: 0,
                 repository: offer::State::default(),
                 naming: naming::Naming::default(),
@@ -782,6 +785,7 @@ impl Loop {
             known_hosts,
             reviewed,
             session_blocks,
+            no_reviewer_blocks,
             consecutive,
             repository,
             naming,
@@ -875,6 +879,7 @@ impl Loop {
             decision_buffer: None,
             consecutive,
             session_blocks,
+            no_reviewer_blocks,
             no_model_noticed: false,
             turn_blocked: None,
             workspace_label: permissions.workspace,

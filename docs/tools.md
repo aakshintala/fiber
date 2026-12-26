@@ -845,6 +845,18 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   the call `executes`. That covers subshells `( )`, process substitution,
   heredocs, loops, functions, a trailing `&`, and variable expansion
   (`$HOME`, `${x}`).
+- For the credential deny alone, a command that would be on the read-only
+  list with its paths written out has these resolved at the start of a
+  word, operand or `<file` input: an unquoted `~` or `~/`, and `$HOME`,
+  `${HOME}`, `$FIBER_HOME` and `${FIBER_HOME}`, unquoted or in double
+  quotes. The values are those the command runs with. The call still
+  declares `executes`, with no paths: it takes no fast path, and the log,
+  the reviewer, extension hooks and the approval screen are as for any
+  other call. Nothing is resolved when the command assigns `HOME` or
+  `FIBER_HOME`, when the value is unset, or, unquoted, when the value holds
+  a blank or `*`, `?` or `[`. An empty value is not unset: it resolves as
+  the shell expands it, so `~/x` is `/x`, and an unquoted `$HOME` or
+  `$FIBER_HOME` standing alone is no operand at all.
 - The recogniser works within four bounds: commands of at most 10,000
   bytes, `cd` chains resolving against at most 32 directories, wrappers
   nested at most 4 deep, and `.git` files of at most 512 bytes. Past any
@@ -1028,11 +1040,16 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   rule or session grant matches it, and an approval of it cannot be
   remembered. A redirect stays in the subject as written.
 - The credential deny (`docs/permissions.md`, "Credentials") sees paths
-  only for commands the recogniser understands. A command it does not
-  understand, such as `python -c` opening a file, declares no paths, so
-  the deny cannot see it; it is still reviewed. A shell call runs with the
-  account's full rights when the sandbox is off
-  (`docs/permissions.md`, "Confinement").
+  only for commands the recogniser understands, including the home
+  spellings above. Every other spelling (`~user`, other variables,
+  command substitution, a spelling in the middle of a word) is unseen, and
+  so is a program that opens files itself, such as `python -c`. One stage
+  Fiber does not recognise leaves the whole command unseen by the deny, as
+  in `cat ~/.aws/credentials; npm test`. A call the deny does not see is
+  reviewed only when the reviewer is on. A read of the whole home folder
+  is refused, `ls ~` and `cd ~ && ls project` included, because the folder
+  holds the credential files. A shell call runs with the account's full
+  rights when the sandbox is off (`docs/permissions.md`, "Confinement").
 - The read-only list is trusted. A command on it that writes after all, or
   an entry in `shell.read_only` that is wrong, writes without review. An
   entry is the person's statement that the command only reads.

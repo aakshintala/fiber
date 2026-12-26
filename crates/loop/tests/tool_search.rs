@@ -125,6 +125,7 @@ impl Tool for SearchTool {
         _: &Map<String, Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![if self.executes {
                     Effect::Executes
@@ -237,6 +238,7 @@ impl Tool for CatalogTool {
         _: &Map<String, Value>,
     ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
         Ok(contract::tool::Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

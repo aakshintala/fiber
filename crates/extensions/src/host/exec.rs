@@ -254,7 +254,7 @@ fn run_with(
             Err(error) => return Err(spawn_error(req, error)),
         }
     } else {
-        match cmd.spawn() {
+        match support::spawn::spawn(&mut cmd) {
             Ok(child) => (child, None),
             Err(source) => return Err(spawn_failed(req, source)),
         }

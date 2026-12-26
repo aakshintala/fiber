@@ -1,0 +1,408 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 58514ea2b..59ffeef46 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1320,6 +1320,7 @@ dependencies = [
+  "serde",
+  "serde_json",
+  "signal-hook",
++ "single-call",
+  "support",
+  "thiserror 2.0.21",
+ ]
+@@ -1789,6 +1790,7 @@ dependencies = [
+  "rustix",
+  "serde_json",
+  "signal-hook",
++ "single-call",
+  "support",
+  "tools",
+  "tui",
+@@ -3070,6 +3072,19 @@ version = "2.7.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
+ 
++[[package]]
++name = "single-call"
++version = "0.0.0"
++dependencies = [
++ "contract",
++ "log 0.0.0",
++ "net",
++ "rustix",
++ "serde_json",
++ "support",
++ "ureq",
++]
++
+ [[package]]
+ name = "siphasher"
+ version = "1.0.4"
+diff --git a/Cargo.toml b/Cargo.toml
+index 18af87a25..5d672513f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,5 @@
+ [workspace]
+-members = ["crates/bench", "crates/cli", "crates/config", "crates/contract", "crates/diag", "crates/doors", "crates/extensions", "crates/fakes", "crates/fakes-contract", "crates/hub", "crates/jobs", "crates/log", "crates/loop", "crates/main", "crates/mcp", "crates/net", "crates/picture", "crates/provider", "crates/routing", "crates/support", "crates/tools", "crates/tui", "crates/worktree", "xtask"]
++members = ["crates/bench", "crates/cli", "crates/config", "crates/contract", "crates/diag", "crates/doors", "crates/extensions", "crates/fakes", "crates/fakes-contract", "crates/hub", "crates/jobs", "crates/log", "crates/loop", "crates/main", "crates/mcp", "crates/net", "crates/picture", "crates/provider", "crates/routing", "crates/single-call", "crates/support", "crates/tools", "crates/tui", "crates/worktree", "xtask"]
+ resolver = "3"
+ 
+ [workspace.package]
+@@ -134,6 +134,9 @@ opt-level = "s"
+ [profile.release.package.routing]
+ opt-level = "s"
+ 
++[profile.release.package.single-call]
++opt-level = "s"
++
+ [profile.release.package.support]
+ opt-level = "s"
+ 
+diff --git a/crates/hub/Cargo.toml b/crates/hub/Cargo.toml
+index 0f9e76f68..f26fc6511 100644
+--- a/crates/hub/Cargo.toml
++++ b/crates/hub/Cargo.toml
+@@ -16,6 +16,7 @@ rustix.workspace = true
+ serde.workspace = true
+ serde_json.workspace = true
+ signal-hook.workspace = true
++single-call = { path = "../single-call" }
+ support = { path = "../support" }
+ thiserror.workspace = true
+ 
+diff --git a/crates/hub/src/connection.rs b/crates/hub/src/connection.rs
+index 2691f6c4d..9cafa0ef1 100644
+--- a/crates/hub/src/connection.rs
++++ b/crates/hub/src/connection.rs
+@@ -1430,6 +1430,7 @@ fn on_command(
+             Err(refused) => reject(writer, hub, Some(&line.id), &refused.code, &refused.message),
+         },
+         "start" => on_start(&line.id, &line.args, hub, writer, relays),
++        "single_call" => crate::single_call::on_single_call(&line.id, &line.args, hub, writer),
+         "status" => on_status(&line.id, &line.args, hub, writer),
+         "placeholder_env" => on_placeholder_env(&line.id, &line.args, hub, writer),
+         "refresh" => answer(
+diff --git a/crates/hub/src/lib.rs b/crates/hub/src/lib.rs
+index 6dbeed5b8..c2f6830eb 100644
+--- a/crates/hub/src/lib.rs
++++ b/crates/hub/src/lib.rs
+@@ -51,6 +51,7 @@ mod retire;
+ mod rewind;
+ mod sessions;
+ mod sessions_stop;
++mod single_call;
+ mod spawn;
+ mod start;
+ #[cfg(test)]
+@@ -127,6 +128,11 @@ pub enum Mode {
+ /// the starter knows the id before the process runs and nothing is read
+ /// back (`docs/invocation.md`, "The hub").
+ pub trait Starter: Send + Sync {
++    /// Prototype: starts one process for one model call, stdout piped.
++    fn single_call(&self, _args: &[&str]) -> std::io::Result<std::process::Child> {
++        Err(std::io::ErrorKind::Unsupported.into())
++    }
++
+     /// Starts the session command for `id` in `workspace`, with `model`
+     /// when the client named one, each of `overrides` passed to the
+     /// session as `-c`, in order, and each `env` pair passed as an ordered
+diff --git a/crates/hub/src/single_call.rs b/crates/hub/src/single_call.rs
+new file mode 100644
+index 000000000..95f786f87
+--- /dev/null
++++ b/crates/hub/src/single_call.rs
+@@ -0,0 +1,57 @@
++//! Throwaway prototype: `single_call` starts one process for one model call
++//! and answers the client with the one line that process prints.
++
++use std::io::{BufRead as _, BufReader};
++use std::os::unix::net::UnixStream;
++use std::sync::{Arc, Mutex};
++
++use contract::{CommandId, ErrorCode};
++use serde_json::{Map, Value};
++use single_call::now_ns;
++
++use crate::connection::{Hub, accept_result, reject, spawn};
++
++pub(crate) fn on_single_call(
++    id: &CommandId,
++    args: &Map<String, Value>,
++    hub: &Arc<Hub>,
++    writer: &Arc<Mutex<UnixStream>>,
++) {
++    let hub_got = now_ns();
++    let text = |name: &str| args.get(name).and_then(Value::as_str).unwrap_or_default();
++    let mut argv = vec![text("url"), text("audio"), text("logs"), text("id")];
++    if args.contains_key("probe") {
++        argv.push("--probe");
++    }
++    let failed = |message: &str| {
++        reject(writer, hub, Some(id), &ErrorCode::IoFailed, message);
++    };
++    let mut child = match hub.starter.single_call(&argv) {
++        Ok(child) => child,
++        Err(error) => return failed(&error.to_string()),
++    };
++    let hub_spawned = now_ns();
++    let stdout = child.stdout.take();
++    let (id, writer, shared) = (id.clone(), Arc::clone(writer), Arc::clone(hub));
++    let waiting = spawn(hub, "hub-single-call", move || {
++        let mut line = String::new();
++        if let Some(stdout) = stdout {
++            BufReader::new(stdout).read_line(&mut line).unwrap_or(0);
++        }
++        let hub_line = now_ns();
++        match serde_json::from_str::<Map<String, Value>>(&line) {
++            Ok(mut result) if !result.contains_key("error") => {
++                result.insert("hub_got".to_owned(), hub_got.into());
++                result.insert("hub_spawned".to_owned(), hub_spawned.into());
++                result.insert("hub_line".to_owned(), hub_line.into());
++                accept_result(&writer, &shared, &id, Value::Object(result));
++            }
++            _ => reject(&writer, &shared, Some(&id), &ErrorCode::IoFailed, &line),
++        }
++        // The client has its answer; reaping costs it nothing.
++        drop(child.wait());
++    });
++    if let Err(error) = waiting {
++        failed(&error.to_string());
++    }
++}
+diff --git a/crates/hub/src/spawn.rs b/crates/hub/src/spawn.rs
+index 888a05ded..d5f7965f6 100644
+--- a/crates/hub/src/spawn.rs
++++ b/crates/hub/src/spawn.rs
+@@ -55,6 +55,19 @@ impl SpawnStarter {
+ }
+ 
+ impl Starter for SpawnStarter {
++    fn single_call(&self, args: &[&str]) -> std::io::Result<Child> {
++        let mut command = Command::new(&self.exe);
++        command
++            .arg("single-call")
++            .args(args)
++            .stdin(Stdio::null())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::null())
++            .process_group(0);
++        apply(&mut command, &self.environments.get());
++        support::spawn::spawn(&mut command)
++    }
++
+     fn start(
+         &self,
+         id: &SessionId,
+diff --git a/crates/main/Cargo.toml b/crates/main/Cargo.toml
+index 8470cdb4e..80986df2f 100644
+--- a/crates/main/Cargo.toml
++++ b/crates/main/Cargo.toml
+@@ -38,6 +38,7 @@ routing = { path = "../routing" }
+ rustix.workspace = true
+ serde_json.workspace = true
+ signal-hook.workspace = true
++single-call = { path = "../single-call" }
+ support = { path = "../support" }
+ tools = { path = "../tools" }
+ tui = { path = "../tui" }
+diff --git a/crates/main/src/cli.rs b/crates/main/src/cli.rs
+index 723fe3399..915decc0b 100644
+--- a/crates/main/src/cli.rs
++++ b/crates/main/src/cli.rs
+@@ -318,6 +318,17 @@ pub(crate) enum Commands {
+         #[arg(value_name = "case")]
+         case: PathBuf,
+     },
++    /// Prototype: one model call in a process of its own.
++    #[command(hide = true)]
++    SingleCall {
++        url: String,
++        audio: PathBuf,
++        logs: PathBuf,
++        id: String,
++        /// Report the process's peak memory with the result.
++        #[arg(long)]
++        probe: bool,
++    },
+     /// The internal session command: hidden and free to change.
+     #[command(hide = true)]
+     Session(SessionArgs),
+@@ -1236,6 +1247,7 @@ fn parse_from(args: impl IntoIterator<Item = impl Into<OsString>>) -> Invocation
+                         | Commands::Session(_)
+                         | Commands::RefreshModelLists { .. }
+                         | Commands::ReleaseInstall { .. }
++                        | Commands::SingleCall { .. }
+                         | Commands::Hub(_)) => command,
+                     });
+                     Invocation::Run(
+diff --git a/crates/main/src/main.rs b/crates/main/src/main.rs
+index 754493ed4..ef2dfa76d 100644
+--- a/crates/main/src/main.rs
++++ b/crates/main/src/main.rs
+@@ -149,6 +149,7 @@ fn report_workspace_identity_failure(message: impl std::fmt::Display) {
+     reason = "prints the usage sentence (docs/code-quality.md, \"Lints\")"
+ )]
+ fn run() -> i32 {
++    let process_main = single_call::now_ns();
+     dynamic_complete::complete();
+     // A `dhat-heap` build profiles the whole run: the guard lives until
+     // `run` returns, so the profile covers every dispatch arm and the
+@@ -234,6 +235,29 @@ fn run() -> i32 {
+         cli::Invocation::Run(Some(cli::Commands::ExtensionCase { case }), _) => {
+             case::run::extension_case(case, &process)
+         }
++        cli::Invocation::Run(
++            Some(cli::Commands::SingleCall {
++                url,
++                audio,
++                logs,
++                id,
++                probe,
++            }),
++            _,
++        ) => {
++            let (mut line, code) = match single_call::run(&url, &audio, &logs, &id) {
++                Ok(line) => (line, 0),
++                Err(error) => (serde_json::json!({ "error": error }), 1),
++            };
++            if let Some(line) = line.as_object_mut() {
++                line.insert("process_main".to_owned(), process_main.into());
++                if probe {
++                    line.insert("peak_kib".to_owned(), single_call::peak_kib().into());
++                }
++            }
++            writeln!(io::stdout().lock(), "{line}").unwrap_or(());
++            code
++        }
+         cli::Invocation::Run(Some(cli::Commands::Session(args)), _) => {
+             session_command::run(args, &process)
+         }
+diff --git a/crates/single-call/Cargo.toml b/crates/single-call/Cargo.toml
+new file mode 100644
+index 000000000..39fd4ab0a
+--- /dev/null
++++ b/crates/single-call/Cargo.toml
+@@ -0,0 +1,16 @@
++[package]
++name = "single-call"
++version = "0.0.0"
++edition.workspace = true
++license.workspace = true
++publish.workspace = true
++
++# Throwaway prototype (research/single-call-cost). Never merged.
++[dependencies]
++contract = { path = "../contract" }
++log = { path = "../log" }
++net = { path = "../net" }
++rustix = { version = "1", features = ["time"] }
++serde_json.workspace = true
++support = { path = "../support" }
++ureq.workspace = true
+diff --git a/crates/single-call/src/lib.rs b/crates/single-call/src/lib.rs
+new file mode 100644
+index 000000000..1993a10cf
+--- /dev/null
++++ b/crates/single-call/src/lib.rs
+@@ -0,0 +1,100 @@
++//! Throwaway prototype: one model call with no agent. The library way calls
++//! [`run`] in its own process; the hub way calls it in a process of its own.
++
++use std::path::Path;
++use std::sync::Arc;
++
++use contract::SessionId;
++use contract::events::{
++    AssistantMessageCompleted, ContextAdded, Empty, Event, MessageOutcome, TextCompleted,
++};
++use rustix::time::{ClockId, clock_gettime};
++use serde_json::{Value, json};
++use ureq::unversioned::resolver::DefaultResolver;
++
++/// `CLOCK_MONOTONIC` in nanoseconds: one clock for every process on the host.
++pub fn now_ns() -> u64 {
++    let t = clock_gettime(ClockId::Monotonic);
++    u64::try_from(t.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(t.tv_nsec).unwrap_or(0)
++}
++
++/// Sends the audio file in one HTTP request, writing the request and the
++/// result to a log of its own at `<logs>/<id>`, and returns the text and when
++/// each step ended.
++pub fn run(url: &str, audio: &Path, logs: &Path, id: &str) -> Result<Value, String> {
++    let text = |e: &dyn std::fmt::Display| e.to_string();
++    let enter = now_ns();
++    let id = SessionId::parse(id).map_err(|e| text(&e))?;
++    let log = log::Log::create(logs, id, Arc::new(support::clock::System)).map_err(|e| text(&e))?;
++    let log_open = now_ns();
++
++    let append = |event: &Event| log.append(event, None, None).map_err(|e| text(&e));
++    append(&Event::ContextAdded(ContextAdded {
++        text: json!({"url": url, "audio": audio}).to_string(),
++        extension: "single-call".to_owned(),
++        hook: "request".to_owned(),
++    }))?;
++    // Fsynced, as before every model request Fiber sends.
++    append(&Event::AssistantMessageStarted(Empty {}))?;
++    let request_logged = now_ns();
++
++    let body = std::fs::read(audio).map_err(|e| text(&e))?;
++    let audio_read = now_ns();
++    // As `crates/provider/src/http.rs` builds the agent for a model call.
++    let config = net::config()
++        .proxy(None)
++        .http_status_as_error(false)
++        .max_redirects(0)
++        .build();
++    let agent = net::agent(
++        config,
++        Arc::new(()),
++        DefaultResolver::default(),
++        net::LIMITS,
++    );
++    let agent_built = now_ns();
++    let mut response = agent
++        .post(url)
++        .header("content-type", "audio/wav")
++        .send(&body[..])
++        .map_err(|e| text(&e))?;
++    if response.status().as_u16() != 200 {
++        return Err(format!("status {}", response.status()));
++    }
++    let reply = response.body_mut().read_to_string().map_err(|e| text(&e))?;
++    let http_done = now_ns();
++
++    append(&Event::TextCompleted(TextCompleted {
++        text: reply.clone(),
++        provider_item: None,
++    }))?;
++    // Fsynced, as after every model reply Fiber receives.
++    append(&Event::AssistantMessageCompleted(
++        AssistantMessageCompleted {
++            outcome: MessageOutcome::Completed,
++            error: None,
++        },
++    ))?;
++    let result_logged = now_ns();
++    Ok(json!({
++        "text": reply,
++        "call_enter": enter,
++        "log_open": log_open,
++        "request_logged": request_logged,
++        "audio_read": audio_read,
++        "agent_built": agent_built,
++        "http_done": http_done,
++        "result_logged": result_logged,
++    }))
++}
++
++/// This process's peak resident memory in KiB.
++pub fn peak_kib() -> u64 {
++    std::fs::read_to_string("/proc/self/status")
++        .unwrap_or_default()
++        .lines()
++        .find_map(|l| l.strip_prefix("VmHWM:"))
++        .and_then(|l| l.split_whitespace().next())
++        .and_then(|n| n.parse().ok())
++        .unwrap_or(0)
++}
