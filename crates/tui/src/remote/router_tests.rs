@@ -59,6 +59,89 @@ fn configure() -> HubCommand {
 }
 
 #[test]
+fn cold_global_file_on_a_silent_open_hub_has_a_ten_second_deadline() {
+    let clock = fakes::clock::FakeClock::new();
+    let clock_for_router: Arc<dyn Clock> = clock.clone();
+    let router = Router::with_clock(clock_for_router);
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let lines = read(hub);
+    let remote = super::super::Remote::new(
+        Arc::new(crate::configure_fake::Fake::new(vec![])),
+        "/client".into(),
+        Arc::clone(&router),
+    );
+    let (tx, rx) = mpsc::channel();
+    let result = thread::scope(|scope| {
+        let _detach = DetachOnDrop(Arc::clone(&router));
+        scope.spawn(move || {
+            tx.send(remote.hub_global()).unwrap_or(());
+        });
+        let line = Deadline::start().recv_or_fail(&lines, "cold global_file request");
+        assert_eq!(line["command"], "configure");
+        assert_eq!(line["args"], json!({"operation":"global_file"}));
+        let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+        clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
+        Deadline::start().recv_or_fail(&rx, "global_file returns after ten seconds")
+    });
+    let error = result.expect_err("a silent hub must report connection lost");
+    assert_eq!(error.message, "connection lost");
+}
+
+#[test]
+fn loop_catalogue_reads_have_a_ten_second_deadline() {
+    for (workspace, operation) in [(None, "global_file"), (Some("/hub"), "models")] {
+        let clock = fakes::clock::FakeClock::new();
+        let router = Router::with_clock(clock.clone());
+        let (client, hub) = UnixStream::pair().unwrap();
+        router.attach(client);
+        let lines = read(hub);
+        let remote = super::super::Remote::new(
+            Arc::new(crate::configure_fake::Fake::new(vec![])),
+            "/client".into(),
+            Arc::clone(&router),
+        );
+        remote.set_workspace(workspace.map(Into::into));
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|scope| {
+            let _detach = DetachOnDrop(Arc::clone(&router));
+            scope.spawn(move || {
+                tx.send(remote.models_loop(crate::catalogue::Refresh::Stale))
+                    .unwrap_or(());
+            });
+            let line = Deadline::start().recv_or_fail(&lines, "catalogue read");
+            assert_eq!(line["args"]["operation"], operation);
+            let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+            clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
+            let error = Deadline::start()
+                .recv_or_fail(&rx, "catalogue deadline")
+                .unwrap_err();
+            assert_eq!(error.message, "connection lost");
+            assert!(!router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
+        });
+    }
+}
+
+#[test]
+fn losing_a_connection_stops_its_watched_reader() {
+    use std::io::Read;
+
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let retry = crate::retry::Retry::new(&clock);
+    let router = Router::with_clock(clock);
+    router.set_retry(Arc::clone(&retry));
+    let (client, _hub) = UnixStream::pair().unwrap();
+    let (mut reader, stop) = support::stoppable::reader(client.try_clone().unwrap()).unwrap();
+    assert!(retry.track(&client, stop).unwrap());
+    router.attach(client);
+    let pending = router.send(configure()).unwrap();
+    router.lose_on(pending.epoch());
+    let error = reader.read(&mut [0; 1]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted);
+    assert!(matches!(pending.wait(), Err(AskError::Lost)));
+}
+
+#[test]
 fn routes_each_answer_once_and_forgets_it() {
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();

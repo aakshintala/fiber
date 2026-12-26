@@ -44,6 +44,7 @@ struct State {
     global_file: Option<std::path::PathBuf>,
     requests: HashMap<String, Answer>,
     feed: Option<(Sender<Input>, Arc<link::Credits>)>,
+    retry: Option<Arc<crate::retry::Retry>>,
     #[cfg(test)]
     waiting: usize,
 }
@@ -138,7 +139,7 @@ impl Router {
         Self::build(Arc::new(support::clock::System))
     }
     #[cfg(test)]
-    fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
+    pub(crate) fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
         Self::build(clock)
     }
     fn build(clock: Arc<dyn Clock>) -> Arc<Self> {
@@ -166,6 +167,31 @@ impl Router {
         };
         drop(requests);
     }
+    pub(crate) fn lose_on(&self, epoch: u64) {
+        let (stream, requests, retry, credits) = {
+            let mut state = support::lock(&self.state);
+            if state.epoch != epoch || state.stream.is_none() {
+                return;
+            }
+            state.global_file = None;
+            (
+                state.stream.take(),
+                std::mem::take(&mut state.requests),
+                state.retry.clone(),
+                state.feed.as_ref().map(|(_, credits)| Arc::clone(credits)),
+            )
+        };
+        if let Some(retry) = retry {
+            retry.end_read();
+        }
+        if let Some(credits) = credits {
+            credits.cancel();
+        }
+        if let Some(stream) = stream {
+            drop(stream.shutdown(std::net::Shutdown::Both));
+        }
+        drop(requests);
+    }
     pub(super) fn cached_global(&self) -> Option<std::path::PathBuf> {
         support::lock(&self.state).global_file.clone()
     }
@@ -178,6 +204,9 @@ impl Router {
     pub(crate) fn wake(&self) {
         let _state = support::lock(&self.state);
         self.changed.notify_all();
+    }
+    pub(crate) fn set_retry(&self, retry: Arc<crate::retry::Retry>) {
+        support::lock(&self.state).retry = Some(retry);
     }
     pub(crate) fn set_feed(&self, tx: Sender<Input>, credits: Arc<link::Credits>) {
         support::lock(&self.state).feed = Some((tx, credits));
@@ -295,11 +324,7 @@ impl Router {
         match caller {
             Caller::Loop => {
                 let _lend = self.lend();
-                let pending = self.send(command)?;
-                let id = pending.id.clone();
-                let result = pending.wait_bounded(LOOP_ASK_TIMEOUT);
-                drop(support::lock(&self.state).requests.remove(&id));
-                result
+                self.wait_loop(self.send(command)?)
             }
             Caller::Worker(cancel) => loop {
                 if cancel.is_set() {
@@ -320,6 +345,12 @@ impl Router {
                 }
             },
         }
+    }
+    pub(crate) fn wait_loop(&self, pending: Pending) -> Result<HubLine, AskError> {
+        let id = pending.id.clone();
+        let result = pending.wait_bounded(LOOP_ASK_TIMEOUT);
+        drop(support::lock(&self.state).requests.remove(&id));
+        result
     }
     pub(crate) fn ask_into(&self, command: HubCommand, map: Map) -> Result<(), AskError> {
         self.write(None, command, Answer::Map(map)).map(|_| ())
