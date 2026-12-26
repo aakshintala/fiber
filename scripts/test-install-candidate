@@ -112,7 +112,16 @@ expect_cleanup() {
 }
 
 write_assets
+real_python=$(command -v python3)
+cat > "$tmp/bin/python3" <<'STUB'
+#!/bin/bash
+exec "$CANDIDATE_TEST_PYTHON" "$1" "$2" "$3" "import socket, time; socket.getfqdn = lambda *args: time.sleep(35)
+$4" "$5"
+STUB
+chmod +x "$tmp/bin/python3"
+export CANDIDATE_TEST_PYTHON="$real_python"
 run "$version" --no-path -- --model 'a model' --no-hub || fail "install failed: $(cat "$tmp/out")"
+rm "$tmp/bin/python3"
 [ -x "$tmp/dest/fiber" ] && [ -x "$tmp/dest/fiber-keeper" ] || fail "the binaries were not installed."
 base=$(grep -m 1 '^http://127.0.0.1:' "$calls" | sed 's|^\(http://127.0.0.1:[0-9]*\)/.*|\1|')
 [ -n "$base" ] || fail "install.sh did not use a loopback server: $(cat "$calls")"

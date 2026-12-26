@@ -76,10 +76,16 @@ cp -R "$files" "$tmp/files/latest/download"
 mkfifo "$tmp/server-ready"
 exec 3<> "$tmp/server-ready"
 python3 -I -u -c '
-import functools, http.server, sys
+import functools, http.server, socketserver, sys
+
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
 
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+server = LoopbackServer(("127.0.0.1", 0), handler)
 print("server bound; printing port", file=sys.stderr, flush=True)
 print(server.server_address[1], flush=True)
 server.serve_forever()
