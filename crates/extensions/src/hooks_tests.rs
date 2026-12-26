@@ -3213,8 +3213,9 @@ fn drain_collects_a_final_live_delivery_failure_without_replaying_it() {
     server.hold();
     let home = Home::new();
     let healthy = home.root.path().join("healthy-final-live");
+    let replayed = home.root.path().join("replayed-final-live");
     home.install("final-live", Some(&format!(
-        "fiber.watch({{\"step_started\"}}, {{ timeout = 25, run = function() host.status('started') host.http({{ url = {:?} }}) end }})",
+        "fiber.watch({{\"step_started\", \"fiber_exited\"}}, {{ timeout = 25, run = function(ev) if ev.kind == 'fiber_exited' then host.fs.write({replayed:?}, ev.kind) return end host.status('started') host.http({{ url = {:?} }}) end }})",
         server.url(),
     )), &[]);
     home.install("healthy-final-live", Some(&format!(
@@ -3233,6 +3234,15 @@ fn drain_collects_a_final_live_delivery_failure_without_replaying_it() {
         .unwrap();
     assert!(server.await_requests(1, Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
     log.append(&texted("healthy"), None, None).unwrap();
+    let exited = contract::events::Event::FiberExited(contract::events::FiberExited {
+        exit_code: 0,
+        usage: Default::default(),
+        final_message: None,
+        error: None,
+        suspended_on: None,
+        questions: None,
+    });
+    log.append(&exited, None, None).unwrap();
     session.seal();
     let draining = Arc::clone(&session);
     let (done, result) = mpsc::channel();
@@ -3256,6 +3266,60 @@ fn drain_collects_a_final_live_delivery_failure_without_replaying_it() {
     assert_eq!(errors[0].callback, "watcher:0");
     assert!(errors[0].message.contains("25 ms timeout"), "{errors:?}");
     assert_eq!(fs::read_to_string(healthy).unwrap(), "done");
+    assert_eq!(fs::read_to_string(replayed).unwrap(), "fiber_exited");
+}
+
+#[test]
+fn drain_does_not_report_an_abandoned_live_watcher_twice() {
+    use contract::extension::ExtensionDoor as _;
+
+    let home = Home::new();
+    let fifo = home.root.path().join("abandoned.fifo");
+    fakes::fifo(&fifo);
+    home.install("abandoned-live", Some(&format!(
+        "fiber.watch({{\"step_started\", \"fiber_exited\"}}, {{ timeout = 25, run = function() host.fs.read({fifo:?}) end }})"
+    )), &[]);
+    let clock = FakeClock::new();
+    let session = home.load_with_clock(&[], Arc::clone(&clock));
+    let (_logs, log, dir) = empty_log();
+    session.set_watermark(log.count());
+    log.append(&stepped(), None, None).unwrap();
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    let (opened, writer) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = opened.send(fs::OpenOptions::new().write(true).open(fifo).unwrap());
+    });
+    let writer = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&writer)
+        .unwrap();
+    log.append(
+        &contract::events::Event::FiberExited(contract::events::FiberExited {
+            exit_code: 0,
+            usage: Default::default(),
+            final_message: None,
+            error: None,
+            suspended_on: None,
+            questions: None,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    session.seal();
+    let abandon_at = clock.origin() + Duration::from_millis(25) + Duration::from_secs(1);
+    clock.advance_when_parked(
+        Some(abandon_at),
+        None,
+        abandon_at.duration_since(clock.now()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
+    assert!(!stopped);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].extension, "fiber.test/abandoned-live");
+    assert_eq!(errors[0].callback, "watcher:0");
+    assert!(errors[0].message.contains("abandoned"), "{errors:?}");
+    drop(writer);
 }
 
 /// The drain replays each watcher's `(cursor, end]` range in log order on
