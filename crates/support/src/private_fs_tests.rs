@@ -177,6 +177,23 @@ fn startup_normalization_rejects_symlinks_unchanged() {
 }
 
 #[test]
+fn startup_normalizes_extension_and_project_protected_directories() {
+    let root = TempDir::new("private-fs-extra-startup");
+    let extensions = root.path().join("extensions");
+    let protected = root.path().join("projects/project/protected-paths");
+    fs::create_dir_all(&extensions).unwrap();
+    fs::create_dir_all(&protected).unwrap();
+    for dir in [&extensions, &protected] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o775)).unwrap();
+    }
+    let changed = normalize_startup_tree(root.path()).unwrap();
+    for dir in [&extensions, &protected] {
+        assert!(changed.contains(dir));
+        assert_eq!(mode(dir), 0o700);
+    }
+}
+
+#[test]
 fn startup_normalization_reports_only_existing_directories_that_changed() {
     let root = TempDir::new("private-fs-startup");
     let home = root.path().join("home");

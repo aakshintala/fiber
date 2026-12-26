@@ -9,6 +9,7 @@ use std::io::{self, Read as _};
 use std::os::fd::{AsFd as _, BorrowedFd};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -938,7 +939,7 @@ fn held_mode(fd: BorrowedFd<'_>) -> io::Result<u32> {
 /// Creates the state directory and its parents.
 #[cfg(any(target_os = "linux", test))]
 pub(crate) fn create_dir(dir: &Path) -> Result<(), io::Error> {
-    std::fs::create_dir_all(dir)
+    support::private_fs::create_private_dir(dir)
 }
 
 /// Whether `entries` record the path that identifies this project. Compare
@@ -969,6 +970,7 @@ pub(crate) fn open_lock(path: &Path) -> Result<std::fs::File, io::Error> {
         .write(true)
         .create(true)
         .truncate(false)
+        .mode(0o600)
         .open(path)
 }
 
@@ -1009,14 +1011,7 @@ pub(crate) fn write_baseline(path: &Path, entries: &[Entry]) -> Result<(), io::E
     };
     let bytes = serde_json::to_vec(&baseline)
         .map_err(|source| io::Error::new(io::ErrorKind::InvalidData, source))?;
-    let parent = path.parent().unwrap_or_else(|| Path::new("/"));
-    let temp = parent.join(format!(".baseline-{}.tmp", std::process::id()));
-    std::fs::write(&temp, &bytes)?;
-    if let Err(source) = std::fs::rename(&temp, path) {
-        let _removed = std::fs::remove_file(&temp);
-        return Err(source);
-    }
-    Ok(())
+    support::private_fs::write_private_file(path, &bytes)
 }
 
 #[cfg(test)]

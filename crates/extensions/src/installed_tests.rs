@@ -22,6 +22,27 @@ fn healthy(home: &std::path::Path, dir: &str) {
 }
 
 #[test]
+fn extension_lock_and_directory_are_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = fakes::TempDir::new("extension-lock-private");
+    let clock = fakes::clock::FakeClock::new();
+    let _lock = super::lock(home.path(), clock.as_ref()).unwrap();
+    let dir = home.path().join("extensions");
+    assert_eq!(
+        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(dir.join(".lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn a_missing_extensions_directory_gives_an_empty_list() {
     let home = fakes::TempDir::new("fiber-package-dirs-missing");
     assert!(package_names(home.path()).is_empty());

@@ -893,9 +893,11 @@ fn call_was_open(dir: &baseline::StatePaths) -> bool {
 /// Creates the mark if absent; never truncates it.
 #[cfg(any(target_os = "linux", test))]
 fn mark_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(call_open_marker(dir))
         .map(drop)
 }
@@ -1326,6 +1328,32 @@ fn sorted(values: &[u64]) -> Vec<u64> {
 #[cfg(test)]
 mod deferred_tests {
     use super::*;
+
+    #[test]
+    fn call_open_marker_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = fakes::TempDir::new("protected-marker-private");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        mark_call_open(&dir).unwrap();
+        assert_eq!(
+            std::fs::metadata(call_open_marker(&dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn open_or_defer_uses_existing_project_state() {

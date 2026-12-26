@@ -80,14 +80,28 @@ pub fn copy_private(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Tightens the existing Fiber-home directories and returns those changed.
 pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
-    let directories = [
+    let mut directories = vec![
         home.to_path_buf(),
         home.join("run"),
         home.join("logs"),
         home.join("crashes"),
         home.join("hub/devices"),
         home.join("detached"),
+        home.join("extensions"),
     ];
+    let projects = home.join("projects");
+    match fs::read_dir(&projects) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                if entry.file_type()?.is_dir() {
+                    directories.push(entry.path().join("protected-paths"));
+                }
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     let mut changed = Vec::new();
     for directory in directories {
         match fs::symlink_metadata(&directory) {
