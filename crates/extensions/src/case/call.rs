@@ -495,17 +495,25 @@ fn provider_extension(
     let extension_for = |package: &crate::Installed| {
         let dir = config::extensions_dir(home).join(config::dir_name(&package.name));
         let deps = crate::dep_dirs(home, &dir, &package.depends, false);
-        Arc::new(
-            crate::LuaExtension::new(
-                package.name.clone(),
-                dir,
-                home.to_path_buf(),
-                Arc::clone(clock),
-            )
-            .with_dependencies(deps)
-            .with_host_script(Arc::clone(host))
-            .with_browser(Arc::new(CaseBrowser(attended))),
+        let cap = config::read_manifest(&dir)
+            .ok()
+            .and_then(|manifest| manifest.memory_mib)
+            .and_then(|mib| usize::try_from(mib).ok())
+            .and_then(|mib| mib.checked_mul(1 << 20))
+            .and_then(std::num::NonZeroUsize::new);
+        let mut extension = crate::LuaExtension::new(
+            package.name.clone(),
+            dir,
+            home.to_path_buf(),
+            Arc::clone(clock),
         )
+        .with_dependencies(deps)
+        .with_host_script(Arc::clone(host))
+        .with_browser(Arc::new(CaseBrowser(attended)));
+        if let Some(cap) = cap {
+            extension = extension.with_memory_cap(cap);
+        }
+        Arc::new(extension)
     };
     if let Some(package) = installed
         .iter()
