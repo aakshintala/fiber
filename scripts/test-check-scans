@@ -29,7 +29,7 @@ run_failure() {
   if (cd "$work/repo" && bash scripts/check --base HEAD "$@") >"$work/out" 2>&1; then
     echo "expected failure: $*" >&2; exit 1
   fi
-  if grep -Eq '^(clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected build' >&2; exit 1; fi
+  if grep -Eq '^(fmt|clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected post-scan command' >&2; exit 1; fi
 }
 assert_failure_line() {
   [ "$(grep -c '^scripts/check: failed:' "$work/out")" -eq 1 ]
@@ -41,7 +41,7 @@ assert_failure_line() {
 grep -Fx 'scripts/check: PASS' "$work/out"
 grep -Fx 'xtask unsafe-table' "$TRACE"
 grep -Fx 'xtask dependency-list' "$TRACE"
-if grep -Eq '^(clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected build' >&2; exit 1; fi
+if grep -Eq '^(fmt|clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected post-scan command' >&2; exit 1; fi
 export FAIL_SCANS=loop-tool-names
 run_failure --scans
 assert_failure_line 'scan:loop-tool-names'
