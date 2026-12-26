@@ -541,6 +541,37 @@ fi
 grep -Fqx 'version=1.2.2' "$stdout" || fail "equal preflight did not use the merge version: $(cat "$stdout")"
 grep -Fqx "release-commit=$selected" "$stdout" || fail "equal preflight lost the selected commit: $(cat "$stdout")"
 
+# A source and its release merge that each hold a CHANGELOG.md over 128 KB,
+# with the version's section first, are accepted. The check reads the section
+# and then stops, so a reader that exits at the next heading closes the pipe
+# while the rest of the file is still unwritten: the writer's SIGPIPE used to
+# fail the pipeline and discard the section that was found.
+small_selected=$selected
+small_nightly_tag=$nightly_tag
+large_nightly_tag=v1.3.0-nightly.20261227
+git -C "$repo" checkout -q --detach "$selected"
+{
+  printf '# Changelog\n\n## 1.2.3\n\n- Large changelog release note.\n\n## 1.2.2\n\n'
+  awk 'BEGIN { for (line = 0; line < 6000; line++) print "- Older release note filler line." }'
+} > "$repo/CHANGELOG.md"
+[ "$(wc -c < "$repo/CHANGELOG.md")" -gt 131072 ] || fail 'the large changelog fixture is not over 128 KB'
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with a large changelog'
+large_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag "$large_nightly_tag" "$large_source"
+git -C "$repo" push -q origin "refs/tags/$large_nightly_tag"
+large_merge=$(commit_release_tree 1.2.3 "$large_source" 'release with a large changelog')
+selected=$large_source
+nightly_tag=$large_nightly_tag
+prepare_api completed success
+if ! run_preflight "$large_merge"; then
+  fail "preflight refused a large changelog with its section first: $(cat "$stderr")"
+fi
+grep -Fqx 'version-changed=true' "$stdout" || fail "large changelog preflight did not enable the release: $(cat "$stdout")"
+grep -Fqx "release-commit=$large_source" "$stdout" || fail "large changelog preflight lost the selected commit: $(cat "$stdout")"
+selected=$small_selected
+nightly_tag=$small_nightly_tag
+
 # The workflow token is tried first, and the saved latest-attempt jobs reply
 # accepts only the completed-success smoke. The unrelated run in the saved
 # list must not be used, and the jobs request must ask for the latest attempt.
