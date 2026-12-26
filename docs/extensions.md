@@ -1790,6 +1790,11 @@ a running session picks up an installed or updated extension. Each reloaded
 Lua extension with `init.lua` runs it again in a new VM before the new tool set is
 declared, except a lazy extension that never started, which stays unstarted,
 and each process extension is restarted. Both are handed their current state again, as it stands in the session.
+A replacement process cannot drive the session until the reload is accepted.
+A refused replacement is killed and reaped immediately. Once accepted, the
+old processes finish on a separate thread, using the normal graceful shutdown
+sequence, without blocking the session loop. Normal session end waits for
+these old processes too; a signal skips their remaining grace and kills them.
 
 ## When an extension misbehaves
 

@@ -412,11 +412,22 @@ fn registry_plan(hello: &Path, tool_answer: &Path, hook_answer: &Path) -> Value 
     ]);
     let hook_branch = json!([
         {"write_file": {"path": hook_answer.to_str().unwrap(), "value": {"$ref": "req"}}},
+        {"send": {"id": "state", "command": "call", "args": {"call": "state.set", "args": ["generation", "live"], "request_id": {"$ref": "req.payload.request_id"}}}},
+        {"read_until": {"path": "payload.command_id", "equals": "state"}},
         {"send": {"id": "a-hook", "command": "reply", "args": {"request_id": {"$ref": "req.payload.request_id"}, "result": {"content": "hooked-content"}}}},
+    ]);
+    let command_branch = json!([
+        {"write_file": {"path": hello.with_extension("command.json"), "value": {"$ref": "req"}}},
+        {"send": {"id": "a-command", "command": "reply", "args": {"request_id": {"$ref": "req.payload.request_id"}, "result": "command-ok"}}},
     ]);
     let dispatch = json!([
         {"if": {"path": "req.payload.registration", "equals": "t1", "then": tool_branch, "else": [
-            {"if": {"path": "req.payload.registration", "equals": "h1", "then": hook_branch}},
+            {"if": {"path": "req.payload.registration", "equals": "h1", "then": hook_branch, "else": [
+                {"if": {"path": "req.payload.registration", "equals": "c1", "then": command_branch, "else": [
+                    {"append_file": {"path": hello.with_extension("events.jsonl"), "value": {"$ref": "req"}}},
+                    {"send": {"id": "a-watch", "command": "reply", "args": {"request_id": {"$ref": "req.payload.request_id"}, "result": null}}},
+                ]}},
+            ]}},
         ]}},
     ]);
     let serve = json!([
@@ -442,6 +453,16 @@ fn registry_plan(hello: &Path, tool_answer: &Path, hook_answer: &Path) -> Value 
     for action in register("fiber.watch", "w1", json!([["notice"], watcher_spec()]))
         .as_array()
         .unwrap()
+    {
+        plan.push(action.clone());
+    }
+    for action in register(
+        "fiber.command",
+        "c1",
+        json!(["reload-probe", {"description": "Probe", "timeout": 5000, "run": true}]),
+    )
+    .as_array()
+    .unwrap()
     {
         plan.push(action.clone());
     }
@@ -471,45 +492,19 @@ fn registered_session(
 #[test]
 fn reload_restarts_process_extension_and_preserves_registrations() {
     let env = Env::new("fiber-process-reload");
-    let (session, _) = registered_session(&env, "proc", ExtensionReason::New);
-    std::fs::remove_file(env.marker("proc-hello.json")).unwrap();
-    assert!(
-        session
-            .tools()
-            .iter()
-            .any(|(_, tool)| tool.definition().name == "probe")
-    );
-    let reloaded = session.reload_repository(
-        &env.home(),
-        &env.config(),
-        FakeClock::new(),
-        Arc::new(NoLock),
-        RepositorySet::default(),
-        None,
-    );
-    let loaded = reloaded.loaded_names();
-    let tools = reloaded.tools();
-    let has_tool = tools
-        .iter()
-        .any(|(_, tool)| tool.definition().name == "probe");
-    let has_hook = reloaded.registrations().iter().any(|hook| {
-        matches!(hook, contract::events::HookInfo::Hook { extension, point, .. }
-            if extension == "fiber.test/proc" && point == "after_tool")
+    let (mut session, _) = registered_session(&env, "proc", ExtensionReason::New);
+    session.session_start(&contract::hook::SessionStart {
+        reason: contract::hook::StartReason::Resume,
+        session_id: &contract::SessionId("s_0000000000000001".into()),
+        workspace: env.workspace().to_str().unwrap(),
+        cancel: &CancelToken::new(),
     });
-    let hello = read_json_file(&env.marker("proc-hello.json"), "replacement hello");
-    assert_eq!(hello["kind"], "extension_hello");
-    let (_, tool) = tools
-        .iter()
-        .find(|(_, tool)| tool.definition().name == "probe")
-        .unwrap();
-    let output = tool.run(&Map::new(), &CancelToken::new(), &Recorder::default());
-    assert!(
-        output.error.is_none(),
-        "replacement tool answers: {:?}",
-        output.error
-    );
+    let hello_path = env.marker("proc-hello.json");
+    let event_path = hello_path.with_extension("events.jsonl");
+    let mut seq = 19;
+    session.deliver_line(&notice_envelope("s_0000000000000001", seq, "before reload"));
     let arguments = Map::new();
-    let answer = reloaded.after_tool(&AfterToolCall {
+    let before_reload = session.after_tool(&AfterToolCall {
         tool: "probe",
         arguments: &arguments,
         status: CallStatus::Completed,
@@ -520,15 +515,225 @@ fn reload_restarts_process_extension_and_preserves_registrations() {
         delivery: None,
         not_regular: false,
     });
-    assert!(
-        matches!(answer.outcome, contract::hook::AfterToolOutcome::Changed { content: Some(ref content), .. } if content == "hooked-content")
+    assert!(matches!(
+        before_reload.outcome,
+        contract::hook::AfterToolOutcome::Changed { .. }
+    ));
+    let state = session.take_change_state();
+    assert_eq!(state.len(), 1, "the real hook changed live state");
+    session.admit_state_lines(state);
+    for generation in 1..=2 {
+        let old_pids = fakes::matching(hello_path.to_str().unwrap(), WAIT).unwrap();
+        assert_eq!(old_pids.len(), 1);
+        std::fs::remove_file(&hello_path).unwrap();
+        let reloaded = Arc::new(session.reload_repository(
+            &env.home(),
+            &env.config(),
+            FakeClock::new(),
+            Arc::new(NoLock),
+            RepositorySet::default(),
+            None,
+        ));
+        assert_eq!(reloaded.latest_reason(), ExtensionReason::Resume);
+        let hello = read_json_file(&hello_path, "replacement hello");
+        assert_eq!(hello["kind"], "extension_hello");
+        assert_eq!(hello["payload"]["reason"], "resume");
+        assert_eq!(hello["payload"]["state"]["generation"], json!("live"));
+        reloaded.retire_processes(session).unwrap();
+        assert!(fakes::pids_exit(&old_pids, Deadline::after(WAIT)));
+        if event_path.exists() {
+            std::fs::remove_file(&event_path).unwrap();
+        }
+        // Previously forwarded durable lines must not be replayed by either
+        // replacement. A fresh line still reaches its restarted watcher.
+        reloaded.deliver_line(&notice_envelope(
+            "s_0000000000000001",
+            seq,
+            "already offered",
+        ));
+        seq += 1;
+        reloaded.deliver_line(&notice_envelope("s_0000000000000001", seq, "after reload"));
+        let tools = reloaded.tools();
+        let (_, tool) = tools
+            .iter()
+            .find(|(_, tool)| tool.definition().name == "probe")
+            .unwrap();
+        let output = tool.run(&Map::new(), &CancelToken::new(), &Recorder::default());
+        assert!(
+            output.error.is_none(),
+            "replacement tool answers: {:?}",
+            output.error
+        );
+        assert_eq!(
+            output.content,
+            vec![contract::shapes::ContentPart::Text {
+                text: "probe-ok".into()
+            }]
+        );
+        let command_path = hello_path.with_extension("command.json");
+        if command_path.exists() {
+            std::fs::remove_file(&command_path).unwrap();
+        }
+        let release = reloaded
+            .command(
+                &contract::CommandId(format!("reload-{generation}")),
+                "reload-probe",
+                "",
+            )
+            .unwrap();
+        release();
+        let request = read_json_file(&command_path, "replacement command invocation");
+        assert_eq!(request["payload"]["registration"], "c1");
+        let arguments = Map::new();
+        let answer = reloaded.after_tool(&AfterToolCall {
+            tool: "probe",
+            arguments: &arguments,
+            status: CallStatus::Completed,
+            content: "original",
+            details: None,
+            process: None,
+            spilled: None,
+            delivery: None,
+            not_regular: false,
+        });
+        assert!(
+            matches!(answer.outcome, contract::hook::AfterToolOutcome::Changed { content: Some(ref content), .. } if content == "hooked-content")
+        );
+        let text = std::fs::read_to_string(&event_path).unwrap();
+        assert_eq!(
+            text.lines().count(),
+            1,
+            "only the fresh durable line forwards: {text}"
+        );
+        session = reloaded;
+    }
+}
+
+#[test]
+fn dropping_a_session_kills_a_child_without_waiting_on_its_clock() {
+    let env = Env::new("fiber-process-drop");
+    let marker = env.marker("drop-child.json");
+    env.install_process(
+        "proc",
+        &json!({}),
+        &json!([
+            {"read": {}},
+            {"write_file": {"path": marker, "value": true}},
+            {"send": {"id": "ready", "command": "ready"}},
+            {"hold": {"release_on": "never"}}
+        ]),
     );
-    reloaded.finish_processes(&CancelToken::new());
-    session.finish_processes(&CancelToken::new());
-    assert!(
-        has_tool && has_hook,
-        "reload must preserve process registrations: loaded={loaded:?}, tool={has_tool}, hook={has_hook}"
+    let session = env.load(ExtensionReason::New, 0);
+    let pids = fakes::matching(marker.to_str().unwrap(), WAIT).unwrap();
+    assert_eq!(pids.len(), 1, "the fixture child is running");
+    fakes::within(
+        "drop without clock advancement",
+        Deadline::after(WAIT),
+        move || drop(session),
     );
+    assert!(fakes::pids_exit(&pids, Deadline::after(WAIT)));
+}
+
+/// An accepted old child that ignores EOF, on a frozen clock.
+fn retiring_child(env: &Env) -> (Arc<SessionExtensions>, Arc<FakeClock>, Vec<u32>) {
+    let marker = env.marker("retiring-child.json");
+    env.install_process(
+        "proc",
+        &json!({}),
+        &json!([
+            {"read": {}},
+            {"write_file": {"path": marker, "value": true}},
+            {"send": {"id": "ready", "command": "ready"}},
+            {"hold": {"release_on": "never"}}
+        ]),
+    );
+    let clock = FakeClock::new();
+    let old = env.load_with_clock(&env.config(), ExtensionReason::New, 0, clock.clone());
+    let pids = fakes::matching(marker.to_str().unwrap(), WAIT).unwrap();
+    assert_eq!(pids.len(), 1);
+    (old, clock, pids)
+}
+
+#[test]
+fn dropping_an_installed_set_cancels_retirement_without_clock_advancement() {
+    let env = Env::new("fiber-process-retirement-drop");
+    let (old, clock, pids) = retiring_child(&env);
+    let installed = SessionExtensions::default();
+    installed.retire_processes(old).unwrap();
+    clock
+        .mark_parked(
+            clock.origin() + Duration::from_millis(1000),
+            Deadline::after(WAIT),
+        )
+        .expect("the retirement worker waits on the old child's grace off-thread");
+    fakes::within(
+        "cancel retirement on drop",
+        Deadline::after(WAIT),
+        move || drop(installed),
+    );
+    assert!(fakes::pids_exit(&pids, Deadline::after(WAIT)));
+}
+
+#[test]
+fn normal_finish_joins_retirement_and_cancellation_ends_its_wait() {
+    let env = Env::new("fiber-process-retirement-finish");
+    let (old, clock, pids) = retiring_child(&env);
+    let installed = SessionExtensions::default();
+    installed.retire_processes(old).unwrap();
+    clock
+        .mark_parked(
+            clock.origin() + Duration::from_millis(1000),
+            Deadline::after(WAIT),
+        )
+        .expect("the retirement worker waits on the old child's grace off-thread");
+    let cancel = CancelToken::new();
+    let stopping = cancel.clone();
+    let (sent, received) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let errors = installed.finish_processes(&stopping);
+        sent.send(errors).unwrap();
+        installed
+    });
+    assert!(
+        Deadline::after(Duration::from_millis(50))
+            .recv(&received)
+            .is_err(),
+        "normal finish waits for the retired child"
+    );
+    cancel.cancel();
+    let errors = Deadline::after(WAIT).recv_or_fail(&received, "cancelled retirement join");
+    assert_eq!(errors.len(), 1);
+    assert!(fakes::pids_exit(&pids, Deadline::after(WAIT)));
+    drop(worker.join().unwrap());
+}
+
+#[test]
+fn reload_candidate_cannot_drive_the_session_before_installation() {
+    let env = Env::new("fiber-process-reload-drive");
+    let (session, _) = registered_session(&env, "proc", ExtensionReason::New);
+    let drive = FakeDrive::new();
+    session.drive_to(drive.clone());
+    let marker = env.marker("candidate-drive.json");
+    env.install_process("proc", &json!({}), &json!([
+        {"read": {}},
+        {"send": {"id": "candidate-drive", "command": "steer", "args": {"content": [{"type": "text", "text": "candidate"}]}}},
+        {"read_until": {"path": "payload.command_id", "equals": "candidate-drive", "as": "answer"}},
+        {"write_file": {"path": marker, "value": {"$ref": "answer"}}},
+        {"send": {"id": "ready", "command": "ready"}},
+        {"loop": [{"read": {}}]}
+    ]));
+    let candidate = session.reload_repository(
+        &env.home(),
+        &env.config(),
+        FakeClock::new(),
+        Arc::new(NoLock),
+        RepositorySet::default(),
+        None,
+    );
+    assert_eq!(candidate.loaded_names(), vec!["fiber.test/proc"]);
+    let answer = read_json_file(&marker, "candidate driver refusal");
+    assert_eq!(answer["kind"], "command_rejected");
+    assert!(drive.received.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -538,6 +743,12 @@ fn failed_required_process_reload_keeps_old_child_answering() {
     let plan = registry_plan(&hello, &env.marker("tool.json"), &env.marker("hook.json"));
     env.install_process("required", &json!({"process": {"required": true}}), &plan);
     let session = env.load(ExtensionReason::New, 0);
+    // The replacement never sends ready, regardless of child scheduling.
+    env.install_process(
+        "required",
+        &json!({"process": {"required": true}}),
+        &json!([{"read": {}}]),
+    );
     let config = env.config_with(&["extensions.\"fiber.test/required\".startup_timeout_ms=0"]);
     let replacement = session.reload_repository(
         &env.home(),

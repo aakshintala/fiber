@@ -304,6 +304,19 @@ impl ProcessExtension {
         Ok(status)
     }
 
+    /// Kills and reaps an abandoned session owner without running extension
+    /// code or waiting on its clock, including when graceful finish began.
+    pub(crate) fn kill(&self) {
+        let _ = lifecycle::begin_finish(&self.shared);
+        let live = self.transport();
+        live.stop();
+        match live.signal(rustix::process::Signal::KILL) {
+            Ok(()) | Err(_) => {}
+        }
+        drop(live.wait_exit());
+        live.join();
+    }
+
     /// Marks the owner finishing for a sessionless reap: the precheck
     /// and the Call-case kill their child at once instead of finishing
     /// it gracefully.

@@ -157,6 +157,9 @@ pub struct SessionExtensions {
     /// order: what the session forwards live events to, replays stored
     /// lines to and shuts down at session end.
     processes: Vec<ProcessLive>,
+    /// Accepted older sets finishing off the loop thread. Normal exit joins
+    /// them; abandoning this set cancels their grace before joining.
+    retiring: Mutex<Vec<Retiring>>,
     /// The last forwarded durable `seq` per live process owner, keyed by
     /// extension name: seeded from the start context's cursor, advancing
     /// as each line forwards. A line at or below the cursor never
@@ -178,9 +181,31 @@ pub struct SessionExtensions {
     search_backend_names: Vec<String>,
 }
 
+struct Retiring {
+    cancel: support::cancel::Token,
+    worker: std::thread::JoinHandle<Vec<WatcherError>>,
+}
+
+struct CancelRetiring(support::cancel::Token);
+
+impl contract::clock::Wake for CancelRetiring {
+    fn wake(&self) {
+        self.0.cancel();
+    }
+}
+
 impl Drop for SessionExtensions {
     fn drop(&mut self) {
-        let _ = self.finish_processes(&support::cancel::Token::new());
+        let retiring = std::mem::take(&mut *lock(&self.retiring));
+        for retired in &retiring {
+            retired.cancel.cancel();
+        }
+        for retired in retiring {
+            let _ = retired.worker.join();
+        }
+        for live in &self.processes {
+            live.owner.kill();
+        }
     }
 }
 
@@ -226,6 +251,7 @@ impl Default for SessionExtensions {
             diagnostics: Default::default(),
             any: Default::default(),
             processes: Default::default(),
+            retiring: Default::default(),
             forwarded: Default::default(),
             latest_reason: Mutex::new(ExtensionReason::New),
             start: Mutex::new(None),
@@ -608,6 +634,8 @@ impl SessionExtensions {
         }
         let mut start = lock(&self.start).clone();
         if let Some(start) = &mut start {
+            // Candidates cannot drive the live session before installation.
+            start.drive = None;
             start.reason = self.latest_reason();
             if let Some(cursor) = lock(&self.forwarded).values().copied().max() {
                 start.event_cursor = cursor;
@@ -1829,6 +1857,25 @@ impl SessionExtensions {
         }
     }
 
+    /// Finishes an accepted older set without waiting on the session loop.
+    /// The installed set owns the worker through normal or signal shutdown.
+    pub fn retire_processes(&self, old: Arc<Self>) -> std::io::Result<()> {
+        let cancel = support::cancel::Token::new();
+        let stopping = cancel.clone();
+        let worker = std::thread::Builder::new()
+            .name("extension-retirement".into())
+            .spawn(move || {
+                let errors = old.finish_processes(&stopping);
+                // Cancellation skips the grace, including on a frozen clock.
+                for live in &old.processes {
+                    live.owner.kill();
+                }
+                errors
+            })?;
+        lock(&self.retiring).push(Retiring { cancel, worker });
+        Ok(())
+    }
+
     /// Shuts every live process owner down: the in-flight requests drain
     /// first under each manifest's own finish allowance, and a failure
     /// collects for the exit report, never a notice.
@@ -1841,6 +1888,22 @@ impl SessionExtensions {
                     callback: "finish".to_owned(),
                     message: format!("{code:?}: {message}"),
                 });
+            }
+        }
+        let retiring = std::mem::take(&mut *lock(&self.retiring));
+        let mut wakes = Vec::new();
+        for retired in &retiring {
+            let wake: Arc<dyn contract::clock::Wake> =
+                Arc::new(CancelRetiring(retired.cancel.clone()));
+            cancel.subscribe(Arc::downgrade(&wake));
+            if cancel.is_cancelled() {
+                retired.cancel.cancel();
+            }
+            wakes.push(wake);
+        }
+        for retired in retiring {
+            if let Ok(retired_errors) = retired.worker.join() {
+                errors.extend(retired_errors);
             }
         }
         errors
