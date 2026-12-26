@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+This release also carries other changes since 1.1.0, not all of them tried by hand.
+
+### Bug fixes
+
+- Approval double-clicks: one double-click, or a double press of Enter, answers one request, and a click answers only the request it was shown for.
+- Sandbox denied paths: `sandbox.deny_read` paths stay unreadable by sandboxed commands in more cases.
+- Required extensions on reload: reload keeps required extensions when the extension list is busy.
+
 ## 1.1.0
 
 ### New features
