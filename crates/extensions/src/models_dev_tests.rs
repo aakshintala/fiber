@@ -973,6 +973,7 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
     let meta = CatalogMeta {
         source: Some("provider".into()),
         pins: Default::default(),
+        context_window: None,
         strip_prefix: None,
         split_source: false,
         source_aliases: Default::default(),

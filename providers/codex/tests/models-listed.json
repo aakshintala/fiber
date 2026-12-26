@@ -12,7 +12,7 @@
       {
         "request": {
           "method": "GET",
-          "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.99.0",
+          "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.180.0",
           "headers": {
             "authorization": "Bearer codex-fake-token",
             "chatgpt-account-id": "codex-fake-account"

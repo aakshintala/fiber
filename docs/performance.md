@@ -173,9 +173,9 @@ median. For every gating class (fast, slow, and 6975P-C on non-attach rows),
 the class ceiling is the lower of that value and the row's budget, so no class
 cell accepts a measurement the budget refuses. When a class's own stored
 median for a row is over the row's budget, the ceiling is not raised: the
-class is advisory for that row, its ceiling cell carries `—`, and a ticket
-tracks it. The slow class is advisory for the listing row on that rule
-(#6010). Each tolerance is `100 * (maximum per-file median / minimum per-file
+class is advisory for that row and its ceiling cell carries `—`. The slow
+class stays advisory for the listing row, and its breach is accepted while
+Fiber is frozen. Each tolerance is `100 * (maximum per-file median / minimum per-file
 median - 1)` for the gated model and row, rounded upward to a whole percent:
 fast uses 9V45, slow uses 7763 only, so the advisory 9V74 never widens 7763's
 tolerance. A per-file median under the 1 ms quantum counts as 1 ms,
