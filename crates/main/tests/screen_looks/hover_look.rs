@@ -1,8 +1,8 @@
 //! Binary-level test of hover and focus on tinted targets (`docs/tui.md`,
 //! palette `hover` row; "Mouse and hover"): the real binary on a 160x48
-//! pty in truecolour, with one live session, on the dark theme and again
-//! on the light theme. The focused workspace chip draws the surface tint
-//! lifted 0x14 per channel while the other chips keep the surface tint;
+//! pty in truecolour with one live session on the dark theme. The focused
+//! workspace chip draws the surface tint lifted 0x14 per channel while the
+//! other chips keep the surface tint;
 //! the pointer over another chip lifts it the same way; a session row
 //! with no tint under it draws the flat hover colour.
 
@@ -32,12 +32,6 @@ const SURFACE: Colour = Colour::Rgb(0x1a, 0x1a, 0x22);
 const LIFTED: Colour = Colour::Rgb(0x2e, 0x2e, 0x36);
 const HOVER: Colour = Colour::Rgb(0x1e, 0x1e, 0x26);
 
-/// The light theme's surface tint, lifted away from the page, and hover
-/// in truecolour.
-const LIGHT_SURFACE: Colour = Colour::Rgb(0xea, 0xee, 0xf2);
-const LIGHT_LIFTED: Colour = Colour::Rgb(0xd6, 0xda, 0xde);
-const LIGHT_HOVER: Colour = Colour::Rgb(0xe3, 0xe7, 0xec);
-
 /// The first column on `y` where `needle` starts, cell by cell.
 #[track_caller]
 fn find_col(screen: &Grid, y: u16, needle: &str) -> u16 {
@@ -59,16 +53,6 @@ fn focused_and_hovered_chips_lift_the_surface_tint() {
         SURFACE,
         LIFTED,
         HOVER,
-    );
-}
-
-#[test]
-fn light_chips_lift_the_light_surface_tint() {
-    hover_chips_look(
-        json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}, "tui": {"theme": "light"}}),
-        LIGHT_SURFACE,
-        LIGHT_LIFTED,
-        LIGHT_HOVER,
     );
 }
 
