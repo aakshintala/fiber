@@ -93,7 +93,10 @@ fn login_after_selected_label_logout_saves_the_new_label() {
     setup.install_provider("acme", None, None);
     let first = setup.login_run_with_input(&["login", "acme", "--as", "qa-a"], "fake-a\n");
     assert_eq!(first.code, Some(0), "{}", first.stderr);
-    assert_eq!(global_config(&setup)["providers"]["acme"]["credential"], "qa-a");
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-a"
+    );
     let logout = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
     assert_eq!(logout.code, Some(0), "{}", logout.stderr);
     let after_logout = global_config(&setup);
@@ -106,6 +109,49 @@ fn login_after_selected_label_logout_saves_the_new_label() {
         "qa-b",
         "global configuration immediately after logout: {after_logout}"
     );
+}
+
+#[test]
+fn logout_only_clears_the_selected_label_and_explains_how_to_choose() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b", "qa-c"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let other = setup.login_run_with_input(&["logout", "acme", "--as", "qa-b"], "");
+    assert_eq!(other.code, Some(0), "{}", other.stderr);
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-a"
+    );
+    let selected = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(selected.code, Some(0), "{}", selected.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert!(
+        selected.stderr.contains("no credential is selected"),
+        "{}",
+        selected.stderr
+    );
+    assert!(
+        selected.stderr.contains("/credential"),
+        "{}",
+        selected.stderr
+    );
+}
+
+#[test]
+fn logout_all_clears_the_selected_label() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let logout = setup.login_run_with_input(&["logout", "acme", "--all"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert!(!logout.stderr.contains("no credential is selected"));
 }
 
 #[test]
@@ -923,7 +969,10 @@ fn labels_are_stored_and_deleted_through_argv() {
     assert!(file.exists());
     let one = setup.login_run_with_input(&["logout", "acme", "--as", "work"], "");
     assert_eq!(one.code, Some(0), "{}", one.stderr);
-    assert_eq!(one.stderr, "fiber: removed credentials/acme/work\n");
+    assert_eq!(
+        one.stderr,
+        "fiber: removed credentials/acme/work\nfiber: no credential is selected for acme; use /credential to choose one.\n"
+    );
     assert!(!file.exists());
     let all = setup.login_run_with_input(&["logout", "acme", "--all"], "");
     assert_eq!(all.code, Some(0), "{}", all.stderr);

@@ -1,8 +1,7 @@
 //! `/logout` (`docs/tui.md`, "Logging out"): the stored provider labels
 //! and the declared secrets, a confirm step, and the same delete steps as
-//! `fiber logout`. The delete removes the file only, leaving
-//! `providers."<name>".credential` as is; no key or secret reaches a
-//! notice or a log.
+//! `fiber logout`. Deleting a selected label clears the matching global
+//! selection; no key or secret reaches a notice or a log.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

@@ -1,7 +1,7 @@
 //! `/logout` through the delete path `fiber logout` takes
 //! (`docs/invocation.md`, "Commands and flags"): the rows list every stored
-//! provider label and declared secret, and the delete removes the file only,
-//! leaving `providers."<name>".credential` as is. No key or secret reaches
+//! provider label and declared secret. Deleting a selected label clears the
+//! matching global selection. No key or secret reaches
 //! stdout, stderr, `Debug` or a log.
 
 use std::path::Path;
@@ -114,7 +114,7 @@ pub(super) fn rows(home: &Path, config: &Config) -> Result<Vec<LogoutRow>, Confi
 }
 
 /// Deletes the stored credential `name` holds under `label` (`None` for a
-/// secret): the file only, leaving `providers."<name>".credential` as is.
+/// secret), clearing a matching global selection.
 /// Answers the file under Fiber home, such as `credentials/acme/work`. A
 /// label that vanished between the listing and the delete is the
 /// no-stored-label message, as `fiber logout` says it.
@@ -140,8 +140,20 @@ pub(super) fn delete(
                 .as_deref()
                 .unwrap_or(&data.name)
                 .to_owned();
-            if config::delete_credential(home, &stored, &label).map_err(from_config)? {
-                Ok(format!("credentials/{stored}/{label}"))
+            let (deleted, cleared) = ::cli::logout_label(home, name, &stored, &label)
+                .map_err(|e| from_failure(Failure::from(e)))?;
+            if deleted {
+                let mut result = format!("credentials/{stored}/{label}");
+                if cleared
+                    && !config::credential_labels(home, &stored)
+                        .map_err(from_config)?
+                        .is_empty()
+                {
+                    result.push_str(&format!(
+                        ". No credential is selected for {name}; use /credential to choose one"
+                    ));
+                }
+                Ok(result)
             } else {
                 Err(from_failure(Failure::from(
                     ::cli::CliError::NoStoredLabel {
@@ -292,7 +304,20 @@ mod tests {
     }
 
     #[test]
-    fn delete_removes_the_file_and_leaves_the_stale_pointer() {
+    fn deleting_selected_label_with_another_stored_explains_selection() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        let seam = setup.seam();
+        store(&seam, "acme", "work", "a");
+        store(&seam, "acme", "home", "b");
+        let message = seam.delete_stored("acme", Some("work".to_owned())).unwrap();
+        assert!(message.contains("No credential is selected"), "{message}");
+        assert!(message.contains("/credential"), "{message}");
+        assert_eq!(setup.global(), json!({}));
+    }
+
+    #[test]
+    fn delete_removes_the_file_and_selected_pointer() {
         let setup = Setup::new();
         setup.install("acme", None);
         let seam = setup.seam();
@@ -305,12 +330,7 @@ mod tests {
             !setup.home().join("credentials/acme/default").exists(),
             "the file is gone"
         );
-        // The delete removes the file only: the default pointer stays,
-        // as `fiber logout` leaves it.
-        assert_eq!(
-            setup.global(),
-            json!({"providers": {"acme": {"credential": "default"}}})
-        );
+        assert_eq!(setup.global(), json!({}));
         assert!(seam.logout_rows().unwrap().is_empty());
     }
 
