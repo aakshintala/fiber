@@ -652,7 +652,14 @@ impl Loop {
             self.consecutive += 1;
             self.session_blocks += 1;
         }
-        let reason = failure.message.clone();
+        let mut reason = format!("{} (code: {})", failure.message, failure.code.name());
+        if let Some(code) = failure
+            .provider
+            .as_ref()
+            .and_then(|provider| provider.code.as_deref())
+        {
+            reason.push_str(&format!(" (provider code: {code:?})"));
+        }
         let escalation = Escalation::ReviewerFailed { error: failure };
         self.escalate(under, escalation, reason, reviewer)
     }

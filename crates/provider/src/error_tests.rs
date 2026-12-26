@@ -2596,6 +2596,18 @@ fn a_bedrock_schema_enforcement_400_is_retryable_but_other_400s_are_not() {
 }
 
 #[test]
+fn reply_failed_preserves_provider_code_in_failure() {
+    for code in [Some("upstream_limit"), None] {
+        let failure = Error::ReplyFailed {
+            code: code.map(str::to_owned),
+            message: "provider text".into(),
+        }
+        .failure("provider", crate::LoginAdvice::Omitted, &Secrets::default());
+        assert_eq!(failure.provider.unwrap().code.as_deref(), code);
+    }
+}
+
+#[test]
 fn a_bedrock_schema_enforcement_exception_in_the_stream_is_retryable() {
     let error = Error::ReplyFailed {
         code: Some("validationException".to_owned()),

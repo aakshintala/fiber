@@ -33,6 +33,9 @@ pub struct ProviderFailure {
     /// or `sign()` failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    /// The provider's failure code, when it supplied one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// The provider's own message.
     pub message: String,
 }

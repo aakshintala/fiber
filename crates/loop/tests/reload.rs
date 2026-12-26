@@ -1053,6 +1053,7 @@ impl ModelCall for AnthropicStyleCall {
                     message: "reasoning was signed for a different tool list".into(),
                     retry_after_ms: None,
                     provider: Some(contract::shapes::ProviderFailure {
+                        code: None,
                         name: "anthropic".into(),
                         status: Some(400),
                         message: "reasoning was signed for a different tool list".into(),

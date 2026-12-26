@@ -423,6 +423,7 @@ fn failed_provider(id: &str) -> JobCompleted {
             message: "pa answered HTTP 400.".into(),
             retry_after_ms: None,
             provider: Some(ProviderFailure {
+                code: None,
                 name: "pa".into(),
                 status: Some(400),
                 message: "content cannot be empty if is_error is true".into(),

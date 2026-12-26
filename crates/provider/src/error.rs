@@ -236,6 +236,12 @@ impl Error {
             provider: said.map(|(status, message)| ProviderFailure {
                 name: provider.to_owned(),
                 status,
+                code: match self {
+                    Self::ReplyFailed { code, .. } => {
+                        code.as_deref().map(|code| secrets.redact(code))
+                    }
+                    _ => None,
+                },
                 message,
             }),
         }

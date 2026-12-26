@@ -3098,6 +3098,65 @@ mod supervised {
     }
 
     #[test]
+    fn failed_reply_codes_and_unreadable_review_are_reported_without_provider_text() {
+        for code in [Some("upstream_limit"), None] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city": "Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                Arc::clone(&tool),
+            );
+            session.reviewer(vec![fakes::Scripted::failed(contract::shapes::Failure {
+                code: contract::ErrorCode::InvalidRequest,
+                message: "provider failed the reply".into(),
+                provider: Some(contract::shapes::ProviderFailure {
+                    name: "provider".into(),
+                    status: Some(200),
+                    code: code.map(str::to_owned),
+                    message: "private provider prose".into(),
+                }),
+                retry_after_ms: None,
+            })]);
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert!(tool.ran().is_empty());
+            let lines = session.lines();
+            let result = lines
+                .iter()
+                .find(|line| line.kind() == EventKind::ToolCallCompleted)
+                .unwrap();
+            let text = format!("{:?}", result.payload);
+            assert!(text.contains("invalid_request"), "{text}");
+            assert_eq!(text.contains("upstream_limit"), code.is_some(), "{text}");
+            assert!(!text.contains("private provider prose"), "{text}");
+        }
+        let tool = Arc::new(ProbeTool::new());
+        let mut session = harness(
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
+            Arc::clone(&tool),
+        );
+        session.reviewer(vec![
+            fakes::Scripted::text("check"),
+            fakes::Scripted::text("maybe"),
+            fakes::Scripted::text("perhaps"),
+        ]);
+        session.prompt("go");
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        assert!(tool.ran().is_empty());
+        let lines = session.lines();
+        let result = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ToolCallCompleted)
+            .unwrap();
+        assert!(format!("{:?}", result.payload).contains("unreadable_reply"));
+    }
+
+    #[test]
     fn first_stage_provider_failure_does_not_send_second_stage() {
         for budget in [None, Some(100.0)] {
             let tool = Arc::new(ProbeTool::new());

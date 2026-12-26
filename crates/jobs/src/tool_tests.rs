@@ -781,6 +781,7 @@ fn a_wait_names_the_provider_line_after_the_error() {
             message: "pa answered HTTP 400.".into(),
             retry_after_ms: None,
             provider: Some(ProviderFailure {
+                code: None,
                 name: "pa".into(),
                 status: Some(400),
                 message: "content cannot be empty if is_error is true".into(),

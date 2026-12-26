@@ -1058,6 +1058,7 @@ fn a_completed_job_folds_its_provider_report() {
     assert_eq!(
         folded,
         Some(contract::shapes::ProviderFailure {
+            code: None,
             name: "pa".to_owned(),
             status: Some(400),
             message: "content cannot be empty".to_owned(),
