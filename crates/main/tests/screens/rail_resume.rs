@@ -47,7 +47,7 @@ fn quit(run: &mut Run) {
 #[test]
 fn workspace_exit_diagnostics_show_session_tails_and_hub_resumes() {
     let setup = Setup::new();
-    let workspace = setup.workspace();
+    let workspace = setup.root.path().to_path_buf();
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&workspace));
     let session = sessions.join("s_test");
     std::fs::create_dir_all(&session).unwrap();
@@ -62,7 +62,8 @@ fn workspace_exit_diagnostics_show_session_tails_and_hub_resumes() {
         "{\"code\":\"session_resumed\"}\n{\"code\":\"other\"}\n",
     )
     .unwrap();
-    let text = support::workspace_exit_diagnostics(workspace.to_str().unwrap());
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), workspace.to_str().unwrap());
+    let text = support::workspace_exit_diagnostics(&guard.home, &guard.workspace);
     assert!(text.contains("session s_test:"), "{text}");
     assert!(text.contains("fiber_started"), "{text}");
     assert!(text.contains("fiber_exited"), "{text}");
@@ -140,7 +141,7 @@ fn a_resumed_crashed_session_is_live_on_every_terminals_rail() {
     // One workspace for both: `fiber resume` finds a session from its
     // project, so the doomed one is killed by id.
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let kept = start_session(&control, &workspace, "kept live");
     let doomed = start_session(&control, &workspace, "doomed one");
 

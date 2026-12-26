@@ -2539,14 +2539,16 @@ where
 /// nothing behind.
 pub(crate) struct SessionGuard {
     pub(crate) workspace: String,
+    pub(crate) home: PathBuf,
     pub(crate) watchdog: Option<Watchdog>,
     pub(crate) deadline: Deadline,
 }
 
 impl SessionGuard {
-    pub(crate) fn arm(deadline: Deadline, workspace: &str) -> Self {
+    pub(crate) fn arm(deadline: Deadline, home: &Path, workspace: &str) -> Self {
         Self {
             workspace: workspace.to_owned(),
+            home: home.to_owned(),
             watchdog: Some(Watchdog::matching(workspace)),
             deadline,
         }
@@ -2570,7 +2572,7 @@ impl SessionGuard {
             Ok(()) => {}
             Err(err) => panic!(
                 "waited until the deadline for every process holding the workspace path to exit: {err}\n{}",
-                workspace_exit_diagnostics(&self.workspace)
+                workspace_exit_diagnostics(&self.home, &self.workspace)
             ),
         }
         self.stand_down_watchdog();
@@ -2579,13 +2581,9 @@ impl SessionGuard {
 
 /// Captures the session logs and hub resumes alongside the process listing
 /// in a workspace-exit timeout. The listing supplies the remaining PIDs.
-pub(crate) fn workspace_exit_diagnostics(workspace: &str) -> String {
+pub(crate) fn workspace_exit_diagnostics(home: &Path, workspace: &str) -> String {
     let workspace = Path::new(workspace);
-    let Some(root) = workspace.parent() else {
-        return "workspace has no parent; exit logs unavailable".to_owned();
-    };
-    let home = root.join("h");
-    let sessions = log::sessions_dir(&home, &worktree::project(workspace));
+    let sessions = log::sessions_dir(home, &worktree::project(workspace));
     let hub = fs::read_to_string(home.join("logs/hub.log")).unwrap_or_default();
     let resumes = hub
         .lines()
