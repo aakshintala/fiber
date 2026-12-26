@@ -4439,6 +4439,20 @@ fn read_only_fork_unanswered_at_a_disconnect_is_not_sent_again() {
 }
 
 #[test]
+fn read_only_fork_answered_after_leaving_and_reopening_does_not_move_there() {
+    let mut app = attached();
+    let id = written_hub_fork(&mut app);
+    app.attach(contract::SessionId("s_cccccccccccccccc".to_owned()));
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    let lines = app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": id, "result": {"session_id": NEW}}),
+    ));
+    assert_eq!(lines, Vec::<String>::new());
+    assert!(app.session().is_some_and(|session| session.0 == SESSION));
+}
+
+#[test]
 fn read_only_fork_answered_after_opening_another_session_does_not_move_there() {
     let other = "s_cccccccccccccccc";
     let mut app = attached();

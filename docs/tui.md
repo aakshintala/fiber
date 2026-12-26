@@ -2271,7 +2271,8 @@ may still be running, or its answer may have gone with the lost connection: a
 held message goes back in the box with a notice, and Enter holds and sends
 nothing until the command answers or the session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
-with a notice. `/rewind` needs no such rule: its view takes every Enter until
+with a notice. A fork does not switch the terminal once the person has left its
+session, even if they have opened that session again. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
 `fiber resume <id>` and `fiber continue` hold a message for the session they

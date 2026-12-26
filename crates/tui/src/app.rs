@@ -614,6 +614,7 @@ impl App {
         // switch: the new session's fold answers only its own wait.
         self.pwd_pending = false;
         self.switch_session(&session);
+        self.switching.moved_to(Some(&session));
         // Another session's stale rows end with the attachment; the open
         // session's own notice stands until `stream_reopened` ends it.
         self.notices

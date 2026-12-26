@@ -641,3 +641,22 @@ fn a_hub_relayed_fork_answer_after_leaving_the_session_does_not_move() {
     assert!(app.session().is_some_and(|session| session.0 == other));
     assert_eq!(app.draft(), "held");
 }
+
+#[test]
+fn a_fork_answer_after_leaving_and_reopening_the_session_does_not_move() {
+    let other = "s_cccccccccccccccc";
+    for home in [false, true] {
+        let mut app = attached();
+        let rewind = fork(&mut app);
+        assert_eq!(enter(&mut app, "held"), Effect::None);
+        if home {
+            app.go_home();
+        } else {
+            app.attach(contract::SessionId(other.to_owned()));
+        }
+        app.attach(contract::SessionId(SESSION.to_owned()));
+        assert!(accept(&mut app, &rewind).is_empty());
+        assert!(on_original(&app));
+        assert_eq!(app.draft(), "held");
+    }
+}

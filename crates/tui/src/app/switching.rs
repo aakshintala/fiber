@@ -49,8 +49,10 @@ struct Pending {
 #[derive(Debug, Default)]
 pub(super) struct Switching {
     pending: Vec<Pending>,
-    /// The session the latest fork was made from. One fork waits at a time,
-    /// and the hub's `fork` holds no message, so it has no [`Pending`].
+    /// The session the latest fork was made from, until the person leaves
+    /// it: opening it again does not bring this back. One fork waits at a
+    /// time, and the hub's `fork` holds no message, so it has no
+    /// [`Pending`].
     fork_source: Option<SessionId>,
 }
 
@@ -60,11 +62,16 @@ impl Switching {
         self.fork_source = Some(source.clone());
     }
 
-    /// Whether `on_screen` is no longer the session the fork was made from.
-    pub(super) fn fork_left(&self, on_screen: Option<&SessionId>) -> bool {
-        self.fork_source
-            .as_ref()
-            .is_some_and(|source| on_screen != Some(source))
+    /// Notes that the terminal shows `to`, or home with `None`.
+    pub(super) fn moved_to(&mut self, to: Option<&SessionId>) {
+        if self.fork_source.as_ref() != to {
+            self.fork_source = None;
+        }
+    }
+
+    /// Whether the person left the session the fork was made from.
+    pub(super) fn fork_left(&self) -> bool {
+        self.fork_source.is_none()
     }
 
     fn take(&mut self, id: &str) -> Option<Pending> {

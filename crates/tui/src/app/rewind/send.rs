@@ -364,7 +364,7 @@ impl App {
         };
         // The child still appears in the list: it only stops taking over the
         // screen of a person who went elsewhere.
-        if *waiting == Waiting::Fork && self.switching.fork_left(self.session()) {
+        if *waiting == Waiting::Fork && self.switching.fork_left() {
             self.settle_fork(&accepted.command_id.0);
             self.switch_abandoned(&accepted.command_id.0);
             return Some(Vec::new());
