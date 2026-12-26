@@ -51,12 +51,7 @@ pub(crate) fn answer(
     // `listed_from_rows` accepts file order and applies `newest_first` itself.
     // Keep the archive snapshot newest-first, then restore file order here.
     let projects = recent::project_dirs(&hub.home);
-    let rows = recent::listed_from_rows(
-        &hub.home,
-        &projects,
-        snapshot.into_iter().rev().collect(),
-        project,
-    );
+    let rows = recent::listed_from_rows(&projects, snapshot.into_iter().rev().collect(), project);
     Ok(Some(list_from_rows(
         live, rows, &hub.home, project, active, archived,
     )))

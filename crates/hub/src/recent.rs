@@ -158,7 +158,7 @@ pub(crate) enum PageError {
 /// `project`, only that key.
 #[cfg(test)]
 pub(crate) fn listed(home: &Path, project: Option<&str>) -> Vec<RecentRow> {
-    listed_from_rows(home, &project_dirs(home), read_all(home), project)
+    listed_from_rows(&project_dirs(home), read_all(home), project)
 }
 
 /// One directory snapshot for all the lookups in an answer.
@@ -168,7 +168,6 @@ pub(crate) fn project_dirs(home: &Path) -> log::ProjectDirs {
 
 /// The visible recent rows derived from an already loaded file snapshot.
 pub(crate) fn listed_from_rows(
-    home: &Path,
     projects: &log::ProjectDirs,
     rows: Vec<RecentRow>,
     project: Option<&str>,
@@ -183,12 +182,7 @@ pub(crate) fn listed_from_rows(
                     || (log::legacy_slug(&row.project).is_none()
                         && *legacy_matches
                             .entry(row.project.clone())
-                            .or_insert_with(|| {
-                                log::legacy_marker_matches(
-                                    &home.join("projects").join(key),
-                                    &row.project,
-                                )
-                            }))
+                            .or_insert_with(|| projects.legacy_marker_matches(key, &row.project)))
             })
         })
         .filter_map(|mut row| {

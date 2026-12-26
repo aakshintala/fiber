@@ -234,6 +234,15 @@ impl ProjectDirs {
         })
     }
 
+    /// Whether a captured project's legacy marker names `legacy`.
+    pub fn legacy_marker_matches(&self, key: &str, legacy: &str) -> bool {
+        self.projects
+            .binary_search_by(|(candidate, _)| candidate.as_str().cmp(key))
+            .ok()
+            .and_then(|index| self.projects.get(index))
+            .is_some_and(|(_, project)| crate::legacy_marker_matches(project, legacy))
+    }
+
     /// Finds a persisted project key with the same matching and key order
     /// as [`find_session_in_project`], without reading `projects/` again.
     pub fn find_session_in_project(&self, key: &str, id: &SessionId) -> Option<(String, PathBuf)> {
