@@ -123,7 +123,7 @@ fn exited_rows_show_the_smaller_status_age_first() {
         "older",
         "exited",
         Some(payload(
-            json!({"state": "idle", "started": 2, "since": 100}),
+            json!({"state": "idle", "started": 1, "since": 100}),
         )),
     );
     let newer = recent_row(
@@ -131,9 +131,13 @@ fn exited_rows_show_the_smaller_status_age_first() {
         "newer",
         "exited",
         Some(payload(
-            json!({"state": "idle", "started": 1, "since": 200}),
+            json!({"state": "idle", "started": 2, "since": 200}),
         )),
     );
+    let mut older = older;
+    older["ts"] = json!(400);
+    let mut newer = newer;
+    newer["ts"] = json!(300);
     let (rows, _) = recent_rows(&result(vec![older, newer]));
     sessions.scoped(rows);
     let sections = sessions.sections(Some(PROJECT));

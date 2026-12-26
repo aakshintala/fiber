@@ -137,17 +137,13 @@ pub(crate) fn read_all(home: &Path) -> Vec<RecentRow> {
         .collect()
 }
 
-/// The latest row of each session, ordered by status age (youngest first).
-/// Rows without a status follow, and file order breaks ties.
+/// The latest row of each session, newest file entry first.
 pub(crate) fn newest_first(rows: Vec<RecentRow>) -> Vec<RecentRow> {
     let mut seen = BTreeSet::new();
-    let mut rows: Vec<_> = rows
-        .into_iter()
+    rows.into_iter()
         .rev()
         .filter(|row| seen.insert(row.session_id.clone()))
-        .collect();
-    rows.sort_by_key(|row| std::cmp::Reverse(row.status.as_ref().map(|status| status.since)));
-    rows
+        .collect()
 }
 
 /// Why a page could not be answered.
