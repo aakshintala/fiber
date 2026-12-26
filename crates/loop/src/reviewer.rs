@@ -806,14 +806,17 @@ impl Loop {
     ) -> (Vec<Input>, Option<usize>) {
         let previous_end = self
             .reviewer_stage2_sent
+            .as_ref()
             .map(|_| self.reviewer_stage2_chain.len())
             .or_else(|| (!first_stage.is_empty()).then_some(first_stage.len()));
-        let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
+        let mut conversation = if let Some(sent) = &self.reviewer_stage2_sent {
             let mut conversation = self.reviewer_stage2_chain.clone();
-            let start = sent.min(first_stage.len());
-            if let Some(new_material) = first_stage.get(start..) {
-                conversation.extend_from_slice(new_material);
-            }
+            let start = sent
+                .iter()
+                .zip(first_stage)
+                .take_while(|(a, b)| a == b)
+                .count();
+            conversation.extend_from_slice(first_stage.get(start..).unwrap_or_default());
             conversation
         } else {
             first_stage.to_vec()
@@ -829,7 +832,7 @@ impl Loop {
                 images: Vec::new(),
             });
         }
-        self.reviewer_stage2_sent = Some(first_stage.len());
+        self.reviewer_stage2_sent = Some(first_stage.to_vec());
         self.reviewer_stage2_chain.clone_from(&conversation);
         (conversation, previous_end)
     }
