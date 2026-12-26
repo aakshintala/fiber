@@ -166,6 +166,8 @@ pub struct SessionExtensions {
     /// resends in its hello. Set at activation, updated on every
     /// `session_start`.
     latest_reason: Mutex<ExtensionReason>,
+    /// Session identity and services used to restart process extensions.
+    start: Mutex<Option<StartContext>>,
     /// The session's extension commands, built once from the same final names.
     commands: SessionCommands,
     /// The tools the session declares, each beside its extension's name.
@@ -174,6 +176,12 @@ pub struct SessionExtensions {
     /// from what is installed and `web_search.backend`.
     search_backend: Option<Arc<dyn SearchBackend>>,
     search_backend_names: Vec<String>,
+}
+
+impl Drop for SessionExtensions {
+    fn drop(&mut self) {
+        let _ = self.finish_processes(&support::cancel::Token::new());
+    }
 }
 
 impl Default for SessionExtensions {
@@ -220,6 +228,7 @@ impl Default for SessionExtensions {
             processes: Default::default(),
             forwarded: Default::default(),
             latest_reason: Mutex::new(ExtensionReason::New),
+            start: Mutex::new(None),
             commands: Default::default(),
             tools: Default::default(),
             search_backend: Default::default(),
@@ -527,6 +536,7 @@ impl SessionExtensions {
             debug,
         );
         *lock(&session.latest_reason) = start.reason;
+        *lock(&session.start) = Some(start);
         session
     }
 
@@ -596,7 +606,14 @@ impl SessionExtensions {
                 );
             }
         }
-        Self::load_registry(
+        let mut start = lock(&self.start).clone();
+        if let Some(start) = &mut start {
+            start.reason = self.latest_reason();
+            if let Some(cursor) = lock(&self.forwarded).values().copied().max() {
+                start.event_cursor = cursor;
+            }
+        }
+        let session = Self::load_registry(
             home,
             config,
             clock,
@@ -605,9 +622,14 @@ impl SessionExtensions {
             self.state.clone(),
             repository,
             self.started_lazy(),
-            None,
+            start.as_ref(),
             debug,
-        )
+        );
+        if let Some(start) = start {
+            *lock(&session.latest_reason) = start.reason;
+            *lock(&session.start) = Some(start);
+        }
+        session
     }
 
     /// The `required` repository extensions the set approved that are not
@@ -695,13 +717,11 @@ impl SessionExtensions {
         start: Option<&StartContext>,
         debug: Option<Arc<dyn DebugLog>>,
     ) -> Self {
-        let mut session = Self {
-            runtime: Runtime::new(Arc::clone(&clock)),
-            state,
-            home: home.to_path_buf(),
-            host_script: host.clone(),
-            ..Self::default()
-        };
+        let mut session = Self::default();
+        session.runtime = Runtime::new(Arc::clone(&clock));
+        session.state = state;
+        session.home = home.to_path_buf();
+        session.host_script = host.clone();
         let entries = match crate::installed::locked_entries(home, clock.as_ref()) {
             Ok(entries) => entries,
             Err(e) => {
@@ -2001,6 +2021,9 @@ impl SessionExtensions {
     /// Lua VMs take it directly, live process owners take it before any
     /// dispatch reaches them, as the late installation their spawn orders.
     pub fn drive_to(&self, drive: Arc<dyn contract::extension::Drive>) {
+        if let Some(start) = lock(&self.start).as_mut() {
+            start.drive = Some(Arc::clone(&drive));
+        }
         for extension in &self.lua {
             extension.set_driver(Arc::clone(&drive));
         }

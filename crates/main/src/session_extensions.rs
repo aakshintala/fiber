@@ -90,6 +90,13 @@ pub(crate) fn required(
             ),
         ));
     }
+    if let Some(notice) = extensions
+        .notices()
+        .into_iter()
+        .find(|notice| notice.code == contract::ErrorCode::ExtensionRequiredFailed)
+    {
+        return Err(crate::failed(notice.code, notice.message));
+    }
     if let Some((name, detail)) = extensions.first_hook_required_failure() {
         return Err(crate::failed(
             contract::ErrorCode::HookFailed,

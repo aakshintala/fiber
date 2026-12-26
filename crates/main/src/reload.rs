@@ -1186,7 +1186,9 @@ impl State {
                     .store(true, std::sync::atomic::Ordering::SeqCst);
             }
             shared.switching.reloaded(next);
+            let old = shared.current.get();
             shared.current.swap(extensions);
+            let _ = old.finish_processes(&support::cancel::Token::new());
         });
         #[cfg(test)]
         {
