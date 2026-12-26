@@ -431,7 +431,7 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    let tightened = support::private_fs::normalize_startup_tree(&home)
+    let tightened = config::normalize_startup_tree(&home)
         .map_err(|error| failed(ErrorCode::IoFailed, error))?;
     startup_notices.extend(tightened.into_iter().map(|directory| Notice {
         code: ErrorCode::PermissionsTightened,

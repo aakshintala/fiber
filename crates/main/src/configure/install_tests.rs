@@ -23,7 +23,7 @@ fn repository() -> fakes::TempDir {
     let repo = fakes::git::repo("fiber-configure-install-source");
     let dir = repo.path().join("providers/openai");
     fs::create_dir_all(dir.join("providers")).expect("provider directory");
-    fs::write(dir.join("extension.json"), json!({"name":NAME,"version":"0.1.0","fiber":env!("CARGO_PKG_VERSION"),"api":1,"providers":{"openai":["https://example.com"]}}).to_string()).expect("manifest");
+    fs::write(dir.join("extension.json"), json!({"name":NAME,"version":"0.1.0","fiber":"0.0.0","api":1,"providers":{"openai":["https://example.com"]}}).to_string()).expect("manifest");
     fs::write(dir.join("providers/openai.json"), json!({"name":"openai","models":[{"id":"m","protocol":"openai-responses","base_url":"https://example.com","context_window":1000}]}).to_string()).expect("provider data");
     fakes::git::git(repo.path(), &["add", "."]);
     fakes::git::git(repo.path(), &["commit", "--quiet", "-m", "provider"]);

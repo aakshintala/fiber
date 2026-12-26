@@ -448,6 +448,24 @@ fn read_output_on_a_link_a_fifo_a_socket_or_a_directory_is_not_regular() {
 }
 
 #[test]
+fn replacing_a_missing_artifact_creates_a_private_file() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::replacing_a_missing_artifact_creates_a_private_file"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = fakes::TempDir::new("artifact-redact-private");
+    let path = temp.path().join("missing");
+    super::replace_output_file(&path, b"redacted").unwrap();
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn replace_output_keeps_bits_in_a_new_inode_with_no_sibling_left() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 

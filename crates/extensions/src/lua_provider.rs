@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 #[cfg(test)]
 use std::sync::mpsc;
@@ -25,6 +26,18 @@ use contract::signing::{self, SignRequest, Signer};
 use fakes::Deadline;
 use serde_json::{Map, Value, json};
 use support::sha256_hex;
+
+fn open_model_cache_lock(path: &Path) -> std::io::Result<File> {
+    if let Some(parent) = path.parent() {
+        support::private_fs::create_private_dir(parent)?;
+    }
+    File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
+}
 
 mod login;
 mod models_arg;
@@ -409,17 +422,7 @@ impl LuaProvider {
         }
         let home = self.extension.home();
         let path = config::model_cache_lock_file(home, &self.name).ok()?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).ok()?;
-        }
-        // The lock is the file description, never its bytes: the file
-        // stays empty, and is created when missing.
-        let lock = File::options()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path)
-            .ok()?;
+        let lock = open_model_cache_lock(&path).ok()?;
         // Held elsewhere, by this process or another: skipped, not queued.
         if lock.try_lock().is_err() {
             return None;
