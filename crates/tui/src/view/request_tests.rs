@@ -288,6 +288,7 @@ fn numbered(count: usize, form: bool) -> Panel {
             spot: Spot::Chat,
         }],
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: form.then(|| count.saturating_sub(1)),
         caret: None,
     }
@@ -588,6 +589,7 @@ fn approval(lines: &[&str], alert: bool) -> Panel {
         alert,
         spots: Vec::new(),
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: None,
         caret: None,
     }
@@ -1405,6 +1407,7 @@ fn marked(text: &str, marks: Vec<crate::approvals::Mark>) -> Panel {
         alert: false,
         spots: Vec::new(),
         approval_spots: Vec::new(),
+        approval_title: None,
         cursor: None,
         caret: None,
     }

@@ -159,7 +159,9 @@ impl App {
         // A click on a request the panel no longer shows, or has only just
         // moved on to, changes nothing (`docs/tui.md`, "Approvals and
         // questions").
-        if let TargetId::Form(request, _) | TargetId::Approval(request, _) = target
+        if let TargetId::Form(request, _)
+        | TargetId::Approval(request, _)
+        | TargetId::ApprovalTitle(request) = target
             && !self.queue.takes_click(request)
         {
             return Effect::None;
@@ -244,6 +246,7 @@ impl App {
             }
             TargetId::Form(_, spot) => self.form_click(spot),
             TargetId::Approval(_, choice) => self.approval_click(choice),
+            TargetId::ApprovalTitle(_) => self.route_key(Key::AltA, None),
             TargetId::View(crate::swapped::Spot::Esc) => self.route_key(Key::Esc, None),
             TargetId::View(spot) if self.keys_screen_open() => self.keys_screen_click(spot),
             TargetId::View(spot) if self.model_picker_open() => self.model_picker_click(spot),

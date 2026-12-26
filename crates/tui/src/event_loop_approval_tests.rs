@@ -130,7 +130,12 @@ impl Terminal {
             .screen
             .targets()
             .iter()
-            .filter(|target| matches!(target.id, TargetId::Form(..) | TargetId::Approval(..)))
+            .filter(|target| {
+                matches!(
+                    target.id,
+                    TargetId::Form(..) | TargetId::Approval(..) | TargetId::ApprovalTitle(..)
+                )
+            })
             .copied()
             .collect()
     }
@@ -368,4 +373,60 @@ fn the_end_of_a_request_not_shown_holds_nothing() {
 fn enter_works_at_once_after_esc_puts_an_approval_aside() {
     let mut terminal = two_approvals();
     assert_eq!(terminal.read(&[ESC, ENTER]), ["r_2"]);
+}
+
+#[test]
+fn a_request_arriving_after_the_panel_closed_is_not_held() {
+    for end in [
+        Some(line(
+            S_B,
+            "permission_resolved",
+            json!({"request_id": "r_2"}),
+        )),
+        Some(exited(S_B)),
+        // Esc puts it aside.
+        None,
+    ] {
+        let mut terminal = two_approvals();
+        assert_eq!(terminal.read(&[ENTER]), ["r_1"]);
+        match end {
+            Some(end) => terminal.hear(end),
+            None => assert_eq!(terminal.read(&[ESC]), NONE),
+        }
+        // Nothing is put aside once r_2 has ended, so r_3 opens the panel.
+        // After Esc, r_2 waits behind the badge: Alt+A opens it, then moves
+        // on to r_3.
+        terminal.hear(approval(S_C, "r_3"));
+        if !terminal.screen().contains(S_C) {
+            assert_eq!(terminal.read(&[ALT_A, ALT_A]), NONE);
+        }
+        terminal.shows(S_C);
+        let replied = terminal.read(&[ENTER]);
+        assert_eq!(replied.len(), 1, "{replied:?}");
+    }
+}
+
+#[test]
+fn a_click_on_the_title_row_moves_on_without_a_wait() {
+    let mut terminal = two_approvals();
+    let title = terminal.click("Approval 1 of 2");
+    assert_eq!(terminal.read(&[&title]), NONE);
+    terminal.shows("Approval 2 of 2");
+    assert_eq!(terminal.read(&[ENTER]), ["r_2"]);
+}
+
+#[test]
+fn a_click_on_the_title_row_within_500_ms_does_nothing() {
+    let mut terminal = Terminal::asked(vec![
+        approval(S_A, "r_1"),
+        approval(S_B, "r_2"),
+        approval(S_C, "r_3"),
+    ]);
+    assert_eq!(terminal.read(&[ENTER]), ["r_1"]);
+    let title = terminal.click("Approval 1 of 2");
+    assert_eq!(terminal.read(&[&title]), NONE);
+    terminal.shows("Approval 1 of 2");
+    terminal.wait(HOLD);
+    assert_eq!(terminal.read(&[&title]), NONE);
+    terminal.shows("Approval 2 of 2");
 }

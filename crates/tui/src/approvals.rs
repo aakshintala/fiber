@@ -123,6 +123,9 @@ pub(crate) struct Panel {
     pub(crate) spots: Vec<PanelSpot>,
     /// The approval's choice-label targets; none on a question.
     pub(crate) approval_spots: Vec<ApprovalSpot>,
+    /// The byte length of "Approval k of n" at the start of line 0, the
+    /// target that moves to the next request; `None` on a question.
+    pub(crate) approval_title: Option<usize>,
     /// The line holding the question's cursor; `None` on an approval, which
     /// keeps its top when it does not fit.
     pub(crate) cursor: Option<usize>,
@@ -301,6 +304,7 @@ impl Queue {
                     ),
                     spots: Vec::new(),
                     approval_spots,
+                    approval_title: Some(approval::title(k, waiting.len()).len()),
                     cursor: None,
                     caret,
                 }
@@ -721,7 +725,7 @@ impl Queue {
             let next = self.waiting_indices().find(|at| *at >= kept_before);
             match next {
                 Some(next) => self.show(next),
-                None => self.shown = None,
+                None => self.close(),
             }
             self.hold_if_open();
         }
@@ -787,8 +791,15 @@ impl Queue {
         let next = self.waiting_indices().find(|index| *index > at);
         match next {
             Some(next) => self.show(next),
-            None => self.shown = None,
+            None => self.close(),
         }
+    }
+
+    /// Closes the panel. A wait still running ends with it: a request that
+    /// opens the panel by arriving was not moved on to.
+    fn close(&mut self) {
+        self.shown = None;
+        self.moved_on = None;
     }
 
     /// The request shown has ended, whoever ended it: when the panel moved

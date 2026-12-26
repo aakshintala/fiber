@@ -461,6 +461,7 @@ impl App {
             | TargetId::Rail(_)
             | TargetId::Form(..)
             | TargetId::Approval(..)
+            | TargetId::ApprovalTitle(_)
             | TargetId::KeymapTab(_)
             | TargetId::Item(_)
             | TargetId::View(_) => None,

@@ -57,6 +57,9 @@ pub(crate) enum TargetId {
     /// A choice label on the approval panel, and the request it was drawn
     /// for.
     Approval(crate::approvals::RequestKey, crate::approvals::Choice),
+    /// "Approval k of n" on the approval panel, and the request it was
+    /// drawn for.
+    ApprovalTitle(crate::approvals::RequestKey),
     /// A tab on the key map, by its index; zero is All.
     KeymapTab(usize),
     /// A configuration view's ✕ or row (`docs/tui.md`, "Swapped views").

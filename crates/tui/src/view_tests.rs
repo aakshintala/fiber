@@ -3531,6 +3531,7 @@ fn lines(targets: &[crate::mouse::Target]) -> Vec<(crate::app::Target, Rect)> {
             | crate::mouse::TargetId::Rail(_)
             | crate::mouse::TargetId::Form(..)
             | crate::mouse::TargetId::Approval(..)
+            | crate::mouse::TargetId::ApprovalTitle(_)
             | crate::mouse::TargetId::KeymapTab(_)
             | crate::mouse::TargetId::Turn(_)
             | crate::mouse::TargetId::Link { .. }
