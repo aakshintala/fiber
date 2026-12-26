@@ -1,9 +1,13 @@
 [package]
 name = "main"
-version = "1.1.0"
+version = "1.1.1"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[package.metadata.release]
+commit = "9584cbfc0e054c56d2a74dab78918cb037e532b4"
+
 [[bin]]
 name = "fiber"
 path = "src/main.rs"

@@ -1687,6 +1687,30 @@ fn resume_with_missing_hooks(credential: Option<&str>) -> (App, contract::Sessio
 }
 
 #[test]
+fn a_closed_resume_retry_offers_missing_hooks() {
+    let (mut app, _session, first) = resume_before_missing_hooks(Some("work"));
+    let lines = app.on_line(refused(
+        &first,
+        "closing",
+        "The session was closed; a prompt resumes it.",
+    ));
+    let retry = lines
+        .iter()
+        .find_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line.get("command").and_then(Value::as_str) == Some("subscribe"))
+                .then(|| line["id"].as_str().unwrap().to_owned())
+        })
+        .expect("full retry");
+    app.on_line(refused(&retry, "extension_missing", MISSING));
+    assert!(
+        app.hooks_offer_open(),
+        "the full retry offers hook installation"
+    );
+    assert!(app.take_hooks_job().is_some());
+}
+
+#[test]
 fn a_resume_hooks_refusal_requires_both_opening_id_and_session_to_match() {
     // The opening id is recorded, but the app is attached to another session.
     let (mut app, session, id) = resume_before_missing_hooks(None);

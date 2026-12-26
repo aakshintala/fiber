@@ -213,7 +213,7 @@ fn stage_archive_members(
 ) -> Result<Vec<ArchiveMember>, Error> {
     let archive = fetch_verified_observed(release, EXTENSIONS, observe)?;
     let directory = scratch.path().join("extensions");
-    fs::create_dir(&directory).map_err(io(&directory))?;
+    support::private_fs::create_private_dir(&directory).map_err(io(&directory))?;
     unpack_release_archive(&archive, &directory, EXTENSIONS)?;
     Ok(layout(&directory, fiber_version)?
         .into_iter()
@@ -376,7 +376,7 @@ pub fn stage_update_observed_with_commit<'c>(
     let binary_file = format!("fiber-{archive_triple}.tar.gz");
     let binary_archive = fetch_verified_observed(&archives, &binary_file, observe)?;
     let binary_dir = scratch.path().join("binary");
-    fs::create_dir(&binary_dir).map_err(io(&binary_dir))?;
+    support::private_fs::create_private_dir(&binary_dir).map_err(io(&binary_dir))?;
     unpack_release_archive(&binary_archive, &binary_dir, &binary_file)?;
     let binary = binary_dir.join("fiber");
     if !binary.is_file() {

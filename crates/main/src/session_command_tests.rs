@@ -1019,6 +1019,7 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         let seam = Arc::new(crate::configure::Seam::new(hub_home.clone()));
         hub::serve(
             &hub_home,
+            config::normalize_startup_tree,
             hub::Mode::OnDemand,
             || {
                 Ok(hub::Settings {

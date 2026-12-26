@@ -40,6 +40,8 @@ pub struct CatalogMeta {
     pub source: Option<String>,
     /// Fields pinned to generated values, indexed by served model id.
     pub pins: BTreeMap<String, Vec<String>>,
+    /// Context window pinned for models absent from the generated list.
+    pub context_window: Option<u64>,
     /// Prefix removed from vendor model ids before lookup.
     pub strip_prefix: Option<String>,
     /// Resolve vendor/model ids by their source and model segments.
@@ -695,8 +697,13 @@ fn enrich(
 ) -> Vec<ModelData> {
     models
         .into_iter()
-        .map(|discovered| {
+        .map(|mut discovered| {
             let table = generated.iter().find(|known| known.id == discovered.id);
+            if table.is_none()
+                && let Some(window) = meta.context_window
+            {
+                discovered.context_window = Some(window);
+            }
             let (source, id) = resolve(&discovered.id, meta);
             let fetched = catalog_entry(catalog, &source, &id);
             if table.is_none() && fetched.is_none() {
@@ -759,10 +766,27 @@ fn enrich(
                 model.is_new = false;
                 model
             };
-            if fetched.is_some()
-                && let Some(merged) = merge(vec![model.clone()], meta, catalog).into_iter().next()
-            {
-                model = merged;
+            if fetched.is_some() {
+                let mut row_meta = None;
+                if table.is_none() && meta.context_window.is_some() {
+                    let mut pinned_meta = meta.clone();
+                    pinned_meta
+                        .pins
+                        .entry(model.id.clone())
+                        .or_default()
+                        .push("context_window".to_owned());
+                    row_meta = Some(pinned_meta);
+                }
+                if let Some(merged) = merge(
+                    vec![model.clone()],
+                    row_meta.as_ref().unwrap_or(meta),
+                    catalog,
+                )
+                .into_iter()
+                .next()
+                {
+                    model = merged;
+                }
             }
             model
         })
@@ -1397,6 +1421,7 @@ pub fn meta_of(file: &Value) -> Option<CatalogMeta> {
             .and_then(Value::as_str)
             .map(str::to_owned),
         pins,
+        context_window: value.get("context_window").and_then(Value::as_u64),
         strip_prefix: value
             .get("strip_prefix")
             .and_then(Value::as_str)

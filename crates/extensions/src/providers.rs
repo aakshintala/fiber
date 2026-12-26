@@ -715,9 +715,13 @@ impl Providers {
                                     Ok(None) => None,
                                     Err(error) => Some(Error::Config(error)),
                                 };
+                                let needs_metadata = catalog_reader.is_some()
+                                    || data.models.iter().any(|model| {
+                                        !generated.iter().any(|known| known.id == model.id)
+                                    });
                                 let metadata = crate::models_dev::provider_metadata_for_admission(
                                     generated,
-                                    catalog_reader.is_some(),
+                                    needs_metadata,
                                     || crate::models_dev::provider_metadata(dir, &data.name),
                                 );
                                 let request_index = if catalog_reader.is_some() {
