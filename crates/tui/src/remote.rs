@@ -832,6 +832,31 @@ impl Configure for Remote {
             decode::deleted,
         )
     }
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let mut args = Map::from_iter([
+            ("name".into(), json!(name)),
+            ("workspace".into(), json!(self.workspace(workspace)?)),
+        ]);
+        if let Some(label) = label {
+            drop(args.insert("label".into(), json!(label)));
+        }
+        self.call(
+            "delete_stored",
+            Value::Object(args),
+            Caller::Loop,
+            |value| {
+                Some((
+                    value.get("path")?.as_str()?.to_owned(),
+                    value.get("selection_note")?.as_bool()?,
+                ))
+            },
+        )
+    }
     fn store_key(
         &self,
         name: &str,

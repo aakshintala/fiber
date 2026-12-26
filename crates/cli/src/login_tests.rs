@@ -733,6 +733,41 @@ fn logging_out_clears_the_global_label_and_next_login_saves_it_again() {
 }
 
 #[test]
+fn logout_selected_label_with_other_stored_explains_selection() {
+    let setup = Setup::new();
+    setup.install("acme", None, None);
+    for label in ["work", "home"] {
+        setup
+            .login_as(Some("acme"), Some(label), false, "", &mut Fake::new(KEY))
+            .0
+            .unwrap();
+    }
+    let (result, message) = setup.logout_target(Some("acme"), LogoutTarget::Label("work"));
+    result.unwrap();
+    assert_eq!(
+        message,
+        "fiber: removed credentials/acme/work\nfiber: no credential is selected for acme; use /credential to choose one.\n"
+    );
+    assert!(
+        setup.global()["providers"]["acme"]
+            .get("credential")
+            .is_none()
+    );
+    assert_eq!(setup.stored("acme", "home").as_deref(), Some(KEY));
+}
+
+#[test]
+fn logout_missing_label_does_not_clear_selection() {
+    let setup = Setup::new();
+    setup.write_config(&json!({"providers": {"acme": {"credential": "work"}}}));
+    assert_eq!(
+        super::logout_label(&setup.home(), "acme", "acme", "work").unwrap(),
+        (false, false)
+    );
+    assert_eq!(setup.global()["providers"]["acme"]["credential"], "work");
+}
+
+#[test]
 fn logging_out_of_a_shared_credential_names_the_providers_that_also_read_it() {
     let setup = Setup::new();
     setup.install("opencode-go", Some("opencode"), None);

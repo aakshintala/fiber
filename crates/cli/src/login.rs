@@ -958,7 +958,12 @@ pub(crate) fn logout(
         writeln!(err, "fiber: removed credentials/{stored}/{label}{also}")
             .map_err(CliError::Terminal)?;
     }
-    if cleared && !credential_labels(home, stored)?.is_empty() {
+    let selected_elsewhere = config
+        .get(&credential_key(name), None)
+        .is_some_and(|(_, source)| {
+            matches!(source, config::Source::Project(_) | config::Source::Run)
+        });
+    if cleared && !selected_elsewhere && !credential_labels(home, stored)?.is_empty() {
         writeln!(
             err,
             "fiber: no credential is selected for {name}; use /credential to choose one."

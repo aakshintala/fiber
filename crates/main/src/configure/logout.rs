@@ -122,7 +122,8 @@ pub(super) fn delete(
     home: &Path,
     name: &str,
     label: Option<String>,
-) -> Result<String, ConfigureError> {
+    config: &Config,
+) -> Result<(String, bool), ConfigureError> {
     match label {
         Some(label) => {
             let providers =
@@ -143,17 +144,20 @@ pub(super) fn delete(
             let (deleted, cleared) = ::cli::logout_label(home, name, &stored, &label)
                 .map_err(|e| from_failure(Failure::from(e)))?;
             if deleted {
-                let mut result = format!("credentials/{stored}/{label}");
-                if cleared
+                let selected_elsewhere = config
+                    .get_segments(
+                        &["providers".into(), name.into(), "credential".into()],
+                        None,
+                    )
+                    .is_some_and(|(_, source)| {
+                        matches!(source, config::Source::Project(_) | config::Source::Run)
+                    });
+                let note = cleared
+                    && !selected_elsewhere
                     && !config::credential_labels(home, &stored)
                         .map_err(from_config)?
-                        .is_empty()
-                {
-                    result.push_str(&format!(
-                        ". No credential is selected for {name}; use /credential to choose one"
-                    ));
-                }
-                Ok(result)
+                        .is_empty();
+                Ok((format!("credentials/{stored}/{label}"), note))
             } else {
                 Err(from_failure(Failure::from(
                     ::cli::CliError::NoStoredLabel {
@@ -165,7 +169,7 @@ pub(super) fn delete(
         }
         None => {
             if config::delete_secret(home, name).map_err(from_config)? {
-                Ok(format!("credentials/{name}"))
+                Ok((format!("credentials/{name}"), false))
             } else {
                 Err(from_failure(Failure::from(
                     ::cli::CliError::NoStoredCredential {
@@ -310,10 +314,38 @@ mod tests {
         let seam = setup.seam();
         store(&seam, "acme", "work", "a");
         store(&seam, "acme", "home", "b");
-        let message = seam.delete_stored("acme", Some("work".to_owned())).unwrap();
-        assert!(message.contains("No credential is selected"), "{message}");
-        assert!(message.contains("/credential"), "{message}");
+        let (path, note) = seam
+            .delete_stored_with_selection(&setup.home(), "acme", Some("work".to_owned()))
+            .unwrap();
+        assert_eq!(path, "credentials/acme/work");
+        assert!(note);
         assert_eq!(setup.global(), json!({}));
+    }
+
+    #[test]
+    fn deleting_global_selection_keeps_project_selection_without_a_note() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        let seam = setup.seam();
+        store(&seam, "acme", "work", "a");
+        store(&seam, "acme", "home", "b");
+        let workspace = setup.root.path().join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        let project = seam.project_key(&workspace).unwrap();
+        let file = config::project_config_file(&setup.home(), &project);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let project_config = json!({"providers": {"acme": {"credential": "home"}}});
+        fs::write(&file, project_config.to_string()).unwrap();
+        let (path, note) = seam
+            .delete_stored_with_selection(&workspace, "acme", Some("work".to_owned()))
+            .unwrap();
+        assert_eq!(path, "credentials/acme/work");
+        assert!(!note);
+        assert_eq!(setup.global(), json!({}));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap(),
+            project_config
+        );
     }
 
     #[test]

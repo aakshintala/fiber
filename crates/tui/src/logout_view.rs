@@ -223,22 +223,32 @@ impl Logout {
             self.mode = Mode::Rows;
             return;
         };
-        match ctx
-            .seam
-            .delete_stored(row.name(), row.label().map(str::to_owned))
-        {
-            Ok(path) => {
+        match ctx.seam.delete_stored_with_selection(
+            ctx.workspace,
+            row.name(),
+            row.label().map(str::to_owned),
+        ) {
+            Ok((path, selection_note)) => {
                 let mut line = format!("Removed {path}");
                 if !row.siblings().is_empty() {
                     line.push_str(&format!(", which {} also reads", row.siblings().join(", ")));
                 }
                 line.push('.');
+                let note = selection_note.then(|| {
+                    format!(
+                        "No credential is selected for {}; use /credential to choose one.",
+                        row.name()
+                    )
+                });
                 match ctx.seam.logout_rows() {
                     Ok(rows) => {
                         self.rows = rows;
                         self.rebuild_items();
                         self.refocus();
                         self.said = vec![line];
+                        if let Some(note) = note {
+                            self.said.push(note);
+                        }
                     }
                     Err(error) => {
                         // The delete landed but the re-list failed: the
@@ -248,7 +258,11 @@ impl Logout {
                         });
                         self.rebuild_items();
                         self.refocus();
-                        self.said = vec![line, error.message];
+                        self.said = vec![line];
+                        if let Some(note) = note {
+                            self.said.push(note);
+                        }
+                        self.said.push(error.message);
                     }
                 }
             }

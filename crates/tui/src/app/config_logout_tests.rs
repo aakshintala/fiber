@@ -425,6 +425,35 @@ fn a_relist_after_delete_names_the_error_beside_the_removed_line() {
 }
 
 #[test]
+fn logout_separates_shared_path_and_selection_guidance() {
+    let seam = logout_seam(vec![
+        stored("acme", "work", true, &["beta"]),
+        stored("acme", "home", false, &["beta"]),
+    ]);
+    if let Ok(mut deleted) = seam.deleted.lock() {
+        *deleted = Ok("credentials/acme/work".to_owned());
+    }
+    if let Ok(mut note) = seam.selection_note.lock() {
+        *note = true;
+    }
+    let mut app = attached(Arc::clone(&seam));
+    open_logout(&mut app);
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    let rows = screen(&app);
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("Removed credentials/acme/work, which beta also reads.")),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("No credential is selected for acme; use /credential")),
+        "{rows:?}"
+    );
+}
+
+#[test]
 fn the_confirm_names_siblings_and_the_removed_line_keeps_them() {
     let seam = logout_seam(vec![stored("acme", "work", true, &["beta"])]);
     if let Ok(mut deleted) = seam.deleted.lock() {

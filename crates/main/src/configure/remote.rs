@@ -564,16 +564,23 @@ impl hub::Machine for Seam {
                 }).collect::<Vec<_>>()})
             }
             "delete_stored" => {
-                a.shape(&["name"], &["label"])?;
+                a.shape(&["name"], &["label", "workspace"])?;
                 let label = if args.contains_key("label") {
                     Some(a.string("label")?.to_owned())
                 } else {
                     None
                 };
-                let path = self
-                    .delete_stored(a.string("name")?, label)
-                    .map_err(from_view)?;
-                json!({"path":path})
+                if args.contains_key("workspace") {
+                    let (path, selection_note) = self
+                        .delete_stored_with_selection(a.workspace()?, a.string("name")?, label)
+                        .map_err(from_view)?;
+                    json!({"path":path,"selection_note":selection_note})
+                } else {
+                    let path = self
+                        .delete_stored(a.string("name")?, label)
+                        .map_err(from_view)?;
+                    json!({"path":path})
+                }
             }
             "store_key" => {
                 a.shape(&["name", "key"], &["label"])?;

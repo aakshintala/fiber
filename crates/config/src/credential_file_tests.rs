@@ -38,6 +38,23 @@ fn an_unlocked_read_sees_whole_files_and_refuses_links() {
 }
 
 #[test]
+fn logout_lock_reports_contention_and_succeeds_after_release() {
+    let home = TempDir::new("logout-lock");
+    let file = open(home.path());
+    let held = file.lock_for_logout().unwrap();
+    match file.lock_for_logout().unwrap_err() {
+        ConfigError::Io { file, source } => {
+            assert_eq!(file, home.path().join("credentials/acme/default"));
+            assert_eq!(source.kind(), std::io::ErrorKind::WouldBlock);
+            assert_eq!(source.to_string(), "another login or logout holds its lock");
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    drop(held);
+    assert!(file.lock_for_logout().is_ok());
+}
+
+#[test]
 fn a_stored_object_reads_back() {
     let home = TempDir::new("cred-file");
     let lock = open(home.path()).try_lock().unwrap().unwrap();

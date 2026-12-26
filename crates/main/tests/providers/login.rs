@@ -141,6 +141,37 @@ fn logout_only_clears_the_selected_label_and_explains_how_to_choose() {
 }
 
 #[test]
+fn logout_preserves_the_project_selection() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let (_, project) = cli::project_of(&setup.home(), &setup.workspace()).unwrap();
+    let path = setup
+        .home()
+        .join("projects")
+        .join(project.as_str())
+        .join("config.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let project_config = json!({"providers": {"acme": {"credential": "qa-b"}}});
+    fs::write(&path, project_config.to_string()).unwrap();
+    let logout = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        project_config
+    );
+    assert!(
+        !logout.stderr.contains("no credential is selected"),
+        "{}",
+        logout.stderr
+    );
+}
+
+#[test]
 fn logout_all_clears_the_selected_label() {
     let setup = Setup::new_with_fl_root();
     setup.install_provider("acme", None, None);
