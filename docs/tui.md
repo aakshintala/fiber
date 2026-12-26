@@ -86,8 +86,11 @@ another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
-overlay ("Look", "Overlays") and adds no notices. A `1` or `2` pressed before the hub connects
-still imports once it does, so an early press is never lost. Over a
+overlay ("Look", "Overlays") and adds no notices. The offer waits until the
+input box is empty and home has no other question; keys typed into a nonempty
+box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+still imports once it does, so an early answer is never lost. Esc puts the offer
+aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
 `fiber import` first, writes the receipt, and the offer never shows again.
@@ -297,14 +300,16 @@ list is one row tall, it shows the focused row's first line.
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
 - **The project's exited sessions** follow under a dim "exited · N": up to
-  three, the most recent first, each one dim row: ○, the name, and at the
-  right the id, turns, spend and age ("3h ago"). A session that moved
+  three, youngest displayed status age first, each one dim row: ○, the name, and at the
+  right the id, turns, spend and age ("3h ago"). The age is time since the
+  last status change, not time since exit; rows without a status follow those
+  with one. Equal ages keep their recent order. A session that moved
   workspace appears like any other exited session. When there are more, a
   last row reads "… N more", and Enter or a click on it lists
   the rest of the project's exited sessions in place.
 - **The project's archived sessions** sit under a dim "archived · N" after
   its exited rows, folded. Enter or a click on that line lists them all in
-  place, paging the project's archived `recent`, the most recent first,
+  place, paging the project's archived `recent`, in the same age order,
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
