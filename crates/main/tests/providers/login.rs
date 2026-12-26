@@ -88,6 +88,27 @@ fn function_credential_login_is_refused_with_authentication_guidance() {
 }
 
 #[test]
+fn login_after_selected_label_logout_saves_the_new_label() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    let first = setup.login_run_with_input(&["login", "acme", "--as", "qa-a"], "fake-a\n");
+    assert_eq!(first.code, Some(0), "{}", first.stderr);
+    assert_eq!(global_config(&setup)["providers"]["acme"]["credential"], "qa-a");
+    let logout = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    let after_logout = global_config(&setup);
+    let second = setup.login_run_with_input(&["login", "acme", "--as", "qa-b"], "fake-b\n");
+    assert_eq!(second.code, Some(0), "{}", second.stderr);
+    assert!(setup.home().join("credentials/acme/qa-b").exists());
+    assert!(!setup.home().join("credentials/acme/qa-a").exists());
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-b",
+        "global configuration immediately after logout: {after_logout}"
+    );
+}
+
+#[test]
 fn login_and_last_label_logout_switch_only_that_providers_models() {
     let setup = Setup::new_with_fl_root();
     setup.install_provider("acme", None, None);
