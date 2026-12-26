@@ -472,6 +472,7 @@ impl Bound {
         regions
     }
 
+<<<<<<< HEAD
     /// The bound renderer's swapped-view `slot` lines, or `None` to
     /// draw the built-in body. `source` returns the slot's input and the
     /// frame's body rows, and is called only when a renderer draws the slot.
@@ -508,6 +509,8 @@ impl Bound {
         fitted
     }
 
+=======
+>>>>>>> refs/remotes/origin/main
     /// The bound renderer's chrome `slot` lines for `mode`: `None`
     /// without an installed renderer, without a winner, or when the item
     /// falls back to built-in, so the caller draws its built-in rows.

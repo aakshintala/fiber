@@ -614,57 +614,15 @@ fn paging_residency_slot_history_keeps_content_parts_unchanged() {
         "empty result content needs no resident bytes"
     );
 
-    let actual = serde_json::to_vec(&fold.slot_value()).expect("slot value encodes");
-    let expected = serde_json::to_vec(&json!({
-        "preamble": false,
-        "system_prompt": null,
-        "tool_definitions": [],
-        "system": 0,
-        "tools": 0,
-        "results": 5,
-        "results_history": [{
-            "tool": "read",
-            "summary": "",
-            "action": "a1",
-            "content": [
-                {"type": "text", "text": "alpha"},
-                {"type": "image", "path": "image.png"}
-            ],
-            "bytes": 5
-        }, {
-            "tool": "empty",
-            "summary": "",
-            "action": "a2",
-            "content": [],
-            "bytes": 0
-        }],
-        "largest": [{
-            "tool": "read",
-            "summary": "",
-            "action": "a1",
-            "bytes": 5
-        }, {
-            "tool": "empty",
-            "summary": "",
-            "action": "a2",
-            "bytes": 0
-        }],
-        "names": {},
-        "summaries": {},
-        "forked": false
-    }))
-    .expect("expected slot value encodes");
-    assert_eq!(actual, expected);
-
-    fold.results_history[0].content = super::StoredContent::Plain(vec![
+    let expected = vec![
         text_part("alpha".to_owned()),
         json!({"type": "image", "path": "image.png"}),
-    ]);
-    assert_eq!(
-        serde_json::to_vec(&fold.slot_value()).expect("plain slot value encodes"),
-        expected,
-        "plain fallback content keeps the slot bytes unchanged"
-    );
+    ];
+    assert_eq!(fold.results_history[0].content.decode(), expected);
+    assert!(fold.results_history[1].content.decode().is_empty());
+
+    fold.results_history[0].content = super::StoredContent::Plain(expected.clone());
+    assert_eq!(fold.results_history[0].content.decode(), expected);
 }
 
 #[test]

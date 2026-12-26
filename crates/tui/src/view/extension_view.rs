@@ -1,14 +1,13 @@
-//! The shared swapped-view body slot seam (`docs/tui.md`, "The slots").
+//! Painting, click targets and text geometry for extension-owned swapped views.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::text::Span;
 
 use crate::ext::spans::FittedLine;
-use crate::ext::{Bound, RawSpan, ValueInput};
 use crate::mouse::{Target, TargetId};
 use crate::swapped::{self, Frame, Spot};
 
+<<<<<<< HEAD:crates/tui/src/view/view_slot.rs
 /// The rows a view's `builtin(input, width)` returns. Cell targets stay
 /// terminal-owned and do not cross the renderer boundary.
 pub(crate) fn frame_rows(frame: &Frame) -> Vec<Vec<RawSpan>> {
@@ -37,6 +36,8 @@ pub(crate) fn lines(
     bound.view_lines(slot, width, || Some((input.clone(), frame_rows(frame))))
 }
 
+=======
+>>>>>>> refs/remotes/origin/main:crates/tui/src/view/extension_view.rs
 /// The first body-text column after the view's selection inset and gutter.
 pub(crate) fn body_text_x(frame: &Frame, area: Rect) -> u16 {
     let inset = 2;
@@ -82,5 +83,5 @@ pub(crate) fn row_target(at: usize) -> TargetId {
 }
 
 #[cfg(test)]
-#[path = "view_slot_tests.rs"]
+#[path = "extension_view_tests.rs"]
 mod tests;

@@ -271,8 +271,7 @@ impl ContextFold {
         self.largest.truncate(LARGEST_SHOWN);
     }
 
-    /// The source fields the swapped-view slot reads, without formatted
-    /// rows or terminal-owned interaction state.
+    /// The definition index for an actionable tool-definition row.
     pub(crate) fn definition_at_action(&self, action: usize) -> Option<usize> {
         definition_groups(self)
             .into_iter()
@@ -323,6 +322,7 @@ impl ContextFold {
             Page::SystemPrompt | Page::ToolDefinitions | Page::ToolDefinition(_) => None,
         }
     }
+<<<<<<< HEAD
 
     /// The Tool results page's row counts at `width`, counted on the first
     /// use and again after a new result, a compaction or a new width.
@@ -363,6 +363,8 @@ impl ContextFold {
             "forked": self.forked,
         })
     }
+=======
+>>>>>>> refs/remotes/origin/main
 }
 
 #[derive(Debug)]

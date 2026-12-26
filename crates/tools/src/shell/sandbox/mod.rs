@@ -383,18 +383,27 @@ fn resolve_denies(settings: &Settings) -> Result<Vec<ResolvedDeny>, Unavailable>
 
 /// Resolves `path` through each symlink component with `readlink`,
 /// following dangling links to their (possibly missing) targets. Returns
-/// `None` when no symlink component leads away. Stops at the first missing
-/// non-symlink component and appends the remaining lexical suffix, so the
-/// deny still names the configured target without granting an ancestor. A
-/// relative link target resolves against the link's directory.
+/// `None` when no symlink component leads away. Missing components remain in
+/// the path so a later parent component can return to an existing directory.
+/// A relative link target resolves against the link's directory.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn resolve_target(path: &Path) -> Result<Option<PathBuf>, Unavailable> {
-    let absolute = normalize_absolute(path);
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|_| unresolvable(path))?
+            .join(path)
+    };
     let mut pending = path_components(&absolute);
     let mut current = PathBuf::from("/");
     let mut hops = 0;
     let mut saw_link = false;
     while let Some(component) = pending.pop_front() {
+        if component == ".." {
+            current.pop();
+            continue;
+        }
         let next = current.join(component);
         match std::fs::symlink_metadata(&next) {
             Err(error)
@@ -404,10 +413,6 @@ fn resolve_target(path: &Path) -> Result<Option<PathBuf>, Unavailable> {
                 ) =>
             {
                 current = next;
-                for remaining in pending {
-                    current.push(remaining);
-                }
-                break;
             }
             Err(_) => return Err(unresolvable(path)),
             Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -441,7 +446,7 @@ fn follow_link(link: &Path, configured: &Path, hops: &mut usize) -> Result<PathB
     } else {
         return Err(unresolvable(configured));
     };
-    Ok(normalize_absolute(&target))
+    Ok(target)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -454,10 +459,8 @@ fn path_components(path: &Path) -> VecDeque<std::ffi::OsString> {
     path.components()
         .filter_map(|component| match component {
             Component::Normal(name) => Some(name.to_os_string()),
-            Component::RootDir
-            | Component::CurDir
-            | Component::ParentDir
-            | Component::Prefix(_) => None,
+            Component::ParentDir => Some(std::ffi::OsString::from("..")),
+            Component::RootDir | Component::CurDir | Component::Prefix(_) => None,
         })
         .collect()
 }
@@ -1245,6 +1248,9 @@ fn add_ancestor_grants(
     let mut prefix = root.to_path_buf();
     for name in components {
         let ancestor = prefix.clone();
+        if exclusions.iter().any(|denied| ancestor.starts_with(denied)) {
+            break;
+        }
         let next_path = ancestor.join(&name);
         let entries = std::fs::read_dir(&ancestor).map_err(|source| SetupError::List {
             path: ancestor.clone(),
