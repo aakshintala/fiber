@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "fiber": "0.0.0",
   "api": 1,
+  "memory_mib": 8,
   "providers": {
     "codex": [
       "https://chatgpt.com/backend-api/codex"
