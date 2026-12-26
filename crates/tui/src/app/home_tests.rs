@@ -922,7 +922,9 @@ fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     assert_eq!(rows(&app), ["✗  fix the parser"]);
     let mut resumed = crate::app::testkit::status_with_state("s_aaaaaaaaaaaaaaaa", "idle");
     resumed.ts = 1;
-    resumed.payload.insert("started".to_owned(), json!(1));
+    resumed
+        .payload
+        .insert("process_started".to_owned(), json!(1));
     app.on_line(Line::Session(resumed));
     assert_eq!(rows(&app), ["✓  fix the parser"]);
 }

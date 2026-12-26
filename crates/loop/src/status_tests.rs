@@ -46,6 +46,25 @@ fn turns_count_each_turn_started_that_carries_a_turn_id() {
 }
 
 #[test]
+fn process_start_tracks_fiber_started_without_changing_the_session_start() {
+    let mut w = world();
+    w.start();
+    let started = w.status().started;
+    assert_eq!(w.status().process_started, None);
+    for resumed in [false, true] {
+        assert!(w.feed(
+            "fiber_started",
+            None,
+            &json!({"version": "0.0.1", "resumed": resumed}),
+        ));
+        // `docs/events.md`, "`session_status`": the process watermark is
+        // the latest fiber_started timestamp; the session start stays fixed.
+        assert_eq!(w.status().process_started, Some(w.ts));
+        assert_eq!(w.status().started, started);
+    }
+}
+
+#[test]
 fn progress_counts_requests_and_keeps_the_start_and_last_step() {
     let mut w = world();
     w.start();

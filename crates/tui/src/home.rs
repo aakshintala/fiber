@@ -1167,7 +1167,7 @@ impl Sessions {
     /// is a late copy, and changes nothing, when it began before the one the
     /// row holds in the same process; if the row is exited, an equal timestamp
     /// keeps it exited too. A crashed row only accepts a status from a later
-    /// process (`started`): resume rebuilds `since` from the log, which can
+    /// process (`process_started`): resume rebuilds `since` from the log, which can
     /// predate a transient retry, while either subscription can deliver a
     /// late status from the dead process. A newer process supersedes the
     /// old process's state watermark. A status in the same millisecond also
@@ -1191,15 +1191,15 @@ impl Sessions {
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
             if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
                 && !row.status.as_ref().is_some_and(|new| match left {
-                    Left::Crashed => new.started > held.started,
+                    Left::Crashed => new.process_started > held.process_started,
                     Left::Exited => new.since > held.since,
                 })
             {
                 return;
             }
             if let (Some(held), Some(new)) = (existing.status.as_ref(), row.status.as_ref())
-                && (new.started < held.started
-                    || (new.started == held.started
+                && (new.process_started < held.process_started
+                    || (new.process_started == held.process_started
                         && (new.since < held.since
                             || (new.since == held.since
                                 && matches!(held.state, SessionState::Waiting { .. })

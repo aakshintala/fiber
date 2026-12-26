@@ -179,6 +179,7 @@ pub(crate) struct Fold {
     last: SessionStatus,
     since: Option<u64>,
     started: u64,
+    process_started: Option<u64>,
     /// The `output_at` value last written: reset on
     /// `assistant_message_started`, `turn_started` and `turn_completed`,
     /// and emitted only with `streaming` or `retrying`.
@@ -260,6 +261,7 @@ impl Fold {
                 output_at: None,
                 tool_output_at: None,
                 started: 0,
+                process_started: None,
                 calls: 0,
                 repeats: None,
                 turns: Some(0),
@@ -284,6 +286,7 @@ impl Fold {
             },
             since: None,
             started: 0,
+            process_started: None,
             output_at: None,
             tool_output_at: None,
             last_call: None,
@@ -635,6 +638,7 @@ impl Fold {
             // not running now. A pending approval stays: the resumed turn
             // finishes it.
             Event::FiberStarted(_) => {
+                self.process_started = Some(line.ts);
                 self.running_calls.clear();
                 self.tool_output_at = None;
                 self.retrying = false;
@@ -791,6 +795,7 @@ impl Fold {
             output_at,
             tool_output_at,
             started: self.started,
+            process_started: self.process_started,
             calls: self.calls,
             repeats: if self.repeat_run >= 2 {
                 Some(self.repeat_run)

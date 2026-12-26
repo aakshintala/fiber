@@ -336,7 +336,7 @@ The first archived page replaces that project's loaded archived rows, keeping
 keys for sessions still present; later pages append. A session deleted elsewhere
 while the terminal was disconnected therefore disappears on the fresh answer.
 
-A crashed row accepts a status only from a process with a later `started`,
+A crashed row accepts a status only from a process with a later `process_started`,
 regardless of its `since`: replay may restore a state older than the dead
 process's last retry. A late status from the crashed process does not clear
 CRASHED. Home and the rail use the same row state.

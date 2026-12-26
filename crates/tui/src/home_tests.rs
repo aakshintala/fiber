@@ -392,12 +392,18 @@ fn an_equal_or_older_status_after_session_left_keeps_the_row_left() {
 fn a_resumed_process_replaces_a_crashed_retry_with_an_older_since() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
-    let mut retry = envelope(id, json!({"state": "retrying", "started": 10, "since": 90}));
+    let mut retry = envelope(
+        id,
+        json!({"state": "retrying", "started": 10, "process_started": 10, "since": 90}),
+    );
     retry.ts = 90;
     sessions.status(from_status(&retry));
     let key = sessions.all()[0].key;
     sessions.left(&SessionId(id.to_owned()), Left::Crashed);
-    let mut resumed = envelope(id, json!({"state": "idle", "started": 100, "since": 20}));
+    let mut resumed = envelope(
+        id,
+        json!({"state": "idle", "started": 10, "process_started": 100, "since": 20}),
+    );
     resumed.ts = 110;
     sessions.status(from_status(&resumed));
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
@@ -408,11 +414,17 @@ fn a_resumed_process_replaces_a_crashed_retry_with_an_older_since() {
 fn a_late_status_from_the_crashed_process_keeps_the_row_crashed() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
-    let mut retry = envelope(id, json!({"state": "retrying", "started": 10, "since": 90}));
+    let mut retry = envelope(
+        id,
+        json!({"state": "retrying", "started": 10, "process_started": 10, "since": 90}),
+    );
     retry.ts = 90;
     sessions.status(from_status(&retry));
     sessions.left(&SessionId(id.to_owned()), Left::Crashed);
-    let mut late = envelope(id, json!({"state": "idle", "started": 10, "since": 95}));
+    let mut late = envelope(
+        id,
+        json!({"state": "idle", "started": 10, "process_started": 10, "since": 95}),
+    );
     late.ts = 110;
     sessions.status(from_status(&late));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
@@ -441,7 +453,7 @@ fn a_crashed_row_takes_an_equal_status_only_from_a_later_process() {
     sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
     let mut resumed = status(9, 30);
-    resumed.status.as_mut().unwrap().started = 25;
+    resumed.status.as_mut().unwrap().process_started = Some(25);
     sessions.status(resumed);
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
 }
