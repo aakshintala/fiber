@@ -6,6 +6,11 @@ How the suite is run, and how a flaky test is worked. It is part of `docs/testin
 
 Nextest writes a JUnit report for default-profile runs to `target/nextest/default/junit.xml`.
 
+Dev and test builds compile every dependency at `opt-level = 3` and Fiber's
+own crates unoptimised (`Cargo.toml`, `[profile.dev.package."*"]`): tests that
+search, parse or lay out text spend most of their time in dependencies, and an
+edit still rebuilds Fiber's crates as fast as before.
+
 
 Tests run under cargo-nextest. Each test runs in its own process and is killed
 past its timeout. `cargo test` is not a substitute: it runs a crate's tests as

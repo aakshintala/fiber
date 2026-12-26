@@ -28,12 +28,18 @@ enum Answer {
 
 struct WaitAnswer {
     tx: Sender<HubLine>,
-    parker: Arc<Parker>,
+    // Declared after `tx`: fields drop in declaration order.
+    _wake: WakeOnDrop,
 }
 
-impl Drop for WaitAnswer {
+/// Bumps the waiter's parker once the sender beside it is gone, so the woken
+/// waiter sees the closed channel. A bump before that can wake it early and
+/// leave it parked until its bound.
+struct WakeOnDrop(Arc<Parker>);
+
+impl Drop for WakeOnDrop {
     fn drop(&mut self) {
-        self.parker.bump();
+        self.0.bump();
     }
 }
 
@@ -275,7 +281,7 @@ impl Router {
             command,
             Answer::Wait(WaitAnswer {
                 tx,
-                parker: Arc::clone(&parker),
+                _wake: WakeOnDrop(Arc::clone(&parker)),
             }),
         )?;
         Ok(self.pending(id, epoch, rx, parker))
@@ -288,7 +294,7 @@ impl Router {
             command,
             Answer::Wait(WaitAnswer {
                 tx,
-                parker: Arc::clone(&parker),
+                _wake: WakeOnDrop(Arc::clone(&parker)),
             }),
         )?;
         Ok(self.pending(id, epoch, rx, parker))
