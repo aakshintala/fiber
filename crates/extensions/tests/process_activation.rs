@@ -468,6 +468,34 @@ fn registered_session(
     (session, captured)
 }
 
+#[test]
+fn reload_restarts_process_extension_and_preserves_registrations() {
+    let env = Env::new("fiber-process-reload");
+    let (session, _) = registered_session(&env, "proc", ExtensionReason::New);
+    assert!(session.tools().iter().any(|(_, tool)| tool.definition().name == "probe"));
+    let reloaded = session.reload_repository(
+        &env.home(),
+        &env.config(),
+        FakeClock::new(),
+        Arc::new(NoLock),
+        RepositorySet::default(),
+        None,
+    );
+    let loaded = reloaded.loaded_names();
+    let tools = reloaded.tools();
+    let has_tool = tools.iter().any(|(_, tool)| tool.definition().name == "probe");
+    let has_hook = reloaded.registrations().iter().any(|hook| {
+        matches!(hook, contract::events::HookInfo::Hook { extension, point, .. }
+            if extension == "fiber.test/proc" && point == "after_tool")
+    });
+    reloaded.finish_processes(&CancelToken::new());
+    session.finish_processes(&CancelToken::new());
+    assert!(
+        has_tool && has_hook,
+        "reload must preserve process registrations: loaded={loaded:?}, tool={has_tool}, hook={has_hook}"
+    );
+}
+
 /// A session process callback receives the real result of package-relative
 /// `host.exec`, running the executable copied into the installed package.
 #[test]
