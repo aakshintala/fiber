@@ -544,8 +544,8 @@ fn reload_restarts_process_extension_and_preserves_registrations() {
         if event_path.exists() {
             std::fs::remove_file(&event_path).unwrap();
         }
-        // Previously forwarded durable lines must not be replayed by either
-        // replacement. A fresh line still reaches its restarted watcher.
+        // Durable lines forwarded before the reload must not be replayed by
+        // either replacement. A fresh line still reaches its restarted watcher.
         reloaded.deliver_line(&notice_envelope(
             "s_0000000000000001",
             seq,
