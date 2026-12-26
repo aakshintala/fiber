@@ -274,9 +274,7 @@ impl Band {
             }
         }
         let note = self.note();
-        // A note whose compaction failed or was cancelled shows nothing,
-        // though its text may have streamed before the outcome.
-        if matches!(self.state, State::Writing | State::Unchanged { .. }) || note.is_empty() {
+        if matches!(self.state, State::Writing) || note.is_empty() {
             return;
         }
         let note_at = out.len();
@@ -489,6 +487,11 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                     }
                     if let Some(band) = turn.writing() {
                         band.call_notes.extend(held);
+                        if !completed {
+                            // A note whose compaction failed or was cancelled
+                            // is kept by no band: the text streamed for it goes.
+                            band.parts.clear();
+                        }
                         match done.note {
                             Some(Note::Actions { note }) | Some(Note::Background { note, .. })
                                 if completed =>
@@ -497,6 +500,9 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                             }
                             Some(Note::Hook { note_text, .. }) => band.hook = Some(note_text),
                             Some(Note::Actions { .. } | Note::Background { .. }) | None => {}
+                        }
+                        if !completed {
+                            band.hook = None;
                         }
                         band.state = match done.outcome {
                             Outcome::Completed => State::Done {

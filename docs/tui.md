@@ -2044,7 +2044,7 @@ conversation's width: " ⇄ " and "compaction" bold, both in `secondary`, then t
 trigger after " · ", dim; right-aligned, the sizes bold ("402k → 32k") and
 " · 14:20" dim. While the note is written the sizes read "writing the note…"
 dim; a failed or cancelled compaction reads "<outcome> · the context is
-unchanged" in `attention`, and its note, if any text streamed, shows no "▸ note". A compaction the model started with its tool writes
+unchanged" in `attention`, and it shows no "▸ note". A compaction the model started with its tool writes
 no `compaction_started`, so its band opens at `compaction_completed`; if it
 failed, it leaves no band.
 
