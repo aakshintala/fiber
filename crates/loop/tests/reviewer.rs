@@ -740,10 +740,10 @@ fn timed_out() -> Scripted {
     })
 }
 
-/// The default retry policy with no wait, so a retried send needs no clock move.
+/// One retry with no wait, so a retried send needs no clock move.
 fn instant_retry() -> r#loop::Retry {
     r#loop::Retry {
-        attempts: 3,
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     }
@@ -4071,17 +4071,15 @@ fn two_transient_reviewer_failures_then_allow_use_the_configured_retry_budget() 
         max: Duration::from_millis(60_000),
     })
     .answerable(false);
-    let transient = || Scripted::failed(Failure {
-        code: ErrorCode::ProviderUnavailable,
-        message: "the reviewer was unavailable".into(),
-        retry_after_ms: None,
-        provider: None,
-    });
-    let reviewer = session.reviewer(vec![
-        transient(),
-        transient(),
-        Scripted::text("allow"),
-    ]);
+    let transient = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![transient(), transient(), Scripted::text("allow")]);
     let lines = go(&mut session);
     assert_eq!(
         reviewer.requests().len(),
@@ -4089,14 +4087,16 @@ fn two_transient_reviewer_failures_then_allow_use_the_configured_retry_budget() 
         "two retryable failures must reach the third scripted allow with attempts=3; permission result: {:?}",
         line(&lines, "permission_resolved").payload
     );
-    assert_eq!(line(&lines, "permission_resolved").payload["decision"], "allow");
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["decision"],
+        "allow"
+    );
     assert_eq!(tool.ran().len(), 1);
 }
 
-/// Two transient failures in one stage send twice, then fail: no third
-/// request, and a headless session denies naming the failure.
+/// Exhausting the configured retry budget denies the unjudged call.
 #[test]
-fn two_transient_failures_in_one_stage_fail_without_a_third_request() {
+fn transient_failures_exhaust_the_configured_retry_budget() {
     let tool = shell(None, None);
     let mut session = Session::with_tools(
         vec![
@@ -4107,7 +4107,7 @@ fn two_transient_failures_in_one_stage_fail_without_a_third_request() {
         vec![tool.clone() as Arc<dyn Tool>],
     )
     .retry(r#loop::Retry {
-        attempts: 3,
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     })
@@ -4210,7 +4210,12 @@ fn a_transport_timeout_retries_once_then_escalates() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
+    )
+    .retry(r#loop::Retry {
+        attempts: 1,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
     let timeout = || {
         Scripted::failed(Failure {
             code: ErrorCode::Timeout,
