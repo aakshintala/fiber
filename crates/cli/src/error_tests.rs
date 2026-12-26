@@ -58,7 +58,8 @@ fn forwarded_returns_the_failure_unchanged() {
         message: "remote refused".to_owned(),
         retry_after_ms: Some(1),
         provider: Some(contract::shapes::ProviderFailure {
-            name: "acme".to_owned(),
+            code: None,
+            name: "acme".into(),
             status: Some(400),
             message: "bad".to_owned(),
         }),

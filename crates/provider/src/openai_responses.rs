@@ -24,6 +24,70 @@ use crate::unfinished::named;
 use crate::wire::str_at;
 use crate::{Endpoint, Error, sse, strict};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FailureCode {
+    UsageLimitReached,
+    UsageNotIncluded,
+    Other(String),
+}
+
+impl FailureCode {
+    fn from_wire(value: &str) -> Self {
+        match value {
+            "usage_limit_reached" => Self::UsageLimitReached,
+            "usage_not_included" => Self::UsageNotIncluded,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+
+    fn into_wire(self) -> String {
+        match self {
+            Self::UsageLimitReached => "usage_limit_reached".to_owned(),
+            Self::UsageNotIncluded => "usage_not_included".to_owned(),
+            Self::Other(value) => value,
+        }
+    }
+}
+
+enum FailureField {
+    Code,
+    Type,
+    Other,
+}
+
+impl FailureField {
+    fn from_wire(value: &str) -> Self {
+        match value {
+            "code" => Self::Code,
+            "type" => Self::Type,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Default)]
+struct FailureWire {
+    code: Option<FailureCode>,
+    kind: Option<FailureCode>,
+}
+
+impl FailureWire {
+    fn read(value: &Value) -> Self {
+        let mut failure = Self::default();
+        if let Some(fields) = value.as_object() {
+            for (name, value) in fields {
+                let parsed = value.as_str().map(FailureCode::from_wire);
+                match FailureField::from_wire(name) {
+                    FailureField::Code => failure.code = parsed,
+                    FailureField::Type => failure.kind = parsed,
+                    FailureField::Other => {}
+                }
+            }
+        }
+        failure
+    }
+}
+
 /// One model reached over `openai-responses`.
 #[derive(Debug, Clone)]
 pub struct Responses {
@@ -606,13 +670,17 @@ impl Decoder {
                 return self.finish(&event["response"]).map(Some);
             }
             "error" => {
+                let failure = FailureWire::read(event);
                 // A usage-limit error is `quota_exceeded`, never retried
                 // (`docs/model-routing.md`, "Protocols and providers").
                 if crate::error::usage_limit(event) {
-                    return Err(Error::QuotaExceeded(text("message")));
+                    return Err(Error::QuotaExceeded {
+                        code: failure.code.map(FailureCode::into_wire),
+                        message: text("message"),
+                    });
                 }
                 return Err(Error::ReplyFailed {
-                    code: event.get("code").and_then(Value::as_str).map(str::to_owned),
+                    code: failure.code.map(FailureCode::into_wire),
                     message: text("message"),
                 });
             }
@@ -733,23 +801,22 @@ impl Decoder {
             },
             "failed" => {
                 let error = &response["error"];
+                let failure = FailureWire::read(error);
                 // A usage-limit failure is `quota_exceeded`, never retried
                 // (`docs/model-routing.md`, "Protocols and providers").
                 // The stream carries no `Date`, so there is no wait.
                 if crate::error::usage_limit(error) {
-                    return Err(Error::QuotaExceeded(
-                        response
+                    return Err(Error::QuotaExceeded {
+                        code: failure.code.or(failure.kind).map(FailureCode::into_wire),
+                        message: response
                             .pointer("/error/message")
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_owned(),
-                    ));
+                    });
                 }
                 return Err(Error::ReplyFailed {
-                    code: response
-                        .pointer("/error/code")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    code: failure.code.map(FailureCode::into_wire),
                     message: response
                         .pointer("/error/message")
                         .and_then(Value::as_str)

@@ -120,6 +120,16 @@ impl App {
         })
     }
 
+    /// Says a hub command the dropped connection left unanswered is not sent
+    /// again. Its own code keeps the notice past the reconnect, which clears
+    /// the connection's.
+    pub(super) fn notice_unanswered(&mut self) {
+        self.push_notice(
+            ErrorCode::Other("unanswered".to_owned()),
+            UNANSWERED.to_owned(),
+        );
+    }
+
     /// A session refused command `id`: a `duplicate_command` is a resent
     /// copy of one the session already holds, so the entry closes with no
     /// notice; a refusal for a choice from a dropped session stays
