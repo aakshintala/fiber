@@ -1090,6 +1090,30 @@
         "name": "Nova Pro (EU)",
         "tool_call": true
       },
+      "eu.anthropic.claude-fable-5-2": {
+        "cost": {
+          "cache_read": 0.22,
+          "cache_write": 11,
+          "input": 8.8,
+          "output": 44
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Fable 5.2 (EU)",
+        "tool_call": true
+      },
       "eu.anthropic.claude-haiku-4-5-20251001-v1:0": {
         "cost": {
           "cache_read": 0.11,
@@ -1737,6 +1761,30 @@
         "name": "Claude Opus 5.5 (Global)",
         "tool_call": true
       },
+      "global.anthropic.claude-opus-5-6": {
+        "cost": {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 20
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Opus 5.6 (Global)",
+        "tool_call": true
+      },
       "global.anthropic.claude-sonnet-4-5-20250929-v1:0": {
         "cost": {
           "cache_read": 0.3,
@@ -1834,6 +1882,30 @@
         "name": "Claude Sonnet 5.5 (Global)",
         "tool_call": true
       },
+      "global.anthropic.claude-sonnet-5-6": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Sonnet 5.6 (Global)",
+        "tool_call": true
+      },
       "global.moonshotai.kimi-k3": {
         "cost": {
           "cache_read": 0.3,
@@ -1855,6 +1927,7 @@
           ]
         },
         "name": "Kimi K3 (Global)",
+        "status": "deprecated",
         "tool_call": true
       },
       "global.moonshotai.kimi-k3.1": {
@@ -2329,6 +2402,7 @@
           ]
         },
         "name": "GLM-5.3 (Global)",
+        "status": "deprecated",
         "tool_call": true
       },
       "global.zai.glm-5.4": {
@@ -2605,6 +2679,30 @@
         "name": "Claude Sonnet 5 (India)",
         "tool_call": true
       },
+      "in.anthropic.claude-sonnet-5-6": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Sonnet 5.6 (India)",
+        "tool_call": true
+      },
       "in.moonshotai.kimi-k3": {
         "cost": {
           "cache_read": 0.33,
@@ -2626,6 +2724,7 @@
           ]
         },
         "name": "Kimi K3 (India)",
+        "status": "deprecated",
         "tool_call": true
       },
       "in.moonshotai.kimi-k3.1": {
@@ -4648,6 +4747,30 @@
         "name": "Claude Opus 5.5 (US)",
         "tool_call": true
       },
+      "us.anthropic.claude-opus-5-6": {
+        "cost": {
+          "cache_read": 0.22,
+          "cache_write": 5.5,
+          "input": 4.4,
+          "output": 22
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Opus 5.6 (US)",
+        "tool_call": true
+      },
       "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
         "cost": {
           "cache_read": 0.33,
@@ -4743,6 +4866,30 @@
           ]
         },
         "name": "Claude Sonnet 5.5 (US)",
+        "tool_call": true
+      },
+      "us.anthropic.claude-sonnet-5-6": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Sonnet 5.6 (US)",
         "tool_call": true
       },
       "us.deepseek.r1-v1:0": {
@@ -4915,6 +5062,7 @@
           ]
         },
         "name": "Kimi K3 (US)",
+        "status": "deprecated",
         "tool_call": true
       },
       "us.moonshotai.kimi-k3.1": {
@@ -5475,6 +5623,7 @@
           ]
         },
         "name": "GLM-5.3 (US)",
+        "status": "deprecated",
         "tool_call": true
       },
       "us.zai.glm-5.4": {
@@ -6595,7 +6744,7 @@
         "cost": {
           "cache_read": 0.15,
           "input": 1.5,
-          "output": 9
+          "output": 7.5
         },
         "limit": {
           "context": 1048576,
@@ -6748,7 +6897,7 @@
         },
         "limit": {
           "context": 1048576,
-          "output": 32768
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -6774,7 +6923,7 @@
         },
         "limit": {
           "context": 1048576,
-          "output": 32768
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -12586,7 +12735,7 @@
             "text"
           ]
         },
-        "name": "Hy4 flash Free",
+        "name": "Hy4.1 flash Free",
         "provider": {},
         "tool_call": true
       },
@@ -13768,8 +13917,7 @@
         },
         "modalities": {
           "input": [
-            "text",
-            "image"
+            "text"
           ],
           "output": [
             "text"
@@ -14129,6 +14277,33 @@
         "status": "deprecated",
         "tool_call": true
       },
+      "subq-savant-1.4": {
+        "cost": {
+          "cache_read": 0.01,
+          "input": 0.1,
+          "output": 0.5
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.4",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "beta",
+        "tool_call": true
+      },
       "subq-savant-1.4-free": {
         "cost": {
           "cache_read": 0,
@@ -14150,6 +14325,33 @@
           ]
         },
         "name": "SubQ Savant 1.4 Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "deprecated",
+        "tool_call": true
+      },
+      "subq-savant-1.5": {
+        "cost": {
+          "cache_read": 0.01,
+          "input": 0.1,
+          "output": 0.5
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.5",
         "provider": {
           "npm": "@ai-sdk/openai"
         },
@@ -14838,7 +15040,7 @@
             "text"
           ]
         },
-        "name": "Hy4 flash",
+        "name": "Hy4.1 flash",
         "provider": {},
         "tool_call": true
       },
@@ -14959,6 +15161,31 @@
           ]
         },
         "name": "Kimi K3.1 Pro Fast",
+        "provider": {},
+        "tool_call": true
+      },
+      "kimi-k3.2-flash": {
+        "cost": {
+          "cache_read": 0.006,
+          "cache_write": 0.3,
+          "input": 0.3,
+          "output": 1.2
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 1048576
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Kimi K3.2 Flash",
         "provider": {},
         "tool_call": true
       },
@@ -15625,6 +15852,33 @@
         "status": "deprecated",
         "tool_call": true
       },
+      "subq-savant-1.4": {
+        "cost": {
+          "cache_read": 0.01,
+          "input": 0.1,
+          "output": 0.5
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.4",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "beta",
+        "tool_call": true
+      },
       "subq-savant-1.4-free": {
         "cost": {
           "cache_read": 0,
@@ -15646,6 +15900,33 @@
           ]
         },
         "name": "SubQ Savant 1.4 Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "status": "deprecated",
+        "tool_call": true
+      },
+      "subq-savant-1.5": {
+        "cost": {
+          "cache_read": 0.01,
+          "input": 0.1,
+          "output": 0.5
+        },
+        "limit": {
+          "context": 4194304,
+          "output": 4194304
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "SubQ Savant 1.5",
         "provider": {
           "npm": "@ai-sdk/openai"
         },

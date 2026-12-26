@@ -2061,8 +2061,7 @@
       },
       "id": "nemotron-3.5-super-vl-free",
       "input": [
-        "text",
-        "image"
+        "text"
       ],
       "max_output_tokens": 131072,
       "name": "Nemotron 3.5 Super VL Free",
@@ -2187,31 +2186,6 @@
         "medium",
         "high",
         "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session"
-      },
-      "context_window": 4194304,
-      "cost": {
-        "cache_read": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "subq-savant-1.4-free",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 4194304,
-      "name": "SubQ Savant 1.4 Free",
-      "protocol": "openai-responses",
-      "thinking_levels": [
-        "low",
-        "high",
         "max"
       ]
     }
@@ -2443,9 +2417,6 @@
         "compat"
       ],
       "qwen3.8-max": [
-        "compat"
-      ],
-      "subq-savant-1.4-free": [
         "compat"
       ]
     },
