@@ -1047,7 +1047,7 @@ impl PanelState {
     }
 
     /// The finished delegate's source start and end timestamps, when known.
-    pub(crate) fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
+    fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
         let started = self.last.get(job)?.started;
         let ended = *self.ended.get(job)?;
         Some((started, ended))
