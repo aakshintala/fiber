@@ -232,8 +232,7 @@ fn query_preserves_config_syntax_and_read_errors() {
 fn repository(fail: bool) -> fakes::TempDir {
     let repo = fakes::git::repo("hooks-install-source");
     let dir = repo.path().join("extensions/hooks");
-    let mut manifest =
-        json!({"name":NAME,"version":"0.1.0","fiber":env!("CARGO_PKG_VERSION"),"api":1});
+    let mut manifest = json!({"name":NAME,"version":"0.1.0","fiber":"0.0.0","api":1});
     if fail {
         manifest["install"] = json!(["sh", "-c", "printf 'fixture failure' >&2; exit 1"]);
     }
