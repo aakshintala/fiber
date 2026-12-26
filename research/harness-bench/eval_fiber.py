@@ -248,18 +248,43 @@ def _lua_as_script(source: str) -> str:
     return re.sub(_LUA_TOKEN, replace, source, flags=re.DOTALL)
 
 
+def _arguments(call: dict) -> object:
+    return call.get("repaired") or call.get("arguments")
+
+
 def tool_results(events: list[dict]) -> list[ToolResult]:
     calls: dict[str, dict] = {}
+    durable = _durable(events)
+    # An inner call without a tool_call_started never ran (docs/events.md,
+    # "What the reader can tell about work that was in flight"): a denied
+    # request stays out of the record a script's output is read against.
+    started = {
+        e.get("action_id") for e in durable if e.get("kind") == "tool_call_started"
+    }
+    # The shell commands each code mode script's inner calls ran, by the
+    # script's action id. The log records them, so no quoted string is read.
+    inner: dict[str, list[str]] = {}
     results = []
-    for event in _durable(events):
+    for event in durable:
         payload = event.get("payload") or {}
         action = event.get("action_id")
-        # A script's inner calls are reported through the script's result.
-        if event.get("kind") == "tool_call_requested" and not payload.get("ran_by"):
+        ran_by = payload.get("ran_by")
+        if event.get("kind") == "tool_call_requested" and ran_by:
+            arguments = _arguments(payload)
+            outer = ran_by.get("outer_action_id")
+            if (
+                outer
+                and action in started
+                and payload.get("name") == "shell"
+                and isinstance(arguments, dict)
+                and isinstance(arguments.get("command"), str)
+            ):
+                inner.setdefault(outer, []).append(arguments["command"])
+        elif event.get("kind") == "tool_call_requested":
             calls[action] = payload
         elif event.get("kind") == "tool_call_completed" and action in calls:
             call = calls[action]
-            arguments = call.get("repaired") or call.get("arguments")
+            arguments = _arguments(call)
             name = call.get("name")
             if name not in ("shell", "codemode") or not isinstance(arguments, dict):
                 continue
@@ -274,7 +299,8 @@ def tool_results(events: list[dict]) -> list[ToolResult]:
             )
             if code_mode:
                 text = _lua_as_script(text)
-            results.append(ToolResult(text, output, code_mode))
+            ran = tuple(inner.get(action, ())) if code_mode else None
+            results.append(ToolResult(text, output, code_mode, ran))
     return results
 
 
