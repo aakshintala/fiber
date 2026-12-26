@@ -158,20 +158,36 @@ pub(crate) enum PageError {
 /// `project`, only that key.
 #[cfg(test)]
 pub(crate) fn listed(home: &Path, project: Option<&str>) -> Vec<RecentRow> {
-    listed_from_rows(home, read_all(home), project)
+    listed_from_rows(&project_dirs(home), read_all(home), project)
+}
+
+/// One directory snapshot for all the lookups in an answer.
+pub(crate) fn project_dirs(home: &Path) -> log::ProjectDirs {
+    log::ProjectDirs::read(home)
 }
 
 /// The visible recent rows derived from an already loaded file snapshot.
 pub(crate) fn listed_from_rows(
-    home: &Path,
+    projects: &log::ProjectDirs,
     rows: Vec<RecentRow>,
     project: Option<&str>,
 ) -> Vec<RecentRow> {
+    let mut legacy_matches = BTreeMap::new();
     newest_first(rows)
         .into_iter()
         .filter(|row| !row.delegate())
+        .filter(|row| {
+            project.is_none_or(|key| {
+                row.project == key
+                    || (log::legacy_slug(&row.project).is_none()
+                        && *legacy_matches
+                            .entry(row.project.clone())
+                            .or_insert_with(|| projects.legacy_marker_matches(key, &row.project)))
+            })
+        })
         .filter_map(|mut row| {
-            let (physical_key, _) = row.located_dir(home)?;
+            let (physical_key, _) =
+                projects.find_session_in_project(&row.project, &row.session_id)?;
             row.project = physical_key;
             Some(row)
         })

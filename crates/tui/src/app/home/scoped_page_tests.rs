@@ -782,6 +782,136 @@ fn archived_id(fanout: &[Value]) -> String {
 }
 
 #[test]
+fn opening_a_session_is_answered_before_the_count_queue_finishes() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    let projects: Vec<String> = (0..200).map(|n| format!("p{n}")).collect();
+    let first = answer_value(
+        &mut app,
+        &recent,
+        json!({
+            "sessions": [exited_in("s_aaaaaaaaaaaaaaaa", "a", "/w", "-w")],
+            "archived_projects": projects,
+        }),
+    );
+    // `docs/tui.md`, "The session list": the two kinds share four slots.
+    assert_eq!(first.len(), 4);
+    let open = commands(app.open_session(
+        SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+        None,
+        None,
+        false,
+    ));
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0]["command"], "subscribe");
+    let answered = app.on_line(Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "command_accepted",
+        json!({"command_id": line_id(&open[0])}),
+    )));
+    assert!(
+        commands(answered)
+            .iter()
+            .any(|line| line["command"] == "commands")
+    );
+    assert_eq!(
+        app.session(),
+        Some(&SessionId("s_aaaaaaaaaaaaaaaa".to_owned()))
+    );
+    assert!(stored(&app, "p199").is_none());
+    assert!(archived_stored(&app, "p199").is_none());
+
+    let mut pending: std::collections::VecDeque<Value> = first.into();
+    let mut asked = std::collections::BTreeSet::new();
+    let mut refusals = 0;
+    while let Some(ask) = pending.pop_front() {
+        assert!(asked.insert((
+            ask["args"]["project"].as_str().unwrap().to_owned(),
+            is_archived(&ask)
+        )));
+        let next = if refusals == 0 {
+            refusals += 1;
+            commands(app.on_line(refused(line_id(&ask), "no recent")))
+        } else {
+            answer_value(&mut app, line_id(&ask), json!({"sessions": [], "total": 0}))
+        };
+        pending.extend(next);
+        assert!(pending.len() <= 4);
+    }
+    assert_eq!(asked.len(), 402);
+    assert_eq!(archived_stored(&app, "p199"), Some(0));
+}
+
+#[test]
+fn queued_counts_are_replaced_by_direct_asks_and_reset_on_disconnect() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    let projects: Vec<String> = (0..10).map(|n| format!("p{n}")).collect();
+    let rows: Vec<Value> = projects
+        .iter()
+        .enumerate()
+        .map(|(n, project)| exited_in(&format!("s_{n:016x}"), "a", "/w", project))
+        .collect();
+    let first = answer_value(
+        &mut app,
+        &recent,
+        json!({"sessions": rows, "archived_projects": projects}),
+    );
+    assert_eq!(first.len(), 4);
+    assert!(
+        app.on_line(accepted(
+            &recent,
+            json!({"sessions": [], "archived_projects": projects})
+        ))
+        .is_empty()
+    );
+    let direct = app.scoped_first("p9");
+    assert_eq!(direct.len(), 1);
+    let archived = app.archived_first("p9");
+    assert_eq!(archived.len(), 1);
+    let mut pending: std::collections::VecDeque<Value> = first.into();
+    pending.extend(
+        direct
+            .into_iter()
+            .chain(archived)
+            .map(|sent| serde_json::from_str::<Value>(&sent.line).unwrap()),
+    );
+    let mut p9 = 0;
+    while let Some(ask) = pending.pop_front() {
+        if ask["args"]["project"] == "p9" {
+            p9 += 1;
+        }
+        let result = if is_archived(&ask) {
+            json!({"sessions": [], "total": 1})
+        } else {
+            let project = ask["args"]["project"].as_str().unwrap();
+            let row = rows.iter().find(|row| row["project"] == project).unwrap();
+            json!({"sessions": [row], "total": 1})
+        };
+        pending.extend(answer_value(&mut app, line_id(&ask), result));
+    }
+    assert_eq!(p9, 2);
+    app.disconnected();
+    let reconnect = commands(app.on_line(hello()));
+    assert_eq!(
+        reconnect
+            .iter()
+            .filter(|line| line["command"] == "recent" && line["args"].get("project").is_some())
+            .count(),
+        4
+    );
+    app.disconnected();
+    let reconnect = commands(app.on_line(hello()));
+    assert_eq!(
+        reconnect
+            .iter()
+            .filter(|line| line["command"] == "recent" && line["args"].get("project").is_some())
+            .count(),
+        4
+    );
+}
+
+#[test]
 fn archived_fanout_rides_beside_the_scoped_ask_with_the_flag() {
     let mut app = home_with(80, 24, launch());
     let (_, recent) = linked(&mut app);

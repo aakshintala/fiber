@@ -35,6 +35,45 @@ fn raw_id(text: &str) -> SessionId {
 }
 
 #[test]
+fn project_snapshot_reads_once_and_keeps_key_order_for_repeated_lookups() {
+    let home = fakes::TempDir::new("log-project-snapshot");
+    let id = raw_id("s_aaaaaaaaaaaaaaaa");
+    for key in ["z", "a"] {
+        project(home.path(), key, id.as_str(), false);
+        std::fs::write(
+            home.path().join("projects").join(key).join("legacy-key"),
+            "old",
+        )
+        .unwrap();
+    }
+    let _previous = lookup_work::take();
+    let projects = ProjectDirs::read(home.path());
+    for _ in 0..3 {
+        let (key, dir) = projects.find_session_in_project("old", &id).unwrap();
+        assert_eq!(key, "a");
+        assert_eq!(
+            dir,
+            home.path().join("projects/a/sessions").join(id.as_str())
+        );
+    }
+    let (reads, keys) = lookup_work::take();
+    assert_eq!(reads, 1);
+    assert_eq!(keys, ["old", "old", "old"]);
+    assert_eq!(lookup_work::take(), (0, Vec::new()));
+}
+
+#[test]
+fn project_snapshot_checks_legacy_markers() {
+    let home = fakes::TempDir::new("log-project-marker-snapshot");
+    project(home.path(), "hashed", "s_aaaaaaaaaaaaaaaa", false);
+    std::fs::write(home.path().join("projects/hashed/legacy-key"), "old").unwrap();
+    let projects = ProjectDirs::read(home.path());
+    assert!(projects.legacy_marker_matches("hashed", "old"));
+    assert!(!projects.legacy_marker_matches("hashed", "other"));
+    assert!(!projects.legacy_marker_matches("missing", "old"));
+}
+
+#[test]
 fn kind_of_reads_the_kind_string() {
     assert_eq!(
         kind_of(br#"{"kind":"fiber_exited"}"#).as_deref(),

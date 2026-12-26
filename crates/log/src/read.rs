@@ -151,30 +151,119 @@ fn walk<'a>(
     kind: SessionPath,
     matches: Option<&'a ProjectMatcher<'a>>,
 ) -> Option<(String, PathBuf)> {
-    if !valid_id(id) {
-        return None;
+    ProjectDirs::read(home).walk(id, kind, matches)
+}
+
+/// Counts directory reads and persisted-key lookups for cross-crate tests.
+/// Filesystem work has no outside counting seam; release builds omit this hook.
+#[cfg(debug_assertions)]
+pub mod lookup_work {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static WORK: RefCell<Option<(usize, Vec<String>)>> = const { RefCell::new(None) };
     }
-    let mut projects: Vec<(String, PathBuf)> = std::fs::read_dir(home.join("projects"))
-        .ok()?
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let key = entry.file_name().to_string_lossy().into_owned();
-            Some((key, entry.path()))
-        })
-        .collect();
-    projects.sort_by(|a, b| a.0.cmp(&b.0));
-    projects.into_iter().find_map(|(key, project)| {
-        let dir = project.join("sessions").join(id.as_str());
-        let held = match kind {
-            SessionPath::Directory => dir.is_dir(),
-            SessionPath::Logged => dir.join(EVENTS).is_file(),
-            SessionPath::PlainDirectory => crate::is_plain_dir(&dir),
-        };
-        if !held || matches.is_some_and(|matches| !matches(&key, &project)) {
+
+    pub(super) fn read() {
+        WORK.with_borrow_mut(|work| {
+            if let Some((reads, _)) = work {
+                *reads += 1;
+            }
+        });
+    }
+
+    pub(super) fn lookup(key: &str) {
+        WORK.with_borrow_mut(|work| {
+            if let Some((_, keys)) = work {
+                keys.push(key.to_owned());
+            }
+        });
+    }
+
+    /// Enables counting, taking this thread's counts and resetting them.
+    pub fn take() -> (usize, Vec<String>) {
+        WORK.with_borrow_mut(|work| work.replace((0, Vec::new())).unwrap_or_default())
+    }
+}
+
+/// A key-ordered snapshot of `projects/`, shared by all lookups in one answer.
+pub struct ProjectDirs {
+    projects: Vec<(String, PathBuf)>,
+}
+
+impl ProjectDirs {
+    /// Reads and sorts the directory once. An unreadable directory is empty.
+    pub fn read(home: &Path) -> Self {
+        #[cfg(debug_assertions)]
+        lookup_work::read();
+        let mut projects: Vec<(String, PathBuf)> = std::fs::read_dir(home.join("projects"))
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                Some((
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                ))
+            })
+            .collect();
+        projects.sort_by(|a, b| a.0.cmp(&b.0));
+        Self { projects }
+    }
+
+    fn walk<'a>(
+        &self,
+        id: &SessionId,
+        kind: SessionPath,
+        matches: Option<&'a ProjectMatcher<'a>>,
+    ) -> Option<(String, PathBuf)> {
+        if !valid_id(id) {
             return None;
         }
-        Some((key, dir))
-    })
+        self.projects.iter().find_map(|(key, project)| {
+            let dir = project.join("sessions").join(id.as_str());
+            let held = match kind {
+                SessionPath::Directory => dir.is_dir(),
+                SessionPath::Logged => dir.join(EVENTS).is_file(),
+                SessionPath::PlainDirectory => crate::is_plain_dir(&dir),
+            };
+            if !held || matches.is_some_and(|matches| !matches(key, project)) {
+                return None;
+            }
+            Some((key.clone(), dir))
+        })
+    }
+
+    /// Whether a captured project's legacy marker names `legacy`.
+    pub fn legacy_marker_matches(&self, key: &str, legacy: &str) -> bool {
+        self.projects
+            .binary_search_by(|(candidate, _)| candidate.as_str().cmp(key))
+            .ok()
+            .and_then(|index| self.projects.get(index))
+            .is_some_and(|(_, project)| crate::legacy_marker_matches(project, legacy))
+    }
+
+    /// Finds a persisted project key with the same matching and key order
+    /// as [`find_session_in_project`], without reading `projects/` again.
+    pub fn find_session_in_project(&self, key: &str, id: &SessionId) -> Option<(String, PathBuf)> {
+        #[cfg(debug_assertions)]
+        lookup_work::lookup(key);
+        let legacy = legacy_slug(key);
+        let (physical_key, dir) = self.walk(
+            id,
+            SessionPath::Directory,
+            Some(&|physical_key, project| {
+                physical_key == key
+                    || legacy.is_some_and(|legacy| physical_key == legacy)
+                    || (legacy.is_none() && crate::legacy_marker_matches(project, key))
+            }),
+        )?;
+        if legacy.is_some_and(|legacy| physical_key == legacy) {
+            Some((key.to_owned(), dir))
+        } else {
+            Some((physical_key, dir))
+        }
+    }
 }
 
 /// Finds session `id`'s directory under any project: its project key
@@ -203,27 +292,12 @@ pub fn find_session_in_project(
     key: &str,
     id: &SessionId,
 ) -> Option<(String, PathBuf)> {
-    let legacy = legacy_slug(key);
-    let (physical_key, dir) = walk(
-        home,
-        id,
-        SessionPath::Directory,
-        Some(&|physical_key, project| {
-            physical_key == key
-                || legacy.is_some_and(|legacy| physical_key == legacy)
-                || (legacy.is_none() && crate::legacy_marker_matches(project, key))
-        }),
-    )?;
-    if legacy.is_some_and(|legacy| physical_key == legacy) {
-        Some((key.to_owned(), dir))
-    } else {
-        Some((physical_key, dir))
-    }
+    ProjectDirs::read(home).find_session_in_project(key, id)
 }
 
 /// The legacy slug in a hash-suffixed project key. Other strings, including
 /// legacy slugs and malformed suffixes, have no derived legacy candidate.
-fn legacy_slug(key: &str) -> Option<&str> {
+pub fn legacy_slug(key: &str) -> Option<&str> {
     let (slug, hash) = key.rsplit_once('-')?;
     (hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(slug)
 }
