@@ -1785,6 +1785,29 @@ fn an_accepted_closing_retry_opens_the_session_and_asks_its_commands() {
 }
 
 #[test]
+fn a_closed_session_full_retry_still_requests_conversation_history() {
+    // The normal summary acceptance schedules the chain-aware tail read.
+    let mut normal = home_with_row();
+    let first = commands(normal.open_session(id("s_aaaaaaaaaaaaaaaa"), None, None, false));
+    let summary = first[0]["id"].as_str().expect("summary id");
+    normal.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", summary));
+    assert_eq!(normal.tail_due(), Some(id("s_aaaaaaaaaaaaaaaa")));
+
+    // A fresh terminal reopening a closed session receives a closing
+    // refusal, then a full acceptance. It must request the same history:
+    // the resumed session's replay alone lacks its predecessor's text.
+    let mut resumed = home_with_row();
+    let retry = closing_retry(&mut resumed, None);
+    let full = retry["id"].as_str().expect("retry id");
+    resumed.on_line(session_accepted("s_aaaaaaaaaaaaaaaa", full));
+    assert_eq!(
+        resumed.tail_due(),
+        Some(id("s_aaaaaaaaaaaaaaaa")),
+        "a closed-session full retry must read the whole conversation chain"
+    );
+}
+
+#[test]
 fn a_refused_closing_retry_fails_the_open_once() {
     let mut app = home_with_row();
     let retry = closing_retry(&mut app, None);
