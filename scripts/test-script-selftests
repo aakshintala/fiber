@@ -13,6 +13,7 @@ for test_name in \
   release-pack \
   release-stamp-version \
   stress-plan \
+  touched-retries-step \
   journey-report \
   mutants-rotation \
   mutants-shard-finish \

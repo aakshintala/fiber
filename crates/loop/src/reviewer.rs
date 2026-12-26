@@ -1249,23 +1249,25 @@ impl Loop {
             DecidedBy::NoReviewer
         };
         self.no_reviewer_blocks |= reviewer.is_none();
+        // The chosen reason is both the resolved line's and the model's, so
+        // a headless run tells the model nobody can answer.
         let permission_reason =
             if reviewer.is_none() && self.no_answer_possible() && reason == NO_MODEL_MESSAGE {
                 NO_MODEL_HEADLESS_MESSAGE.to_owned()
             } else {
-                reason.clone()
+                reason
             };
         let mut line = resolved(
             None,
             Decision::Deny,
             decided_by,
-            Some(permission_reason),
+            Some(permission_reason.clone()),
             reviewer,
         );
         line.call = Some(reviewed_call(under));
         self.append(&Event::PermissionResolved(line), under.turn, Some(under.id))?;
         self.check_block_end();
-        Ok(refused(refusal, &reason))
+        Ok(refused(refusal, &permission_reason))
     }
 
     /// When either the session limit is reached, or the consecutive limit is
