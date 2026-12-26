@@ -1304,18 +1304,22 @@ hub.
 - **A keeper that dies leaves its jobs unaccounted for.** If the keeper itself dies before
   a job's `job_completed` is written, the resumed session writes that job
   `orphaned` and touches no process.
-- **A keeper that does not get the log leaves its jobs running.** A keeper
-  fails to take the log when another keeper holds the lock, when a resume
-  took it first, or when the session directory is gone. Two keepers meet the
-  first case when a session that holds jobs on an old keeper and a fresh one
-  crashes: both take the log back at once, either may win, and the winner
-  keeps its jobs and serves the next resume. In every case the keeper that
-  fails stops only the commands that were running as tool calls, writes
-  nothing, leaves the socket alone and exits. Its jobs go on running with no
-  keeper, so no 2-hour bound stops them. The next resume, or the one that
-  took the lock, writes each of them `orphaned` and touches no process. With
-  the session directory gone there is no log, and nothing is written. This is
-  a known limit: such a job is lost to accounting.
+- **A keeper that does not get the log leaves its commands running and stops
+  its delegates.** A keeper fails to take the log when another keeper holds
+  the lock, when a resume took it first, or when the session directory is
+  gone. Two keepers meet the first case when a session that holds jobs on an
+  old keeper and a fresh one crashes: both take the log back at once, either
+  may win, and the winner keeps its jobs and serves the next resume. In every
+  case the keeper that fails stops only the commands that were running as tool
+  calls, writes nothing, leaves the socket alone and exits. Its commands go on
+  running with no keeper, so no 2-hour bound stops them. Its delegates do
+  not: the keeper's exit closes each delegate's lifeline, and each delegate
+  shuts down within the shutdown bound (`docs/delegates.md`, "Lifetime"). The
+  next resume, or the one that took the lock, writes each command still running
+  `orphaned` and touches no process; a delegate whose own log records its exit
+  is settled from it (`docs/events.md`, "Resume"). With the session directory
+  gone there is no log, and nothing is written. This is a known limit: such a
+  job is lost to accounting.
 
 ## Asking the person
 
