@@ -137,6 +137,38 @@ fn no_answer<T>(rx: &Receiver<T>) {
 }
 
 #[test]
+fn silent_cancel_returns_after_ten_seconds_and_discards_late_answer() {
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let hub = Hub {
+        lines: Hub::attach(&router),
+        router,
+    };
+    let (login, _shown) = hub.login();
+    let result = run(&login);
+    hub.line(&Deadline::start(), "device_login");
+    let cancelled = cancel(&login);
+    let command = hub.line(&Deadline::start(), "device_login_cancel");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    assert!(
+        clock.await_parked(until, Deadline::start()),
+        "cancel must use the injected deadline"
+    );
+    clock.advance(Duration::from_secs(10));
+    Deadline::start().recv_or_fail(&cancelled, "cancel returns after ten seconds");
+    let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":command["id"],"result":null}})).unwrap();
+    assert!(!hub.router.route(&crate::link::Line::Hub(answer)));
+    hub.router.detach();
+    assert_eq!(
+        Deadline::start()
+            .recv_or_fail(&result, "login sees lost connection")
+            .unwrap_err()
+            .message,
+        "connection lost"
+    );
+}
+
+#[test]
 fn malformed_device_answers_fail_without_sending_a_later_command() {
     for answer in [
         json!({"code":"code"}),

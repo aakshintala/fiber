@@ -438,7 +438,7 @@ impl Remote {
             }))
             .map_err(ask_error)?;
         let epoch = pending.epoch();
-        let line = pending.wait().map_err(ask_error)?;
+        let line = self.router.wait_loop(pending).map_err(ask_error)?;
         let file = decode::file(&decode::result(&line, "global_file")?)
             .ok_or_else(|| decode::io_error("global_file"))?;
         // Every workspace is absolute (`docs/invocation.md`, "What the hub

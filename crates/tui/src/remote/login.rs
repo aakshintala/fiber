@@ -136,7 +136,7 @@ impl BrowserLogin for RemoteLogin {
         };
         if let Ok(pending) = pending {
             let _lend = self.router.lend();
-            drop(pending.wait());
+            drop(self.router.wait_loop(pending));
         }
     }
 }

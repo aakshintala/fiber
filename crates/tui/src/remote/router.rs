@@ -138,7 +138,7 @@ impl Router {
         Self::build(Arc::new(support::clock::System))
     }
     #[cfg(test)]
-    fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
+    pub(super) fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
         Self::build(clock)
     }
     fn build(clock: Arc<dyn Clock>) -> Arc<Self> {
@@ -295,11 +295,7 @@ impl Router {
         match caller {
             Caller::Loop => {
                 let _lend = self.lend();
-                let pending = self.send(command)?;
-                let id = pending.id.clone();
-                let result = pending.wait_bounded(LOOP_ASK_TIMEOUT);
-                drop(support::lock(&self.state).requests.remove(&id));
-                result
+                self.wait_loop(self.send(command)?)
             }
             Caller::Worker(cancel) => loop {
                 if cancel.is_set() {
@@ -320,6 +316,12 @@ impl Router {
                 }
             },
         }
+    }
+    pub(crate) fn wait_loop(&self, pending: Pending) -> Result<HubLine, AskError> {
+        let id = pending.id.clone();
+        let result = pending.wait_bounded(LOOP_ASK_TIMEOUT);
+        drop(support::lock(&self.state).requests.remove(&id));
+        result
     }
     pub(crate) fn ask_into(&self, command: HubCommand, map: Map) -> Result<(), AskError> {
         self.write(None, command, Answer::Map(map)).map(|_| ())
