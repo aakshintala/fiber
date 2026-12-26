@@ -2085,9 +2085,12 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
 /// second verdict and after a provider failure.
 #[test]
 fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
-    for replies in [
-        vec![Scripted::text("maybe"), Scripted::text("perhaps")],
-        vec![timed_out(), timed_out()],
+    for (replies, code) in [
+        (
+            vec![Scripted::text("maybe"), Scripted::text("perhaps")],
+            "script_exhausted",
+        ),
+        (vec![timed_out(), timed_out()], "timeout"),
     ] {
         let mut session = Session::with_tools(
             vec![
@@ -2108,7 +2111,7 @@ fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
         assert_eq!(
             text_first(completed(&lines)[0]),
             format!(
-                "The review of this call failed: {reason} Nobody judged the call, and it did \
+                "The review of this call failed: {reason} (code: {code}) Nobody judged the call, and it did \
                  not run. Do not work around it. Report the failure if the task needs this call."
             )
         );
@@ -2615,7 +2618,7 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         assert_eq!(done.payload["reason"], "reviewer");
         assert_eq!(
             text_first(done),
-            "The review of this call failed: the reviewer timed out Nobody judged the call, \
+            "The review of this call failed: the reviewer timed out (code: timeout) Nobody judged the call, \
              and it did not run. Do not work around it. Report the failure if the task needs \
              this call."
         );

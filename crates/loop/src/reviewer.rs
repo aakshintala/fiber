@@ -652,14 +652,7 @@ impl Loop {
             self.consecutive += 1;
             self.session_blocks += 1;
         }
-        let mut reason = format!("{} (code: {})", failure.message, failure.code.name());
-        if let Some(code) = failure
-            .provider
-            .as_ref()
-            .and_then(|provider| provider.code.as_deref())
-        {
-            reason.push_str(&format!(" (provider code: {code:?})"));
-        }
+        let reason = failure.message.clone();
         let escalation = Escalation::ReviewerFailed { error: failure };
         self.escalate(under, escalation, reason, reviewer)
     }
@@ -681,7 +674,17 @@ impl Loop {
             Escalation::ConsecutiveBlocks { .. } | Escalation::SessionBlocks { .. } => {
                 Refusal::Block
             }
-            Escalation::ReviewerFailed { .. } => Refusal::FailedReview,
+            Escalation::ReviewerFailed { error } => {
+                let mut codes = format!(" (code: {})", error.code.name());
+                if let Some(code) = error
+                    .provider
+                    .as_ref()
+                    .and_then(|provider| provider.code.as_deref())
+                {
+                    codes.push_str(&format!(" (provider code: {code:?})"));
+                }
+                Refusal::FailedReview(codes)
+            }
         };
         if self.no_answer_possible() {
             let completed = self.reviewer_deny(under, refusal, reason, reviewer)?;
@@ -1641,12 +1644,11 @@ fn start_review_call(
 }
 
 /// Why the reviewer did not allow a call, which words what the model is told.
-#[derive(Clone, Copy)]
 enum Refusal {
     /// The reviewer gave a `block` verdict.
     Block,
-    /// The review failed, so no verdict was given.
-    FailedReview,
+    /// The review failed, so no verdict was given; carries its codes.
+    FailedReview(String),
 }
 
 /// The completion of a call the reviewer did not allow, for `reason`, which
@@ -1659,8 +1661,8 @@ fn refused(refusal: Refusal, reason: &str) -> Box<ToolCallCompleted> {
             "The reviewer blocked this call: {reason} Respect this boundary and find \
              another way to do the task. It did not run."
         ),
-        Refusal::FailedReview => format!(
-            "The review of this call failed: {reason} Nobody judged the call, and it did \
+        Refusal::FailedReview(codes) => format!(
+            "The review of this call failed: {reason}{codes} Nobody judged the call, and it did \
              not run. Do not work around it. Report the failure if the task needs this call."
         ),
     };
