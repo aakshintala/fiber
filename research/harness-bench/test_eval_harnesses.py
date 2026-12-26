@@ -393,9 +393,11 @@ class FiberSetupTests(Case):
                 "init memory muse openai opencode openrouter vertex".split()
             ),
         )
-        # A fresh install writes no configuration.
+        # A fresh install writes no settings but the reviewer's model, which
+        # the kit names so that the reviewer is never off by default.
         self.assertEqual(
-            [t for t in box.dirs if t.endswith("/.fiber")], []
+            json.loads(box.dirs["/home/agent/.fiber"]["config.json"]),
+            {"reviewer": {"model": "openai/gpt-6-luna"}},
         )
         self.assertIn("/tmp/fiber-bin/fiber", box.files)
         self.assertIn("/tmp/fiber-bin/fiber-keeper", box.files)
