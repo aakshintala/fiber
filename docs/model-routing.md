@@ -632,7 +632,8 @@ Most of a provider is data. For the provider:
 - a `sign()` function, if every request must carry a signature
 - `reviewer_model`, optional: the package default `fiber login` preselects
   as the provider's reviewer, and the final fallback when no reviewer is
-  configured (`docs/permissions.md`, "How it runs"). A
+  configured. A default equal to the session's model is skipped
+  (`docs/permissions.md`, "How it runs"). A
   first-party package names the model its vendor's own agent reviews with,
   at the current generation: `claude-sonnet-5-5`, `gpt-6-luna`; Google
   ships no reviewer, so `gemini` names its middle tier,
