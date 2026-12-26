@@ -66,18 +66,20 @@ done
 scan_names=(docs signal-sites spawn-sites support-tests compiled-in image-isolation
   tui-isolation crate-edges preserve-order session-paths fiber-home-paths
   loop-tool-names must-succeed budget-bounds narrating-comments screen-ratchet
-  kinds-ratchet census-ratchet stale-wait-ratchet)
+  kinds-ratchet census-ratchet stale-wait-ratchet unsafe-table dependency-list)
 if [ "$scans_only" = 1 ] && { [ "$rules" = 1 ] || [ "$scope" != all ] || [ "$release_check_only" = 1 ]; }; then
   echo "scripts/check: --scans cannot be combined with another mode" >&2; exit 2
 fi
 if [ ${#requested_scans[@]} -gt 0 ] && [ "$scans_only" != 1 ]; then
   echo "scripts/check: scan names require --scans" >&2; exit 2
 fi
-for requested in "${requested_scans[@]}"; do
-  known=0
-  for name in "${scan_names[@]}"; do [ "$requested" != "scan:$name" ] || known=1; done
-  if [ "$known" = 0 ]; then echo "scripts/check: unknown scan: $requested" >&2; exit 2; fi
-done
+if [ ${#requested_scans[@]} -gt 0 ]; then
+  for requested in "${requested_scans[@]}"; do
+    known=0
+    for name in "${scan_names[@]}"; do [ "$requested" != "scan:$name" ] || known=1; done
+    if [ "$known" = 0 ]; then echo "scripts/check: unknown scan: $requested" >&2; exit 2; fi
+  done
+fi
 if [ "$release_check_only" = 1 ]; then
   cargo xtask release-publish-reachability "$release_workflow"
   exit $?
@@ -93,6 +95,9 @@ fi
 run_scans() {
   local name requested selected scan_rc
   for name in "${scan_names[@]}"; do
+    if [ "${1-}" = docs ] && [ "$name" != docs ]; then continue; fi
+    if [ "${1-}" = docs-full ] && [ "$name" != docs ] && [ "$name" != unsafe-table ] && [ "$name" != dependency-list ]; then continue; fi
+    if [ "$scope" = shared ] && { [ "$name" = unsafe-table ] || [ "$name" = dependency-list ]; }; then continue; fi
     selected=1
     if [ ${#requested_scans[@]} -gt 0 ]; then
       selected=0
@@ -362,8 +367,7 @@ echo "== extension cases: ${extension_packages:-none}"
 if [ "$rules" = 1 ]; then
   # rules-by-path: start
   if [ "$mode" = docs ]; then
-    echo "== docs check"
-    scripts/check-docs
+    run_scans docs
   else
     run_scans
   fi
@@ -505,15 +509,9 @@ count() {
 
 if [ "$scope" != platform ]; then
   if [ "$mode" = docs ]; then
-    echo "== docs check"
-    scripts/check-docs
+    if [ "$scope" = all ]; then run_scans docs-full; else run_scans docs; fi
   else
     run_scans
-  fi
-  if [ "$scope" = all ]; then
-    echo "== unsafe table, dependency list"
-    cargo xtask unsafe-table
-    cargo xtask dependency-list
   fi
   # research/tui-prototype is not a workspace member, so nothing else here lints
   # it, and a diff that touches only research/ is mode docs. It has its own

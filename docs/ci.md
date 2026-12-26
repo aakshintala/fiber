@@ -137,8 +137,10 @@ without building workspace crates other than xtask and its dependencies. It
 accepts `--base REV` and optional `scan:<name>` arguments to run only named
 scans. It runs all selected scans even after a failure and reports their names
 on one `scripts/check: failed:` line. The full check uses the same list for
-code changes, as does `--rules-by-path`. ShellCheck and cargo-about remain in
-the full check because they require separately installed tools.
+code changes, as does `--rules-by-path`. The shared-only check skips
+`unsafe-table` and `dependency-list`, which CI's selection job runs instead.
+ShellCheck and cargo-about remain in the full check because they require
+separately installed tools.
 
 A pull request runs only what its diff can affect. `scripts/check-reviewer-eval` rebuilds and compares the committed reviewer-eval set when a diff touches `crates/loop/tests/fixtures/reviewer_eval/`, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 

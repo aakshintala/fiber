@@ -180,7 +180,7 @@ for line in Path(sys.argv[1]).read_text().splitlines():
         "image-isolation", "tui-isolation", "crate-edges", "preserve-order",
         "session-paths", "fiber-home-paths", "loop-tool-names", "must-succeed",
         "budget-bounds", "narrating-comments", "screen-ratchet", "kinds-ratchet",
-        "census-ratchet", "stale-wait-ratchet"
+        "census-ratchet", "stale-wait-ratchet", "unsafe-table", "dependency-list"
     }:
         raise SystemExit(f"rules-by-path ran an unrelated xtask check: {line}")
     if len(fields) > 1 and fields[1] == "nextest" and "-E" not in fields:
@@ -189,9 +189,7 @@ PY
 for name in signal-sites compiled-in crate-edges image-isolation tui-isolation must-succeed; do
   has_call xtask "$name"
 done
-if grep -Fq "$(printf 'CALL\txtask\tdependency-list\t')" "$CARGO_TRACE"; then
-  fail "rules-by-path ran cargo xtask dependency-list"
-fi
+for name in unsafe-table dependency-list; do has_call xtask "$name"; done
 if grep -Fq "$(printf 'CALL\ttest\t')" "$CARGO_TRACE"; then fail "rules-by-path ran cargo test"; fi
 if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; then
   fail "rules-by-path ran a whole-target nextest suite"
