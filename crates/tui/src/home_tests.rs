@@ -389,7 +389,37 @@ fn an_equal_or_older_status_after_session_left_keeps_the_row_left() {
 }
 
 #[test]
-fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
+fn a_resumed_process_replaces_a_crashed_retry_with_an_older_since() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut retry = envelope(id, json!({"state": "retrying", "started": 10, "since": 90}));
+    retry.ts = 90;
+    sessions.status(from_status(&retry));
+    let key = sessions.all()[0].key;
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut resumed = envelope(id, json!({"state": "idle", "started": 100, "since": 20}));
+    resumed.ts = 110;
+    sessions.status(from_status(&resumed));
+    assert_eq!(shown(&sessions), ["✓  fix the parser"]);
+    assert_eq!(sessions.all()[0].key, key);
+}
+
+#[test]
+fn a_late_status_from_the_crashed_process_keeps_the_row_crashed() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut retry = envelope(id, json!({"state": "retrying", "started": 10, "since": 90}));
+    retry.ts = 90;
+    sessions.status(from_status(&retry));
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut late = envelope(id, json!({"state": "idle", "started": 10, "since": 95}));
+    late.ts = 110;
+    sessions.status(from_status(&late));
+    assert_eq!(shown(&sessions), ["✗  fix the parser"]);
+}
+
+#[test]
+fn a_crashed_row_takes_an_equal_status_only_from_a_later_process() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
     let status = |since, ts| {
@@ -410,7 +440,9 @@ fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
     // A status this terminal cannot read says nothing about a resume.
     sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
-    sessions.status(status(9, 30));
+    let mut resumed = status(9, 30);
+    resumed.status.as_mut().unwrap().started = 25;
+    sessions.status(resumed);
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
 }
 
@@ -923,7 +955,6 @@ fn a_note_replaces_the_detail() {
         clients: 0,
         note: Some("held by another process".to_owned()),
         status: None,
-        sent: 0,
     };
     assert_eq!(
         line(&row, Some(PROJECT)),
@@ -949,7 +980,6 @@ fn named(name: &str) -> Row {
         clients: 0,
         note: None,
         status: None,
-        sent: 0,
     }
 }
 
