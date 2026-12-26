@@ -126,7 +126,7 @@ fn propose_notes_reads_evidence_and_proposals_with_no_token_leaking() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = workspace.to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "first");
     drop(client);
     let direct = Socket::connect(setup.deadline, &setup.session_socket(&session));

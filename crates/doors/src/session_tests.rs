@@ -5211,6 +5211,8 @@ fn a_late_connection_stays_unread_until_close() {
                     peer.read(&mut byte).unwrap_err().kind(),
                     io::ErrorKind::WouldBlock
                 );
+                peer.set_nonblocking(false).unwrap();
+                peer.set_read_timeout(Some(DEADLINE)).unwrap();
                 peers.push(peer);
             }
             assert_eq!(
@@ -5224,8 +5226,6 @@ fn a_late_connection_stays_unread_until_close() {
     opened.log.append(&exited(), None, None).unwrap();
     close_within(opened.session, opened.log);
     for mut peer in peers {
-        peer.set_nonblocking(false).unwrap();
-        peer.set_read_timeout(Some(DEADLINE)).unwrap();
         assert_eq!(
             peer.read(&mut [0]).unwrap(),
             0,
