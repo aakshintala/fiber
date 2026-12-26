@@ -21,7 +21,7 @@ const ENV: &[(&str, &str)] = &[("FIBER_TEST_FAKE_KEY", "sk-test")];
 const QUIT: &[u8] = b"\x03\x03\r";
 
 fn terminal(setup: &support::Setup, args: &[&str]) -> Run {
-    Run::spawn(setup, 120, 32, args, ENV)
+    Run::spawn(setup, 120, 48, args, ENV)
 }
 
 /// Types `prompt` into the opened session and waits for `reply` and the
@@ -130,4 +130,116 @@ fn a_session_closed_through_the_hub_opens_again_while_the_hub_runs() {
         assert_eq!(terminal.wait().status.code(), Some(0));
     }
     assert_eq!(server.requests().len(), 4, "each prompt ran one turn");
+}
+
+/// A forked conversation remains visible after its closed child is reopened
+/// in another terminal while the original client keeps the hub alive.
+fn reopened_chain(moved: bool) {
+    let setup = support::Setup::new();
+    support::repo_provider::git_init(&setup.workspace());
+    let target = setup.workspace().join("c");
+    fs::create_dir(&target).unwrap();
+    let server = ProviderServer::start([
+        text_reply("Ancestor answer."),
+        text_reply(if moved {
+            "Child answer."
+        } else {
+            "Rewind point answer."
+        }),
+        text_reply("Child answer."),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let config = setup.home().join("config.json");
+    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    settings["hub"] = json!({"idle_exit_ms": 200});
+    write_json(&config, &settings);
+
+    let mut first = terminal(&setup, &[]);
+    first.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    first.ready();
+    prompt(&mut first, "ancestor message", "Ancestor answer.");
+    let parent = log::started_sessions(&setup.home())[0].id.0.clone();
+    if moved {
+        let changed = first.write(b"/cd c\r");
+        first.wait_screen(changed, "the moved child", |grid| {
+            grid.contents.contains("nothing restored")
+        });
+    } else {
+        prompt(&mut first, "rewind point", "Rewind point answer.");
+        let rewind = first.write(b"/rewind\r");
+        first.wait_screen(rewind, "the rewind points", |grid| {
+            grid.contents.contains("before: rewind point")
+        });
+        first.click_where("the second turn", |grid| {
+            grid.text_at("before: rewind point")
+        });
+        let sent = first.click_where("the Rewind button", |grid| {
+            let (y, row) = grid
+                .rows
+                .iter()
+                .enumerate()
+                .rfind(|(_, row)| row.trim_start().starts_with("Rewind"))?;
+            let x = row.find("Rewind")?;
+            Some((
+                u16::try_from(row[..x].chars().count()).ok()?,
+                u16::try_from(y).ok()?,
+            ))
+        });
+        first.wait_screen(sent, "the rewound child", |grid| {
+            grid.contents.contains("nothing restored")
+        });
+    }
+    prompt(&mut first, "child message", "Child answer.");
+    let sessions = log::started_sessions(&setup.home());
+    assert_eq!(sessions.len(), 2);
+    let id = sessions
+        .iter()
+        .find(|s| s.id.0 != parent)
+        .unwrap()
+        .id
+        .0
+        .clone();
+    let socket = setup.session_socket(&id);
+    close(&setup, &mut first, "/close", &socket);
+    // A fresh reopen with a newly declared blocking hook must offer to
+    // install it even though the summary subscription first retries at full.
+    let hooks = setup.home().join("config/hooks.json");
+    write_json(
+        &hooks,
+        &json!({"hooks": {"audit": {
+            "point": "session_start", "command": "/bin/true", "args": [],
+            "timeout": 5000, "on_failure": "blocking"
+        }}}),
+    );
+    let mut offered = terminal(&setup, &["resume", &id]);
+    offered.wait_screen_any("the hooks install offer", |grid| {
+        grid.contents.contains("Install hooks?") && grid.contents.contains("audit")
+    });
+    let declined = offered.write(b"\x1b[27u");
+    offered.wait_screen(declined, "the declined hooks offer", |grid| {
+        !grid.contents.contains("Install hooks?")
+    });
+    quit(&mut offered);
+    fs::remove_file(hooks).unwrap();
+    let mut resumed = opened(&setup, &["resume", &id], "Child answer.");
+    let paged = resumed.write("\x1b[<64;21;11M".repeat(30).as_bytes());
+    resumed.wait_screen(paged, "the ancestor message", |grid| {
+        grid.contents.contains("ancestor message")
+    });
+    quit(&mut resumed);
+    quit(&mut first);
+    assert_eq!(offered.wait().status.code(), Some(0));
+    assert_eq!(resumed.wait().status.code(), Some(0));
+    assert_eq!(first.wait().status.code(), Some(0));
+}
+
+#[test]
+fn a_closed_rewind_reopens_with_its_ancestor() {
+    reopened_chain(false);
+}
+
+#[test]
+fn a_closed_workspace_move_reopens_with_its_ancestor() {
+    reopened_chain(true);
 }
