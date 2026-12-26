@@ -72,6 +72,32 @@ def codex_login(env: Mapping[str, str]) -> tuple[str, Path]:
     return label, source
 
 
+def package_reviewer(provider: str) -> str:
+    """The provider package's own ``reviewer_model``, with the provider prefix.
+
+    Read from the package, never copied: a session on this model would
+    otherwise select no reviewer (``docs/permissions.md``, "The reviewer").
+    Naming it in ``reviewer.model`` makes the reviewer explicit, so the
+    kit's runs have one even when the model under test is the same.
+    """
+    package = REPO / "providers" / provider / "providers" / f"{provider}.json"
+    model = json.loads(package.read_text(encoding="utf-8")).get("reviewer_model")
+    if not isinstance(model, str) or not model:
+        raise RuntimeError(f"{package} names no reviewer_model")
+    return f"{provider}/{model}"
+
+
+def config_text(provider: str, label: str | None) -> str:
+    """The container's global ``config.json`` for one Fiber cell.
+
+    The codex credential label goes in only for codex, through the shared
+    ``container_config_text``; the reviewer model is set for every provider.
+    """
+    config = json.loads(container_config_text(label)) if label else {}
+    config["reviewer"] = {"model": package_reviewer(provider)}
+    return json.dumps(config)
+
+
 def binaries(env: Mapping[str, str]) -> list[tuple[Path, str]]:
     directory = env.get("FIBER_BIN_DIR")
     pairs = [
@@ -125,27 +151,33 @@ class FiberSession:
             await box.run(f"mkdir -p {target}")
             await box.environment.upload_dir(source, target)
             await box.run(f"{CONTAINER_BINARY_PATH} extension install {target}")
-        if self.provider == "codex":
-            await self._log_in_codex()
+        await self._write_config()
         await box.put_key(self.env, KEY_ENV.get(self.provider))
 
-    async def _log_in_codex(self) -> None:
-        """Copy the one stored entry in; the label stays out of every command."""
+    async def _write_config(self) -> None:
+        """The global config every cell gets, and for codex the one login.
+
+        The label goes into the config and the credential file only; it stays
+        out of every command, as the stored entry's tokens do.
+        """
         box = self.container
-        label, source = codex_login(self.env)
-        stored = source.read_text(encoding="utf-8")
-        try:
-            tokens = token_strings(json.loads(stored))
-        except ValueError:
-            tokens = token_strings(stored.strip())
-        box.secrets += (label, *tokens)
+        label = None
+        if self.provider == "codex":
+            label, source = codex_login(self.env)
+            stored = source.read_text(encoding="utf-8")
+            try:
+                tokens = token_strings(json.loads(stored))
+            except ValueError:
+                tokens = token_strings(stored.strip())
+            box.secrets += (label, *tokens)
         with tempfile.TemporaryDirectory() as temp:
-            staged = Path(temp) / "credentials" / "codex"
-            staged.mkdir(parents=True)
-            shutil.copyfile(source, staged / label)
             (Path(temp) / "config.json").write_text(
-                container_config_text(label), encoding="utf-8"
+                config_text(self.provider, label), encoding="utf-8"
             )
+            if label is not None:
+                staged = Path(temp) / "credentials" / "codex"
+                staged.mkdir(parents=True)
+                shutil.copyfile(source, staged / label)
             home = shlex.quote(f"{box.home}/.fiber")
             await box.run(f"mkdir -p {home}")
             await box.environment.upload_dir(Path(temp), f"{box.home}/.fiber")
