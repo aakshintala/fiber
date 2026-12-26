@@ -255,11 +255,14 @@ run with `fiber` built from that tree, isolated from untouched cases. A refused
 case, failed package install or provider data check that prevents cases from
 running is not proof. Case steps have a 60-second deadline; a case child or
 isolated package run that exceeds it counts as a failure. CI runs
-the red commit's new and changed tests on Linux x86_64
-and macOS arm64. Both legs must build; at least one test must fail on at
-least one leg. A test may pass or have no match on the other leg. The head
-must pass every new and changed test on both platforms
-(`docs/testing.md`, "Proving a test bites"). `scripts/bug-red BASE` runs
+the red commit's new and changed tests on Linux x86_64, and also on macOS
+arm64 when `docs/ci.md`, "On every pull request that changes code", selects
+that leg. A bug whose test fails only on macOS asks for it with the label
+`macos-proof`; without it the proof fails. Each leg that runs must build; at
+least one test must fail on at least one of them. A test may pass or have no
+match on the other leg. The head must pass every new and changed test on both
+platforms: before merge where the pull request runs them, otherwise on the run
+on `main` after the merge (`docs/testing.md`, "Proving a test bites"). `scripts/bug-red BASE` runs
 the local check; CI uses `--report` on each platform and `--collect` to make
 the single required check. The squash merge still lands one commit. A pull
 request whose every changed file is a docs file, as "Selection" defines it,
