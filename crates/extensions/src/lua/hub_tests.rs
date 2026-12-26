@@ -706,7 +706,6 @@ fn a_reused_worker_follows_the_replacement_deadline_and_target() {
         );
         assert_eq!(shared.abandon_watch_spawns.load(Ordering::Relaxed), 1);
     }
-    hub.notify();
     let second_abandon = second + super::super::GRACE;
     assert!(clock.await_thread_parked(
         watch.thread().id(),
@@ -730,6 +729,49 @@ fn a_reused_worker_follows_the_replacement_deadline_and_target() {
     assert!(matches!(hub.lock().phase,
         Phase::Stopped(StopReason::Abandoned { ref callback, .. }) if callback == "timer 8"
     ));
+}
+
+#[test]
+fn rearming_a_worker_wakes_it_for_a_shorter_deadline() {
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, _, _, first, watch) = started_watcher_watch(&clock);
+    let first_abandon = first + super::super::GRACE;
+    assert!(clock.await_thread_parked(
+        watch.thread().id(),
+        Some(first_abandon),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    ));
+    let second = clock.origin() + Duration::from_millis(5);
+    {
+        let mut shared = hub.lock();
+        shared.abandon = None;
+        shared.arm_abandon_watch(
+            "fiber.test/watcher",
+            99,
+            &Target::Timer { id: 8 },
+            Some(second),
+        );
+        assert_eq!(shared.abandon_watch_spawns.load(Ordering::Relaxed), 1);
+    }
+    let second_abandon = second + super::super::GRACE;
+    // Neither a caller notification nor a clock advance wakes the worker:
+    // rearming alone must replace its parked deadline.
+    assert!(clock.await_thread_parked(
+        watch.thread().id(),
+        Some(second_abandon),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    ));
+    clock.advance_when_parked(
+        Some(second_abandon),
+        Some(watch.thread().id()),
+        second_abandon.duration_since(clock.now()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    wait_for_watch_thread(watch);
+    assert!(matches!(hub.lock().phase,
+        Phase::Stopped(StopReason::Abandoned { ref callback, .. }) if callback == "timer 8"
+    ));
+    assert!(clock.now() < first_abandon);
 }
 
 /// A started watcher delivery owns one abandonment worker. The drain takes

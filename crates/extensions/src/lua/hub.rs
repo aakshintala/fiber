@@ -1152,6 +1152,9 @@ impl Shared {
             .abandon_worker
             .swap(true, std::sync::atomic::Ordering::Relaxed)
         {
+            // Rearming can shorten the running watch's deadline. Wake its
+            // existing worker while this lock still protects the new watch.
+            hub.notify();
             return None;
         }
         let name = name.to_owned();
