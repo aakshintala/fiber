@@ -119,8 +119,10 @@ pub fn create_delegate_worktree(
     let path = config::project_worktrees_dir(home, &project).join(session.as_str());
     let branch = format!("fiber/{}", session.as_str());
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| DelegateCreateError::Failed {
-            message: format!("{}: {}.", parent.display(), source.kind()),
+        support::private_fs::create_private_dir(parent).map_err(|source| {
+            DelegateCreateError::Failed {
+                message: format!("{}: {}.", parent.display(), source.kind()),
+            }
         })?;
     }
     let hold = share(&path).map_err(|error| DelegateCreateError::Failed {

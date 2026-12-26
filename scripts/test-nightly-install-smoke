@@ -181,6 +181,18 @@ expect_usage "unknown check" nothing "$V"
 expect_usage "missing version" install
 expect_usage "empty version" install ""
 expect_usage "extra argument" install "$V" extra
+expect_usage "identity without a commit" identity "$V"
+expect_usage "identity with a short commit" identity "$V" abc1234
+
+# --- identity ------------------------------------------------------------
+reset
+commit=abc1234000000000000000000000000000000000
+expect_ok "identity passes" identity "$V" "$commit"
+expect_fail "identity with another commit" "not 'fiber $V (def5678)'" identity "$V" def5678000000000000000000000000000000000
+printf 'fiber 1.0.0 (abc1234)\n' >"$stub/version"
+expect_fail "identity with another version" "printed 'fiber 1.0.0 (abc1234)'" identity "$V" "$commit"
+printf 'fiber %s\n' "$V" >"$stub/version"
+expect_fail "identity without a commit printed" "printed 'fiber $V'" identity "$V" "$commit"
 
 # --- install -------------------------------------------------------------
 reset
@@ -622,6 +634,45 @@ expect_writes_equal success-other
 for result in skipped neutral ""; do
   report "result-${result:-empty}" "$result" "$exact"
   [ ! -s "$tmp/report-result-${result:-empty}/calls" ] || fail "reporter with result '$result' called gh: $(cat "$tmp/report-result-${result:-empty}/calls")"
+done
+
+# --- the candidate's smoke job --------------------------------------------
+job() {
+  awk -v wanted="  $1:" '
+    $0 == wanted { inside = 1; next }
+    inside && /^  [A-Za-z0-9_-]+:/ { exit }
+    inside { print }
+  ' "$release"
+}
+job candidate-install-smoke >"$tmp/candidate-job"
+[ -s "$tmp/candidate-job" ] || fail "there is no candidate-install-smoke job"
+# shellcheck disable=SC2016 # workflow expressions and shell text, matched as written
+for line in 'name: Candidate install smoke' 'needs: [candidate-preflight, candidate-publish]' \
+  'ref: ${{ needs.candidate-preflight.outputs.release-commit }}' \
+  'bash scripts/install-candidate "$VERSION" --no-path -- ' 'python3' \
+  'bash scripts/nightly-install-smoke identity "$VERSION" "$RELEASE_COMMIT"' \
+  'RESULT: ${{ job.status }}' 'GITHUB_STEP_SUMMARY'; do
+  grep -Fq -- "$line" "$tmp/candidate-job" || fail "the candidate smoke job lacks: $line"
+done
+for check in install extension doctor shell; do
+  grep -Fq "bash scripts/nightly-install-smoke $check \"\$VERSION\"" "$tmp/candidate-job" ||
+    fail "the candidate smoke job does not run the $check check"
+done
+if grep -Eq 'permissions:|continue-on-error' "$tmp/candidate-job"; then
+  fail "the candidate smoke job widens its permissions or tolerates a failure"
+fi
+# The summary step runs after a failure and names the candidate, its commit
+# and the result.
+awk '/- name: Report the candidate/ { found = 1 } found' "$tmp/candidate-job" >"$tmp/summary-step"
+grep -Fq 'if: always()' "$tmp/summary-step" || fail "the candidate summary step does not always run"
+sed -n 's/^ *run: //p' "$tmp/summary-step" >"$tmp/summary.sh"
+env VERSION=1.2.0-rc.1 RELEASE_COMMIT="$commit" RESULT=failure GITHUB_STEP_SUMMARY="$tmp/summary" \
+  bash "$tmp/summary.sh"
+for word in 1.2.0-rc.1 "$commit" failure; do
+  grep -Fq "$word" "$tmp/summary" || fail "the candidate summary does not name $word: $(cat "$tmp/summary")"
+done
+for reporter in nightly-install-smoke-report nightly-failure; do
+  if job "$reporter" | grep -q 'candidate'; then fail "$reporter reports a candidate failure"; fi
 done
 
 echo "scripts/test-nightly-install-smoke: ok"

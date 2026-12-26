@@ -19,6 +19,86 @@ use contract::ErrorCode;
 use super::{combine_close_result, report, validate_fork_args};
 
 #[test]
+fn accepted_start_overrides_omit_ignored_extension_short_name() {
+    let home = fakes::TempDir::new("main-start-extension-typo");
+    let overrides = vec!["extensions.memory.typo=1".to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice
+                .message
+                .contains("github.com/aakshintala/fiber/extensions/memory")
+            && notice.message.contains("typo")
+    }));
+    // `docs/events.md`, "Session and turn": an ignored key is omitted.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn accepted_start_overrides_drop_an_ignored_member_of_an_extension_object() {
+    let home = fakes::TempDir::new("main-start-extension-object-typo");
+    let overrides = vec![r#"extensions.memory={"enabled":true,"typo":1}"#.to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    // The notice names the extension's full name, as config reports it.
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice
+                .message
+                .contains("github.com/aakshintala/fiber/extensions/memory")
+            && notice.message.contains("typo")
+    }));
+    // `docs/events.md`, "Session and turn": the ignored member is omitted,
+    // and its accepted sibling in the same object stays, under the spelling
+    // the person typed.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        [r#"extensions.memory={"enabled":true}"#]
+    );
+}
+
+#[test]
+fn accepted_start_overrides_drop_an_ignored_provider_key_as_typed() {
+    // Only an extension's name expands (`config::full_name`); a provider's
+    // short name is compared as typed, so its notice names `providers.opencode`.
+    let home = fakes::TempDir::new("main-start-provider-typo");
+    let overrides = vec!["providers.opencode.typo=1".to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice.message.contains("providers.opencode.typo")
+    }));
+    // `docs/events.md`, "Session and turn": an ignored key is omitted.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn accepted_start_overrides_drop_only_ignored_object_members() {
     let overrides = vec![
         r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#.to_owned(),
@@ -1019,6 +1099,7 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         let seam = Arc::new(crate::configure::Seam::new(hub_home.clone()));
         hub::serve(
             &hub_home,
+            config::normalize_startup_tree,
             hub::Mode::OnDemand,
             || {
                 Ok(hub::Settings {
