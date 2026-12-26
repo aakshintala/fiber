@@ -232,7 +232,7 @@ fn an_attached_full_client_receives_the_mid_session_login_url() {
         support::connect_detached_hub_with_serve(&setup, &hub, browser_hub_command(&setup), false);
     feed(&client);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start(&client, &workspace, false);
     let sub = subscribe_as(&client, "c_full", &session);
     prompt(&client, &session, "c_prompt");
@@ -259,7 +259,7 @@ fn a_session_with_only_summary_clients_refuses_login_before_any_poll() {
         support::connect_detached_hub_with_serve(&setup, &hub, browser_hub_command(&setup), false);
     feed(&client);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start(&client, &workspace, true);
     refused(&setup, &server, &oauth);
     let sub = subscribe_as(&client, "c_full", &session);
@@ -332,7 +332,7 @@ fn callback_attempt(port: u16, deadline: Deadline) -> bool {
     let client =
         support::connect_detached_hub_with_serve(&setup, &hub, browser_hub_command(&setup), false);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start(&client, &workspace, false);
     let sub = subscribe_as(&client, "c_full", &session);
     prompt(&client, &session, "c_prompt");
@@ -405,7 +405,7 @@ fn a_resumed_session_installs_live_attendance_and_login_notices() {
         support::connect_detached_hub_with_serve(&setup, &hub, browser_hub_command(&setup), false);
     feed(&client);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start(&client, &workspace, true);
     refused(&setup, &server, &oauth);
     let sub = subscribe_as(&client, "c_full", &session);
