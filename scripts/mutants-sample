@@ -7,7 +7,7 @@ Usage:
   mutants-sample draw <original.json> <original-tree> <smaller.json>
       <smaller-tree> <seed> <edits> <sample.json>
   mutants-sample filters <sample.json> <shard> original|smaller
-  mutants-sample report <sample.json> <shard> original|smaller <outcomes.json>
+  mutants-sample collect <sample.json> <shard> <runner-temp>
   mutants-sample check-tree <smaller-tree>
 
 The lists are `cargo mutants --list --json` of each tree. An edit matches when
@@ -20,6 +20,7 @@ import json
 import pathlib
 import random
 import re
+import shutil
 import sys
 
 sys.dont_write_bytecode = True
@@ -168,6 +169,33 @@ def report(sample, shard, which, outcomes):
     return lines
 
 
+def collect(sample_path, shard, temp):
+    """Copy both sets' raw results to `temp`/results, then print their lines.
+
+    Every directory is copied before anything is parsed, so a truncated file
+    loses no raw result. Returns the sets whose lines could not be read.
+    """
+    temp = pathlib.Path(temp)
+    results = temp / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    for which in SETS:
+        raw = temp / which / "mutants.out"
+        if raw.is_dir():
+            shutil.copytree(raw, results / f"{which}-mutants.out", symlinks=True)
+    failed = []
+    for which in SETS:
+        try:
+            outcomes = load(temp / which / "mutants.out" / "outcomes.json")
+            lines = report(load(sample_path), shard, which, outcomes)
+        except (OSError, ValueError, KeyError) as error:
+            lines = [f"{which}: cannot report: {error!r}"]
+            failed.append(which)
+        text = "".join(f"{line}\n" for line in lines)
+        (results / f"{which}.txt").write_text(text)
+        sys.stdout.write(text)
+    return failed
+
+
 def load(path):
     path = pathlib.Path(path)
     return json.loads(path.read_text()) if path.exists() else {}
@@ -192,10 +220,10 @@ def main(args):
         sample, shard, which = rest
         assert which in SETS
         sys.stdout.write("".join(f"{a}\0" for a in filters(load(sample), int(shard), which)))
-    elif command == "report":
-        sample, shard, which, outcomes = rest
-        assert which in SETS
-        print("\n".join(report(load(sample), int(shard), which, load(outcomes))))
+    elif command == "collect":
+        sample, shard, temp = rest
+        if collect(sample, int(shard), temp):
+            sys.exit(1)
     elif command == "check-tree":
         found = cut.tree_hash(pathlib.Path(rest[0]).resolve())
         if found != cut.EXPECTED:

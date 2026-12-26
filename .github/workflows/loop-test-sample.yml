@@ -246,15 +246,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          mkdir -p "$RUNNER_TEMP/results"
-          for set in original smaller; do
-            scripts/mutants-sample report "$RUNNER_TEMP/inputs/sample.json" "$SHARD" "$set" \
-              "$RUNNER_TEMP/$set/mutants.out/outcomes.json" | tee "$RUNNER_TEMP/results/$set.txt"
-            if [ -d "$RUNNER_TEMP/$set/mutants.out" ]; then
-              cp -R "$RUNNER_TEMP/$set/mutants.out" "$RUNNER_TEMP/results/$set-mutants.out"
-            fi
-          done
+          status=0
+          scripts/mutants-sample collect "$RUNNER_TEMP/inputs/sample.json" "$SHARD" "$RUNNER_TEMP" || status=$?
           { echo '```'; cat "$RUNNER_TEMP/results/original.txt" "$RUNNER_TEMP/results/smaller.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Upload the raw results
         if: always()
         timeout-minutes: 10

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # The self-test for scripts/mutants-sample: the draw, the matching of an edit
-# across two trees, the cargo-mutants filters and the result lines.
+# across two trees, the cargo-mutants filters, the result lines and the raw
+# results kept for upload.
 set -euo pipefail
 top=$(git rev-parse --show-toplevel)
 python3 -I - "$top/scripts/mutants-sample" <<'PY'
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
+import json
 import pathlib
 import re
 import sys
@@ -147,6 +151,24 @@ class Sample(unittest.TestCase):
             self.assertEqual(lines[n - 1], f"edit {n} smaller: {result} (build 2.0s): m{n}")
         self.assertEqual(lines[4], "edit 5 smaller: no result: m5")
         self.assertEqual(lines[5], "edit 6 smaller: unmatched (none): m6")
+
+    def test_a_truncated_outcomes_file_keeps_both_raw_results(self):
+        temp = pathlib.Path(self.tmp.name)
+        drawn = [{"id": 1, "shard": 0, "original": "m1", "smaller": "m1", "why": ""}]
+        (temp / "sample.json").write_text(json.dumps(drawn))
+        for which, outcomes in (("original", '{"outcomes": ['), ("smaller", "{}")):
+            raw = temp / which / "mutants.out"
+            raw.mkdir(parents=True)
+            (raw / "outcomes.json").write_text(outcomes)
+            (raw / "debug.log").write_text(which)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
+            sample.main(["collect", str(temp / "sample.json"), "0", str(temp)])
+        self.assertEqual(end.exception.code, 1)
+        results = temp / "results"
+        for which in ("original", "smaller"):
+            self.assertEqual((results / f"{which}-mutants.out" / "debug.log").read_text(), which)
+        self.assertIn("original: cannot report", (results / "original.txt").read_text())
+        self.assertEqual((results / "smaller.txt").read_text(), "edit 1 smaller: no result: m1\n")
 
 
 unittest.main(argv=["mutants-sample"])
