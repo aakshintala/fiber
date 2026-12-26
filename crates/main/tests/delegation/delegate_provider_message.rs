@@ -123,8 +123,16 @@ pub(crate) struct Finished {
 /// reaps it, and the watchdog kills the group when the test dies first
 /// (`docs/testing.md`, "Running tests").
 pub(crate) fn run_ask(setup: &support::Setup, prompt: &str) -> Finished {
+    run_ask_with(setup, &[], prompt)
+}
+
+/// [`run_ask`] with `options` before the prompt.
+pub(crate) fn run_ask_with(setup: &support::Setup, options: &[&str], prompt: &str) -> Finished {
     fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
-    let child = setup.fiber(&["ask", prompt]).spawn().unwrap();
+    let mut args = vec!["ask"];
+    args.extend_from_slice(options);
+    args.push(prompt);
+    let child = setup.fiber(&args).spawn().unwrap();
     let group = child.id();
     let guard = KillGroup(group);
     let watchdog = Watchdog::group(group);

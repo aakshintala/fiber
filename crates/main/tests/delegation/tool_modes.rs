@@ -11,7 +11,9 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::delegate_provider_message::{arm, providers, run_ask, spawn_call, standing_allow};
+use crate::delegate_provider_message::{
+    arm, providers, run_ask, run_ask_with, spawn_call, standing_allow,
+};
 use crate::support;
 
 use fakes::{ProviderServer, Request};
@@ -51,7 +53,7 @@ fn a_spawned_delegate_resolves_its_own_modes_with_the_parents_overrides() {
     support::write_json(
         &setup.home().join("config.json"),
         &json!({"model": "pa/m", "reviewer": {"model": "pa/m", "enabled": false},
-            "tools": {"glob": {"mode": "off"}}}),
+            "tools": {"write": {"mode": "off"}}}),
     );
     repository_switching_read_off(&setup);
 
@@ -61,7 +63,8 @@ fn a_spawned_delegate_resolves_its_own_modes_with_the_parents_overrides() {
     assert!(!child.requests().is_empty(), "{:?}", run.lines);
     let sent = declared(&child.requests()[0]);
     assert!(sent.contains(&"read".to_owned()), "{sent:?}");
-    assert!(!sent.contains(&"glob".to_owned()), "{sent:?}");
+    assert!(sent.contains(&"edit".to_owned()), "{sent:?}");
+    assert!(!sent.contains(&"write".to_owned()), "{sent:?}");
     let notices: Vec<&str> = run
         .lines
         .iter()
@@ -74,6 +77,40 @@ fn a_spawned_delegate_resolves_its_own_modes_with_the_parents_overrides() {
             "{key}: {notices:?}"
         );
     }
+}
+
+#[test]
+fn a_spawned_delegate_carries_the_parents_run_modes() {
+    let setup = support::Setup::new();
+    let _guard = arm(&setup);
+    let parent =
+        ProviderServer::start([stream(&[spawn_call("pb/m")]), hello(), hello(), hello()]).unwrap();
+    let child = ProviderServer::start([hello()]).unwrap();
+    providers(&setup, &parent, &child);
+    standing_allow(&setup);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "pa/m", "reviewer": {"model": "pa/m", "enabled": false}}),
+    );
+
+    let run = run_ask_with(
+        &setup,
+        &[
+            "-c",
+            "tools_default=off",
+            "-c",
+            "tools.delegate_spawn.mode=on",
+            "-c",
+            "tools.read.mode=on",
+        ],
+        "delegate it",
+    );
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+
+    assert!(!child.requests().is_empty(), "{:?}", run.lines);
+    let mut sent = declared(&child.requests()[0]);
+    sent.sort();
+    assert_eq!(sent, ["delegate_spawn", "read"]);
 }
 
 #[test]
@@ -93,7 +130,7 @@ fn a_fork_sends_its_parents_tools() {
     support::write_json(
         &setup.home().join("config.json"),
         &json!({"model": "pa/m", "reviewer": {"model": "pa/m", "enabled": false},
-            "tools": {"glob": {"mode": "off"}, "ask_user": {"mode": "off"}}}),
+            "tools": {"write": {"mode": "off"}, "ask_user": {"mode": "off"}}}),
     );
 
     let run = run_ask(&setup, "fork it");
@@ -102,7 +139,10 @@ fn a_fork_sends_its_parents_tools() {
     let requests = parent.requests();
     let first = declared(&requests[0]);
     assert!(first.contains(&"delegate_fork".to_owned()), "{first:?}");
-    assert!(!first.contains(&"glob".to_owned()), "{first:?}");
+    assert!(first.contains(&"edit".to_owned()), "{first:?}");
+    for off in ["write", "ask_user"] {
+        assert!(!first.contains(&off.to_owned()), "{first:?}");
+    }
     let forked = requests
         .iter()
         .find(|request| String::from_utf8_lossy(&request.body).contains("you are a fork"))
