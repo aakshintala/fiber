@@ -6,36 +6,17 @@ use rustix::process::Rlimit;
 use super::{pick_new_soft, raise_with};
 
 #[test]
-fn nofile_hard_below_cap_uses_hard_limit() {
-    assert_eq!(
-        pick_new_soft(Some(1024), Some(61440), Some(256)),
-        Some(1024)
-    );
-}
-
-#[test]
-fn nofile_unlimited_hard_uses_cap() {
-    assert_eq!(pick_new_soft(None, Some(61440), Some(256)), Some(61440));
-}
-
-#[test]
-fn nofile_soft_above_target_is_never_lowered() {
-    assert_eq!(pick_new_soft(Some(512), None, Some(1024)), None);
-}
-
-#[test]
-fn nofile_soft_at_target_is_not_reset() {
-    assert_eq!(pick_new_soft(Some(1024), None, Some(1024)), None);
-}
-
-#[test]
-fn nofile_unlimited_soft_is_never_lowered() {
-    assert_eq!(pick_new_soft(Some(1024), None, None), None);
-}
-
-#[test]
-fn nofile_unlimited_hard_without_cap_has_no_target() {
-    assert_eq!(pick_new_soft(None, None, Some(256)), None);
+fn nofile_picks_a_target_without_lowering_the_soft_limit() {
+    for (hard, cap, current, expected) in [
+        (Some(1024), Some(61440), Some(256), Some(1024)),
+        (None, Some(61440), Some(256), Some(61440)),
+        (Some(512), None, Some(1024), None),
+        (Some(1024), None, Some(1024), None),
+        (Some(1024), None, None, None),
+        (None, None, Some(256), None),
+    ] {
+        assert_eq!(pick_new_soft(hard, cap, current), expected);
+    }
 }
 
 #[test]
