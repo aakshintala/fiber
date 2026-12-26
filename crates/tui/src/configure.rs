@@ -649,10 +649,7 @@ pub trait Configure: Send + Sync {
         workspace: &Path,
         name: &str,
         label: Option<String>,
-    ) -> Result<(String, bool), ConfigureError> {
-        let _ = workspace;
-        self.delete_stored(name, label).map(|path| (path, false))
-    }
+    ) -> Result<(String, bool), ConfigureError>;
 
     /// Both person layers' notes for `workspace`'s project, each with its
     /// file, its own `reviewer.context` and its version.
