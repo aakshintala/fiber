@@ -161,6 +161,81 @@ fn a_long_path_is_cut_from_the_left_so_the_reason_stays() {
 }
 
 #[test]
+fn a_long_lock_path_with_a_space_keeps_the_reason_and_copies_without_ellipsis() {
+    let message = format!(
+        "{}: permission denied.",
+        LOCK.replace("northern-region", "northern region")
+    );
+    let (row, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+    let drawn = row_to_string(&row);
+    assert!(drawn.contains('…'), "the path must be shortened: {drawn:?}");
+    assert!(
+        drawn.contains(": permission denied.") && !copied.contains('…'),
+        "reason must stay readable and copy must omit decoration; drawn={drawn:?}; copied={copied:?}"
+    );
+}
+
+#[test]
+fn a_literal_ellipsis_in_a_shortened_path_is_copied_as_drawn() {
+    let message = format!(
+        "{}: permission denied.",
+        LOCK.replace("/s_0123", "/…s_0123")
+    );
+    let (row, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+    let drawn = row_to_string(&row);
+    assert!(
+        drawn.contains("…s_0123456789abcdef.lock"),
+        "the path must be shortened and keep its last component: {drawn:?}"
+    );
+    assert!(
+        copied.contains("…s_0123456789abcdef.lock: permission denied."),
+        "a literal ellipsis in the path is text, not decoration: copied={copied:?}"
+    );
+}
+
+#[test]
+fn a_shortened_path_after_other_text_copies_exactly_what_is_drawn_less_the_ellipsis() {
+    let message = format!(
+        "{}: permission denied.",
+        LOCK.replace("northern-region", "northern region")
+    );
+    assert_eq!(
+        io_row(&message, 80),
+        "  ⚠ io_failed · …/worktrees/s_0123456789abcdef.lock: permission denied."
+    );
+    let (_, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+    assert_eq!(
+        copied,
+        "  ⚠ io_failed · /worktrees/s_0123456789abcdef.lock: permission denied."
+    );
+}
+
+#[test]
+fn a_path_with_a_space_ends_at_the_last_colon_space_before_the_next_path() {
+    // The reason is one character, or none: the `: ` sits one or two
+    // columns before the next path's space.
+    for reason in ["x", ""] {
+        let message = format!(
+            "{}: {reason} /home/someone/b.txt",
+            LOCK.replace("northern-region", "northern region")
+        );
+        assert_eq!(
+            io_row(&message, 80),
+            format!(
+                "  ⚠ io_failed · …/worktrees/s_0123456789abcdef.lock: {reason} /home/someone/b.txt"
+            ),
+        );
+        let (_, copied) = super::notice_row_and_copy(&ErrorCode::IoFailed, &message, 80);
+        assert_eq!(
+            copied,
+            format!(
+                "  ⚠ io_failed · /worktrees/s_0123456789abcdef.lock: {reason} /home/someone/b.txt"
+            ),
+        );
+    }
+}
+
+#[test]
 fn a_message_with_no_path_is_cut_at_its_end() {
     let message = "the provider refused the request and gave no reason";
     assert_eq!(
