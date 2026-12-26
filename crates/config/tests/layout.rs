@@ -136,6 +136,33 @@ fn startup_normalizes_extensions_and_each_project_without_following_symlinks() {
 }
 
 #[test]
+fn startup_normalizes_extensions_when_projects_is_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = fakes::TempDir::new("layout-startup-no-projects");
+    let extensions = root.path().join("extensions");
+    std::fs::create_dir(&extensions).unwrap();
+    std::fs::set_permissions(&extensions, std::fs::Permissions::from_mode(0o775)).unwrap();
+
+    let changed = config::normalize_startup_tree(root.path()).unwrap();
+    assert!(changed.contains(&extensions));
+    assert_eq!(
+        std::fs::metadata(&extensions).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[test]
+fn startup_reports_project_metadata_errors_other_than_not_found() {
+    let root = fakes::TempDir::new("layout-startup-bad-home");
+    let home = root.path().join("file-not-directory");
+    std::fs::write(&home, b"not a directory").unwrap();
+
+    let error = config::normalize_startup_tree(&home).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotADirectory);
+}
+
+#[test]
 fn startup_does_not_follow_a_projects_symlink() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let root = fakes::TempDir::new("startup-projects-symlink");
