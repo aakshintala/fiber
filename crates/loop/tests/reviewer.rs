@@ -4053,6 +4053,46 @@ fn a_transient_stage_2_failure_retries_then_allows() {
     }
 }
 
+/// Ticket t-2216: the configured retry budget also applies to review requests.
+#[test]
+fn two_transient_reviewer_failures_then_allow_use_the_configured_retry_budget() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let transient = || Scripted::failed(Failure {
+        code: ErrorCode::ProviderUnavailable,
+        message: "the reviewer was unavailable".into(),
+        retry_after_ms: None,
+        provider: None,
+    });
+    let reviewer = session.reviewer(vec![
+        transient(),
+        transient(),
+        Scripted::text("allow"),
+    ]);
+    let lines = go(&mut session);
+    assert_eq!(
+        reviewer.requests().len(),
+        3,
+        "two retryable failures must reach the third scripted allow with attempts=3; permission result: {:?}",
+        line(&lines, "permission_resolved").payload
+    );
+    assert_eq!(line(&lines, "permission_resolved").payload["decision"], "allow");
+    assert_eq!(tool.ran().len(), 1);
+}
+
 /// Two transient failures in one stage send twice, then fail: no third
 /// request, and a headless session denies naming the failure.
 #[test]
