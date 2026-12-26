@@ -2899,6 +2899,31 @@ fn guard_says(what: &[&str]) -> Option<String> {
 }
 
 #[test]
+fn review_note_marks_sudo_assignments_and_bash_literal_overrides() {
+    let cases = [
+        (
+            "sudo PIP_BREAK_SYSTEM_PACKAGES=1 pip install pytest",
+            GUARD_PIP,
+        ),
+        ("pip install $'--break-system-packages' pytest", GUARD_FLAG),
+        (
+            "pip install \"--break-system-\\\npackages\" pytest",
+            GUARD_FLAG,
+        ),
+    ];
+    let failures: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(command, what)| {
+            let actual = guard_line(command);
+            let expected = guard_says(&[what]);
+            (actual != expected)
+                .then(|| format!("{command:?}: got {actual:?}, expected {expected:?}"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn review_note_marks_the_guard_override() {
     for command in [
         "pip install --break-system-packages x",
@@ -2933,6 +2958,7 @@ fn review_note_marks_the_guard_override() {
         "sudo -E pip install --break-system-packages x",
         "env -v pip install --break-system-packages x",
         r"pip install --break\-system-packages x",
+        r"pip install $'\x2d\x2dbreak-system-packages' x",
     ] {
         assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
     }
@@ -2959,6 +2985,8 @@ fn review_note_ignores_the_flag_outside_pip() {
         "pip install x && echo hi >log --break-system-packages",
         "pip install \"--break'-system-packages\" x",
         r"pip install '--break\-system-packages' x",
+        r#"pip install "--break-system-\packages" x"#,
+        r"pip install $'--break-system-packages\\' x",
         "pip3.x install --break-system-packages x",
     ] {
         assert_eq!(guard_line(command), None, "{command}");
@@ -3044,6 +3072,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
         r"pip install '--break\-system-packages' x",
         r#"pip install "a\" --break-system-packages""#,
+        // Bash keeps the backslash before `p`, so the word is not the flag.
+        r#"pip install "--break-system-\packages" x"#,
     ] {
         assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
     }
@@ -3058,6 +3088,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         r"pip install \--break-system-packages x",
         "cat < in.txt\npip install --break-system-packages x\nin.txt\ntrue",
         r#""pip3" install --break-system-packages x"#,
+        r"pip install $'\x2d\x2dbreak-system-packages' x",
+        "pip install \"--break-system-\\\npackages\" x",
     ] {
         assert_eq!(
             guard_line(&padded(marked, limit + 1)),

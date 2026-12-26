@@ -2,6 +2,9 @@
 //! beside a call that it turns off the package manager's protection of the
 //! system Python. The note is built from fixed strings, never command text.
 
+use std::iter::Peekable;
+use std::str::Chars;
+
 use tree_sitter::Node;
 
 use super::syntax::MAX_COMMAND_BYTES;
@@ -223,20 +226,82 @@ fn unquoted(node: Node, src: &str) -> String {
     remove_quotes(node.utf8_text(src.as_bytes()).unwrap_or_default())
 }
 
-/// Shell quote removal: drop the quotes and the escaping backslashes.
+/// Shell quote removal as Bash does it: drop the quotes and the `$` of
+/// `$'...'` and `$"..."`, decode the escapes of `$'...'`, drop a
+/// backslash-newline, and keep a backslash that double quotes do not escape.
 fn remove_quotes(raw: &str) -> String {
     let mut cooked = String::with_capacity(raw.len());
     let mut quote = None;
-    let mut chars = raw.chars();
+    // Inside `$'...'`, where a backslash starts an ANSI-C escape.
+    let mut ansi = false;
+    let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
             '\'' | '"' if quote.is_none() => quote = Some(ch),
-            _ if quote == Some(ch) => quote = None,
-            '\\' if quote != Some('\'') => cooked.extend(chars.next()),
+            _ if quote == Some(ch) => {
+                quote = None;
+                ansi = false;
+            }
+            '$' if quote.is_none() && matches!(chars.peek(), Some('\'' | '"')) => {
+                ansi = chars.peek() == Some(&'\'');
+            }
+            '\\' if ansi => cooked.push_str(&ansi_escape(&mut chars)),
+            '\\' if quote == Some('\'') => cooked.push(ch),
+            '\\' => match chars.next() {
+                // A backslash-newline continues the word and vanishes.
+                Some('\n') => {}
+                Some(next) if quote == Some('"') && !matches!(next, '$' | '`' | '"' | '\\') => {
+                    cooked.push('\\');
+                    cooked.push(next);
+                }
+                Some(next) => cooked.push(next),
+                None => cooked.push('\\'),
+            },
             _ => cooked.push(ch),
         }
     }
     cooked
+}
+
+/// The text one ANSI-C escape stands for, given the characters after its
+/// backslash. An escape Bash does not know keeps its backslash.
+fn ansi_escape(chars: &mut Peekable<Chars<'_>>) -> String {
+    let Some(ch) = chars.next() else {
+        return String::from("\\");
+    };
+    let plain = match ch {
+        'a' => Some('\u{7}'),
+        'b' => Some('\u{8}'),
+        'e' | 'E' => Some('\u{1b}'),
+        'f' => Some('\u{c}'),
+        'n' => Some('\n'),
+        'r' => Some('\r'),
+        't' => Some('\t'),
+        'v' => Some('\u{b}'),
+        '\\' | '\'' | '"' | '?' => Some(ch),
+        _ => None,
+    };
+    if let Some(plain) = plain {
+        return plain.to_string();
+    }
+    // Octal takes up to three digits with the first; hex, `\u` and `\U`
+    // take up to two, four and eight after their letter.
+    let (radix, mut left, mut value): (u32, usize, u32) = match ch {
+        '0'..='7' => (8, 2, ch.to_digit(8).unwrap_or_default()),
+        'x' => (16, 2, 0),
+        'u' => (16, 4, 0),
+        'U' => (16, 8, 0),
+        _ => return format!("\\{ch}"),
+    };
+    while left > 0
+        && let Some(digit) = chars.next_if(|digit| digit.is_digit(radix))
+    {
+        value = value
+            .saturating_mul(radix)
+            .saturating_add(digit.to_digit(radix).unwrap_or_default());
+        left = left.saturating_sub(1);
+    }
+    char::from_u32(value).map_or_else(String::new, String::from)
 }
 
 /// The scan for a command with no usable tree.
@@ -264,42 +329,53 @@ fn scan_text(command: &str, markers: &mut Markers) {
 fn segments(command: &str) -> Vec<Vec<String>> {
     let mut done = Vec::new();
     let mut words = Vec::new();
+    // Each word as written, cooked by `remove_quotes` when it ends, as the
+    // parsed path cooks its words.
     let mut word: Option<String> = None;
     let mut heredocs = Vec::new();
+    // Whether the last character was an unescaped `$` outside quotes, which
+    // makes a `'` after it ANSI-C quoting.
+    let mut dollar = false;
     let mut chars = command.chars();
     while let Some(ch) = chars.next() {
+        let after_dollar = std::mem::take(&mut dollar);
         let rest = chars.as_str();
         match ch {
             '\n' | ';' | '&' | '|' => {
-                words.extend(word.take());
+                words.extend(word.take().map(|raw| remove_quotes(&raw)));
                 done.push(std::mem::take(&mut words));
                 if ch == '\n' {
                     chars = skip_heredocs(rest, &mut heredocs).chars();
                 }
             }
-            _ if ch.is_whitespace() => words.extend(word.take()),
+            _ if ch.is_whitespace() => words.extend(word.take().map(|raw| remove_quotes(&raw))),
             '#' if word.is_none() => {
                 let end = rest.find('\n').unwrap_or(rest.len());
                 chars = rest.get(end..).unwrap_or_default().chars();
             }
             '\'' | '"' => {
-                let word = word.get_or_insert_default();
+                let raw = word.get_or_insert_default();
                 // `$'...'` takes backslash escapes, a plain `'...'` none.
-                let escapes = ch == '"' || word.ends_with('$');
+                let escapes = ch == '"' || after_dollar;
                 if let Some((inside, tail)) = quoted(rest, ch, escapes) {
-                    word.push_str(&inside);
+                    raw.push(ch);
+                    raw.push_str(inside);
+                    raw.push(ch);
                     chars = tail.chars();
                 }
             }
             '\\' => {
+                // A backslash-newline continues the word and vanishes.
                 if let Some(next) = chars.next()
                     && next != '\n'
                 {
-                    word.get_or_insert_default().push(next);
+                    let raw = word.get_or_insert_default();
+                    raw.push(ch);
+                    raw.push(next);
                 }
             }
             '<' if rest.starts_with('<') => {
-                words.extend(word.take());
+                words.extend(word.take().map(|raw| remove_quotes(&raw)));
                 let tail = match rest.strip_prefix("<<") {
                     // A here-string: its word is read like any other.
                     Some(tail) => tail,
@@ -307,26 +383,29 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 };
                 chars = tail.chars();
             }
+            '$' => {
+                dollar = true;
+                word.get_or_insert_default().push(ch);
+            }
             _ => word.get_or_insert_default().push(ch),
         }
     }
-    words.extend(word);
+    words.extend(word.map(|raw| remove_quotes(&raw)));
     done.push(words);
     done
 }
 
-/// The text up to the closing `quote` and what follows it, if it closes.
-fn quoted(text: &str, quote: char, escapes: bool) -> Option<(String, &str)> {
-    let mut inside = String::new();
-    let mut chars = text.chars();
-    while let Some(ch) = chars.next() {
+/// The raw text up to the closing `quote` and what follows it, if it closes.
+/// With `escapes`, a backslash keeps the character after it from closing.
+fn quoted(text: &str, quote: char, escapes: bool) -> Option<(&str, &str)> {
+    let mut chars = text.char_indices();
+    while let Some((at, ch)) = chars.next() {
         if ch == quote {
-            return Some((inside, chars.as_str()));
+            let (inside, closing) = text.split_at_checked(at)?;
+            return Some((inside, closing.get(1..)?));
         }
         if ch == '\\' && escapes {
-            inside.extend(chars.next());
-        } else {
-            inside.push(ch);
+            chars.next();
         }
     }
     None
@@ -374,7 +453,7 @@ fn skip_heredocs<'a>(mut text: &'a str, heredocs: &mut Vec<(String, bool)>) -> &
 }
 
 /// Mark what one command's words show: the flag passed to a pip program, and
-/// the variables `env` sets.
+/// the variables `env` and `sudo` set.
 fn scan_words(words: &[String], markers: &mut Markers) {
     let program = program(words, markers);
     if runs_pip(program) && program.iter().any(|word| word == FLAG) {
@@ -383,7 +462,7 @@ fn scan_words(words: &[String], markers: &mut Markers) {
 }
 
 /// The words from the program a command runs, past any wrappers, marking the
-/// variables `env` sets on the way. Empty when nothing is run.
+/// variables `env` and `sudo` set on the way. Empty when nothing is run.
 fn program<'a>(mut words: &'a [String], markers: &mut Markers) -> &'a [String] {
     loop {
         let Some((first, mut rest)) = words.split_first() else {
@@ -409,9 +488,7 @@ fn program<'a>(mut words: &'a [String], markers: &mut Markers) -> &'a [String] {
             } else if wrapper.assigns
                 && let Some((variable, value)) = word.split_once('=')
             {
-                if name == "env" {
-                    assignment(variable, value, markers);
-                }
+                assignment(variable, value, markers);
             } else if operands > 0 {
                 operands = operands.saturating_sub(1);
             } else {
