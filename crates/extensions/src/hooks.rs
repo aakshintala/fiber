@@ -1860,12 +1860,20 @@ impl SessionExtensions {
                 owners.push(owner);
             }
         }
+        let mut errors = Vec::new();
+        let mut failed = BTreeSet::new();
         for owner in &owners {
-            self.runtime.wait_for_watchers_idle(owner);
+            for (index, message) in self.runtime.wait_for_watchers_idle(owner) {
+                failed.insert((owner.clone(), index));
+                errors.push(WatcherError {
+                    extension: owner.clone(),
+                    callback: format!("watcher:{index}"),
+                    message,
+                });
+            }
         }
         let offered = lock(&self.cursors).clone();
         let watermark = *lock(&self.watermark);
-        let mut errors = Vec::new();
         let mut replay = Vec::new();
         // The range ends at `end`, the session-end count, so nothing can
         // slip in while the drain runs.
@@ -1925,6 +1933,9 @@ impl SessionExtensions {
         let mut stopped = false;
         'watchers: for watcher in &self.watchers {
             let key = (watcher.name.clone(), watcher.index);
+            if failed.contains(&key) {
+                continue;
+            }
             // A cursor names the last offered `seq`, so the next one is
             // the bound; the watermark is already the log count at
             // registration, so the first line after it is the bound.

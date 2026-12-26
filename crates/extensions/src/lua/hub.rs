@@ -12,7 +12,7 @@
 //! A running hook or command is answered at its deadline.
 //! Dropping the extension stops it. Stopped is final.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
@@ -255,28 +255,26 @@ impl Hub {
         index: usize,
         result: Result<Value, Error>,
     ) {
-        // The session-end drain waits on its own delivery, so the result
-        // is recorded for its waiter and no notice is emitted: the log is
-        // already closed to new lines. A mid-session delivery has no
-        // waiter, so its failure is noticed and the call forgotten — even
-        // while the drain keeps its own call: a live delivery finishing
-        // under the drain still needs its notice, and the drain never
-        // collects another call's result.
-        let kept = self.lock().keep_watcher_done;
-        if kept == Some(id) {
-            if let Some(progress) = self.lock().calls.get_mut(&id) {
+        // Decide between the live notice and the drain's retained failure
+        // under the routing lock, so sealing cannot lose either report.
+        let mut shared = self.lock();
+        if shared.keep_watcher_done == Some(id) {
+            if let Some(progress) = shared.calls.get_mut(&id) {
                 *progress = Progress::Done(result);
             }
-        } else if let Err(e) = &result {
-            self.emit(Event::Notice(Notice {
-                code: ErrorCode::ExtensionFailed,
-                message: format!(
-                    "The `watcher:{index}` watcher failed, so its event was dropped: {e}"
-                ),
-                extension: Some(name.to_owned()),
-            }));
+        } else if let Err(error) = &result {
+            if shared.router.closed() {
+                shared.watcher_failures.insert(index, error.to_string());
+            } else {
+                shared.router.emit_event(Event::Notice(Notice {
+                    code: ErrorCode::ExtensionFailed,
+                    message: format!(
+                        "The `watcher:{index}` watcher failed, so its event was dropped: {error}"
+                    ),
+                    extension: Some(name.to_owned()),
+                }));
+            }
         }
-        let mut shared = self.lock();
         if shared.abandon.as_ref().is_some_and(|watch| watch.id == id) {
             shared.abandon = None;
         }
@@ -362,12 +360,11 @@ impl Hub {
         self.notify();
     }
 
-    /// Waits until no watcher delivery is queued or running on this hub:
-    /// the drain's pre-replay wait, so a durable delivery the live offer
-    /// already covered has run before the drain treats it as covered. A
-    /// stop wakes it too: what never runs is then refused as `Stopped` by
-    /// the drain's own push, never lost silent.
-    pub(super) fn wait_for_watchers_idle(&self) {
+    /// Waits until no watcher delivery is queued or running on this hub,
+    /// then takes failures of live deliveries for the drain. The live
+    /// cursor already covers these deliveries, so replay cannot collect
+    /// their failures. A stop wakes the wait too.
+    pub(super) fn wait_for_watchers_idle(&self) -> BTreeMap<usize, String> {
         let mut shared = self.lock();
         #[cfg(test)]
         let mut signalled = false;
@@ -379,6 +376,7 @@ impl Hub {
             }
             shared = self.wait(shared, None);
         }
+        std::mem::take(&mut shared.watcher_failures)
     }
 
     /// Closes admission and waits until every admitted exec has queued its line.
@@ -559,6 +557,15 @@ impl Hub {
         shared.calls.remove(&call_id);
         shared.http_status.remove(&call_id);
         shared.timers.end_firing(timer_id, now);
+        if shared
+            .abandon
+            .as_ref()
+            .is_some_and(|watch| watch.id == call_id)
+        {
+            shared.abandon = None;
+        }
+        drop(shared);
+        self.notify();
     }
 }
 
@@ -613,13 +620,16 @@ pub(crate) struct Shared {
     /// Raised into running Lua by the deadline hook while a cancelled call
     /// runs; set and cleared only under this lock.
     pub(super) interrupt: Arc<std::sync::atomic::AtomicBool>,
-    /// A hook or command whose caller took `Timeout`, or a watcher delivery
+    /// A hook or command whose caller took `Timeout`, or a watcher or timer
     /// still running on the thread. The worker may be stuck inside the VM — that
     /// is when abandonment matters — so the one-shot watch abandons it after
     /// its grace, and a judge can catch the same deadline. One slot is enough:
     /// only one call runs on the thread at a time, and parking or settling the
     /// watched callback disarms it.
     pub(super) abandon: Option<AbandonWatch>,
+    /// True until the worker retires under this lock. A resume can replace
+    /// the watch while that worker is still waking from the previous park.
+    abandon_worker: std::sync::atomic::AtomicBool,
     /// Each started delegate job against its `run` handle and the per-call
     /// timeout the `host.delegate` yield carried, inserted by `bind` before
     /// any child spawns. A failed start after `bind` removes its entry; an
@@ -643,6 +653,8 @@ pub(crate) struct Shared {
     /// thread starts or resumes the delivery, cleared when it finishes.
     /// Durable offers always queue, whatever is here.
     pub(super) watcher_busy: HashSet<usize>,
+    /// Failed live deliveries retained for the session-end drain, by watcher.
+    pub(super) watcher_failures: BTreeMap<usize, String>,
     /// Test-only count of workers successfully started for an abandon watch.
     /// Lets tests detect duplicate arming without waiting on wall time.
     #[cfg(test)]
@@ -977,7 +989,7 @@ impl Shared {
             .abandon
             .as_ref()
             .is_some_and(|watch| expired(watch.deadline.and_then(|at| at.checked_add(GRACE)), now));
-        if watch_due && let Some(watch) = self.abandon.take() {
+        if watch_due && let Some(watch) = self.abandon.as_ref() {
             let callback = watch.target.to_string();
             self.emit_abandoned_notice(name, &callback);
             let reason = StopReason::Abandoned {
@@ -1114,9 +1126,10 @@ impl Shared {
         drop(self.schedule_abandon_watch(name, id, target, deadline));
     }
 
-    /// Waits independently for a running call's abandon grace. The one-shot
-    /// worker uses the hub's injected clock, and gives up if the callback
-    /// finishes, parks, or the hub stops before the deadline.
+    /// Waits independently for the VM's running call to pass its grace.
+    /// The worker uses the hub's injected clock and follows the current
+    /// watch when a resume rearms it before the worker observes the park.
+    /// It retires under the hub lock once no watch remains, or the hub stops.
     pub(super) fn schedule_abandon_watch(
         &self,
         name: &str,
@@ -1124,34 +1137,57 @@ impl Shared {
         target: &Target,
         deadline: Option<Instant>,
     ) -> Option<std::thread::JoinHandle<()>> {
-        let abandon_at = deadline.and_then(|at| at.checked_add(GRACE))?;
+        deadline.and_then(|at| at.checked_add(GRACE))?;
+        let armed = self.abandon.as_ref().is_some_and(|watch| {
+            watch.id == id
+                && watch.deadline == deadline
+                && watch.target.to_string() == target.to_string()
+        });
         let hub = self.owner.upgrade()?;
+        if self
+            .abandon_worker
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
         let name = name.to_owned();
-        let callback = target.to_string();
         let worker = std::thread::spawn(move || {
             let mut shared = hub.lock();
             loop {
-                let same_watch = shared.abandon.as_ref().is_some_and(|watch| {
-                    watch.id == id
-                        && watch.deadline == deadline
-                        && watch.target.to_string() == callback
-                });
-                if !same_watch || matches!(shared.phase, Phase::Stopped(_)) {
+                let until = shared
+                    .abandon
+                    .as_ref()
+                    .and_then(|watch| watch.deadline.and_then(|at| at.checked_add(GRACE)));
+                if !armed || until.is_none() || matches!(shared.phase, Phase::Stopped(_)) {
+                    shared
+                        .abandon_worker
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
                     return;
                 }
-                if expired(Some(abandon_at), hub.clock().now()) {
+                if expired(until, hub.clock().now()) {
+                    let Some(watch) = shared.abandon.as_ref() else {
+                        shared
+                            .abandon_worker
+                            .store(false, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    };
+                    let target = watch.target.clone();
+                    let callback = target.to_string();
                     let reason = StopReason::Abandoned {
                         extension: name.clone(),
                         callback: callback.clone(),
                     };
                     shared.emit_abandoned_notice(&name, &callback);
                     let unsent = shared.abandon(reason);
+                    shared
+                        .abandon_worker
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
                     drop(shared);
                     drop(unsent);
                     hub.notify();
                     return;
                 }
-                shared = hub.wait(shared, Some(abandon_at));
+                shared = hub.wait(shared, until);
             }
         });
         #[cfg(test)]
@@ -1233,6 +1269,23 @@ impl Shared {
     /// to drop after it releases the hub lock, so the cancel never runs
     /// under it.
     pub(super) fn abandon(&mut self, reason: StopReason) -> Unsent {
+        if let StopReason::Abandoned { extension, .. } = &reason {
+            let message = reason.error(extension).to_string();
+            if let Some(AbandonWatch {
+                target: Target::Watcher { index },
+                ..
+            }) = &self.abandon
+            {
+                self.watcher_failures.insert(*index, message.clone());
+            }
+            for job in &self.queue {
+                if let Target::Watcher { index } = job.target {
+                    self.watcher_failures
+                        .entry(index)
+                        .or_insert_with(|| message.clone());
+                }
+            }
+        }
         let deliveries = self.stop(reason);
         self.abandoned = true;
         let ids: Vec<contract::JobId> = std::mem::take(&mut self.delegates).into_keys().collect();

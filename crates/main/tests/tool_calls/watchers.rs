@@ -134,6 +134,38 @@ fn a_fifo_stuck_final_turn_watcher_reports_its_failure() {
     );
 }
 
+/// A timer blocked in an uninterruptible read cannot hold up the watcher
+/// queued behind it or prevent another extension's final watcher from running.
+#[test]
+fn a_fifo_stuck_timer_does_not_hold_the_session_end_drain() {
+    let setup = Setup::new_with_fm_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let blocked = setup.workspace().join("timer.fifo");
+    fakes::fifo(&blocked);
+    let healthy_done = setup.workspace().join("healthy-timer-done");
+    setup.lua(
+        "a-stuck-timer",
+        &format!(
+            r#"fiber.watch({{"turn_started"}}, {{ timeout = 5000, run = function()
+  host.after(0, function() host.fs.read({blocked:?}) end, {{ timeout = 1000 }})
+  host.exec("true", {{}})
+end }})
+fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
+        ),
+    );
+    setup.lua(
+        "z-healthy",
+        &format!(
+            "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
+        ),
+    );
+    let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
+    assert_eq!(code, Some(0), "{stderr:?}");
+    assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
+    assert!(stderr.contains("fiber.test/a-stuck-timer"), "{stderr:?}");
+}
+
 /// The project's sessions directory, through the canonical workspace,
 /// as the project key names it.
 fn sessions_dir(setup: &Setup) -> std::path::PathBuf {

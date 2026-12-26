@@ -3195,6 +3195,69 @@ fn empty_log() -> (fakes::TempDir, Arc<log::Log>, PathBuf) {
     (root, log, sessions.join("s_0000000000000001"))
 }
 
+/// A covered live delivery timing out after sealing is reported once even
+/// without another subscribed event to replay. Healthy replay still runs.
+#[test]
+fn drain_collects_a_final_live_delivery_failure_without_replaying_it() {
+    use contract::extension::ExtensionDoor as _;
+
+    struct WorkerSignal(mpsc::Sender<thread::ThreadId>);
+    impl contract::emit::Emit for WorkerSignal {
+        fn emit(&self, event: &contract::events::Event) {
+            if matches!(event, contract::events::Event::ExtensionUi(_)) {
+                let _sent = self.0.send(thread::current().id());
+            }
+        }
+    }
+    let server = fakes::ProviderServer::start([fakes::Response::status(200, "ok")]).unwrap();
+    server.hold();
+    let home = Home::new();
+    let healthy = home.root.path().join("healthy-final-live");
+    home.install("final-live", Some(&format!(
+        "fiber.watch({{\"step_started\"}}, {{ timeout = 25, run = function() host.status('started') host.http({{ url = {:?} }}) end }})",
+        server.url(),
+    )), &[]);
+    home.install("healthy-final-live", Some(&format!(
+        "fiber.watch({{\"text_completed\"}}, {{ timeout = 5000, run = function() host.fs.write({healthy:?}, \"done\") end }})",
+    )), &[]);
+    let clock = FakeClock::new();
+    let session = home.load_with_clock(&[], Arc::clone(&clock));
+    let (worker_tx, worker_rx) = mpsc::channel();
+    session.emit_to(Arc::new(WorkerSignal(worker_tx)));
+    let (_logs, log, dir) = empty_log();
+    session.set_watermark(log.count());
+    log.append(&stepped(), None, None).unwrap();
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    let worker = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&worker_rx)
+        .unwrap();
+    assert!(server.await_requests(1, Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    log.append(&texted("healthy"), None, None).unwrap();
+    session.seal();
+    let draining = Arc::clone(&session);
+    let (done, result) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(draining.drain_watchers(log.count(), &dir));
+    });
+    let deadline = clock.origin() + Duration::from_millis(25);
+    clock.advance_when_parked(
+        Some(deadline),
+        Some(worker),
+        Duration::from_millis(25),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let (errors, stopped) = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap();
+    server.release();
+    assert!(!stopped);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].extension, "fiber.test/final-live");
+    assert_eq!(errors[0].callback, "watcher:0");
+    assert!(errors[0].message.contains("25 ms timeout"), "{errors:?}");
+    assert_eq!(fs::read_to_string(healthy).unwrap(), "done");
+}
+
 /// The drain replays each watcher's `(cursor, end]` range in log order on
 /// the one worker, advancing cursors and collecting nothing on success.
 #[test]

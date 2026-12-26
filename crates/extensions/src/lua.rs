@@ -769,8 +769,8 @@ impl LuaExtension {
     /// or running: the drain's pre-replay wait, so a durable delivery the
     /// live offer already covered has run before the drain replays past
     /// it (see `Hub::wait_for_watchers_idle`).
-    pub(crate) fn wait_for_watchers_idle(&self) {
-        self.hub.wait_for_watchers_idle();
+    pub(crate) fn wait_for_watchers_idle(&self) -> std::collections::BTreeMap<usize, String> {
+        self.hub.wait_for_watchers_idle()
     }
 
     /// The hub every waiter and the extension's thread share: what

@@ -518,15 +518,17 @@ impl Runtime {
 
     /// Waits for the owner's watchers to idle at session end, as the drain
     /// does. A process owner has no queue, so it is always idle.
-    pub(crate) fn wait_for_watchers_idle(&self, owner: &str) {
+    pub(crate) fn wait_for_watchers_idle(
+        &self,
+        owner: &str,
+    ) -> std::collections::BTreeMap<usize, String> {
         let lua = lock(&self.inner)
             .owners
             .get(owner)
             .and_then(|known| known.lua.clone())
             .and_then(|weak| weak.upgrade());
-        if let Some(lua) = lua {
-            lua.wait_for_watchers_idle();
-        }
+        lua.map(|lua| lua.wait_for_watchers_idle())
+            .unwrap_or_default()
     }
 
     /// Whether this thread's hook would wait behind its own command: Lua
