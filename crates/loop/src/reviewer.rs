@@ -344,6 +344,7 @@ impl ReviewEndpoint {
 enum StageReply<T> {
     Read(T),
     Fail(Failure),
+    Unreadable(Failure),
     Cancelled,
     Budget,
 }
@@ -421,7 +422,7 @@ impl Loop {
             read_first_reply,
         )? {
             StageReply::Read(First::Allow) => self.second_allow(&under, &endpoint, 1, None),
-            StageReply::Read(First::Check) => match self.ask_stage(
+            StageReply::Read(First::Check) | StageReply::Unreadable(_) => match self.ask_stage(
                 &under,
                 &endpoint,
                 &prompt.shared,
@@ -438,7 +439,7 @@ impl Loop {
                 StageReply::Read(Second::Block { reason }) => {
                     self.second_block(&under, &endpoint, reason)
                 }
-                StageReply::Fail(failure) => {
+                StageReply::Fail(failure) | StageReply::Unreadable(failure) => {
                     let reviewer = Some(ReviewerRef {
                         model: endpoint.reference.clone(),
                         stage: 2,
@@ -576,7 +577,7 @@ impl Loop {
         }
         // The escalation carries the last reply, quoted: a person's
         // escalation may show reviewer text that no reviewer request may.
-        Ok(StageReply::Fail(unreadable(&format!(
+        Ok(StageReply::Unreadable(unreadable(&format!(
             "{why}, but got {last:?}"
         ))))
     }
@@ -798,14 +799,17 @@ impl Loop {
     ) -> (Vec<Input>, Option<usize>) {
         let previous_end = self
             .reviewer_stage2_sent
+            .as_ref()
             .map(|_| self.reviewer_stage2_chain.len())
             .or_else(|| (!first_stage.is_empty()).then_some(first_stage.len()));
-        let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
+        let mut conversation = if let Some(sent) = &self.reviewer_stage2_sent {
             let mut conversation = self.reviewer_stage2_chain.clone();
-            let start = sent.min(first_stage.len());
-            if let Some(new_material) = first_stage.get(start..) {
-                conversation.extend_from_slice(new_material);
-            }
+            let start = sent
+                .iter()
+                .zip(first_stage)
+                .take_while(|(a, b)| a == b)
+                .count();
+            conversation.extend_from_slice(first_stage.get(start..).unwrap_or_default());
             conversation
         } else {
             first_stage.to_vec()
@@ -821,7 +825,7 @@ impl Loop {
                 images: Vec::new(),
             });
         }
-        self.reviewer_stage2_sent = Some(first_stage.len());
+        self.reviewer_stage2_sent = Some(first_stage.to_vec());
         self.reviewer_stage2_chain.clone_from(&conversation);
         (conversation, previous_end)
     }
@@ -1085,13 +1089,8 @@ impl Loop {
             Ok(first) => match read_first_reply(&first, channel) {
                 Ok(First::Allow) => self.second_allow(under, endpoint, 1, None),
                 Ok(First::Check) => self.apply_stored_stage2(under, endpoint, second, turn),
-                // A re-ask the pre-send could not read fails here, as the
-                // serial path's second unreadable reply does.
-                Err(unread) => self.review_failure(
-                    under,
-                    unreadable(&format!("{unread}, but got {:?}", shown(&first, channel))),
-                    Some(reviewer_ref(endpoint, 1)),
-                ),
+                // A twice-unreadable first stage takes the reasoning pass.
+                Err(_) => self.apply_stored_stage2(under, endpoint, second, turn),
             },
         }
     }

@@ -251,7 +251,7 @@ fn idle_session(setup: &Setup) -> Idle {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "first");
     drop(client);
     let direct = Socket::connect(setup.deadline, &setup.session_socket(&session));
@@ -526,7 +526,7 @@ fn driver_shell_sent_joins_the_next_turn() {
     let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "first");
     drop(client);
     let direct = Socket::connect(setup.deadline, &setup.session_socket(&session));

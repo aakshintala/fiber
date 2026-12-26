@@ -119,6 +119,18 @@ fn read_existing_models_rejects_other_read_errors() {
 }
 
 #[test]
+fn package_wide_window_is_written_only_when_declared() {
+    let mut package = fixed_package("s", "openai-responses");
+    let (output, _) = generate_one(&package, &[("m", tool_model(json!({})))]);
+    let file: Value = serde_json::from_str(&output.text).unwrap();
+    assert!(file["models_dev"].get("context_window").is_none());
+    package.every_model = r#"{"context_window":272000}"#;
+    let (output, _) = generate_one(&package, &[("m", tool_model(json!({})))]);
+    let file: Value = serde_json::from_str(&output.text).unwrap();
+    assert_eq!(file["models_dev"]["context_window"], 272000);
+}
+
+#[test]
 fn tool_call_false_and_absent_are_dropped() {
     let package = fixed_package("s", "openai-responses");
     let mut missing = tool_model(json!({"tool_call": false}));
