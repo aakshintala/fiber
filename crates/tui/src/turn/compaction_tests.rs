@@ -656,6 +656,39 @@ fn the_outcome_reads_in_attention() {
 }
 
 #[test]
+fn a_failed_or_cancelled_compaction_shows_no_note_though_text_streamed() {
+    // `docs/compaction.md`: a note whose compaction fails shows nothing.
+    let ends = [
+        json!({"outcome": "failed", "tokens_before": 10_000,
+            "error": {"code": "io_failed", "message": "The note request failed."}}),
+        json!({"outcome": "cancelled", "tokens_before": 10_000}),
+    ];
+    for end in ends {
+        let mut app = app();
+        start(&mut app);
+        started(&mut app, "person");
+        feed(
+            &mut app,
+            "assistant_message_delta",
+            Some("a_n"),
+            json!({"text": "Partial note"}),
+        );
+        completed(&mut app, end);
+        assert!(band(&app).contains("unchanged"), "the band says so");
+        assert!(
+            texts(&app).iter().all(|line| line != "  ▸ note"),
+            "a failed or cancelled compaction shows no note"
+        );
+        assert!(
+            app.targets()
+                .iter()
+                .all(|(_, target)| !matches!(target, Target::Note(_))),
+            "a failed or cancelled compaction offers no note target"
+        );
+    }
+}
+
+#[test]
 fn the_band_row_styles_each_part() {
     let app = sized_auto();
     let line = band_line(&app);
