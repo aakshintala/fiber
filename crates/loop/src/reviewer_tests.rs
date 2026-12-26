@@ -2904,6 +2904,7 @@ mod supervised {
             Arc::clone(&tool),
         );
         session.reviewer(vec![
+            fakes::Scripted::text("check"),
             fakes::Scripted::text("maybe ZQX-FIRST"),
             fakes::Scripted::text("perhaps ZQX-LAST"),
         ]);
@@ -2945,6 +2946,7 @@ mod supervised {
                 EventKind::AssistantMessageCompleted,
                 EventKind::TurnCompleted,
             ][..],
+            &[EventKind::UsageRecorded][..],
         ]
         .concat();
         assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
@@ -2989,6 +2991,126 @@ mod supervised {
         // means provably never ran (`docs/permissions.md`, "What the log
         // records", and the `docs/events.md` guarantee it cites).
         assert!(tool.ran().is_empty());
+    }
+
+    #[test]
+    fn unreadable_first_stage_falls_through_to_reasoning() {
+        for budget in [None, Some(100.0)] {
+            for (first, second, runs, usage2) in [
+                ("not a verdict", "safe\nallow", true, 1),
+                ("not a verdict", "dangerous operation\nblock", false, 1),
+                ("", "safe\nallow", true, 1),
+                ("not a verdict", "unreadable", false, 2),
+            ] {
+                let tool = Arc::new(ProbeTool::new());
+                let mut session = harness(
+                    vec![
+                        call_reply(json!({"city": "Paris"})),
+                        fakes::Scripted::text("Done."),
+                    ],
+                    Arc::clone(&tool),
+                );
+                session.looped = Some(session.looped.take().unwrap().budget(budget));
+                let mut script = vec![
+                    fakes::Scripted::text(first),
+                    fakes::Scripted::text(first),
+                    fakes::Scripted::text(second),
+                ];
+                if usage2 == 2 {
+                    script.push(fakes::Scripted::text(second));
+                }
+                let reviewer = session.reviewer(script);
+                session.prompt("go");
+                assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+                assert_eq!(
+                    !tool.ran().is_empty(),
+                    runs,
+                    "budget={budget:?}, second={second}"
+                );
+                assert_eq!(reviewer.requests().len(), 2 + usage2);
+                let lines = session.lines();
+                for (stage, count) in [("stage_1", 2), ("stage_2", usage2)] {
+                    assert_eq!(
+                        lines
+                            .iter()
+                            .filter(|line| line.kind() == EventKind::UsageRecorded
+                                && line
+                                    .payload
+                                    .get("reviewer")
+                                    .is_some_and(|reviewer| reviewer["purpose"] == stage))
+                            .count(),
+                        count
+                    );
+                }
+                let decision = resolved(&lines);
+                assert_eq!(decision.len(), 1);
+                assert_eq!(decision[0].payload["reviewer"]["stage"], 2);
+                if second.contains("dangerous") {
+                    assert!(
+                        lines
+                            .iter()
+                            .any(|line| line.kind() == EventKind::ToolCallCompleted
+                                && format!("{:?}", line.payload).contains("dangerous operation"))
+                    );
+                }
+                if usage2 == 2 {
+                    assert!(
+                        lines
+                            .iter()
+                            .any(|line| line.kind() == EventKind::ToolCallCompleted
+                                && format!("{:?}", line.payload)
+                                    .contains("Nobody judged the call"))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn first_stage_provider_failure_does_not_send_second_stage() {
+        for budget in [None, Some(100.0)] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city": "Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                Arc::clone(&tool),
+            );
+            session.looped = Some(session.looped.take().unwrap().budget(budget).retry(
+                crate::Retry {
+                    attempts: 3,
+                    initial: std::time::Duration::ZERO,
+                    max: std::time::Duration::ZERO,
+                },
+            ));
+            let failure = contract::shapes::Failure {
+                code: contract::ErrorCode::ProviderUnavailable,
+                message: "provider down".into(),
+                provider: None,
+                retry_after_ms: None,
+            };
+            let reviewer = session.reviewer(vec![
+                fakes::Scripted::failed(failure.clone()),
+                fakes::Scripted::failed(failure),
+            ]);
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert!(tool.ran().is_empty());
+            assert_eq!(reviewer.requests().len(), 2);
+            assert_eq!(
+                session
+                    .lines()
+                    .iter()
+                    .filter(|line| line.kind() == EventKind::UsageRecorded
+                        && line
+                            .payload
+                            .get("reviewer")
+                            .is_some_and(|reviewer| reviewer["purpose"] == "stage_1"))
+                    .count(),
+                2
+            );
+        }
     }
 
     #[test]
@@ -3090,6 +3212,7 @@ mod supervised {
             Arc::clone(&tool),
         );
         let reviewer = session.reviewer(vec![
+            fakes::Scripted::text("check"),
             fakes::Scripted::text("maybe ZQX-FIRST"),
             fakes::Scripted::text("perhaps ZQX-LAST"),
             fakes::Scripted::text("check"),
@@ -3163,6 +3286,7 @@ mod supervised {
                 EventKind::ToolCallStarted,
                 EventKind::ToolCallCompleted,
             ][..],
+            &[EventKind::UsageRecorded][..],
             &[
                 EventKind::StepStarted,
                 EventKind::AssistantMessageStarted,

@@ -1191,7 +1191,7 @@ impl Loop {
                         Ok(First::Check) => break true,
                         Err(unread) => {
                             if reasked {
-                                break false;
+                                break true;
                             }
                             reasked = true;
                             note = Some(reask_note(&unread, Ask::First, first_channel));
