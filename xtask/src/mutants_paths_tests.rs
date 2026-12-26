@@ -51,7 +51,13 @@ fn product_files(root: &Path, dir: &Path, found: &mut Vec<String>) {
 fn every_listed_path_matches_a_product_file() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    product_files(&root, &root.join("crates"), &mut files);
+    let crates = std::fs::read_dir(&root)
+        .expect("the repository root reads")
+        .map(|entry| entry.expect("a directory entry reads"))
+        .find(|entry| entry.file_name() == "crates")
+        .expect("the crates directory exists")
+        .path();
+    product_files(&root, &crates, &mut files);
     let unmatched: Vec<&str> = patterns()
         .filter(|pattern| !files.iter().any(|file| matches(pattern, file)))
         .collect();
