@@ -3822,7 +3822,7 @@ Fiber's own swapped views have no slot: Fiber always draws them itself
 ("Notices", "Approvals and questions", "Approving what a repository ships").
 
 ### The slots
-Built-in Buffer views are not built yet; they are deferred to part 6b-3.
+Built-in Buffer views are not offered.
 
 | Slot | What it draws |
 |---|---|
