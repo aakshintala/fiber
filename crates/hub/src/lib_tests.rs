@@ -122,6 +122,7 @@ fn serve_in_env(
         let starter = Arc::new(FakeStarter::hang(&home));
         let result = serve(
             &home,
+            |home| support::private_fs::normalize_startup_tree(home, []),
             mode,
             move || {
                 configure().map(|idle_exit| crate::Settings {
@@ -157,6 +158,7 @@ fn serve_in_with(home: &Path, mode: Mode, settings: crate::Settings) -> Result<i
         let starter = Arc::new(FakeStarter::hang(&home));
         let result = serve(
             &home,
+            |home| support::private_fs::normalize_startup_tree(home, []),
             mode,
             move || Ok(settings),
             "0.0.0",
@@ -490,6 +492,7 @@ fn serve_captures_first_then_reports_the_fallback() {
         let starter = Arc::new(FakeStarter::hang(&home));
         let result = serve(
             &home,
+            |home| support::private_fs::normalize_startup_tree(home, []),
             Mode::OnDemand,
             || {
                 Ok(crate::Settings {

@@ -77,6 +77,12 @@ fn published_archives_match_the_releasing_table() {
 
 #[test]
 fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::fetch_scratch_in_home_is_removed_when_the_staged_update_drops"
+    )) {
+        return;
+    }
     let setup = Setup::new();
     setup.tag_release();
     let server = serve(
@@ -110,6 +116,21 @@ fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
     let update_prefix = format!("fiber-update-{pid}-");
     let fetch_prefix = format!("fiber-fetch-{pid}-");
     let names = listing();
+    let update = names
+        .iter()
+        .find(|name| name.starts_with(&update_prefix))
+        .unwrap();
+    for name in ["extensions", "binary"] {
+        let path = config::fetch_scratch_dir(&setup.home())
+            .join(update)
+            .join(name);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{}",
+            path.display()
+        );
+    }
     // `docs/state.md`, "What each part holds": the cache directory holds a
     // fetch in progress. The doc promises no count of scratches, so the test
     // asks only that this update's scratch is there.
