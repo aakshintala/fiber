@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
 use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use contract::ErrorCode;
@@ -291,6 +292,7 @@ fn replace_output_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
         let mut sibling_file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
             .open(&sibling)?;
         sibling_file.write_all(bytes)?;
         sibling_file.sync_all()?;

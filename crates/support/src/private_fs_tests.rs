@@ -1,13 +1,23 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::test_support::TempDir;
 
 use super::{
     copy_private, create_private_dir, create_private_file, ensure_owned_by_me,
-    normalize_private_dir, normalize_startup_tree, write_private_exec, write_private_file,
+    normalize_private_dir, write_private_exec, write_private_file,
 };
+
+fn normalize_startup_tree(home: &Path) -> std::io::Result<Vec<PathBuf>> {
+    super::normalize_startup_tree(
+        home,
+        [
+            home.join("extensions"),
+            home.join("projects/project/protected-paths"),
+        ],
+    )
+}
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -174,6 +184,23 @@ fn startup_normalization_rejects_symlinks_unchanged() {
     );
     assert_eq!(fs::read_link(&run).unwrap(), target);
     assert_eq!(mode(&target), 0o700);
+}
+
+#[test]
+fn startup_normalizes_extension_and_project_protected_directories() {
+    let root = TempDir::new("private-fs-extra-startup");
+    let extensions = root.path().join("extensions");
+    let protected = root.path().join("projects/project/protected-paths");
+    fs::create_dir_all(&extensions).unwrap();
+    fs::create_dir_all(&protected).unwrap();
+    for dir in [&extensions, &protected] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o775)).unwrap();
+    }
+    let changed = normalize_startup_tree(root.path()).unwrap();
+    for dir in [&extensions, &protected] {
+        assert!(changed.contains(dir));
+        assert_eq!(mode(dir), 0o700);
+    }
 }
 
 #[test]

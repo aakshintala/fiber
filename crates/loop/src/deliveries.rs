@@ -819,6 +819,7 @@ impl Loop {
 /// this call created is removed on an error path.
 fn replace_external(path: &Path, bytes: &[u8]) -> Result<(), crate::Error> {
     use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
     let mut name = path
         .file_name()
         .map(|name| name.to_owned())
@@ -835,6 +836,7 @@ fn replace_external(path: &Path, bytes: &[u8]) -> Result<(), crate::Error> {
         let mut sibling_file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .mode(0o600)
             .open(&sibling)?;
         sibling_file.write_all(bytes)?;
         sibling_file.sync_all()?;

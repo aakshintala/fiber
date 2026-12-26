@@ -20,6 +20,29 @@ use crate::{
 };
 
 #[test]
+fn model_cache_lock_and_directories_are_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::model_cache_lock_and_directories_are_private"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = fakes::TempDir::new("model-cache-lock-private");
+    let path = config::model_cache_lock_file(home.path(), "example").unwrap();
+    let _lock = super::open_model_cache_lock(&path).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let parent = path.parent().unwrap();
+    assert_eq!(
+        fs::metadata(parent).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[test]
 fn redaction_replaces_each_non_empty_call_value() {
     let cases: &[(&[&str], &str, &str)] = &[
         (&[""], "untouched", "untouched"),

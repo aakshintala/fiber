@@ -2,8 +2,9 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -370,7 +371,20 @@ impl Fs {
     pub(crate) fn write(&self, raw: &[u8], data: &[u8], with_lock: bool) -> Result<(), Failed> {
         let path = self.absolute(raw);
         self.ensure_data_dir("write", &path)?;
-        let mut op = || fs::write(&path, data).map_err(|err| fail("write", &path, err));
+        let mut op = || {
+            if self.is_data_path(&path) {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .mode(0o600)
+                    .open(&path)
+                    .and_then(|mut file| file.write_all(data))
+            } else {
+                fs::write(&path, data)
+            }
+            .map_err(|err| fail("write", &path, err))
+        };
         self.locked(vec![path.clone()], with_lock, &mut op)
     }
 
@@ -419,7 +433,14 @@ impl Fs {
     pub(crate) fn mkdir(&self, raw: &[u8], with_lock: bool) -> Result<(), Failed> {
         let path = self.absolute(raw);
         self.ensure_data_dir("mkdir", &path)?;
-        let mut op = || fs::create_dir_all(&path).map_err(|err| fail("mkdir", &path, err));
+        let mut op = || {
+            if self.is_data_path(&path) {
+                support::private_fs::create_private_dir(&path)
+            } else {
+                fs::create_dir_all(&path)
+            }
+            .map_err(|err| fail("mkdir", &path, err))
+        };
         self.locked(vec![path.clone()], with_lock, &mut op)
     }
 
@@ -472,6 +493,14 @@ impl Fs {
         dir.ok_or_else(|| "host.data_dir: this extension has no session".into())
     }
 
+    fn is_data_path(&self, target: &Path) -> bool {
+        let normal = lexical(target);
+        [&self.machine_dir, &self.project_dir]
+            .into_iter()
+            .flatten()
+            .any(|dir| normal.starts_with(dir))
+    }
+
     /// Creates this extension's own data directory, and the `data/` above
     /// it, when `target` lies inside it and it is missing. A path anywhere
     /// else gets no directory created.
@@ -479,7 +508,8 @@ impl Fs {
         let normal = lexical(target);
         for dir in [&self.machine_dir, &self.project_dir].into_iter().flatten() {
             if normal.starts_with(dir) && !dir.exists() {
-                fs::create_dir_all(dir).map_err(|err| fail(op, target, err))?;
+                support::private_fs::create_private_dir(dir)
+                    .map_err(|err| fail(op, target, err))?;
             }
         }
         Ok(())

@@ -47,6 +47,19 @@ fn ids(found: &[Started]) -> Vec<&str> {
 }
 
 #[test]
+fn session_lock_is_private() {
+    if !fakes::under_group_writable_umask(concat!(module_path!(), "::session_lock_is_private")) {
+        return;
+    }
+    let home = fakes::TempDir::new("session-lock-private");
+    let (path, _lock) = open_lock_file(home.path()).unwrap();
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn two_projects_sessions_are_found_sorted_by_id() {
     let home = fakes::TempDir::new("log-scan-list");
     let home = home.path();

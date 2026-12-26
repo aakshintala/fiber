@@ -2,6 +2,24 @@ use super::write_whole;
 use super::{DELIVERY_LIMIT, LINE_LIMIT, bound_lines};
 
 #[test]
+fn replacing_a_missing_external_output_is_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::replacing_a_missing_external_output_is_private"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = fakes::TempDir::new("external-redact-private");
+    let path = temp.path().join("missing");
+    super::replace_external(&path, b"redacted").unwrap();
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn delivery_artifact_directories_and_files_are_private() {
     use std::os::unix::fs::PermissionsExt;
 

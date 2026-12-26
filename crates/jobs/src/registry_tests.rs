@@ -212,6 +212,24 @@ fn open_without_the_registry_arc_records_nothing() {
 }
 
 #[test]
+fn job_output_is_private() {
+    if !fakes::under_group_writable_umask(concat!(module_path!(), "::job_output_is_private")) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, registry) = world();
+    let opened = registry.open(opening("private")).unwrap();
+    assert_eq!(
+        std::fs::metadata(&opened.path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn open_mints_an_id_and_an_empty_output_file() {
     let (_dir, registry) = world();
     let opened = registry.open(opening("npm test")).unwrap();

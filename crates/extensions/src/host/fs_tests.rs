@@ -381,6 +381,40 @@ fn data_dir_names_both_directories_and_creates_neither() {
 }
 
 #[test]
+fn data_files_and_nested_directories_are_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::data_files_and_nested_directories_are_private"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let setup = Setup::new();
+    let fs = setup.fs();
+    for dir in [
+        fs.machine_dir.as_ref().unwrap(),
+        fs.project_dir.as_ref().unwrap(),
+    ] {
+        let nested = dir.join("nested");
+        fs.mkdir(nested.as_os_str().as_encoded_bytes(), false)
+            .unwrap();
+        let file = nested.join("file");
+        fs.write(file.as_os_str().as_encoded_bytes(), b"data", false)
+            .unwrap();
+        for directory in [dir, &nested, &dir.parent().unwrap().to_path_buf()] {
+            assert_eq!(
+                std::fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        assert_eq!(
+            std::fs::metadata(file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+}
+
+#[test]
 fn a_write_inside_each_data_directory_creates_it() {
     let setup = Setup::new();
     let lua = setup.lua();
