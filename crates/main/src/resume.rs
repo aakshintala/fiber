@@ -927,9 +927,24 @@ fn parse_override(arg: &str) -> Option<ParsedOverride> {
     Some(ParsedOverride { path, value })
 }
 
+/// The path of a saved override as config reads it: an extension's typed
+/// short name is expanded to its full name, as config does before it reports
+/// a key, so the path compares with the notices config emits.
+fn expanded_path(path: &[String]) -> Vec<String> {
+    match path {
+        [root, name, rest @ ..] if root == "extensions" => {
+            let mut expanded = vec![root.clone(), config::full_name(name)];
+            expanded.extend_from_slice(rest);
+            expanded
+        }
+        _ => path.to_vec(),
+    }
+}
+
 /// Removes ignored saved paths and returns the recorded paths it removed.
 /// A config notice may name an ignored parent of a dotted override, so it
-/// removes those children too and reports their parsed keys.
+/// removes those children too and reports their parsed keys. Paths compare
+/// in expanded form; a rewritten entry keeps the spelling the person typed.
 fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Vec<Vec<String>> {
     let mut removed_paths = Vec::new();
     for index in (0..saved.len()).rev() {
@@ -939,14 +954,15 @@ fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Ve
         let Some(parsed) = parse_override(arg) else {
             continue;
         };
-        if parsed.path.starts_with(ignored) {
-            if !removed_paths.contains(&parsed.path) {
-                removed_paths.push(parsed.path.clone());
+        let path = expanded_path(&parsed.path);
+        if path.starts_with(ignored) {
+            if !removed_paths.contains(&path) {
+                removed_paths.push(path.clone());
             }
             saved.remove(index);
             continue;
         }
-        let Some(suffix) = ignored.strip_prefix(parsed.path.as_slice()) else {
+        let Some(suffix) = ignored.strip_prefix(path.as_slice()) else {
             continue;
         };
         let mut value = parsed.value;

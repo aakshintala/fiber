@@ -32,7 +32,9 @@ fn accepted_start_overrides_omit_ignored_extension_short_name() {
     assert!(config.notices().iter().any(|notice| {
         notice.code == ErrorCode::ConfigKeyIgnored
             && notice.message.starts_with("-c: ignored `")
-            && notice.message.contains("github.com/aakshintala/fiber/extensions/memory")
+            && notice
+                .message
+                .contains("github.com/aakshintala/fiber/extensions/memory")
             && notice.message.contains("typo")
     }));
     // `docs/events.md`, "Session and turn": an ignored key is omitted.
