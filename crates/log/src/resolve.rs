@@ -200,6 +200,15 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn missing_selector_error_names_selector_not_storage_path() {
+        let temp = fakes::TempDir::new("log-missing-selector");
+        let sessions = temp.path().join("private-sessions");
+        let error = resolve(&sessions, "s_nonesuch", &|_| true).unwrap_err().to_string();
+        assert!(error.contains("s_nonesuch"), "{error}");
+        assert!(!error.contains("private-sessions"), "{error}");
+    }
+
     fn started_line(ts: u64) -> String {
         let line = json!({
             "kind": "session_started", "seq": 0, "session_id": "s_77ceec1a9c3f6d4a",
