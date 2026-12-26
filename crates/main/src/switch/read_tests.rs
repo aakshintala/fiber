@@ -2919,7 +2919,7 @@ fn settle_waits_for_the_late_childs_reap() {
     reads.pause_at_spawn(entered, freed);
     let finished = credential_on_thread(
         &reads,
-        sh(&format!("sleep 30 # {marker}")),
+        sh(&format!("kill -STOP $$ # {marker}")),
         Duration::from_secs(30),
         &clock,
     );
@@ -2935,9 +2935,9 @@ fn settle_waits_for_the_late_childs_reap() {
     Deadline::after(DEADLINE)
         .recv(&is_reaping)
         .expect("the spawn reached its reap");
-    // The spawn listed its group before the kill, so the listing holds
-    // the late PGID: the shell itself cannot report it, as the kill lands
-    // before it could run.
+    // The spawn listed its group before the kill. The shell's builtin
+    // stops the leader without forking, so reaping it empties the group
+    // even if the shell ran before the kill.
     let groups = listed(&reads);
     assert_eq!(
         groups.len(),

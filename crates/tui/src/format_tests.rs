@@ -933,7 +933,8 @@ fn failed(code: contract::ErrorCode) -> contract::shapes::Failure {
         message: "sign in".to_owned(),
         retry_after_ms: None,
         provider: Some(contract::shapes::ProviderFailure {
-            name: "fake".to_owned(),
+            code: None,
+            name: "fake".into(),
             status: Some(401),
             message: "bad key".to_owned(),
         }),
