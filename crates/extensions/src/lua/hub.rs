@@ -12,7 +12,7 @@
 //! A running hook or command is answered at its deadline.
 //! Dropping the extension stops it. Stopped is final.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
@@ -1275,7 +1275,7 @@ impl Shared {
     pub(super) fn abandon(&mut self, reason: StopReason) -> Unsent {
         if let StopReason::Abandoned { extension, .. } = &reason {
             let message = reason.error(extension).to_string();
-            let mut affected = self.watcher_busy.clone();
+            let mut affected: BTreeSet<_> = self.watcher_busy.iter().copied().collect();
             if let Some(AbandonWatch {
                 target: Target::Watcher { index },
                 ..
