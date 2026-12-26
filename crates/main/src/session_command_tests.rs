@@ -74,6 +74,31 @@ fn accepted_start_overrides_drop_an_ignored_member_of_an_extension_object() {
 }
 
 #[test]
+fn accepted_start_overrides_drop_an_ignored_provider_key_as_typed() {
+    // Only an extension's name expands (`config::full_name`); a provider's
+    // short name is compared as typed, so its notice names `providers.opencode`.
+    let home = fakes::TempDir::new("main-start-provider-typo");
+    let overrides = vec!["providers.opencode.typo=1".to_owned()];
+    let config = config::Config::load(config::Sources {
+        home: home.path().join("home"),
+        workspace: home.path().join("workspace"),
+        project: config::ProjectKey::new("test").unwrap(),
+        overrides: overrides.clone(),
+    })
+    .unwrap();
+    assert!(config.notices().iter().any(|notice| {
+        notice.code == ErrorCode::ConfigKeyIgnored
+            && notice.message.starts_with("-c: ignored `")
+            && notice.message.contains("providers.opencode.typo")
+    }));
+    // `docs/events.md`, "Session and turn": an ignored key is omitted.
+    assert_eq!(
+        super::accepted_start_overrides(&overrides, config.notices()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
 fn accepted_start_overrides_drop_only_ignored_object_members() {
     let overrides = vec![
         r#"compaction={"tokens":150000,"typo":"startup-private-value"}"#.to_owned(),
