@@ -320,15 +320,28 @@ fn a_model_compact_call_keeps_its_note_without_a_started_event_live_and_replayed
     for (source, replayed) in [("live", false), ("replayed", true)] {
         let mut app = app();
         let events = [
-            ("turn_started", None, json!({"input": [{"type": "message", "source": "driver",
-                "content": [{"type": "text", "text": "go"}]}]})),
-            ("tool_call_requested", Some("a_call"),
-                json!({"name": "compact", "arguments": {"note": "Keep this call note."}})),
-            ("tool_call_completed", Some("a_call"),
+            (
+                "turn_started",
+                None,
+                json!({"input": [{"type": "message", "source": "driver",
+                "content": [{"type": "text", "text": "go"}]}]}),
+            ),
+            (
+                "tool_call_requested",
+                Some("a_call"),
+                json!({"name": "compact", "arguments": {"note": "Keep this call note."}}),
+            ),
+            (
+                "tool_call_completed",
+                Some("a_call"),
                 json!({"status": "completed", "content": [],
-                    "control": {"compact": "Keep this call note."}})),
-            ("compaction_completed", None,
-                json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 1_000})),
+                    "control": {"compact": "Keep this call note."}}),
+            ),
+            (
+                "compaction_completed",
+                None,
+                json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 1_000}),
+            ),
         ];
         for (seq, (kind, action, payload)) in [1, 2, 3, 4].into_iter().zip(events) {
             if replayed {
@@ -338,16 +351,67 @@ fn a_model_compact_call_keeps_its_note_without_a_started_event_live_and_replayed
             }
         }
         assert!(band(&app).contains("the model compacted"));
-        let target = app.targets().into_iter()
+        let target = app
+            .targets()
+            .into_iter()
             .find_map(|(_, target)| matches!(target, Target::Note(_)).then_some(target));
         if let Some(target) = target {
             app.open(target);
-            assert!(texts(&app).iter().any(|line| line == "    Keep this call note."));
+            assert!(
+                texts(&app)
+                    .iter()
+                    .any(|line| line == "    Keep this call note.")
+            );
         } else {
             missing.push(source);
         }
     }
-    assert!(missing.is_empty(), "model compaction has no expandable note: {missing:?}");
+    assert!(
+        missing.is_empty(),
+        "model compaction has no expandable note: {missing:?}"
+    );
+}
+
+#[test]
+fn a_failed_model_compact_call_leaves_no_band_and_lends_no_note() {
+    let mut app = app();
+    start(&mut app);
+    feed(
+        &mut app,
+        "tool_call_requested",
+        Some("a_call"),
+        json!({"name": "compact", "arguments": {"note": "Failed note."}}),
+    );
+    feed(
+        &mut app,
+        "tool_call_completed",
+        Some("a_call"),
+        json!({"status": "completed", "content": [],
+            "control": {"compact": "Failed note."}}),
+    );
+    completed(
+        &mut app,
+        json!({"outcome": "failed", "note": ["a_call"], "tokens_before": 1_000,
+            "error": {"code": "io_failed", "message": "A hook refused the compaction."}}),
+    );
+    assert!(
+        texts(&app).iter().all(|line| !line.contains('⇄')),
+        "a failed compaction leaves no band"
+    );
+    // A later compaction that names the failed call's action must not
+    // take its note.
+    started(&mut app, "person");
+    completed(
+        &mut app,
+        json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 2_000}),
+    );
+    assert!(!band(&app).is_empty(), "the later compaction has its band");
+    assert!(
+        app.targets()
+            .iter()
+            .all(|(_, target)| !matches!(target, Target::Note(_))),
+        "the failed call's note must not reach the next band"
+    );
 }
 
 fn call_note_app(completed_action: &str, named_action: &str, replayed: bool) -> App {

@@ -41,7 +41,7 @@ enum State {
 
 /// One text part of the note.
 #[derive(Debug, Clone)]
-struct Part {
+pub(super) struct Part {
     action: String,
     text: String,
     done: bool,
@@ -472,16 +472,29 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                 let id = fold.id();
                 let ts = envelope.ts;
                 open(turns).is_some_and(|turn| {
+                    // Every held note ends with this completion: one that it
+                    // does not name, or one whose compaction failed, goes.
+                    let held = std::mem::take(&mut turn.held_call_notes);
+                    let completed = done.outcome == Outcome::Completed;
                     if turn.writing().is_none() {
+                        // A compaction the model started with its tool writes no
+                        // `compaction_started`, so its band opens here. A failed
+                        // or cancelled one leaves no band.
+                        if !completed {
+                            return false;
+                        }
                         turn.band(Band::new(id, BY_MODEL.to_owned(), ts));
                     }
                     if let Some(band) = turn.writing() {
+                        band.call_notes.extend(held);
                         match done.note {
-                            Some(Note::Actions { note }) | Some(Note::Background { note, .. }) => {
+                            Some(Note::Actions { note }) | Some(Note::Background { note, .. })
+                                if completed =>
+                            {
                                 band.named_call_notes(&note);
                             }
                             Some(Note::Hook { note_text, .. }) => band.hook = Some(note_text),
-                            None => {}
+                            Some(Note::Actions { .. } | Note::Background { .. }) | None => {}
                         }
                         band.state = match done.outcome {
                             Outcome::Completed => State::Done {
@@ -507,10 +520,17 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
                 return false;
             };
             open(turns).is_some_and(|turn| {
-                turn.writing().is_some_and(|band| {
-                    band.call_note(&action.0, text);
-                    true
-                })
+                // No band is writing yet when the model compacts with its
+                // tool: the note waits on the turn for `compaction_completed`.
+                match turn.writing() {
+                    Some(band) => band.call_note(&action.0, text),
+                    None => turn.held_call_notes.push(Part {
+                        action: action.0.clone(),
+                        text,
+                        done: true,
+                    }),
+                }
+                true
             })
         }),
         EventKind::ContextNudged => read!(envelope, ContextNudged).is_some_and(|nudged| {
