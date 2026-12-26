@@ -103,6 +103,39 @@ fn run_dir_is_run_under_home() {
 }
 
 #[test]
+fn startup_normalizes_extensions_and_each_project_without_following_symlinks() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let root = fakes::TempDir::new("layout-startup-privacy");
+    let home = root.path().join("home");
+    let extensions = home.join("extensions");
+    let protected = home.join("projects/project/protected-paths");
+    let outside = root.path().join("outside");
+    let outside_protected = outside.join("protected-paths");
+    for dir in [&extensions, &protected, &outside_protected] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o775)).unwrap();
+    }
+    symlink(&outside, home.join("projects/link")).unwrap();
+    let changed = config::normalize_startup_tree(&home).unwrap();
+    for dir in [&extensions, &protected] {
+        assert!(changed.contains(dir));
+        assert_eq!(
+            std::fs::metadata(dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    assert_eq!(
+        std::fs::metadata(outside_protected)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o775
+    );
+}
+
+#[test]
 fn layout_accessors_create_nothing() {
     let missing = Path::new("/h/no-such-home");
     assert_eq!(logs_dir(missing), Path::new("/h/no-such-home/logs"));

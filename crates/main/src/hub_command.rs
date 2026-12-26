@@ -127,6 +127,7 @@ fn serve(process: &crate::startup::Process, mode: hub::Mode) -> i32 {
     let seam = Arc::new(crate::configure::Seam::new(home.clone()));
     finish(hub::serve(
         &home,
+        config::normalize_startup_tree,
         mode,
         configure,
         env!("CARGO_PKG_VERSION"),

@@ -1,13 +1,23 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::test_support::TempDir;
 
 use super::{
     copy_private, create_private_dir, create_private_file, ensure_owned_by_me,
-    normalize_private_dir, normalize_startup_tree, write_private_exec, write_private_file,
+    normalize_private_dir, write_private_exec, write_private_file,
 };
+
+fn normalize_startup_tree(home: &Path) -> std::io::Result<Vec<PathBuf>> {
+    super::normalize_startup_tree(
+        home,
+        [
+            home.join("extensions"),
+            home.join("projects/project/protected-paths"),
+        ],
+    )
+}
 
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777

@@ -62,7 +62,7 @@ mod timing_tests;
 pub mod workspace_file;
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicI32;
 use std::thread;
@@ -242,6 +242,7 @@ pub trait Started: Send {
 )]
 pub fn serve(
     home: &Path,
+    normalize: impl FnOnce(&Path) -> std::io::Result<Vec<PathBuf>>,
     mode: Mode,
     configure: impl FnOnce() -> Result<Settings, Failure>,
     fiber_version: &str,
@@ -252,11 +253,10 @@ pub fn serve(
     machine: Arc<dyn Machine>,
     keeper_probe: Option<Arc<dyn KeeperProbe>>,
 ) -> Result<i32, StartError> {
-    let tightened =
-        support::private_fs::normalize_startup_tree(home).map_err(|source| StartError::Io {
-            path: home.to_path_buf(),
-            source,
-        })?;
+    let tightened = normalize(home).map_err(|source| StartError::Io {
+        path: home.to_path_buf(),
+        source,
+    })?;
     let lock = match mode {
         Mode::OnDemand => match listen::lock(home)? {
             Some(lock) => lock,
