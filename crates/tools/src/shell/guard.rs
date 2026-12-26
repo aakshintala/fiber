@@ -2,6 +2,9 @@
 //! beside a call that it turns off the package manager's protection of the
 //! system Python. The note is built from fixed strings, never command text.
 
+use std::iter::Peekable;
+use std::str::Chars;
+
 use tree_sitter::Node;
 
 use super::syntax::MAX_COMMAND_BYTES;
@@ -223,20 +226,82 @@ fn unquoted(node: Node, src: &str) -> String {
     remove_quotes(node.utf8_text(src.as_bytes()).unwrap_or_default())
 }
 
-/// Shell quote removal: drop the quotes and the escaping backslashes.
+/// Shell quote removal as Bash does it: drop the quotes and the `$` of
+/// `$'...'` and `$"..."`, decode the escapes of `$'...'`, drop a
+/// backslash-newline, and keep a backslash that double quotes do not escape.
 fn remove_quotes(raw: &str) -> String {
     let mut cooked = String::with_capacity(raw.len());
     let mut quote = None;
-    let mut chars = raw.chars();
+    // Inside `$'...'`, where a backslash starts an ANSI-C escape.
+    let mut ansi = false;
+    let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
             '\'' | '"' if quote.is_none() => quote = Some(ch),
-            _ if quote == Some(ch) => quote = None,
-            '\\' if quote != Some('\'') => cooked.extend(chars.next()),
+            _ if quote == Some(ch) => {
+                quote = None;
+                ansi = false;
+            }
+            '$' if quote.is_none() && matches!(chars.peek(), Some('\'' | '"')) => {
+                ansi = chars.peek() == Some(&'\'');
+            }
+            '\\' if ansi => cooked.push_str(&ansi_escape(&mut chars)),
+            '\\' if quote == Some('\'') => cooked.push(ch),
+            '\\' => match chars.next() {
+                // A backslash-newline continues the word and vanishes.
+                Some('\n') => {}
+                Some(next) if quote == Some('"') && !matches!(next, '$' | '`' | '"' | '\\') => {
+                    cooked.push('\\');
+                    cooked.push(next);
+                }
+                Some(next) => cooked.push(next),
+                None => cooked.push('\\'),
+            },
             _ => cooked.push(ch),
         }
     }
     cooked
+}
+
+/// The text one ANSI-C escape stands for, given the characters after its
+/// backslash. An escape Bash does not know keeps its backslash.
+fn ansi_escape(chars: &mut Peekable<Chars<'_>>) -> String {
+    let Some(ch) = chars.next() else {
+        return String::from("\\");
+    };
+    let plain = match ch {
+        'a' => Some('\u{7}'),
+        'b' => Some('\u{8}'),
+        'e' | 'E' => Some('\u{1b}'),
+        'f' => Some('\u{c}'),
+        'n' => Some('\n'),
+        'r' => Some('\r'),
+        't' => Some('\t'),
+        'v' => Some('\u{b}'),
+        '\\' | '\'' | '"' | '?' => Some(ch),
+        _ => None,
+    };
+    if let Some(plain) = plain {
+        return plain.to_string();
+    }
+    // Octal takes up to three digits with the first; hex, `\u` and `\U`
+    // take up to two, four and eight after their letter.
+    let (radix, mut left, mut value): (u32, usize, u32) = match ch {
+        '0'..='7' => (8, 2, ch.to_digit(8).unwrap_or_default()),
+        'x' => (16, 2, 0),
+        'u' => (16, 4, 0),
+        'U' => (16, 8, 0),
+        _ => return format!("\\{ch}"),
+    };
+    while left > 0
+        && let Some(digit) = chars.next_if(|digit| digit.is_digit(radix))
+    {
+        value = value
+            .saturating_mul(radix)
+            .saturating_add(digit.to_digit(radix).unwrap_or_default());
+        left = left.saturating_sub(1);
+    }
+    char::from_u32(value).map_or_else(String::new, String::from)
 }
 
 /// The scan for a command with no usable tree.
@@ -374,7 +439,7 @@ fn skip_heredocs<'a>(mut text: &'a str, heredocs: &mut Vec<(String, bool)>) -> &
 }
 
 /// Mark what one command's words show: the flag passed to a pip program, and
-/// the variables `env` sets.
+/// the variables `env` and `sudo` set.
 fn scan_words(words: &[String], markers: &mut Markers) {
     let program = program(words, markers);
     if runs_pip(program) && program.iter().any(|word| word == FLAG) {
@@ -383,7 +448,7 @@ fn scan_words(words: &[String], markers: &mut Markers) {
 }
 
 /// The words from the program a command runs, past any wrappers, marking the
-/// variables `env` sets on the way. Empty when nothing is run.
+/// variables `env` and `sudo` set on the way. Empty when nothing is run.
 fn program<'a>(mut words: &'a [String], markers: &mut Markers) -> &'a [String] {
     loop {
         let Some((first, mut rest)) = words.split_first() else {
@@ -409,9 +474,7 @@ fn program<'a>(mut words: &'a [String], markers: &mut Markers) -> &'a [String] {
             } else if wrapper.assigns
                 && let Some((variable, value)) = word.split_once('=')
             {
-                if name == "env" {
-                    assignment(variable, value, markers);
-                }
+                assignment(variable, value, markers);
             } else if operands > 0 {
                 operands = operands.saturating_sub(1);
             } else {
