@@ -361,6 +361,16 @@ expect_rejection "$valid_merge" 'no published nightly'
 git -C "$repo" tag "$nightly_tag" "$selected"
 git -C "$repo" push -q origin "refs/tags/$nightly_tag"
 
+# A release merge's notes do not reach a binary built from the selected
+# source. This source has only 1.2.2 notes, while the merge adds 1.2.3.
+prepare_api completed success
+if run_preflight "$valid_merge"; then
+  fail "preflight accepted 1.2.3 without its CHANGELOG.md section in the selected source: $(cat "$stdout")"
+fi
+grep -Fq '1.2.3' "$stderr" ||
+  fail "missing selected-source notes refusal did not name 1.2.3: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'missing selected-source notes enabled a build'
+
 # A draft release and a release that names another tree are not published
 # nightlies built from the selected commit.
 prepare_api completed success
