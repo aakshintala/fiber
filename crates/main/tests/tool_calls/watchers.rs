@@ -162,7 +162,22 @@ fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
             "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
         ),
     );
-    let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
+    server.hold();
+    let (opened, writer) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = opened.send(fs::OpenOptions::new().write(true).open(blocked));
+    });
+    let ((code, _, stderr), writer) = thread::scope(|scope| {
+        let ask = scope.spawn(|| run_ask(&setup, &["ask", "hi"]));
+        // Keep the model held until the timer is inside its native read,
+        // not merely armed or finished writing its entry signal.
+        let opened = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&writer);
+        server.release();
+        let writer = opened
+            .expect("the timer opened the FIFO for reading")
+            .unwrap();
+        (ask.join().unwrap(), writer)
+    });
     assert_eq!(code, Some(0), "{stderr:?}");
     assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
     for index in [0, 1] {
@@ -175,6 +190,7 @@ fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
         assert_eq!(failures.len(), 1, "{stderr:?}");
         assert!(failures[0].contains("timer 0"), "{stderr:?}");
     }
+    drop(writer);
 }
 
 /// The project's sessions directory, through the canonical workspace,

@@ -583,13 +583,6 @@ fn a_resumed_fifo_timer_abandons_and_releases_queued_watchers() {
     let root = fakes::TempDir::new("fiber-lua-fifo-timer");
     let fifo = root.path().join("blocked.fifo");
     fakes::fifo(&fifo);
-    // Hold a writer so the timer blocks reading, not on opening the FIFO.
-    // Dropping it at test end releases the leaked Lua thread as well.
-    let writer = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&fifo)
-        .unwrap();
     let init = format!(
         r#"fiber.command("arm", {{ timeout = 5000, run = function()
   host.after(100, function() host.exec("true", {{}}) host.fs.read({fifo:?}) end, {{ timeout = 50 }})
@@ -615,6 +608,16 @@ end }})"#
         "a parked timer disarms its watch"
     );
     release.send(()).unwrap();
+    // A write-only open returns only once the timer is inside host.fs.read.
+    // Keep the writer alive so that read cannot finish before abandonment.
+    let (opened, writer) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _sent = opened.send(std::fs::OpenOptions::new().write(true).open(fifo));
+    });
+    let writer = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&writer)
+        .expect("the resumed timer opened the FIFO for reading")
+        .unwrap();
     assert!(
         hub.wait_for(hub.lock(), fakes::MUST_SUCCEED_WITHIN, |shared| {
             shared
