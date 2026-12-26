@@ -213,6 +213,10 @@ pub(super) fn shutdown_skipped() -> bool {
 /// A point a test observes through [`Gate::probe`]..
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Probe {
+    /// The accept thread passed its teardown check and is about to accept.
+    AcceptReady,
+    /// The accept thread has decided whether to publish or hold a reader.
+    ReaderDecided,
     /// The first wait for the driver shells has returned: the session
     /// enters its answer phase next.
     FirstShellWaitDone,
@@ -1548,7 +1552,7 @@ fn accept_waits_after_an_error_until_a_connection_ends() {
     wait_until_accept_waits();
     assert!(
         rx.try_recv().is_err(),
-        "accept waits until a connection ends or the session stops"
+        "accept waits until a connection ends or teardown starts"
     );
     gate.conns.end_writer();
     Deadline::after(DEADLINE)
@@ -1585,6 +1589,8 @@ fn accept_waits_for_room_on_a_non_interrupted_error() {
     // this fails at the deadline on the mutant.
     wait_until_accept_waits();
     close_within(opened.session, opened.log);
+    // Checked before the join: a loop that never sees teardown spins.
+    assert!(gate.conns.closed(), "close ends the accept loop");
     worker.join().unwrap();
 }
 
@@ -2937,6 +2943,8 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
         | Probe::MessageLocked
         | Probe::CloseLocked
         | Probe::CommandReserved
+        | Probe::ReaderDecided
+        | Probe::AcceptReady
         | Probe::WriterParkedAtStop
         | Probe::WriterPastEnd
         | Probe::SocketUnlinkedBeforeListenerDrop => {}
@@ -3088,20 +3096,13 @@ fn after_quiesce_a_client_leaving_writes_no_clients_line() {
     );
     opened.session.quiesce();
     drop(connected);
-    // A client attaching after quiesce is rejected: its line is never
-    // read, so it gets end of file with no answer and no `clients` line.
+    // A client attaching after quiesce is held unread: it gets no answer
+    // or `clients` line, and close later ends its socket.
     let late = Client::connect(&socket).unwrap();
-    // The session closes a rejected post-quiesce connection before the
-    // client's write, so the write itself can fail with a closed-peer
-    // error: a rejected line is never read either way.
-    tolerated_late_write(late.send(&subscribe_line("c_late", "full")));
+    late.send(&subscribe_line("c_late", "full")).unwrap();
     assert!(
         late.recv(fakes::Deadline::after(Duration::ZERO)).is_none(),
         "no answer is written for a line never read"
-    );
-    assert!(
-        late.recv(Deadline::after(DEADLINE)).is_none(),
-        "a subscribe after quiesce ends the connection"
     );
     opened.log.append(&notice(), None, None).unwrap();
     let _lines = fakes::within("the notice", Deadline::after(DEADLINE), move || {
@@ -3119,12 +3120,15 @@ fn after_quiesce_a_client_leaving_writes_no_clients_line() {
         }
         lines
     });
-    drop(late);
     close_within(opened.session, opened.log);
+    assert!(
+        late.recv(Deadline::after(DEADLINE)).is_none(),
+        "close ends the held connection without an answer"
+    );
 }
 
 #[test]
-fn after_quiesce_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answer() {
+fn after_close_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answer() {
     let opened = Opened::open(Vec::new());
     let socket = opened.socket.clone();
     let mut connected = None;
@@ -3140,11 +3144,10 @@ fn after_quiesce_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answ
         .unwrap();
     opened.session.quiesce();
     drop(connected);
-    // The read proves the close: a rejected post-quiesce connection gets
-    // end of file with no answer, and the write after it lands or fails
-    // depending on the platform, so it only checks for no panic on a
-    // closed peer. The timeout setup may report the close first.
+    // The socket is held until close. Only then is EOF proof that no
+    // command was read, rather than a premature shutdown during quiesce.
     let mut late = UnixStream::connect(&socket).unwrap();
+    close_within(opened.session, opened.log);
     // `false` means the peer already closed the connection, which is what this test checks for.
     let timed = tolerated_late_timeout(late.set_read_timeout(Some(DEADLINE)));
     if timed {
@@ -3164,11 +3167,10 @@ fn after_quiesce_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answ
         late.write_all(format!("{}\n", subscribe_line("c_late", "full")).as_bytes()),
     );
     drop(late);
-    close_within(opened.session, opened.log);
 }
 
 #[test]
-fn after_quiesce_a_late_connection_closed_before_its_timeout_accepts_invalid_input() {
+fn after_close_a_late_connection_closed_before_its_timeout_accepts_invalid_input() {
     let opened = Opened::open(Vec::new());
     let socket = opened.socket.clone();
     let mut connected = None;
@@ -3184,13 +3186,15 @@ fn after_quiesce_a_late_connection_closed_before_its_timeout_accepts_invalid_inp
         .unwrap();
     opened.session.quiesce();
     drop(connected);
-    // The probe read proves the session closed this connection before the
+    let late = UnixStream::connect(&socket).unwrap();
+    close_within(opened.session, opened.log);
+    // The probe read proves close ended the held connection before the
     // timeout below is set: end of file with no bytes is the missing answer.
     let mut late = fakes::within(
-        "the session closes a rejected post-quiesce connection",
+        "close ends the held post-quiesce connection",
         Deadline::after(DEADLINE),
         move || {
-            let mut late = UnixStream::connect(&socket).unwrap();
+            let mut late = late;
             let mut empty = [0u8; 64];
             match late.read(&mut empty) {
                 Ok(0) => {}
@@ -3209,7 +3213,6 @@ fn after_quiesce_a_late_connection_closed_before_its_timeout_accepts_invalid_inp
         late.write_all(format!("{}\n", subscribe_line("c_late", "full")).as_bytes()),
     );
     drop(late);
-    close_within(opened.session, opened.log);
 }
 
 #[test]
@@ -5168,6 +5171,70 @@ fn close_returns_when_the_socket_path_was_rebound() {
 }
 
 #[test]
+fn a_late_connection_stays_unread_until_close() {
+    reset();
+    let opened = Opened::open(Vec::new());
+    keep_dir(&opened.log);
+    let (decided_tx, decided) = mpsc::channel();
+    let (ready_tx, ready) = mpsc::channel();
+    let (release_tx, release) = mpsc::channel();
+    let release = Mutex::new(release);
+    let first = AtomicBool::new(true);
+    *lock(&opened.session.gate.probe) = Some(Arc::new(move |point| {
+        if point == Probe::AcceptReady && first.swap(false, Ordering::Relaxed) {
+            ready_tx.send(()).unwrap();
+            released(&release, "the first accept");
+        }
+        if point == Probe::ReaderDecided {
+            decided_tx.send(()).unwrap_or(());
+        }
+    }));
+    let mut peers = Vec::new();
+    opened
+        .session
+        .run(Vec::new(), Arc::new(|| false), |_inbox| {
+            Deadline::after(DEADLINE)
+                .recv(&ready)
+                .expect("accept passed its stop check");
+            opened.session.quiesce();
+            release_tx.send(()).unwrap();
+            // Two arrivals also prove the accept loop retains its listener
+            // after holding the first connection, rather than dropping backlog.
+            for _ in 0..2 {
+                let mut peer = UnixStream::connect(&opened.socket).unwrap();
+                Deadline::after(DEADLINE)
+                    .recv(&decided)
+                    .expect("accept decided");
+                peer.set_nonblocking(true).unwrap();
+                let mut byte = [0];
+                assert_eq!(
+                    peer.read(&mut byte).unwrap_err().kind(),
+                    io::ErrorKind::WouldBlock
+                );
+                peers.push(peer);
+            }
+            assert_eq!(
+                opened.session.gate.conns.live_len(),
+                0,
+                "held sockets run no reader or writer"
+            );
+            Ok(())
+        })
+        .unwrap();
+    opened.log.append(&exited(), None, None).unwrap();
+    close_within(opened.session, opened.log);
+    for mut peer in peers {
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(DEADLINE)).unwrap();
+        assert_eq!(
+            peer.read(&mut [0]).unwrap(),
+            0,
+            "close ends the held socket"
+        );
+    }
+}
+
+#[test]
 fn a_reader_published_after_stop_is_rejected_not_leaked() {
     reset();
     let opened = Opened::open(Vec::new());
@@ -5533,7 +5600,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 released(&release, "the message");
             }
             Probe::CloseLocked => if let Ok(()) = closed_tx.send(()) {},
-            Probe::CommandReserved => {}
+            Probe::CommandReserved | Probe::ReaderDecided | Probe::AcceptReady => {}
             Probe::SettleWaitDone
             | Probe::DispatchWaitStarted
             | Probe::CutWaitStarted
@@ -5623,7 +5690,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 if let Ok(()) = entered_tx.send(()) {}
                 released(&release, "the close");
             }
-            Probe::CommandReserved => {}
+            Probe::CommandReserved | Probe::ReaderDecided | Probe::AcceptReady => {}
             Probe::SettleWaitDone
             | Probe::DispatchWaitStarted
             | Probe::CutWaitStarted
@@ -6770,6 +6837,8 @@ fn quiesce_answers_a_dispatching_prompt_closing_before_cut() {
         | Probe::SubscribeAcknowledged
         | Probe::MessageLocked
         | Probe::CloseLocked
+        | Probe::ReaderDecided
+        | Probe::AcceptReady
         | Probe::WriterParkedAtStop
         | Probe::WriterPastEnd
         | Probe::SocketUnlinkedBeforeListenerDrop => {}

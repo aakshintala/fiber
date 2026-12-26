@@ -993,3 +993,192 @@ fn identity_write_finish_at_the_exact_second_bound_cancels_without_waiting_again
         "finish takes the worker"
     );
 }
+
+/// A clean close must never be recorded as a crash when the hub's summary
+/// connection arrives after the readers stop and before `fiber_exited`.
+#[test]
+fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
+    use super::close;
+    use contract::SessionId;
+    use doors::Session;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    let home = fakes::TempDir::new("fiber-hub-early-eof");
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
+
+    // A hub on a clock that never moves scans `run/` once, before the
+    // session exists, so it first follows the session at the `close`.
+    let hub_home = home.path().to_path_buf();
+    let hub_clock = Arc::clone(&timed);
+    std::thread::spawn(move || {
+        let environments =
+            hub::Environments::new(vec![("SHELL".into(), "/bin/sh".into())], &hub_home);
+        let seam = Arc::new(crate::configure::Seam::new(hub_home.clone()));
+        hub::serve(
+            &hub_home,
+            hub::Mode::OnDemand,
+            || {
+                Ok(hub::Settings {
+                    idle_exit: Duration::from_secs(3600),
+                    keep_exited: 10,
+                    level: ::log::diag::Level::Info,
+                    port: None,
+                })
+            },
+            "test",
+            None,
+            Arc::new(hub::SpawnStarter::new(
+                std::path::PathBuf::from("/bin/false"),
+                Arc::clone(&environments),
+            )),
+            hub_clock,
+            environments,
+            seam as Arc<dyn hub::Machine>,
+            None,
+        )
+    });
+    let socket = home.path().join("run/hub");
+    let bind = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    let mut client = loop {
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            break stream;
+        }
+        assert!(!bind.left().is_zero(), "the hub binds run/hub");
+        std::thread::yield_now();
+    };
+    let reader = client.try_clone().unwrap();
+    let (line_tx, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if line_tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let read_until = |wanted: &dyn Fn(&serde_json::Value) -> bool| {
+        let deadline = fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN);
+        loop {
+            let line = deadline.recv(&lines).expect("the wanted hub line");
+            let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if wanted(&value) {
+                return value;
+            }
+        }
+    };
+    // `sessions` answers only after the first scan of `run/`.
+    writeln!(client, r#"{{"id":"c_feed","command":"feed"}}"#).unwrap();
+    writeln!(client, r#"{{"id":"c_list","command":"sessions"}}"#).unwrap();
+    read_until(&|line| line.to_string().contains("c_list"));
+
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(::log::Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
+    log.append(
+        &contract::events::Event::TurnStarted(contract::events::TurnStarted { input: Vec::new() }),
+        None,
+        None,
+    )
+    .unwrap();
+    let dir = sessions.join(&id.0);
+    let session = Session::open(
+        home.path(),
+        &dir,
+        &log,
+        Arc::clone(&timed),
+        Vec::new(),
+        Box::new(std::io::sink()),
+    )
+    .unwrap();
+
+    let mut forwarding = None;
+    session
+        .run(Vec::new(), Arc::new(|| false), |_inbox| {
+            // Establish the relay before quiescing, but not the hub's summary
+            // follower: the frozen scanner cannot discover this session.
+            writeln!(client, r#"{{"id":"c_probe","command":"subscribe","session_id":"{}","args":{{"level":"summary"}}}}"#, id.0).unwrap();
+            read_until(&|line| line.to_string().contains("c_probe"));
+
+            session.quiesce();
+            // Observe the summary subscription on a one-connection socket
+            // proxy. Reading its line proves the hub has already captured the
+            // log offset from which it will classify this run's exit. No
+            // elapsed time decides when the exit marker may be appended.
+            let socket = home.path().join("run").join(&id.0);
+            let backing = home.path().join("run/backing");
+            std::fs::rename(&socket, &backing).unwrap();
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let (connected_tx, connected) = std::sync::mpsc::channel();
+            forwarding = Some(std::thread::spawn(move || {
+                let (mut hub, _) = listener.accept().unwrap();
+                hub.set_read_timeout(Some(fakes::MUST_SUCCEED_WITHIN)).unwrap();
+                let mut line = String::new();
+                BufReader::new(hub.try_clone().unwrap()).read_line(&mut line).unwrap();
+                assert!(line.contains("c_hub_feed_"), "the summary connection: {line}");
+                let mut target = UnixStream::connect(backing).unwrap();
+                target.set_read_timeout(Some(fakes::MUST_SUCCEED_WITHIN)).unwrap();
+                target.write_all(line.as_bytes()).unwrap();
+                connected_tx.send(()).unwrap();
+                match std::io::copy(&mut target, &mut hub) {
+                    Ok(_) => {}
+                    // An unread subscription may be reset when close drops
+                    // the held socket. Either EOF or reset ends the proxy;
+                    // the hub must still classify from the durable log.
+                    Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+                    Err(error) => panic!("forwarding the summary: {error}"),
+                }
+                hub.shutdown(std::net::Shutdown::Both).unwrap();
+            }));
+            writeln!(
+                client,
+                r#"{{"id":"c_close","command":"close","session_id":"{}"}}"#,
+                id.0
+            )
+            .unwrap();
+            // Twice the floor: this wait contains the proxy's socket waits.
+            fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN)
+                .recv(&connected)
+                .expect("the hub connected after quiesce");
+            Ok(())
+        })
+        .expect("the session serves");
+
+    log.append(
+        &contract::events::Event::FiberExited(contract::events::FiberExited {
+            exit_code: 0,
+            usage: Default::default(),
+            final_message: None,
+            error: None,
+            suspended_on: None,
+            questions: None,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    let keeper = crate::keeper::Host::idle(Arc::clone(&timed));
+    let workspace = std::path::PathBuf::from("/w");
+    close(
+        session,
+        log,
+        home.path(),
+        &dir,
+        &workspace,
+        &*clock,
+        &keeper,
+    )
+    .expect("closing the session succeeds");
+
+    forwarding.unwrap().join().unwrap();
+    let left = read_until(&|line| line["kind"] == "session_left");
+    assert_eq!(left["payload"]["how"], "exited", "{left}");
+    let rows = std::fs::read_to_string(home.path().join("recent.jsonl")).unwrap();
+    let newest: serde_json::Value = serde_json::from_str(rows.lines().last().unwrap()).unwrap();
+    assert_eq!(newest["session_id"], id.0);
+    assert_eq!(newest["how"], "exited", "{rows}");
+    assert!(
+        !left.to_string().contains("crashed") && !rows.contains("crashed"),
+        "a cleanly closed session is recorded as crashed:\nsession_left: {left}\nrecent.jsonl:\n{rows}"
+    );
+}

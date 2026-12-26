@@ -127,8 +127,8 @@ pub use resume::{Resumed, resumed};
 pub use retry::{Decision, Retry};
 pub use reviewer::render_tool_call_text;
 pub use reviewer::{
-    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, Shown, render_reviewed,
-    summary_skips,
+    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, SAME_MODEL_MESSAGE, Shown,
+    render_reviewed, summary_skips,
 };
 pub use rewind::{
     Continuation, Rewound, fork_task, fork_workspace, latest_name, name_at_point, rewind_note,
