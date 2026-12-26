@@ -785,7 +785,11 @@ fn slow_idle(setup: &Setup) {
 /// command line, so a failing test leaves no child behind. First, before
 /// any fallible step.
 fn arm(setup: &Setup) -> SessionGuard {
-    SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy())
+    SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    )
 }
 
 /// A `codemode` call running `source`: the parent's first reply.

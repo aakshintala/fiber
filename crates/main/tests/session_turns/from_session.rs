@@ -389,7 +389,7 @@ fn start_hub_and_session(
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, content);
     let sub = subscribe(&client, &session);
     (hub, client, guard, session, sub)
@@ -949,7 +949,7 @@ fn steer_to_a_hub_started_session_is_allowed() {
     let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1005,7 +1005,7 @@ fn question_reply_to_a_hub_started_session_is_allowed() {
     let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1201,7 +1201,7 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let sub = subscribe(&client, &parent);
     let started = until(&client, "the delegate started", |line| {
@@ -1365,7 +1365,7 @@ fn session_delegate_message_reaches_keeper_child_while_shell_steer_is_refused() 
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let parent_sub = subscribe(&client, &parent);
     let started = until(&client, "the keeper-parented delegate started", |line| {
@@ -1566,7 +1566,7 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let parent_sub = subscribe(&client, &parent);
     let d_started = until(&client, "the delegate started", |line| {
@@ -1707,7 +1707,7 @@ fn fake_session_argv_ancestor_does_not_refuse_pairing_code() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1797,6 +1797,7 @@ fn foreign_hub_session_can_prompt_this_hub() {
     );
     let receiver_guard = SessionGuard::arm(
         receiver.deadline,
+        &receiver.home(),
         &receiver.workspace().display().to_string(),
     );
     let answer = run_probe_command(&client, &session, command);
@@ -1918,7 +1919,7 @@ fn standalone_ask_descendant_is_not_owned_by_the_hub_for_an_approval_reply() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2012,7 +2013,7 @@ fn standalone_ask_descendant_prompt_is_not_refused_from_session() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2106,7 +2107,7 @@ fn ask_descendant_steering_an_unrelated_hub_started_session_is_allowed() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2196,7 +2197,7 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_fifo_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2410,7 +2411,7 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe_path = setup.workspace().join("probe_fifo_session.py");
     fs::write(&probe_path, PROBE).unwrap();
     let probe = probe_path.to_string_lossy().into_owned();

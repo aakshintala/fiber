@@ -53,7 +53,7 @@ impl World {
         let first: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
         let id = first["session_id"].as_str().unwrap().to_owned();
         let workspace = setup.workspace().to_string_lossy().into_owned();
-        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         Self {
             setup,
             id,

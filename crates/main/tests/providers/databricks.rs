@@ -764,7 +764,7 @@ fn request_tags_hub_overrides_are_session_local() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     // The same literal ask takes, then a second tag set, then none.
     let first = r#"providers.databricks.request_tags={"run":"r1"}"#;

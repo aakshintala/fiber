@@ -86,8 +86,11 @@ another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
-overlay ("Look", "Overlays") and adds no notices. A `1` or `2` pressed before the hub connects
-still imports once it does, so an early press is never lost. Over a
+overlay ("Look", "Overlays") and adds no notices. The offer waits until the
+input box is empty and home has no other question; keys typed into a nonempty
+box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+still imports once it does, so an early answer is never lost. Esc puts the offer
+aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
 `fiber import` first, writes the receipt, and the offer never shows again.
@@ -297,14 +300,16 @@ list is one row tall, it shows the focused row's first line.
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
 - **The project's exited sessions** follow under a dim "exited · N": up to
-  three, the most recent first, each one dim row: ○, the name, and at the
-  right the id, turns, spend and age ("3h ago"). A session that moved
+  three, youngest displayed status age first, each one dim row: ○, the name, and at the
+  right the id, turns, spend and age ("3h ago"). The age is time since the
+  last status change, not time since exit; rows without a status follow those
+  with one. Equal ages keep their recent order. A session that moved
   workspace appears like any other exited session. When there are more, a
   last row reads "… N more", and Enter or a click on it lists
   the rest of the project's exited sessions in place.
 - **The project's archived sessions** sit under a dim "archived · N" after
   its exited rows, folded. Enter or a click on that line lists them all in
-  place, paging the project's archived `recent`, the most recent first,
+  place, paging the project's archived `recent`, in the same age order,
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
@@ -325,7 +330,7 @@ Live sessions come from the hub's feed, across every project, grouped by the
 then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
-Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -2039,7 +2044,9 @@ conversation's width: " ⇄ " and "compaction" bold, both in `secondary`, then t
 trigger after " · ", dim; right-aligned, the sizes bold ("402k → 32k") and
 " · 14:20" dim. While the note is written the sizes read "writing the note…"
 dim; a failed or cancelled compaction reads "<outcome> · the context is
-unchanged" in `attention`.
+unchanged" in `attention`, and it shows no "▸ note". A compaction the model started with its tool writes
+no `compaction_started`, so its band opens at `compaction_completed`; if it
+failed, it leaves no band.
 
 ```
  ⇄ compaction · automatic at 400k                         402k → 32k · 14:20
@@ -3817,7 +3824,7 @@ Fiber's own swapped views have no slot: Fiber always draws them itself
 ("Notices", "Approvals and questions", "Approving what a repository ships").
 
 ### The slots
-Built-in Buffer views are not built yet; they are deferred to part 6b-3.
+Built-in Buffer views are not offered.
 
 | Slot | What it draws |
 |---|---|

@@ -277,7 +277,7 @@ fn local_world(setup: &support::Setup) -> (Arc<Mutex<Option<HubProc>>>, SessionG
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (_, _) = connect_hub(setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     (hub, guard)
 }
 
@@ -814,9 +814,9 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
     };
     pair_client(&a, &b, port);
     let ws_a = a.workspace().to_string_lossy().into_owned();
-    let hub_guard = SessionGuard::arm(a.deadline, &ws_a);
+    let hub_guard = SessionGuard::arm(a.deadline, &a.home(), &ws_a);
     let ws_b = b.workspace().to_string_lossy().into_owned();
-    let client_guard = SessionGuard::arm(b.deadline, &ws_b);
+    let client_guard = SessionGuard::arm(b.deadline, &b.home(), &ws_b);
     let mut run = Run::spawn(
         &b,
         120,

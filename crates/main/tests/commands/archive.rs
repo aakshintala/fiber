@@ -331,7 +331,7 @@ fn two_exited(setup: &Setup) -> (String, String) {
 /// reply draws.
 fn continued_shows(setup: &Setup, args: &[&str], want: &str) {
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(setup, COLS, ROWS, args, &[]);
     run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let __pty_mark_1 = run.ready();
@@ -368,7 +368,7 @@ fn continue_with_every_session_archived_is_a_usage_error() {
     // No eligible entry is the empty-project usage error
     // (`docs/invocation.md`, "Archiving").
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &["continue"], &[]);
     run.wait_screen_any("the usage error", |grid| {
         grid.contents
@@ -436,7 +436,7 @@ fn archive_refuses_a_running_session_without_appending() {
     .unwrap();
     installed_with(&setup, &server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.write(b"run it\r");
     let __pty_mark_4 = run.ready();
@@ -743,7 +743,7 @@ fn continue_hub_skips_the_archived_latest() {
     // the hub machine's main workspace: arm before the PTY flow starts
     // so its process dies with this test, pass or panic.
     let resumed_guard = a.workspace().to_string_lossy().into_owned();
-    let _resumed = SessionGuard::arm(a.deadline, &resumed_guard);
+    let _resumed = SessionGuard::arm(a.deadline, &a.home(), &resumed_guard);
     let mut run = Run::spawn(&b, COLS, ROWS, &["continue", "--hub", "box"], &[]);
     run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     let __pty_mark_6 = run.ready();

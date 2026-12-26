@@ -6960,6 +6960,28 @@ fn the_offer_shows_iff_the_seam_says_pending() {
 }
 
 #[test]
+fn a_late_import_offer_leaves_a_typed_digit_in_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    let _ = linked(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert!(matches!(app.on_key(Key::Char('a'), now), Effect::None));
+    assert_eq!(app.input().expand(), "a");
+
+    app.set_import_offer(true);
+    let effect = app.on_key(Key::Char('1'), now);
+    assert_eq!(
+        app.input().expand(),
+        "a1",
+        "a late offer must not take a prompt digit; effect: {effect:?}"
+    );
+    assert!(
+        matches!(effect, Effect::None),
+        "no import may be sent: {effect:?}"
+    );
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {

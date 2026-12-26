@@ -6399,6 +6399,90 @@ fn a_mixed_batch_matches_the_serial_event_stream() {
     );
 }
 
+// A twice-unreadable first stage in a concurrent batch reaches the
+// reasoning pass, whose verdict alone decides the call.
+#[test]
+fn concurrent_unreadable_first_stage_reaches_second_stage() {
+    for (second, runs, second_sends) in [
+        ("safe\nallow", 2, 1),
+        ("dangerous operation\nblock", 1, 1),
+        ("unreadable", 1, 2),
+    ] {
+        let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
+        let bruno = Arc::new(ProbeTool::executes("bruno", "bruno run"));
+        let mut script = vec![
+            review_text("maybe", 0),
+            review_text("maybe", 0),
+            review_text("maybe", 0),
+            review_text(second, 0),
+        ];
+        if second_sends == 2 {
+            script.push(review_text(second, 0));
+        }
+        script.push(review_text("allow", 0));
+        let (mut world, _) = Arrangement::new()
+            .tools(vec![Arc::clone(&atlas), Arc::clone(&bruno)])
+            .script(vec![
+                tool_answer_two(("atlas", json!({})), ("bruno", json!({})), 0),
+                text_answer("Done.", 0),
+            ])
+            .setup(|setup| {
+                setup.answerable = false;
+                setup.reviewer_script = Some(script);
+            })
+            .build();
+        assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
+        assert_eq!(atlas.ran() + bruno.ran(), runs, "{second}");
+        let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
+        let first = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ToolCallRequested)
+            .unwrap()
+            .action_id
+            .as_ref()
+            .unwrap();
+        let usage = |stage: &str| {
+            lines
+                .iter()
+                .filter(|line| {
+                    line.kind() == EventKind::UsageRecorded
+                        && line.payload.get("reviewer").is_some_and(|reviewer| {
+                            reviewer["purpose"] == stage && reviewer["action_id"] == first.0
+                        })
+                })
+                .count()
+        };
+        assert_eq!(usage("stage_1"), 2);
+        assert_eq!(usage("stage_2"), second_sends);
+        let decision = lines
+            .iter()
+            .find(|line| {
+                line.kind() == EventKind::PermissionResolved
+                    && line.action_id.as_ref() == Some(first)
+            })
+            .unwrap();
+        assert_eq!(decision.payload["reviewer"]["stage"], 2);
+        if second_sends == 2 || second.contains("block") {
+            let completed = lines
+                .iter()
+                .find(|line| {
+                    line.kind() == EventKind::ToolCallCompleted
+                        && line.action_id.as_ref() == Some(first)
+                })
+                .unwrap();
+            let text = format!("{:?}", completed.payload);
+            assert!(
+                text.contains(if second_sends == 2 {
+                    "Nobody judged the call"
+                } else {
+                    "dangerous operation"
+                }),
+                "{text}"
+            );
+        }
+    }
+}
+
 // A grant installed mid-batch re-judges the calls still waiting, in
 // request order: the first call blocks, escalates and is allowed with a
 // remembered prefix; the second still needs its review; the third is the
@@ -6508,6 +6592,78 @@ fn a_grant_remembers_across_the_rest_of_the_batch() {
         "the mooted first stage still records its usage"
     );
     assert_eq!(kinds(&world).len(), lines.len());
+}
+
+#[test]
+fn a_rejudged_unreadable_first_stage_records_present_second_stage_usage() {
+    let atlas = Arc::new(ProbeTool::executes("atlas", "atlas run"));
+    let (mut world, _) = Arrangement::new()
+        .tools(vec![Arc::clone(&atlas)])
+        .script(vec![
+            tool_answer_two(("atlas", json!({})), ("atlas", json!({})), 0),
+            text_answer("Done.", 0),
+        ])
+        .setup(|setup| {
+            setup.reviewer_script = Some(vec![
+                review_text("check", 0),
+                review_text("maybe", 0),
+                review_text("atlas reason\nblock", 0),
+                review_text("maybe", 0),
+                review_text("safe\nallow", 0),
+            ]);
+            setup.reviewer_limits = Some((1, 20));
+        })
+        .build();
+    let flight = spawn_turn(&mut world);
+    let mut watcher = world.log.as_ref().expect("the log is open").watch_all();
+    let (request, _) = wait_requested(
+        &mut watcher,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+        "the first call escalates",
+    );
+    reply(
+        &world,
+        &request,
+        ReplyAnswer::Approval {
+            decision: Decision::Allow,
+            feedback: None,
+            remember: Some(Remember {
+                scope: RememberScope::Session,
+                prefix: "atlas".into(),
+            }),
+        },
+    );
+    assert_eq!(
+        join_turn(&mut world, flight).unwrap(),
+        Some(TurnOutcome::Completed)
+    );
+    assert_eq!(atlas.ran(), 2);
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
+    let requested: Vec<_> = lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::ToolCallRequested)
+        .collect();
+    let second = requested[1].action_id.as_ref().unwrap();
+    let resolved = lines
+        .iter()
+        .find(|line| {
+            line.kind() == EventKind::PermissionResolved && line.action_id.as_ref() == Some(second)
+        })
+        .unwrap();
+    assert_eq!(resolved.payload["decided_by"], "session_grant");
+    for (stage, expected) in [("stage_1", 2), ("stage_2", 1)] {
+        let count = lines
+            .iter()
+            .filter(|line| {
+                line.kind() == EventKind::UsageRecorded
+                    && line.payload.get("reviewer").is_some_and(|reviewer| {
+                        reviewer["purpose"] == stage && reviewer["action_id"] == second.0
+                    })
+            })
+            .count();
+        assert_eq!(count, expected, "{stage}");
+    }
+    assert_eq!(world.reviewer.as_ref().unwrap().called(), 5);
 }
 
 // A reply's hook notices come first in request order, then its

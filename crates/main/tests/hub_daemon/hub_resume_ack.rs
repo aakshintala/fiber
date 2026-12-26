@@ -46,7 +46,7 @@ fn pipelined_subscribe_is_kept_across_resume() {
     // The session's own workspace: `fiber ask` ran in the setup's root, not
     // in `setup.workspace()`, and the guard matches processes by it.
     let workspace = lines[0]["payload"]["workspace"].as_str().unwrap();
-    let guard = SessionGuard::arm(setup.deadline, workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), workspace);
     // Piped as the terminal opens a row: `subscribe` with its commands.
     // Distinct ids, so an acknowledgement names its own command.
     client.send(&format!(

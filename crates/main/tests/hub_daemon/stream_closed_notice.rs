@@ -150,7 +150,7 @@ fn stream_closed_notice_draft_returns_and_reopen_resubscribes() {
     // damaged and the terminal attaches, as a held session does.
     server.hold();
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let running = start(&setup, &["ask", PROMPT]);
     let id = session_of(&running, "the session_started");
     assert!(

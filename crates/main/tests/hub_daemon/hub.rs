@@ -35,7 +35,7 @@ fn a_turn_runs_through_the_hub_and_the_hub_outlives_no_session() {
     assert_eq!(hello["kind"], "hub_hello");
     assert_eq!(hello["payload"]["fiber_version"], env!("CARGO_PKG_VERSION"));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     subscribe(&client, &session);
     let rest = until(&client, "turn_completed", |line| {
@@ -69,7 +69,7 @@ fn prompts_sent_through_the_hub_page_back_newest_first_and_ask_adds_none() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "first-prompt");
     subscribe(&client, &session);
     until(&client, "the first turn_completed", |line| {
@@ -244,7 +244,7 @@ fn sigterm_stops_the_hub_and_leaves_sessions_accepting() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     subscribe(&client, &session);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
@@ -350,7 +350,7 @@ fn a_session_left_running_is_killed_by_its_guard() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let mut guard = SessionGuard::arm(setup.deadline, &workspace);
+    let mut guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     start_session(&client, &workspace, PROMPT);
     // The watchdog stands down first, so only the drop can kill.
     guard.stand_down_watchdog();
@@ -386,7 +386,7 @@ fn a_start_is_accepted_while_mcp_setup_is_stuck_and_guard_kills_the_session() {
     );
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
-    let mut guard = SessionGuard::arm(setup.deadline, &workspace);
+    let mut guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(&format!(
         "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\"}}}}"
     ));

@@ -272,7 +272,7 @@ fn the_login_service_round_trip() {
     );
 
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let client = hub_client(&setup);
     client.send(
         &json!({"id": "c_start", "command": "start", "args": {"workspace": workspace}}).to_string(),

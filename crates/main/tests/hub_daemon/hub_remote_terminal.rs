@@ -545,7 +545,7 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     let __pty_mark_9 = run.write(b"say hi\r");
     run.wait_screen(__pty_mark_9, "the reply", |screen| shows(screen, "Hello."));
     let __pty_mark_10 = run.turn_finished(__pty_mark_9);
@@ -658,7 +658,7 @@ fn start_on_hub(world: &World) -> (String, SessionGuard) {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     let __pty_mark_24 = run.write(b"say hi\r");
     run.wait_screen(__pty_mark_24, "the reply", |screen| shows(screen, "Hello."));
     let __pty_mark_25 = run.turn_finished(__pty_mark_24);

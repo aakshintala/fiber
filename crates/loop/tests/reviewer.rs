@@ -40,6 +40,60 @@ fn go(session: &mut Session) -> Vec<Envelope> {
     session.lines()
 }
 
+#[test]
+fn second_stage_keeps_later_calls_complete_after_a_reask() {
+    let tool = shell(Some("later-effects-marker"), None);
+    let marker = "middle-arguments-marker";
+    let arguments = json!({"city": format!("{}{}{}", "x".repeat(4000), marker, "y".repeat(4000))});
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", arguments)]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer(vec![
+        Scripted::text("unreadable"),
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let _lines = go(&mut session);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(
+        requests[1]
+            .conversation
+            .iter()
+            .any(|input| format!("{input:?}").contains(marker)),
+        "the later first-stage request contains its complete arguments"
+    );
+    assert_eq!(requests[1].conversation.len(), 7);
+    assert_eq!(requests[2].conversation.len(), 7);
+    assert_eq!(requests[3].conversation.len(), 9);
+    assert_eq!(requests[4].conversation.len(), 14);
+    let later = &requests[requests.len() - 1].conversation;
+    let text = later
+        .iter()
+        .map(|input| format!("{input:?}"))
+        .collect::<String>();
+    assert!(
+        text.contains(marker),
+        "later second-stage request is missing the middle of its arguments"
+    );
+    let call_at = later
+        .iter()
+        .position(|input| format!("{input:?}").contains(marker))
+        .unwrap();
+    assert!(
+        user_text(&later[call_at + 1]).contains("Declared effects: {\"effects\":[\"executes\"]"),
+        "later second-stage request is missing its declared effects"
+    );
+    assert_eq!(tool.ran().len(), 2);
+}
+
 fn line<'a>(lines: &'a [Envelope], kind: &str) -> &'a Envelope {
     lines
         .iter()
@@ -622,6 +676,7 @@ fn a_verdict_still_unreadable_escalates() {
         vec![tool.clone() as Arc<dyn Tool>],
     );
     let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
@@ -640,7 +695,7 @@ fn a_verdict_still_unreadable_escalates() {
                 "tool_call_started",
                 "tool_call_completed",
             ],
-            2,
+            3,
         )),
         &[],
         None,
@@ -665,7 +720,7 @@ fn a_verdict_still_unreadable_escalates() {
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "person");
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 3);
     assert!(kinds(&lines).contains(&EventKind::ToolCallStarted));
 }
 
@@ -2076,13 +2131,14 @@ fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     )
     .answerable(false);
     session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"], 3)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,

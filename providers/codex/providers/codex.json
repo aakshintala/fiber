@@ -327,6 +327,7 @@
     }
   ],
   "models_dev": {
+    "context_window": 272000,
     "pins": {
       "gpt-6-astra": [
         "compat",

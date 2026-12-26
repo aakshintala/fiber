@@ -51,7 +51,7 @@ fn a_restarted_hub_lists_the_session_the_first_hub_followed() {
     let (client, hello) = connect_hub(&setup, &slot);
     assert_eq!(hello["kind"], "hub_hello");
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     let mut ids = 0;
     poll_live(

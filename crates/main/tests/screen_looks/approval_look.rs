@@ -428,7 +428,7 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
     let hub = Arc::new(Mutex::new(None));
     let (watch, _) = connect_hub(&setup, &hub);
     let away = second_dir.to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &away);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &away);
     let control = Socket::connect(setup.deadline, &setup.hub_socket());
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     let b = start_session(&control, &away, "second");

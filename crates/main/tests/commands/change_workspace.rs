@@ -187,7 +187,9 @@ impl Hubbed {
         assert_eq!(hello["kind"], "hub_hello");
         let guards = workspaces
             .iter()
-            .map(|workspace| SessionGuard::arm(setup.deadline, &workspace.to_string_lossy()))
+            .map(|workspace| {
+                SessionGuard::arm(setup.deadline, &setup.home(), &workspace.to_string_lossy())
+            })
             .collect();
         Self {
             hub,
@@ -429,6 +431,7 @@ fn finish_names_session_tails_when_a_holder_outlives_the_wait() {
     // the diagnostic path without waiting for wall-clock time.
     hubbed.guards.push(SessionGuard::arm(
         Deadline::after(std::time::Duration::ZERO),
+        &setup.home(),
         &held_text,
     ));
     // Reap the real hub under its own deadline, then force the

@@ -204,7 +204,7 @@ fn continues_keeps_the_worktree_in_both_exit_orders() {
 
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (mut client, _) = connect_hub(&setup, &hub);
-    let guard_ws = SessionGuard::arm(setup.deadline, &workspace);
+    let guard_ws = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     // The old session exits first while the new one runs.
     let (old1, path1) = start_old(&client, &workspace, "one");
@@ -214,7 +214,7 @@ fn continues_keeps_the_worktree_in_both_exit_orders() {
         path1,
         "the new session records the same worktree path"
     );
-    let guard_w1 = SessionGuard::arm(setup.deadline, &path1);
+    let guard_w1 = SessionGuard::arm(setup.deadline, &setup.home(), &path1);
     close_wait(&client, &old1, "old1");
     assert!(Path::new(&path1).exists(), "the worktree stands");
     close_wait(&client, &new1, "new1");
@@ -228,7 +228,7 @@ fn continues_keeps_the_worktree_in_both_exit_orders() {
         path2,
         "the new session records the same worktree path"
     );
-    let guard_w2 = SessionGuard::arm(setup.deadline, &path2);
+    let guard_w2 = SessionGuard::arm(setup.deadline, &setup.home(), &path2);
     close_wait(&client, &new2, "new2");
     assert!(Path::new(&path2).exists(), "the worktree stands");
     close_wait(&client, &old2, "old2");
@@ -330,7 +330,7 @@ fn continues_takes_supervised_from_the_new_request_only() {
 
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (mut client, _) = connect_hub(&setup, &hub);
-    let guard_ws = SessionGuard::arm(setup.deadline, &workspace);
+    let guard_ws = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     let (old, path) = start_old(&client, &workspace, "sup");
     assert_eq!(
@@ -338,7 +338,7 @@ fn continues_takes_supervised_from_the_new_request_only() {
         None,
         "the old session is not supervised"
     );
-    let guard_w = SessionGuard::arm(setup.deadline, &path);
+    let guard_w = SessionGuard::arm(setup.deadline, &setup.home(), &path);
     let supervised = start_continuing(&mut client, &setup, &path, &old, Some(true), "true");
     assert_eq!(
         logged_supervised(&setup, &supervised),

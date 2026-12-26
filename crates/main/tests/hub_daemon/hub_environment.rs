@@ -176,7 +176,7 @@ fn a_session_runs_with_the_login_shell_capture() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let client = connect_detached_hub_with_shell(&setup, &hub, Some(&fake.shell));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     // The start is accepted, which proves the session bound in the hub's
     // home although the capture set another `FIBER_HOME`.
@@ -274,7 +274,7 @@ fn a_session_runs_with_the_inherited_environment_when_the_capture_fails() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let client = connect_detached_hub_with_shell(&setup, &hub, Some(&fake.shell));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     let sub = subscribe(&client, &session);
     until(&client, "the first turn_completed", |line| {
@@ -317,7 +317,7 @@ fn a_session_without_a_shell_runs_with_the_inherited_environment() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let client = connect_detached_hub_with_shell(&setup, &hub, None);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     let sub = subscribe(&client, &session);
     let turn = until(&client, "the shell call's turn", |line| {
@@ -409,7 +409,7 @@ fn hub_refresh_rebuilds_the_environment_for_new_sessions() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let client = connect_detached_hub_with_shell(&setup, &hub, Some(&fake.shell));
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     // The first session runs with the first capture.
     let first = start_session(&client, &workspace, PROMPT);
     let first_sub = subscribe(&client, &first);

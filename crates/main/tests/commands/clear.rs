@@ -164,7 +164,7 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.ready();
     let __pty_mark_4 = run.write(b"run it\r");
@@ -229,7 +229,7 @@ fn a_refused_clear_start_keeps_the_old_session_on_screen() {
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_7 = run.ready();
     let __pty_mark_8 = run.write(b"run it\r");
@@ -298,7 +298,7 @@ fn clear_on_a_waiting_session_closes_it_at_once() {
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (control, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_10 = run.ready();
     let __pty_mark_11 = run.write(b"run it\r");

@@ -184,7 +184,7 @@ fn a_model_call_through_an_open_session_fetches_lua_quota() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let requests_before = server.mark();
     let session = start_session(&client, &workspace, "hi");
     // The watch registers before the turn that starts the detached quota
@@ -265,7 +265,7 @@ fn quota_record_wait_proves_the_parked_fetch_ended() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "hi");
     let log_path = setup
         .home()
@@ -353,7 +353,7 @@ fn a_hot_window_notices_rearms_and_notices_again_across_resumes() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let mut guard = Some(SessionGuard::arm(setup.deadline, &workspace));
+    let mut guard = Some(SessionGuard::arm(setup.deadline, &setup.home(), &workspace));
     let session = start_session(&client, &workspace, "hi");
     subscribe(&client, &session);
     until(&client, "the initial turn", |line| {
@@ -364,7 +364,7 @@ fn a_hot_window_notices_rearms_and_notices_again_across_resumes() {
     for (index, used) in [90.0, 40.0, 90.0].into_iter().enumerate() {
         *percent.lock().unwrap() = used.to_string();
         if index != 0 {
-            guard = Some(SessionGuard::arm(setup.deadline, &workspace));
+            guard = Some(SessionGuard::arm(setup.deadline, &setup.home(), &workspace));
         }
         loop {
             assert!(
