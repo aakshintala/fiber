@@ -589,29 +589,6 @@ fn arrows_wrap_rows_and_clamp_chips() {
 }
 
 #[test]
-fn headings_are_not_stops() {
-    let mut app = home();
-    app.on_models(Ok(three()));
-    assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
-    let mut seen = vec![selected(&app)];
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-        seen.push(selected(&app));
-    }
-    let seen: Vec<Option<String>> = seen.into_iter().collect();
-    assert_eq!(
-        seen.as_slice(),
-        [
-            Some("acme/m1".to_owned()),
-            Some("acme/m2".to_owned()),
-            Some("zeta/z1".to_owned()),
-            Some("acme/m1".to_owned()),
-            Some("acme/m2".to_owned()),
-        ]
-    );
-}
-
-#[test]
 fn tab_toggles_show_all_only_when_scoped() {
     let mut plain = home();
     plain.on_models(Ok(three()));

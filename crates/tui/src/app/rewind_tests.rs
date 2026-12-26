@@ -818,6 +818,7 @@ fn the_history_wait_ends_exactly_at_ten_seconds() {
     let sent_at = clock.now();
     // A `history` wait ends as a lost connection after 10 s (`docs/tui.md`, "History and paging").
     assert!(!app.rewind_due(sent_at + Duration::from_secs(9)));
+    assert!(!app.rewind_due(sent_at + Duration::from_millis(9999)));
     let almost = (sent_at + Duration::from_secs(10))
         .checked_sub(Duration::from_nanos(1))
         .expect("one nanosecond in");
@@ -3810,18 +3811,6 @@ fn a_malformed_project_pointer_ends_the_chain() {
             "{payload}"
         );
     }
-}
-
-/// The `history` wait holds through 9999 ms and ends at 10000 ms on the
-/// frame clock, never on a wall sleep (`docs/tui.md`, "History and paging").
-#[test]
-fn the_history_wait_holds_through_9999_ms_and_ends_at_10000_ms() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = attached();
-    open(&mut app, &clock);
-    let sent_at = clock.now();
-    assert!(!app.rewind_due(sent_at + Duration::from_millis(9999)));
-    assert!(app.rewind_due(sent_at + Duration::from_millis(10000)));
 }
 
 /// The whole open view as text at 80x24.
