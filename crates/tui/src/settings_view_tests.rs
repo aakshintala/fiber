@@ -1954,6 +1954,28 @@ fn a_short_narrow_frame_keeps_the_row_with_the_open_tab() {
 }
 
 #[test]
+fn wrapped_tabs_count_every_footer_row_before_giving_up_rows() {
+    let fake = Fake::new(rows());
+    let settings = tab(&fake, SettingsTab::Advanced);
+    // At 40 columns the footer takes four rows and the tabs two. With the
+    // title and its gap, the autosave line and three list rows, both tab
+    // rows fit at 12 rows and not at 11.
+    assert_eq!(settings.layout(40, 12, None).top.len(), 3);
+    assert_eq!(settings.layout(40, 11, None).top.len(), 2);
+}
+
+#[test]
+fn a_tall_frame_counts_the_blank_line_under_wrapped_tabs() {
+    let fake = Fake::new(rows());
+    let settings = tab(&fake, SettingsTab::Advanced);
+    // At 16 columns the footer takes eight rows and the tabs six. A tall
+    // frame also keeps a blank line above and below the tabs: all six tab
+    // rows fit at 22 rows and not at 21.
+    assert_eq!(settings.layout(16, 22, None).top.len(), 9);
+    assert_eq!(settings.layout(16, 21, None).top.len(), 4);
+}
+
+#[test]
 fn an_open_search_keeps_the_tab_rows_so_the_list_stays() {
     let fake = Fake::new(rows());
     let mut settings = tab(&fake, SettingsTab::Appearance);

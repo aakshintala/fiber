@@ -396,6 +396,51 @@ fn a_focused_last_row_of_two_lines_marks_its_last_line() {
 }
 
 #[test]
+fn a_focused_last_binding_that_fits_whole_marks_its_last_line() {
+    // At 80x22 the first binding's three lines fill the body exactly, so
+    // it draws whole, not cut, with every other binding hidden below.
+    let app = {
+        let mut app = attached_screen(80, 22);
+        open(&mut app);
+        app
+    };
+    let lines: Vec<String> = whole_screen(&app, 80, 22)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let first = lines
+        .iter()
+        .position(|line| line.chars().skip(3).collect::<String>().starts_with("› "))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    let down: Vec<usize> = (0..lines.len())
+        .filter(|at| {
+            lines[*at]
+                .chars()
+                .skip(3)
+                .collect::<String>()
+                .starts_with("↓ ")
+        })
+        .collect();
+    assert_eq!(down, [first + 2], "{lines:#?}");
+}
+
+#[test]
+fn nothing_hidden_below_draws_no_down_mark() {
+    let mut app = attached_screen(80, 40);
+    open(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "search".chars() {
+        app.on_key(Key::Char(ch), now);
+    }
+    let map = app.keymap().expect("open");
+    let matches = map.visible(app.keys()).len();
+    assert!((2..8).contains(&matches), "{matches}");
+    let shown = whole_screen(&app, 80, 40);
+    let lines: Vec<String> = shown.lines().map(str::to_owned).collect();
+    assert!(marked(&lines, "↓ ").is_empty(), "{shown}");
+}
+
+#[test]
 fn the_counts_line_is_the_only_mark_under_a_focused_last_row() {
     let lines = map_lines(0, 2);
     assert!(
