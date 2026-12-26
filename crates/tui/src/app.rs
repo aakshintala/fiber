@@ -1177,6 +1177,7 @@ impl App {
         self.call_view_lost();
         self.rewind_lost();
         self.switch_link_lost();
+        self.clear_link_lost();
         self.launch_link_lost();
         self.abandon_copy();
     }
