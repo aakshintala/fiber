@@ -7,6 +7,7 @@ for test_name in \
   flaky-tests \
   check-rules-by-path \
   check-scans \
+  check-keep-going \
   flake-report \
   retry-filter \
   release-publish-reachability \
@@ -24,6 +25,7 @@ for test_name in \
   models-catalog-pr-filter \
   nightly-install-smoke \
   nightly-update-fixture \
+  install-candidate \
   install
 do
   echo "== $test_name self-test"

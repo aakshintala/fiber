@@ -2029,12 +2029,20 @@ fn a_documented_stream_quota_failure_is_quota_exceeded() {
     ] {
         failures.push(gemini_stream(case));
     }
-    for err in &failures {
+    for (err, expected) in failures.iter().zip([
+        Some("billing_error"),
+        Some("enforced_spend_limit_reached"),
+        None,
+        None,
+        Some("BILLING_DISABLED"),
+        Some("RESOURCE_QUOTA_EXCEEDED"),
+    ]) {
         assert_eq!(err.code(), ErrorCode::QuotaExceeded);
         let failure = err.failure("p", crate::LoginAdvice::Advised, &Secrets::default());
         assert_eq!(failure.code, ErrorCode::QuotaExceeded);
         let provider = failure.provider.unwrap();
         assert_eq!(provider.status, Some(200));
+        assert_eq!(provider.code.as_deref().map(String::as_str), expected);
     }
 }
 
@@ -2593,6 +2601,93 @@ fn a_bedrock_schema_enforcement_400_is_retryable_but_other_400s_are_not() {
         ),
         ErrorCode::InvalidRequest
     );
+}
+
+#[test]
+fn reply_failed_preserves_provider_code_in_failure() {
+    for code in [Some("upstream_limit"), None] {
+        let failure = Error::ReplyFailed {
+            code: code.map(str::to_owned),
+            message: "provider text".into(),
+        }
+        .failure("provider", crate::LoginAdvice::Omitted, &Secrets::default());
+        assert_eq!(
+            failure
+                .provider
+                .unwrap()
+                .code
+                .as_deref()
+                .map(String::as_str),
+            code
+        );
+    }
+}
+
+#[test]
+fn provider_codes_are_preserved_and_redacted() {
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new("secret-key".to_owned()));
+    secrets.add_header("authorization", "Bearer signed-value");
+    let failure = |error: Error| {
+        error
+            .failure("provider", crate::LoginAdvice::Omitted, &secrets)
+            .provider
+            .unwrap()
+            .code
+            .map(|code| *code)
+    };
+    assert_eq!(
+        failure(Error::ReplyFailed {
+            code: Some("secret-key/signed-value".into()),
+            message: "text".into()
+        })
+        .as_deref(),
+        Some("[redacted]/[redacted]")
+    );
+    for (body, header, expected) in [
+        (
+            r#"{"error":{"code":"rate_limit_exceeded"}}"#,
+            None,
+            Some("rate_limit_exceeded"),
+        ),
+        (
+            r#"{"error":{"code":"outer","metadata":{"provider_code":"inner"}}}"#,
+            None,
+            Some("inner"),
+        ),
+        (
+            r#"{"error":{"code":"  "}}"#,
+            Some("ThrottlingException"),
+            Some("ThrottlingException"),
+        ),
+        ("{}", Some("secret-key"), Some("[redacted]")),
+        ("{}", Some("  "), None),
+    ] {
+        assert_eq!(
+            failure(Error::Status {
+                status: 429,
+                body: body.into(),
+                retry_after: None,
+                should_retry: None,
+                url: String::new(),
+                error_type: header.map(str::to_owned)
+            })
+            .as_deref(),
+            expected
+        );
+    }
+    for code in [
+        "billing_error",
+        "enforced_spend_limit_reached",
+        "RESOURCE_QUOTA_EXCEEDED",
+        "BILLING_DISABLED",
+    ] {
+        let error = Error::QuotaExceeded {
+            code: Some(code.into()),
+            message: "text".into(),
+        };
+        assert_eq!(failure(error).as_deref(), Some(code));
+    }
 }
 
 #[test]

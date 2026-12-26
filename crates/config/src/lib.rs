@@ -79,7 +79,7 @@ pub use layout::{
     project_protected_paths_dir, project_worktrees_dir, projects_dir, repository_config_file,
     run_dir, skills_dir,
 };
-pub use layout::{ensure_project_layout, project_servers_dir};
+pub use layout::{ensure_project_layout, normalize_startup_tree, project_servers_dir};
 pub use mcp_tokens::McpTokenFiles;
 pub use names::{SHORT_NAMES, dir_name, full_name, short_name};
 pub use prompt_files::{append_prompt, system_prompt};

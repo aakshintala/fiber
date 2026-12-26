@@ -35,8 +35,8 @@ Every failure is `error { code, message }`: on `tool_call_completed`,
 A failed model call adds two optional fields:
 
 - `retry_after_ms`, in milliseconds, rounded up from the seconds the provider sent.
-- `provider { name, status, message }`: the provider's name, the HTTP status and
-  the provider's own message. Provider messages can mislead (OpenRouter answers
+- `provider { name, status, code, message }`: the provider's name, the HTTP status,
+  its optional failure code and the provider's own message. Provider messages can mislead (OpenRouter answers
   a bad key with "Missing Authentication header"), which is why they sit here
   and not in `message`. For an extension provider whose `credential()` or
   `sign()` failed, `message` is the first line of the extension's error and

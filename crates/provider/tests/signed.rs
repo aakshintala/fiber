@@ -268,7 +268,7 @@ fn a_failed_credential_or_sign_keeps_its_text_apart_from_fiber_s_sentence() {
         match (provider_message, &failure.provider) {
             (None, None) => {}
             (Some(expected), Some(said)) => {
-                assert_eq!(said.name.as_str(), "acme", "{name}");
+                assert_eq!(said.name.as_ref(), "acme", "{name}");
                 assert_eq!(said.status, None, "{name}");
                 assert_eq!(said.message.as_str(), *expected, "{name}");
             }

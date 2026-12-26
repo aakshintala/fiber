@@ -1757,6 +1757,7 @@ fn failed_provider() -> JobCompleted {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "content cannot be empty if is_error is true".into(),
@@ -1807,6 +1808,7 @@ fn a_notice_skips_an_empty_provider_message() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "  ".into(),
@@ -1857,6 +1859,7 @@ fn a_notice_keeps_a_providers_trailing_whitespace_verbatim() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "oops  ".into(),
@@ -1872,6 +1875,7 @@ fn a_notice_keeps_a_providers_trailing_whitespace_verbatim() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "oops\n".into(),
