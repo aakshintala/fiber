@@ -675,11 +675,24 @@ fn dropping_an_installed_set_cancels_retirement_without_clock_advancement() {
 }
 
 #[test]
+fn retiring_an_empty_set_releases_it_synchronously() {
+    let old = Arc::new(SessionExtensions::default());
+    let installed = SessionExtensions::default();
+    installed.retire_processes(old.clone()).unwrap();
+    assert_eq!(Arc::strong_count(&old), 1);
+}
+
+#[test]
 fn normal_finish_joins_retirement_and_cancellation_ends_its_wait() {
     let env = Env::new("fiber-process-retirement-finish");
     let (old, clock, pids) = retiring_child(&env);
-    let installed = SessionExtensions::default();
+    let installed = Arc::new(SessionExtensions::default());
     installed.retire_processes(old).unwrap();
+    let next = SessionExtensions::default();
+    // A later reload can remove every process and still inherit a live
+    // retirement worker. Session end must retain and join that chain too.
+    next.retire_processes(installed).unwrap();
+    let installed = next;
     clock
         .mark_parked(
             clock.origin() + Duration::from_millis(1000),

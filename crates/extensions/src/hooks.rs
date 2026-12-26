@@ -1860,6 +1860,9 @@ impl SessionExtensions {
     /// Finishes an accepted older set without waiting on the session loop.
     /// The installed set owns the worker through normal or signal shutdown.
     pub fn retire_processes(&self, old: Arc<Self>) -> std::io::Result<()> {
+        if old.processes.is_empty() && lock(&old.retiring).is_empty() {
+            return Ok(());
+        }
         let cancel = support::cancel::Token::new();
         let stopping = cancel.clone();
         let worker = std::thread::Builder::new()
