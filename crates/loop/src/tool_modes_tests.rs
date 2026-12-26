@@ -798,3 +798,57 @@ fn a_result_cut_with_read_off_does_not_say_to_read_it() {
         assert_eq!(sent.contains("read it with"), !off, "{off}");
     }
 }
+
+/// A fork has its parent's `skill` mode, whatever its own configuration
+/// says: in a turn's skill check and in the opening after a compaction.
+#[test]
+fn a_fork_tells_the_model_of_skills_only_when_its_parent_had_skill_on() {
+    let ran = Arc::default();
+    let tools = || vec![Arc::new(Fake::new("skill", &ran)) as Arc<dyn Tool>];
+    for parent_on in [true, false] {
+        let off = modes(false, &[("skill", false)]);
+        let (before, after) = if parent_on {
+            (ToolModes::default(), off)
+        } else {
+            (off, ToolModes::default())
+        };
+        let parent = parent(tools(), before);
+        let skill = parent.home.path().join("workspace/.agents/skills/demo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: demo\ndescription: A demo.\n---\nBody.\n",
+        )
+        .unwrap();
+        let provider = Arc::new(ScriptedProvider::new(vec![
+            Scripted::text("done"),
+            Scripted::text("summary"),
+            Scripted::text("done"),
+        ]));
+        let (mut looped, inbox) = rewound(&parent, tools(), after, provider, None);
+        inbox.send(prompt()).unwrap();
+        looped.turn().unwrap();
+        inbox
+            .send(Delivery::Compaction(
+                CommandId("c_h".into()),
+                contract::commands::Compact { instructions: None },
+                Ack(Box::new(|_| {})),
+            ))
+            .unwrap();
+        looped.turn().unwrap();
+        inbox.send(prompt()).unwrap();
+        looped.turn().unwrap();
+        let lines = log::read(looped.log.dir()).unwrap();
+        let changed = lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::SkillsChanged)
+            .count();
+        assert_eq!(changed, usize::from(parent_on), "parent on {parent_on}");
+        let opening = lines
+            .iter()
+            .rfind(|line| line.kind() == EventKind::OpeningMessage)
+            .expect("an opening after the compaction");
+        let listed = Value::Object(opening.payload.clone()).to_string();
+        assert_eq!(listed.contains("A demo."), parent_on, "{listed}");
+    }
+}

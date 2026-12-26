@@ -348,6 +348,8 @@ impl Loop {
         for event in out.files.into_iter().map(Event::InstructionFile) {
             self.append_early(&event)?;
         }
+        self.skills
+            .set_skill_on(!self.is_off(contract::tool::SKILL_LOADER));
         let skills = self.skills.check();
         // One pass's notices, grouped by code: the instruction files',
         // the skills', and the refreshed commands', so one pass raises
