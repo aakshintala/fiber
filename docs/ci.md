@@ -836,8 +836,19 @@ or running attempt, missing evidence, or evidence still unreadable after a
 few retries fails with a message naming that status. A successful rerun clears
 an earlier failed attempt. The check adds no workflow permissions.
 
+The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
+release version, after the nightly checks. The version's section reaches `main`
+in its own pull request before the nightly is chosen, so a release in the
+documented order meets this check (`docs/releasing.md`, "Cutting a release").
+The binaries report the notes from the selected source, while the publish step
+uses the merge's section, so a missing or empty section in the selected commit
+fails with a message naming the commit and the version. The check reads the
+file from the commit with no API request.
+
 A failed tag listing, malformed or pre-release version, a version decrease,
-or a missing `CHANGELOG.md` section also fails before a release builds. If the
+or a missing `CHANGELOG.md` section in the release merge also fails before a
+release builds, as does a missing or empty section in the selected commit (see
+below). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:

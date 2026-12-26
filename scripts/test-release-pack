@@ -371,6 +371,91 @@ grep -Fq '1.2.3' "$stderr" ||
   fail "missing selected-source notes refusal did not name 1.2.3: $(cat "$stderr")"
 [ ! -s "$stdout" ] || fail 'missing selected-source notes enabled a build'
 
+# A selected source whose section for the version is empty refuses the same
+# way: its binaries would report the version with no notes.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with an empty release section'
+empty_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261224 "$empty_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261224
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+empty_merge=$(commit_release_tree 1.2.3 "$empty_source" 'release naming an empty source section')
+prepare_api completed success
+if run_preflight "$empty_merge"; then
+  fail "preflight accepted 1.2.3 with an empty section in the selected source: $(cat "$stdout")"
+fi
+grep -Fq 'empty CHANGELOG.md section for 1.2.3' "$stderr" ||
+  fail "empty selected-source section was not refused naming 1.2.3: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'empty selected-source section enabled a build'
+
+# The later cases release from a source that does hold the 1.2.3 notes, so
+# they reach the checks they test. Their merges name that source, and the tag
+# makes it the published nightly.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Source commit with the release notes.
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with the release notes'
+selected=$(git -C "$repo" rev-parse HEAD)
+nightly_tag=v1.3.0-nightly.20261225
+git -C "$repo" tag "$nightly_tag" "$selected"
+git -C "$repo" push -q origin "refs/tags/$nightly_tag"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Equal-version release fixture.
+CHANGELOG
+equal_merge=$(commit_release_tree 1.2.2 "$selected" 'equal-version release merge')
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+valid_merge=$(commit_release_tree 1.2.3 "$selected" 'valid release merge')
+
 # A draft release and a release that names another tree are not published
 # nightlies built from the selected commit.
 prepare_api completed success
