@@ -313,6 +313,43 @@ fn a_call_note_opens_under_the_divider_only_when_named_live_and_replayed() {
     }
 }
 
+#[test]
+fn a_model_compact_call_keeps_its_note_without_a_started_event_live_and_replayed() {
+    // `docs/compaction.md`: the note can be expanded under the divider.
+    let mut missing = Vec::new();
+    for (source, replayed) in [("live", false), ("replayed", true)] {
+        let mut app = app();
+        let events = [
+            ("turn_started", None, json!({"input": [{"type": "message", "source": "driver",
+                "content": [{"type": "text", "text": "go"}]}]})),
+            ("tool_call_requested", Some("a_call"),
+                json!({"name": "compact", "arguments": {"note": "Keep this call note."}})),
+            ("tool_call_completed", Some("a_call"),
+                json!({"status": "completed", "content": [],
+                    "control": {"compact": "Keep this call note."}})),
+            ("compaction_completed", None,
+                json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 1_000})),
+        ];
+        for (seq, (kind, action, payload)) in [1, 2, 3, 4].into_iter().zip(events) {
+            if replayed {
+                feed_replayed(&mut app, kind, action, seq, payload);
+            } else {
+                feed(&mut app, kind, action, payload);
+            }
+        }
+        assert!(band(&app).contains("the model compacted"));
+        let target = app.targets().into_iter()
+            .find_map(|(_, target)| matches!(target, Target::Note(_)).then_some(target));
+        if let Some(target) = target {
+            app.open(target);
+            assert!(texts(&app).iter().any(|line| line == "    Keep this call note."));
+        } else {
+            missing.push(source);
+        }
+    }
+    assert!(missing.is_empty(), "model compaction has no expandable note: {missing:?}");
+}
+
 fn call_note_app(completed_action: &str, named_action: &str, replayed: bool) -> App {
     let mut app = app();
     let events = [
