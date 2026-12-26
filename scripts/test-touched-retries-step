@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Exercise the retry check's actual workflow script without building cargo.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "test-touched-retries-step: $1" >&2; exit 1; }
+
+awk '
+  index($0, "- name: Fail when a retried test was touched") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml >"$tmp/step.sh"
+[ -s "$tmp/step.sh" ] || fail "workflow step not found"
+
+cat >"$tmp/stub.sh" <<'EOF'
+cargo() {
+  printf '%s\n' "$@" >"$CALLS"
+  [ "$#" = 6 ] && [ "$1" = xtask ] && [ "$2" = touched-retries ] &&
+    [ "$3" = --base ] && [ "$4" = main ] && [ "$5" = --list ] && [ "$6" = "$LIST" ] || return 2
+  [ -f "$LIST" ]
+}
+EOF
+cat "$tmp/stub.sh" "$tmp/step.sh" >"$tmp/run.sh"
+
+run_case() {
+  name=$1 complete=$2 expected=$3
+  dir="$tmp/$name"
+  code=0
+  env -i PATH="$PATH" LIST="$dir/list" COMPLETE="$complete" BASE=main CALLS="$dir/calls" \
+    bash --noprofile --norc -eo pipefail "$tmp/run.sh" >"$dir/out" 2>"$dir/err" || code=$?
+  [ "$code" = "$expected" ] || fail "$name: expected exit $expected, got $code"
+}
+
+mkdir -p "$tmp/empty" "$tmp/missing" "$tmp/nonempty" "$tmp/incomplete"
+: >"$tmp/empty/list"
+printf 'test name\n' >"$tmp/nonempty/list"
+: >"$tmp/incomplete/list"
+
+run_case empty true 0
+[ ! -e "$tmp/empty/calls" ] || fail "empty: cargo ran"
+grep -Fxq 'no tests were retried' "$tmp/empty/out" || fail "empty: missing skip message"
+
+run_case missing true 1
+[ -s "$tmp/missing/calls" ] || fail "missing: cargo did not run"
+
+run_case nonempty true 0
+[ -s "$tmp/nonempty/calls" ] || fail "nonempty: cargo did not run"
+
+run_case incomplete false 1
+[ ! -e "$tmp/incomplete/calls" ] || fail "incomplete: cargo ran"
+grep -Fxq 'the retry collection is incomplete: no report' "$tmp/incomplete/out" || fail "incomplete: missing failure message"
+if grep -Fxq 'no tests were retried' "$tmp/incomplete/out"; then
+  fail "incomplete: skipped before checking completeness"
+fi
+
+echo 'touched-retries workflow step: 4 cases passed'

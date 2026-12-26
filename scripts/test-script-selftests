@@ -6,6 +6,7 @@ for test_name in \
   look-diff \
   flaky-tests \
   check-rules-by-path \
+  check-scans \
   check-keep-going \
   flake-report \
   retry-filter \
@@ -13,6 +14,7 @@ for test_name in \
   release-pack \
   release-stamp-version \
   stress-plan \
+  touched-retries-step \
   journey-report \
   mutants-rotation \
   mutants-shard-finish \
