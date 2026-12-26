@@ -533,8 +533,9 @@ On Linux x86_64 alone:
   missing-fake message even when the fake is built, so scheduled shards do not
   search those logs. At most
   6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
-  machines and pull request jobs get theirs. At 16, the 26 December run held up
-  to 30 machines and pull requests waited up to 15 minutes. The 16 shards of
+  machines and pull request jobs get theirs. At 16, the 26 December sweep held
+  16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
+  so pull requests waited up to 15 minutes. The 16 shards of
   that run took 38.4 machine hours: about 6.5 hours at 6 at once, against about
   3 at 16. A concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
