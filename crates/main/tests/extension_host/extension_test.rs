@@ -29,7 +29,7 @@ fn package(setup: &Setup) -> PathBuf {
     fs::create_dir_all(package.join("tests")).unwrap();
     fs::write(
         package.join("extension.json"),
-        json!({"name": "github.com/acme/extension-test-fixture", "version": "v1.0.0", "fiber": env!("CARGO_PKG_VERSION"), "api": 1}).to_string(),
+        json!({"name": "github.com/acme/extension-test-fixture", "version": "v1.0.0", "fiber": "0.0.0", "api": 1}).to_string(),
     )
     .unwrap();
     fs::write(package.join("init.lua"), "").unwrap();

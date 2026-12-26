@@ -19,17 +19,20 @@ use crate::release::{
     DOCS, EXTENSIONS, Release, fetch_tag_commit_observed, fetch_verified_observed, layout,
     stage_docs_from, swap_docs_in, unpack_release_archive,
 };
-use crate::resolve::nightly_parts;
+use crate::resolve::{candidate_parts, nightly_parts};
 use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
-/// The version compatibility checks stage against: a nightly target
-/// stands in for its base triple, anything else stages as itself, so a
-/// nightly release satisfies the same-base stable minimums its own
-/// archives state.
-fn compat(version: &str) -> String {
-    match nightly_parts(version) {
-        Ok((base, _)) => format!("{}.{}.{}", base[0], base[1], base[2]),
-        Err(_) => version.to_owned(),
+/// The version a release's own archives are checked against: a nightly
+/// or candidate stands in for its base triple, anything else is itself,
+/// so either satisfies the same-base stable minimums its own archives
+/// state.
+pub(crate) fn compat(version: &str) -> String {
+    let base = candidate_parts(version)
+        .map(|(base, _)| base)
+        .or_else(|| nightly_parts(version).ok().map(|(base, _)| base));
+    match base {
+        Some([major, minor, patch]) => format!("{major}.{minor}.{patch}"),
+        None => version.to_owned(),
     }
 }
 
@@ -213,7 +216,7 @@ fn stage_archive_members(
 ) -> Result<Vec<ArchiveMember>, Error> {
     let archive = fetch_verified_observed(release, EXTENSIONS, observe)?;
     let directory = scratch.path().join("extensions");
-    fs::create_dir(&directory).map_err(io(&directory))?;
+    support::private_fs::create_private_dir(&directory).map_err(io(&directory))?;
     unpack_release_archive(&archive, &directory, EXTENSIONS)?;
     Ok(layout(&directory, fiber_version)?
         .into_iter()
@@ -376,7 +379,7 @@ pub fn stage_update_observed_with_commit<'c>(
     let binary_file = format!("fiber-{archive_triple}.tar.gz");
     let binary_archive = fetch_verified_observed(&archives, &binary_file, observe)?;
     let binary_dir = scratch.path().join("binary");
-    fs::create_dir(&binary_dir).map_err(io(&binary_dir))?;
+    support::private_fs::create_private_dir(&binary_dir).map_err(io(&binary_dir))?;
     unpack_release_archive(&binary_archive, &binary_dir, &binary_file)?;
     let binary = binary_dir.join("fiber");
     if !binary.is_file() {

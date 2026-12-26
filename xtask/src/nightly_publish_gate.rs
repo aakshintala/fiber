@@ -326,7 +326,13 @@ fn permissions<'a>(job: &'a [Line<'a>]) -> Result<Vec<&'a str>, String> {
     Ok(entries)
 }
 
-const REACHABILITY_TARGETS: [&str; 4] = ["publish", "nightly-publish", "site", "release-lower"];
+const REACHABILITY_TARGETS: [&str; 5] = [
+    "publish",
+    "nightly-publish",
+    "candidate-publish",
+    "site",
+    "release-lower",
+];
 
 #[derive(Clone, Copy)]
 struct TriggerPath {
@@ -335,15 +341,17 @@ struct TriggerPath {
     rehearse: bool,
     version_changed: bool,
     nightly_publish: bool,
+    candidate: bool,
 }
 
-const TRIGGER_PATHS: [TriggerPath; 6] = [
+const TRIGGER_PATHS: [TriggerPath; 7] = [
     TriggerPath {
         name: "stable version push",
         event: "push",
         rehearse: false,
         version_changed: true,
         nightly_publish: false,
+        candidate: false,
     },
     TriggerPath {
         name: "nightly schedule",
@@ -351,6 +359,7 @@ const TRIGGER_PATHS: [TriggerPath; 6] = [
         rehearse: false,
         version_changed: false,
         nightly_publish: true,
+        candidate: false,
     },
     TriggerPath {
         name: "nightly dispatch",
@@ -358,6 +367,7 @@ const TRIGGER_PATHS: [TriggerPath; 6] = [
         rehearse: false,
         version_changed: false,
         nightly_publish: true,
+        candidate: false,
     },
     TriggerPath {
         name: "scheduled no-publish run",
@@ -365,6 +375,7 @@ const TRIGGER_PATHS: [TriggerPath; 6] = [
         rehearse: false,
         version_changed: false,
         nightly_publish: false,
+        candidate: false,
     },
     TriggerPath {
         name: "dispatch no-publish run",
@@ -372,6 +383,15 @@ const TRIGGER_PATHS: [TriggerPath; 6] = [
         rehearse: false,
         version_changed: false,
         nightly_publish: false,
+        candidate: false,
+    },
+    TriggerPath {
+        name: "candidate dispatch",
+        event: "workflow_dispatch",
+        rehearse: false,
+        version_changed: false,
+        nightly_publish: false,
+        candidate: true,
     },
     TriggerPath {
         name: "rehearsal dispatch",
@@ -379,6 +399,7 @@ const TRIGGER_PATHS: [TriggerPath; 6] = [
         rehearse: true,
         version_changed: false,
         nightly_publish: false,
+        candidate: false,
     },
 ];
 
@@ -903,6 +924,10 @@ impl ExpressionParser<'_> {
         }
         if name == "inputs.rehearse" {
             return Ok(ExpressionValue::Bool(self.path.rehearse));
+        }
+        if name == "inputs.candidate_commit" || name == "inputs.candidate_version" {
+            let value = if self.path.candidate { "set" } else { "" };
+            return Ok(ExpressionValue::Text(value.to_owned()));
         }
         if name == "true" {
             return Ok(ExpressionValue::Bool(true));

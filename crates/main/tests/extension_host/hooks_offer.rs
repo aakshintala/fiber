@@ -293,7 +293,7 @@ fn hooks_fixture(setup: &support::Setup) -> String {
     fakes::git::git(&repo, &["init", "-q"]);
     write_json(
         &repo.join("extensions/hooks/extension.json"),
-        &json!({"name":HOOKS_NAME,"version":"0.1.0","fiber":env!("CARGO_PKG_VERSION"),"api":1,"repo_settings":["hooks"]}),
+        &json!({"name":HOOKS_NAME,"version":"0.1.0","fiber":"0.0.0","api":1,"repo_settings":["hooks"]}),
     );
     fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hooks/init.lua"),

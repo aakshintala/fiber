@@ -267,7 +267,7 @@ impl Registry {
         let file = match if detached {
             std::fs::OpenOptions::new().append(true).open(&path)
         } else {
-            File::create(&path)
+            support::private_fs::create_private_file(&path)
         } {
             Ok(file) => file,
             Err(source) => return Err(OpenError { path, source }),
