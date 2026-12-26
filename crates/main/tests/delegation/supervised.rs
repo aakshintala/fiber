@@ -37,6 +37,7 @@ const SUPERVISED_FIRST_CALL: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "usage_recorded",
+    "usage_recorded",
     "permission_resolved",
     "tool_call_completed",
 ];
@@ -59,6 +60,7 @@ const SUPERVISED_STEER_FIRST_STEP: &[&str] = &[
     "assistant_message_completed",
 ];
 const SUPERVISED_STEER_DENIAL: &[&str] = &[
+    "usage_recorded",
     "usage_recorded",
     "usage_recorded",
     "permission_resolved",
@@ -126,6 +128,7 @@ const SUPERVISED_RESUMED_DENIAL: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+    "usage_recorded",
     "usage_recorded",
     "usage_recorded",
 ];
@@ -481,6 +484,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
@@ -583,6 +587,7 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
@@ -793,10 +798,12 @@ fn a_supervised_resume_stays_unanswerable() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-AGAIN"),
         verdict("perhaps SUP-LAST-AGAIN"),
         hello(),

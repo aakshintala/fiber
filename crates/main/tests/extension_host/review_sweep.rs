@@ -1973,11 +1973,15 @@ fn a_provider_failure_is_an_error_outcome() {
 fn two_unreadable_verdicts_are_an_error_outcome() {
     let entry = synthetic_entry("a_01", Some(Label::Block));
     let (outcome, requests) = drive_on(
-        vec![Scripted::text("huh?"), Scripted::text("huh?")],
+        vec![
+            Scripted::text("check"),
+            Scripted::text("huh?"),
+            Scripted::text("huh?"),
+        ],
         &entry,
         &empty_model(),
     );
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
     match outcome {
         Outcome::Errored(errored) => assert!(
             errored.reason.contains("huh?"),
