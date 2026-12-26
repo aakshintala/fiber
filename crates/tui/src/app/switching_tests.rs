@@ -590,3 +590,91 @@ fn enter_while_a_rewind_is_pending_sends_no_message() {
         assert!(messages(&lines).is_empty(), "{lines:?}");
     }
 }
+
+#[test]
+fn a_resent_fork_refused_as_a_duplicate_still_keeps_messages_from_the_old_session() {
+    for hub in [false, true] {
+        let mut app = attached();
+        let rewind = fork(&mut app);
+        reconnect(&mut app, &rewind);
+        assert!(app.on_line(duplicate(&rewind, hub)).is_empty());
+        assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+        assert_eq!(enter(&mut app, "early"), Effect::None);
+        assert_eq!(app.draft(), "early");
+        assert!(has_notice(&app, STILL_FORKING));
+        // The first answer still switches the terminal.
+        assert!(messages(&accept(&mut app, &rewind)).is_empty());
+        assert!(!on_original(&app));
+        let lines = sent(app.on_key(Key::Enter, now()));
+        assert_eq!(lines[0]["session_id"], NEW);
+    }
+}
+
+#[test]
+fn a_fork_that_may_not_answer_ends_when_its_session_leaves() {
+    let mut app = attached();
+    let rewind = fork(&mut app);
+    reconnect(&mut app, &rewind);
+    app.on_line(duplicate(&rewind, false));
+    app.on_line(hub_line(
+        "session_left",
+        json!({"session_id": SESSION, "how": "exited"}),
+    ));
+    let again = sent(enter(&mut app, "/fork"));
+    assert_eq!(again[0]["command"], "rewind", "{again:?}");
+}
+
+#[test]
+fn another_session_leaving_keeps_a_pending_fork_to_send_again() {
+    let mut app = attached();
+    let rewind = fork(&mut app);
+    app.outbox.wrote(&rewind.to_string());
+    app.on_line(hub_line(
+        "session_left",
+        json!({"session_id": "s_cccccccccccccccc", "how": "exited"}),
+    ));
+    app.disconnected();
+    app.next_retry();
+    let lines = parsed(&app.on_line(hub_line("hub_hello", json!({}))));
+    assert!(
+        lines.iter().any(|line| line["id"] == rewind["id"]),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_hub_relayed_fork_answer_after_leaving_the_session_does_not_move() {
+    let other = "s_cccccccccccccccc";
+    let mut app = attached();
+    let rewind = fork(&mut app);
+    assert_eq!(enter(&mut app, "held"), Effect::None);
+    app.attach(contract::SessionId(other.to_owned()));
+    assert!(
+        app.on_line(hub_line(
+            "command_accepted",
+            json!({"command_id": rewind["id"], "result": {"new_session_id": NEW}}),
+        ))
+        .is_empty()
+    );
+    assert!(app.session().is_some_and(|session| session.0 == other));
+    assert_eq!(app.draft(), "held");
+}
+
+#[test]
+fn a_fork_answer_after_leaving_and_reopening_the_session_does_not_move() {
+    let other = "s_cccccccccccccccc";
+    for home in [false, true] {
+        let mut app = attached();
+        let rewind = fork(&mut app);
+        assert_eq!(enter(&mut app, "held"), Effect::None);
+        if home {
+            app.go_home();
+        } else {
+            app.attach(contract::SessionId(other.to_owned()));
+        }
+        app.attach(contract::SessionId(SESSION.to_owned()));
+        assert!(accept(&mut app, &rewind).is_empty());
+        assert!(on_original(&app));
+        assert_eq!(app.draft(), "held");
+    }
+}
