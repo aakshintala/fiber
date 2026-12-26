@@ -70,6 +70,31 @@ pub use provider_server::{ProviderServer, Request, RequestMark, Response, finger
 pub use raw_http_server::RawHttpServer;
 pub use record::write_record;
 pub use rerun::{rerun, rerun_prepared, rerun_within};
+
+/// Runs the named test in an isolated child with umask 0002. Returns true only
+/// in that child, so the caller can perform its assertions without changing
+/// the parent process's umask.
+#[track_caller]
+pub fn under_group_writable_umask(test: &str) -> bool {
+    const CHILD: &str = "FIBER_TEST_UMASK_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        rustix::process::umask(rustix::fs::Mode::from_bits_truncate(0o002));
+        return true;
+    }
+    let name = test.split_once("::").map_or(test, |(_, name)| name);
+    let output = rerun(name, &[(CHILD, "1")]);
+    assert!(
+        output.status.success(),
+        "{name} under umask 0002 failed: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "child did not run {name}"
+    );
+    false
+}
 pub use temp_dir::TempDir;
 pub use tls_alert::TlsAlertOrigin;
 pub use wait_output::wait_output;

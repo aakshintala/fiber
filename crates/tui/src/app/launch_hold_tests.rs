@@ -198,6 +198,12 @@ fn a_closed_session_resumed_by_the_launch_gets_the_held_message() {
     ));
     assert_eq!(app.draft(), "");
     accept_full(&mut app, &full, 1);
+    assert_eq!(app.tail_due(), Some(SessionId(SESSION.to_owned())));
+    app.tail_ended(None);
+    app.install_tail();
+    let raise = app.take_raise().expect("full raise after tail read");
+    let raise = subscribe_id(&parsed(&[raise]));
+    accept_full(&mut app, &raise, 1);
     assert_unsent(&parsed(&app.on_line(turn_started(0))));
     let lines = parsed(&app.on_line(turn_completed(1)));
     assert_message(&lines, "prompt", "resume please");

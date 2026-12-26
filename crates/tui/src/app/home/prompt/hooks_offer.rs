@@ -213,58 +213,60 @@ impl App {
         let Some(seam) = self.configure_seam() else {
             return false;
         };
-        let (target, workspace, overrides) =
-            if matches!(self.outbox.pending.get(id), Some((Kind::Start, _))) {
-                let Some(line) = self.outbox.start_line(id) else {
-                    return false;
-                };
-                // The refused start's args are the typed `start` the line
-                // went out as; anything else settles with no offer.
-                let Some(args) = serde_json::from_str::<Value>(&line)
-                    .ok()
-                    .and_then(|line| line.get("args").cloned())
-                    .and_then(|args| serde_json::from_value::<Start>(args).ok())
-                else {
-                    return false;
-                };
-                let workspace = PathBuf::from(args.workspace.clone());
-                let overrides = args.overrides.clone().unwrap_or_default();
-                (Target::Start(args), workspace, overrides)
-            } else {
-                let Some((opening_id, session, credential, held)) = self.home.opening_retry.clone()
-                else {
-                    return false;
-                };
-                if opening_id != id || self.session() != Some(&session) {
-                    return false;
-                }
-                if !matches!(
-                    self.outbox.waiting(id),
-                    Some(Waiting::Subscribe {
-                        session: ref pending,
-                        level: contract::commands::SubscribeLevel::Summary,
-                    }) if pending == &session
-                ) {
-                    return false;
-                }
-                let workspace = self
-                    .home
-                    .sessions
-                    .row(&session)
-                    .filter(|row| !row.workspace.is_empty())
-                    .map(|row| PathBuf::from(&row.workspace))
-                    .or_else(|| self.home.launch.location.workspace().map(PathBuf::from))
-                    .unwrap_or_default();
-                (
-                    Target::Resume {
-                        session,
-                        credential,
-                        held,
-                    },
-                    workspace,
-                    Vec::new(),
-                )
+        let (target, workspace, overrides) = if matches!(
+            self.outbox.pending.get(id),
+            Some((Kind::Start, _))
+        ) {
+            let Some(line) = self.outbox.start_line(id) else {
+                return false;
             };
+            // The refused start's args are the typed `start` the line
+            // went out as; anything else settles with no offer.
+            let Some(args) = serde_json::from_str::<Value>(&line)
+                .ok()
+                .and_then(|line| line.get("args").cloned())
+                .and_then(|args| serde_json::from_value::<Start>(args).ok())
+            else {
+                return false;
+            };
+            let workspace = PathBuf::from(args.workspace.clone());
+            let overrides = args.overrides.clone().unwrap_or_default();
+            (Target::Start(args), workspace, overrides)
+        } else {
+            let Some((opening_id, session, credential, held)) = self.home.opening_retry.clone()
+            else {
+                return false;
+            };
+            if opening_id != id || self.session() != Some(&session) {
+                return false;
+            }
+            if !matches!(
+                self.outbox.waiting(id),
+                Some(Waiting::Subscribe {
+                    session: ref pending,
+                    level: contract::commands::SubscribeLevel::Summary | contract::commands::SubscribeLevel::Full,
+                }) if pending == &session
+            ) {
+                return false;
+            }
+            let workspace = self
+                .home
+                .sessions
+                .row(&session)
+                .filter(|row| !row.workspace.is_empty())
+                .map(|row| PathBuf::from(&row.workspace))
+                .or_else(|| self.home.launch.location.workspace().map(PathBuf::from))
+                .unwrap_or_default();
+            (
+                Target::Resume {
+                    session,
+                    credential,
+                    held,
+                },
+                workspace,
+                Vec::new(),
+            )
+        };
         self.hooks_ticket = self.hooks_ticket.wrapping_add(1);
         let ticket = self.hooks_ticket;
         self.hooks_job = Some(HooksJob::Query(HooksQuery {

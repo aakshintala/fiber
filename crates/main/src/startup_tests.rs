@@ -49,6 +49,12 @@ fn session_start_tightens_home_and_run_with_named_notices() {
     )
     .unwrap();
     std::fs::write(home.join("config.json"), r#"{"model":"acme/test"}"#).unwrap();
+    let extensions = home.join("extensions");
+    let protected = home.join("projects/existing/protected-paths");
+    std::fs::create_dir_all(&protected).unwrap();
+    for directory in [&extensions, &protected] {
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o775)).unwrap();
+    }
 
     let parts = parts_in(
         home.clone(),
@@ -75,7 +81,11 @@ fn session_start_tightens_home_and_run_with_named_notices() {
         std::fs::metadata(&run).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    for directory in [&home, &run] {
+    for directory in [&home, &run, &extensions, &protected] {
+        assert_eq!(
+            std::fs::metadata(directory).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         let notices: Vec<_> = parts
             .mcp
             .notices
