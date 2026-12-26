@@ -12,17 +12,20 @@ use crate::{ConfigError, ProjectKey};
 /// Tightens existing state directories, including those belonging to projects.
 pub fn normalize_startup_tree(home: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut extra = vec![extensions_dir(home)];
-    match fs::read_dir(projects_dir(home)) {
-        Ok(entries) => {
-            for entry in entries {
-                let entry = entry?;
-                if entry.file_type()?.is_dir() {
-                    extra.push(entry.path().join("protected-paths"));
-                }
+    let projects = projects_dir(home);
+    let entries = match fs::symlink_metadata(&projects) {
+        Ok(metadata) if metadata.is_dir() => Some(fs::read_dir(&projects)?),
+        Ok(_) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if let Some(entries) = entries {
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                extra.push(entry.path().join("protected-paths"));
             }
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
     }
     support::private_fs::normalize_startup_tree(home, extra)
 }

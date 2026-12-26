@@ -136,6 +136,24 @@ fn startup_normalizes_extensions_and_each_project_without_following_symlinks() {
 }
 
 #[test]
+fn startup_does_not_follow_a_projects_symlink() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = fakes::TempDir::new("startup-projects-symlink");
+    let home = root.path().join("home");
+    let protected = root.path().join("outside/project/protected-paths");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&protected).unwrap();
+    std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o775)).unwrap();
+    symlink(root.path().join("outside"), home.join("projects")).unwrap();
+    let changed = config::normalize_startup_tree(&home).unwrap();
+    assert!(!changed.contains(&protected));
+    assert_eq!(
+        std::fs::metadata(&protected).unwrap().permissions().mode() & 0o777,
+        0o775
+    );
+}
+
+#[test]
 fn layout_accessors_create_nothing() {
     let missing = Path::new("/h/no-such-home");
     assert_eq!(logs_dir(missing), Path::new("/h/no-such-home/logs"));

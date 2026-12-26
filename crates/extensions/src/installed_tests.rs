@@ -23,6 +23,12 @@ fn healthy(home: &std::path::Path, dir: &str) {
 
 #[test]
 fn extension_lock_and_directory_are_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::extension_lock_and_directory_are_private"
+    )) {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt as _;
     let home = fakes::TempDir::new("extension-lock-private");
     let clock = fakes::clock::FakeClock::new();

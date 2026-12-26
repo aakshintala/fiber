@@ -48,6 +48,9 @@ fn ids(found: &[Started]) -> Vec<&str> {
 
 #[test]
 fn session_lock_is_private() {
+    if !fakes::under_group_writable_umask(concat!(module_path!(), "::session_lock_is_private")) {
+        return;
+    }
     let home = fakes::TempDir::new("session-lock-private");
     let (path, _lock) = open_lock_file(home.path()).unwrap();
     assert_eq!(

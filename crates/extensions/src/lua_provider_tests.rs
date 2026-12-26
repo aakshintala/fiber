@@ -21,6 +21,12 @@ use crate::{
 
 #[test]
 fn model_cache_lock_and_directories_are_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::model_cache_lock_and_directories_are_private"
+    )) {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt as _;
     let home = fakes::TempDir::new("model-cache-lock-private");
     let path = config::model_cache_lock_file(home.path(), "example").unwrap();

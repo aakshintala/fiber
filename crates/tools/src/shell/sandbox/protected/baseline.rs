@@ -1027,6 +1027,12 @@ mod sandbox_tests {
 
     #[test]
     fn protected_state_creation_is_private() {
+        if !fakes::under_group_writable_umask(concat!(
+            module_path!(),
+            "::protected_state_creation_is_private"
+        )) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt as _;
 
         let home = fakes::TempDir::new("protected-state-private");
