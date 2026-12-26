@@ -327,8 +327,9 @@ In `docs/testing/running.md`.
 
 ## What a change ships with
 
-- **Any change:** the mutation check passes, and every behaviour a crate
-  exposes has a public-API test.
+- **Any change:** the mutation check passes, and each behaviour is tested once
+  at the fastest level that can show it. A second test needs a fault only it
+  can catch.
 - **A bug fix:** a test that reproduces the report at the level it was
   observed and fails on the code before the fix, which CI checks. A bug seen on screen gets a
   screen test; a bug in the JSON lines gets a binary-level test. A race
