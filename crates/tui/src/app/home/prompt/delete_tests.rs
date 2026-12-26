@@ -394,6 +394,60 @@ fn accepted_discovery_opens_the_question_naming_every_cascade_id() {
 }
 
 #[test]
+fn home_row_delete_cancel_preserves_draft_after_first_recent_reply() {
+    let mut setup = launch();
+    setup.open_at = crate::OpenAt::List;
+    let mut app = home_with(80, 24, setup);
+    let lines: Vec<Value> = app
+        .on_line(hello())
+        .iter()
+        .map(|line| serde_json::from_str(line).expect("hub command"))
+        .collect();
+    let recent = lines
+        .iter()
+        .find(|line| line["command"] == "recent")
+        .and_then(|line| line["id"].as_str())
+        .expect("initial recent command");
+    let now = fakes::clock::FakeClock::new().now();
+    let draft = "Keep this unfinished message";
+    for ch in draft.chars() {
+        assert_eq!(app.on_key(Key::Char(ch), now), Effect::None);
+    }
+    app.on_line(accepted(
+        recent,
+        json!({"sessions": [{
+            "session_id": A, "ts": 0, "project": "-w",
+            "workspace": "/w", "name": "old work", "how": "exited"
+        }], "total": 1}),
+    ));
+    let (_, targets) = drawn(&app);
+    app.drawn(&targets);
+    assert_eq!(app.draft(), draft, "the recent reply keeps the draft");
+    let lines = sent(app.on_edit(Edit::Delete));
+    let draft_after_delete = app.draft().to_owned();
+    let command = lines
+        .iter()
+        .find(|line| line["command"] == "delete")
+        .and_then(|line| line["id"].as_str())
+        .expect("Delete on the initially focused row sends a preview");
+    assert!(answer_discovery(&mut app, command, &[A], &[]).is_empty());
+    assert!(open(&app));
+    let draft_after_preview = app.draft().to_owned();
+    assert_eq!(app.on_key(Key::Esc, now), Effect::None);
+    assert!(!open(&app));
+    let draft_after_cancel = app.draft();
+    assert_eq!(
+        (
+            draft_after_delete.as_str(),
+            draft_after_preview.as_str(),
+            draft_after_cancel.as_str(),
+        ),
+        (draft, draft, draft),
+        "row deletion keeps the draft at Delete, preview, and cancellation"
+    );
+}
+
+#[test]
 fn home_row_delete_previews_and_names_every_validated_id() {
     let mut app = attached();
     app.on_line(live(B, "live child"));
