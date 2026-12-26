@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 #[test]
@@ -20,16 +21,32 @@ fn hub_start_tightens_extension_and_project_state_with_notices() {
     }
     // A bad config stops the hub after startup normalization and diagnostics.
     std::fs::write(home.join("config.json"), b"not json").unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_fiber"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fiber"))
         .args(["hub", "serve"])
         .env("FIBER_HOME", &home)
         .current_dir(&workspace)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .process_group(0)
         .spawn()
         .unwrap();
+    let pid = child.id();
+    let raw_pid = i32::try_from(pid).unwrap();
+    let group = rustix::process::getpgid(rustix::process::Pid::from_raw(raw_pid));
+    let is_leader = group.is_ok_and(|group| group.as_raw_pid() == raw_pid);
+    if !is_leader {
+        match child.kill() {
+            Ok(()) | Err(_) => {}
+        }
+        match child.wait() {
+            Ok(_) | Err(_) => {}
+        }
+    }
+    assert!(is_leader, "the hub must lead its own process group");
+    let watchdog = fakes::Watchdog::group(pid);
     let output = fakes::wait_output(child, "hub with invalid configuration");
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     assert!(!output.status.success());
     let log = std::fs::read_to_string(home.join("logs/hub.log")).unwrap();
     for dir in [&extensions, &protected] {
