@@ -3072,6 +3072,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
         r"pip install '--break\-system-packages' x",
         r#"pip install "a\" --break-system-packages""#,
+        // Bash keeps the backslash before `p`, so the word is not the flag.
+        r#"pip install "--break-system-\packages" x"#,
     ] {
         assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
     }
@@ -3086,6 +3088,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         r"pip install \--break-system-packages x",
         "cat < in.txt\npip install --break-system-packages x\nin.txt\ntrue",
         r#""pip3" install --break-system-packages x"#,
+        r"pip install $'\x2d\x2dbreak-system-packages' x",
+        "pip install \"--break-system-\\\npackages\" x",
     ] {
         assert_eq!(
             guard_line(&padded(marked, limit + 1)),

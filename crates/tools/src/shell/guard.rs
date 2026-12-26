@@ -329,42 +329,53 @@ fn scan_text(command: &str, markers: &mut Markers) {
 fn segments(command: &str) -> Vec<Vec<String>> {
     let mut done = Vec::new();
     let mut words = Vec::new();
+    // Each word as written, cooked by `remove_quotes` when it ends, as the
+    // parsed path cooks its words.
     let mut word: Option<String> = None;
     let mut heredocs = Vec::new();
+    // Whether the last character was an unescaped `$` outside quotes, which
+    // makes a `'` after it ANSI-C quoting.
+    let mut dollar = false;
     let mut chars = command.chars();
     while let Some(ch) = chars.next() {
+        let after_dollar = std::mem::take(&mut dollar);
         let rest = chars.as_str();
         match ch {
             '\n' | ';' | '&' | '|' => {
-                words.extend(word.take());
+                words.extend(word.take().map(|raw| remove_quotes(&raw)));
                 done.push(std::mem::take(&mut words));
                 if ch == '\n' {
                     chars = skip_heredocs(rest, &mut heredocs).chars();
                 }
             }
-            _ if ch.is_whitespace() => words.extend(word.take()),
+            _ if ch.is_whitespace() => words.extend(word.take().map(|raw| remove_quotes(&raw))),
             '#' if word.is_none() => {
                 let end = rest.find('\n').unwrap_or(rest.len());
                 chars = rest.get(end..).unwrap_or_default().chars();
             }
             '\'' | '"' => {
-                let word = word.get_or_insert_default();
+                let raw = word.get_or_insert_default();
                 // `$'...'` takes backslash escapes, a plain `'...'` none.
-                let escapes = ch == '"' || word.ends_with('$');
+                let escapes = ch == '"' || after_dollar;
                 if let Some((inside, tail)) = quoted(rest, ch, escapes) {
-                    word.push_str(&inside);
+                    raw.push(ch);
+                    raw.push_str(inside);
+                    raw.push(ch);
                     chars = tail.chars();
                 }
             }
             '\\' => {
+                // A backslash-newline continues the word and vanishes.
                 if let Some(next) = chars.next()
                     && next != '\n'
                 {
-                    word.get_or_insert_default().push(next);
+                    let raw = word.get_or_insert_default();
+                    raw.push(ch);
+                    raw.push(next);
                 }
             }
             '<' if rest.starts_with('<') => {
-                words.extend(word.take());
+                words.extend(word.take().map(|raw| remove_quotes(&raw)));
                 let tail = match rest.strip_prefix("<<") {
                     // A here-string: its word is read like any other.
                     Some(tail) => tail,
@@ -372,26 +383,29 @@ fn segments(command: &str) -> Vec<Vec<String>> {
                 };
                 chars = tail.chars();
             }
+            '$' => {
+                dollar = true;
+                word.get_or_insert_default().push(ch);
+            }
             _ => word.get_or_insert_default().push(ch),
         }
     }
-    words.extend(word);
+    words.extend(word.map(|raw| remove_quotes(&raw)));
     done.push(words);
     done
 }
 
-/// The text up to the closing `quote` and what follows it, if it closes.
-fn quoted(text: &str, quote: char, escapes: bool) -> Option<(String, &str)> {
-    let mut inside = String::new();
-    let mut chars = text.chars();
-    while let Some(ch) = chars.next() {
+/// The raw text up to the closing `quote` and what follows it, if it closes.
+/// With `escapes`, a backslash keeps the character after it from closing.
+fn quoted(text: &str, quote: char, escapes: bool) -> Option<(&str, &str)> {
+    let mut chars = text.char_indices();
+    while let Some((at, ch)) = chars.next() {
         if ch == quote {
-            return Some((inside, chars.as_str()));
+            let (inside, closing) = text.split_at_checked(at)?;
+            return Some((inside, closing.get(1..)?));
         }
         if ch == '\\' && escapes {
-            inside.extend(chars.next());
-        } else {
-            inside.push(ch);
+            chars.next();
         }
     }
     None
