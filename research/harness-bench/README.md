@@ -31,7 +31,7 @@ A cell is one Harbor trial (`harbor run -p <task copy> --agent eval_harbor:<agen
 
 | Setup | pi 1.11.0, `settings.json` | Fiber |
 |---|---|---|
-| `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and no settings (`docs/extensions.md`, "A fresh install") |
+| `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and one setting, `reviewer.model`, set to the provider package's own `reviewer_model` with the provider prefix (`codex/gpt-6-luna`, `openai/gpt-6-luna`, `anthropic/claude-sonnet-5-5`), so the visible check's reviewer is on even when it is the model under test (`docs/permissions.md`, "The reviewer"; `docs/extensions.md`, "A fresh install") |
 | `bash-only` | `{"defaultTools": ["bash"]}` | unsupported |
 | `code-mode-only` | `{"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}` | unsupported |
 
@@ -48,7 +48,7 @@ An unsupported cell starts no container and is not a failure. `results.md` shows
 
 **Logins.** `openai` and `anthropic` keys come from `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` for both harnesses, never from a stored credential. The key is uploaded as a file that the harness's command sources, so it is in no argument. For `codex`, pi gets an `auth.json` holding only the `openai-codex` entry, and Fiber the one stored `codex` credential and its label. The logins are removed from the container before the hidden tests run, and their values are withheld from every log kept under `--out`. Only the provider's API host is reachable while the agent runs, so a Codex token that needs refreshing cannot be refreshed there; neither that nor the effect of an in-container refresh on the host's login has been checked.
 
-**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with its defaults: the reviewer is on, so its model calls are in Fiber's requests and tokens. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
+**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with the defaults plus the reviewer model the kit sets (see the `all-tools` row): the reviewer is on, so its model calls are in Fiber's requests and tokens. The kit names the reviewer because a package default equal to the session's model selects no reviewer, which left the visible check unable to run. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
 
 ### Adding a provider
 

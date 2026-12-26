@@ -131,6 +131,10 @@ impl Files {
     }
 
     fn serve(&self) -> fakes::ProviderServer {
+        self.serve_at("0.0.0")
+    }
+
+    fn serve_at(&self, version: &str) -> fakes::ProviderServer {
         let files = [
             ("fiber-docs.tar.gz", &self.docs),
             ("fiber-docs.tar.gz.sha256", &self.docs_sum),
@@ -142,7 +146,7 @@ impl Files {
             .filter(|(name, _)| Some(*name) != self.missing)
             .map(|(name, body)| {
                 (
-                    format!("/download/v0.0.0/{name}"),
+                    format!("/download/v{version}/{name}"),
                     fakes::Response::status(200, body.clone()),
                 )
             })
@@ -315,6 +319,28 @@ fn a_release_installs_its_docs_and_extensions() {
         .filter(|n| n.starts_with(".docs-"))
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// A candidate's and a nightly's own archives may need the stable version on
+/// their base; each record keeps the version that was installed.
+#[test]
+fn a_candidate_or_nightly_release_installs_an_extension_needing_its_base() {
+    let mut needs_base = first_party("anthropic", "providers");
+    needs_base["fiber"] = json!("1.2.0");
+    let files = Files::with_extensions(&extension_members(&needs_base));
+    for version in ["1.2.0-rc.1", "1.2.0-nightly.20240101"] {
+        let setup = Setup::new();
+        let home = setup.home();
+        let server = files.serve_at(version);
+        let release = Release {
+            version: version.into(),
+            ..release(&server)
+        };
+        install(&home, &release, &*fakes::clock::FakeClock::new()).unwrap();
+        let text = fs::read_to_string(home.join("extensions/anthropic/.fiber.json")).unwrap();
+        let record: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(record["version"], version);
+    }
 }
 
 #[test]

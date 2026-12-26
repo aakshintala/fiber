@@ -295,6 +295,7 @@ fn directories_over_serve_accepts_home_and_rejects_relative() {
             let starter = Arc::new(FakeStarter::hang(&home));
             let result = crate::serve(
                 &home,
+                |home| support::private_fs::normalize_startup_tree(home, []),
                 Mode::OnDemand,
                 || {
                     Ok(Settings {
