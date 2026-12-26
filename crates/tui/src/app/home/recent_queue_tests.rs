@@ -22,6 +22,34 @@ fn first_page_asks_require_a_project_and_connection() {
 }
 
 #[test]
+fn direct_refresh_removes_only_its_own_queued_kind_and_project() {
+    for archived in [false, true] {
+        let mut recent = Recent::default();
+        for project in ["p", "q"] {
+            for kind in [false, true] {
+                recent.queued.push_back((project.to_owned(), kind));
+            }
+        }
+        let mut sessions = Sessions::default();
+        let mut outbox = Outbox::default();
+        let sent = if archived {
+            recent.archived_first("p", &mut sessions, true, &mut outbox)
+        } else {
+            recent.scoped_first("p", &mut sessions, true, &mut outbox)
+        };
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            recent.queued.into_iter().collect::<Vec<_>>(),
+            vec![
+                ("p".to_owned(), !archived),
+                ("q".to_owned(), false),
+                ("q".to_owned(), true)
+            ]
+        );
+    }
+}
+
+#[test]
 fn disconnect_discards_waiting_count_asks() {
     let mut app = App::new(None);
     app.home.recent.queued.push_back(("p".to_owned(), false));
