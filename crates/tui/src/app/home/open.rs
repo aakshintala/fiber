@@ -278,6 +278,7 @@ enum Opening {
         ack: String,
         code: ErrorCode,
         message: String,
+        held: bool,
     },
 }
 
@@ -683,8 +684,14 @@ impl App {
         if ack != id || !(resumes || Self::missing_workspace(code.name(), message).is_some()) {
             return None;
         }
+        let held = *held;
         let credential = if resumes { credential.clone() } else { None };
         let sent = self.subscribe_labelled(session, SubscribeLevel::Full, credential.as_deref());
+        if let Some((opening_id, _, _, _)) = self.home.opening_retry.as_mut()
+            && opening_id == id
+        {
+            *opening_id = sent.id.0.clone();
+        }
         if resumes {
             self.home.subs.commands_owed = Some(session.clone());
             // The hub kept this connection's `full` through the exit, and
@@ -698,6 +705,7 @@ impl App {
             ack: sent.id.0.clone(),
             code,
             message: message.to_owned(),
+            held,
         });
         Some(vec![sent.line])
     }
@@ -725,6 +733,20 @@ impl App {
             return None;
         }
         self.outbox.settled(id);
+        if !accepted {
+            let code = payload
+                .get("code")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            self.subscribe_refused(session.clone(), code, &refusal(payload));
+        }
+        if !accepted
+            && self.is_ack(id)
+            && let Some(lines) =
+                self.retry_at_full(&session, id, refusal_code(payload), &refusal(payload))
+        {
+            return Some(lines);
+        }
         if self
             .home
             .opening_retry
@@ -764,19 +786,7 @@ impl App {
                 }
             }
         }
-        if !accepted {
-            let code = payload
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            self.subscribe_refused(session.clone(), code, &refusal(payload));
-        }
         if !accepted && self.is_ack(id) {
-            if let Some(lines) =
-                self.retry_at_full(&session, id, refusal_code(payload), &refusal(payload))
-            {
-                return Some(lines);
-            }
             let code = refusal_code(payload);
             return Some(self.fail_open(code, refusal(payload)));
         }
@@ -834,6 +844,18 @@ impl App {
                     ack: sent.id.0.clone(),
                 });
                 return Some(vec![sent.line]);
+            }
+            if let Some(Opening::Retry { session, held, .. }) = self.home.subs.opening.take() {
+                self.notices.clear_code(ErrorCode::StreamClosed, &session.0);
+                self.home.subs.note_held_full(session.clone());
+                self.home.subs.opening = Some(Opening::Due {
+                    session: session.clone(),
+                    held,
+                });
+                if self.home.subs.commands_owed.take().as_ref() == Some(&session) {
+                    return Some(vec![self.ask_commands(&session)]);
+                }
+                return Some(Vec::new());
             }
             // The full acceptance ends the gate: the replay now fills
             // the preview and conversation from the session log. A stale
