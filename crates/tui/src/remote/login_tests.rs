@@ -159,7 +159,6 @@ fn silent_cancel_returns_after_ten_seconds_and_discards_late_answer() {
     Deadline::start().recv_or_fail(&cancelled, "cancel returns after ten seconds");
     let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":command["id"],"result":null}})).unwrap();
     assert!(!hub.router.route(&crate::link::Line::Hub(answer)));
-    hub.router.detach();
     assert_eq!(
         Deadline::start()
             .recv_or_fail(&result, "login sees lost connection")
@@ -167,6 +166,89 @@ fn silent_cancel_returns_after_ten_seconds_and_discards_late_answer() {
             .message,
         "connection lost"
     );
+}
+
+#[test]
+fn escape_from_login_view_unblocks_after_silent_cancel() {
+    use crate::app::{App, Effect};
+    use crate::configure::{LoginKind, LoginTarget};
+    use crate::keys::Key;
+    use crate::login_worker::LoginWorker;
+
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let (client, socket) = UnixStream::pair().unwrap();
+    let reader = client.try_clone().unwrap();
+    router.attach(client);
+    let (feed_tx, feed_rx) = mpsc::channel();
+    let feed = crate::link::Feed::from(feed_tx).routed(Arc::clone(&router));
+    thread::spawn(move || crate::link::read_lines(reader, &feed));
+    let (lines_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(socket).lines().map_while(Result::ok) {
+            if lines_tx.send(serde_json::from_str(&line).unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let hub = Hub { lines, router };
+    let (login, _shown) = hub.login();
+    let result = run(&login);
+    hub.line(&Deadline::start(), "device_login");
+    let now = clock.origin();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let fake = Arc::new(crate::configure_fake::Fake::new(vec![]));
+        *support::lock(&fake.targets) = Ok(vec![LoginTarget {
+            name: "acme".into(),
+            kind: LoginKind::Browser,
+            label: None,
+        }]);
+        let mut app = crate::app::testkit::home_with(80, 24, crate::app::testkit::launch());
+        app.set_configure(fake);
+        app.on_line(crate::link::Line::Hub(contract::HubLine {
+            kind: contract::HubEventKind::HubHello,
+            ts: 0,
+            schema_version: contract::SCHEMA_VERSION,
+            payload: serde_json::Map::new(),
+        }));
+        app.open_login_on("acme");
+        assert!(app.config_view_open());
+        assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+        let start = app.take_login_start().expect("login start");
+        app.login_started(LoginWorker::new(start.ticket, login));
+        assert_eq!(app.on_key(Key::Esc, now), Effect::None);
+        tx.send(app).unwrap();
+    });
+    let cancel = hub.line(&Deadline::start(), "device_login_cancel");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
+    );
+    let mut app: App = Deadline::start().recv_or_fail(&rx, "app after cancel");
+    assert!(matches!(
+        Deadline::start().recv_or_fail(&feed_rx, "connection loss delivered to loop"),
+        crate::Input::Disconnected
+    ));
+    app.disconnected();
+    assert!(app.notices().iter().any(|line| matches!(line,
+        crate::app::NoticeLine::Notice { text, .. } if text.contains("Connection lost")
+    )));
+    assert!(app.config_view_open());
+    assert_eq!(app.on_key(Key::Esc, now), Effect::None);
+    assert!(!app.config_view_open());
+    assert_eq!(
+        Deadline::start()
+            .recv_or_fail(&result, "login lost")
+            .unwrap_err()
+            .message,
+        "connection lost"
+    );
+    let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":cancel["id"],"result":null}})).unwrap();
+    assert!(!hub.router.route(&crate::link::Line::Hub(answer)));
 }
 
 #[test]

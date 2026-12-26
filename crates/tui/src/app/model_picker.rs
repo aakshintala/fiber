@@ -144,14 +144,17 @@ impl App {
         if !remote {
             return Vec::new();
         }
-        let Some(read) = self.models_reader() else {
+        let Some(remote) = self.remote() else {
             return Vec::new();
         };
+        if self.models_reader().is_none() {
+            return Vec::new();
+        }
         // The open read for itself: take its read through the loop's
         // operation, recording the workspace the hub's catalogue read
         // uses, as `take_reads` does.
         let refresh = self.take_reads().unwrap_or(Refresh::Stale);
-        match read(refresh) {
+        match remote.models_loop(refresh).map_err(|error| error.message) {
             Ok(catalogue) => self.on_models_inner(Ok(catalogue)),
             Err(error) => {
                 self.on_models_inner(Err(error));

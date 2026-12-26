@@ -138,7 +138,7 @@ impl Router {
         Self::build(Arc::new(support::clock::System))
     }
     #[cfg(test)]
-    pub(super) fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
+    pub(crate) fn with_clock(clock: Arc<dyn Clock>) -> Arc<Self> {
         Self::build(clock)
     }
     fn build(clock: Arc<dyn Clock>) -> Arc<Self> {
@@ -164,6 +164,20 @@ impl Router {
             state.global_file = None;
             std::mem::take(&mut state.requests)
         };
+        drop(requests);
+    }
+    pub(crate) fn lose_on(&self, epoch: u64) {
+        let (stream, requests) = {
+            let mut state = support::lock(&self.state);
+            if state.epoch != epoch {
+                return;
+            }
+            state.global_file = None;
+            (state.stream.take(), std::mem::take(&mut state.requests))
+        };
+        if let Some(stream) = stream {
+            drop(stream.shutdown(std::net::Shutdown::Both));
+        }
         drop(requests);
     }
     pub(super) fn cached_global(&self) -> Option<std::path::PathBuf> {

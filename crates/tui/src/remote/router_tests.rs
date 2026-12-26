@@ -89,6 +89,40 @@ fn cold_global_file_on_a_silent_open_hub_has_a_ten_second_deadline() {
 }
 
 #[test]
+fn loop_catalogue_reads_have_a_ten_second_deadline() {
+    for (workspace, operation) in [(None, "global_file"), (Some("/hub"), "models")] {
+        let clock = fakes::clock::FakeClock::new();
+        let router = Router::with_clock(clock.clone());
+        let (client, hub) = UnixStream::pair().unwrap();
+        router.attach(client);
+        let lines = read(hub);
+        let remote = super::super::Remote::new(
+            Arc::new(crate::configure_fake::Fake::new(vec![])),
+            "/client".into(),
+            Arc::clone(&router),
+        );
+        remote.set_workspace(workspace.map(Into::into));
+        let (tx, rx) = mpsc::channel();
+        thread::scope(|scope| {
+            let _detach = DetachOnDrop(Arc::clone(&router));
+            scope.spawn(move || {
+                tx.send(remote.models_loop(crate::catalogue::Refresh::Stale))
+                    .unwrap_or(());
+            });
+            let line = Deadline::start().recv_or_fail(&lines, "catalogue read");
+            assert_eq!(line["args"]["operation"], operation);
+            let until = clock.origin().checked_add(LOOP_ASK_TIMEOUT).unwrap();
+            clock.advance_when_parked(Some(until), None, LOOP_ASK_TIMEOUT, &Deadline::start());
+            let error = Deadline::start()
+                .recv_or_fail(&rx, "catalogue deadline")
+                .unwrap_err();
+            assert_eq!(error.message, "connection lost");
+            assert!(!router.route(&answer(line["id"].as_str().unwrap(), "command_accepted")));
+        });
+    }
+}
+
+#[test]
 fn routes_each_answer_once_and_forgets_it() {
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();

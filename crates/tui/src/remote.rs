@@ -204,11 +204,18 @@ impl Remote {
     /// copied out before anything is sent: the mutex is never held across
     /// a wait. The picker's refresh rides as a word, one per level.
     fn models(&self, refresh: Refresh) -> Result<Catalogue, ConfigureError> {
+        self.models_as(refresh, false)
+    }
+    pub(crate) fn models_loop(&self, refresh: Refresh) -> Result<Catalogue, ConfigureError> {
+        self.models_as(refresh, true)
+    }
+    fn models_as(&self, refresh: Refresh, on_loop: bool) -> Result<Catalogue, ConfigureError> {
         let reading = support::lock(&self.reading).clone();
         // An empty stored workspace reads at the hub's global file, as a
         // cold read does: no empty path crosses into the hub.
         let workspace = match reading.as_deref() {
             Some(reading) if !reading.as_os_str().is_empty() => self.workspace_as(reading)?,
+            _ if on_loop => self.global_parent()?,
             _ => parent_of(self.hub_global_worker(&Cancel::default())?)?,
         };
         let word = match refresh {
@@ -216,6 +223,7 @@ impl Remote {
             Refresh::Stale => "stale",
             Refresh::Every => "every",
         };
+        let cancel = Cancel::default();
         let line = self
             .router
             .ask(
@@ -226,7 +234,11 @@ impl Remote {
                         ("refresh".into(), json!(word)),
                     ]),
                 }),
-                Caller::Worker(&Cancel::default()),
+                if on_loop {
+                    Caller::Loop
+                } else {
+                    Caller::Worker(&cancel)
+                },
             )
             .map_err(ask_error)?;
         decode_models(&decode::result(&line, "models")?).ok_or_else(|| decode::io_error("models"))
