@@ -193,6 +193,29 @@ fn the_newest_row_of_each_session_wins_newest_first() {
 }
 
 #[test]
+fn scoped_recent_only_looks_up_its_project_and_reads_projects_once() {
+    for archived in [false, true] {
+        let temp = Temp::new();
+        for project in 0..100 {
+            for session in 0..100 {
+                let mut row = temp.row(project * 100 + session, &format!("p{project}"), Left::Exited, None);
+                row.archived = archived;
+                temp.append(&row);
+            }
+        }
+        LOOKUP_WORK.with_borrow_mut(|work| *work = (0, Vec::new()));
+        let (page, total) = page_with_total(&temp.dir, None, Some("p42"), &BTreeSet::new(), false).unwrap();
+        assert_eq!(total, if archived { 0 } else { 100 });
+        assert_eq!(page.len(), if archived { 0 } else { RECENT_PAGE });
+        LOOKUP_WORK.with_borrow(|(reads, keys)| {
+            assert!(*reads <= 1, "projects directory reads: {reads}");
+            assert_eq!(keys.len(), 100);
+            assert!(keys.iter().all(|key| key == "p42"));
+        });
+    }
+}
+
+#[test]
 fn project_filters_by_exact_key() {
     let temp = Temp::new();
     temp.append(&temp.row(1, "a", Left::Exited, None));

@@ -59,6 +59,11 @@ pub struct RecentRow {
     pub archived: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    static LOOKUP_WORK: std::cell::RefCell<(usize, Vec<String>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+}
+
 impl RecentRow {
     /// Whether the session exited waiting on a person: the hub lists it
     /// as waiting (`docs/invocation.md`, "Lifecycle").
@@ -76,6 +81,11 @@ impl RecentRow {
     /// the persisted key and its legacy path, not the opening event: the
     /// workspace is not a prerequisite for listing an exited row.
     fn located_dir(&self, home: &Path) -> Option<(String, PathBuf)> {
+        #[cfg(test)]
+        LOOKUP_WORK.with_borrow_mut(|(reads, keys)| {
+            *reads += 1;
+            keys.push(self.project.clone());
+        });
         log::find_session_in_project(home, &self.project, &self.session_id)
     }
 }
