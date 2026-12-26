@@ -308,8 +308,9 @@ machines, from one build. No workflow uses these modes yet, and
   as on the building machine. `NEXTEST_PROFILE` applies as in a whole run, so
   under `ci` a failed binary-level test retries once. The leak scan runs
   after the tests, and a leak fails the partition. `DIR/partition-N` then
-  holds the partition's `junit.xml` and a `result.txt` with the
-  partition, the number of tests the whole selection has and the exit code.
+  holds the partition's `junit.xml` and a `result.txt` with the partition, the
+  number of tests the whole selection has, the leak scan's exit code and the
+  run's exit code. nextest keeps its own thread count.
 - `scripts/check --merge DIR` finds every `result.txt` under `DIR` and joins
   them (`scripts/partition-results`). It fails, naming each reason, when a
   partition is missing, unfinished or failed, when a test ran in two
@@ -327,8 +328,8 @@ The merge writes to `DIR` what the steps after a whole run read:
 
 `head-failures.txt` can excuse a failed run, because a test that also fails at
 the base does not block. The merge leaves it out when the partitions do not
-add up, and when a partition failed with no failed test, as on a leaked
-process, so neither failure can be excused.
+add up, when a partition's leak scan failed, even beside a failed test, and
+when a partition failed with no failed test, so none of these can be excused.
 
 These modes run only the tests: the leak probe, the script self-tests, clippy,
 the extension cases and the doc-tests are not in them.

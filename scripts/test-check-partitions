@@ -40,6 +40,7 @@ printf 'target\n' >"$repo/.gitignore"
 # no clippy, which only Fiber's pinned toolchain is sure to have.
 cat >"$work/bin/cargo" <<SH
 #!/bin/bash
+case "\${1-}" in xtask) echo "\$*" >>"$work/xtask.log" ;; esac
 case "\${1-} \${2-}" in
   "xtask select") printf '%s\n' mode=crates packages=main package_specs=main library_specs= extension_packages= ;;
   "xtask threads") echo 2 ;;
@@ -172,8 +173,11 @@ expect 0 "--archive"
 [ -s "$work/tests.tar.zst" ] || fail "--archive wrote no archive"
 # Another machine has the checkout and the archive, and no build.
 rm -rf "$repo/target"
+rm "$work/xtask.log"
 
 partitions good 3
+# xtask is not in the archive, so running it would build it on that machine.
+[ ! -e "$work/xtask.log" ] || { cat "$work/xtask.log" >&2; fail "a partition ran xtask"; }
 grep -Fq "of $total selected, partition 3/3" "$work/partitions.out" || { cat "$work/partitions.out" >&2; fail "a partition does not report its count"; }
 [ "$(grep -c '^scanned$' "$work/partitions.out")" -eq 3 ] || fail "the leak scan did not run in every partition"
 [ "$(cat "$work"/good/partition-*/result.txt | grep -c '^exit=0$')" -eq 3 ] || { cat "$work/partitions.out" >&2; fail "a partition failed"; }
@@ -243,6 +247,18 @@ check --merge leaked
 expect 1 "the merge with a leaked process"
 says 'partition 2 failed (exit 1)'
 [ ! -e "$work/leaked/head-failures.txt" ] || fail "a leak wrote head-failures.txt"
+
+# A failed test in the same partition does not excuse the leak either.
+cp -R "$work/red" "$work/red-leaked"
+held=$(grep -l '<failure' "$work"/red/partition-*/junit.xml)
+index=${held%/junit.xml}
+index=${index##*-}
+FIXTURE_RED=1 FIXTURE_LEAK=1 check --partition "$index/2" --archive-file tests.tar.zst --results red-leaked
+expect 100 "a partition with a failed test and a leaked process"
+check --merge red-leaked
+expect 1 "the merge with a failed test and a leak"
+says "partition $index failed its leak scan (exit 1)"
+[ ! -e "$work/red-leaked/head-failures.txt" ] || fail "a leak beside a failed test wrote head-failures.txt"
 
 # More partitions than tests: the empty ones still count as run.
 partitions many $((total + 1))

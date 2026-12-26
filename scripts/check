@@ -45,10 +45,10 @@ scan_leaks=0
 # processes owned by the user with ppid 1 that started after this time.
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
-# Set in partition mode: the EXIT trap records the exit status there, after the
-# leak scan, so a record without one is a partition that never finished.
+# Set in partition mode: the EXIT trap records the leak scan's status and the
+# exit status there, after the scan, so a record without one is a partition that never finished.
 result_file=
-trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ -n "$result_file" ]; then echo "exit=$rc" >>"$result_file"; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
+trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ -n "$result_file" ]; then echo "leak=$leak_rc" >>"$result_file"; echo "exit=$rc" >>"$result_file"; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
@@ -176,8 +176,12 @@ set_nextest_args() {
   # One thread per CPU the host has free, from the load when the run
   # starts: a loaded host runs fewer tests at once rather than starving
   # each of them. CI runners keep their own counts.
+  # A partition takes nextest's own count too: counting from the load needs
+  # xtask, which the archive does not hold.
   if [ -n "${GITHUB_ACTIONS-}" ]; then
     echo "== nextest threads: keeping the runner's own count (GITHUB_ACTIONS is set)"
+  elif [ -n "$partition" ]; then
+    echo "== nextest threads: keeping the runner's own count (partition mode)"
   else
     cpus=$(getconf _NPROCESSORS_ONLN)
     if [ "$(uname -s)" = Darwin ]; then
