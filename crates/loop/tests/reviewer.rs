@@ -658,6 +658,7 @@ fn a_verdict_still_unreadable_escalates() {
         vec![tool.clone() as Arc<dyn Tool>],
     );
     let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
@@ -676,7 +677,7 @@ fn a_verdict_still_unreadable_escalates() {
                 "tool_call_started",
                 "tool_call_completed",
             ],
-            2,
+            3,
         )),
         &[],
         None,
@@ -701,7 +702,7 @@ fn a_verdict_still_unreadable_escalates() {
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "person");
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 3);
     assert!(kinds(&lines).contains(&EventKind::ToolCallStarted));
 }
 
@@ -2112,13 +2113,14 @@ fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     )
     .answerable(false);
     session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"], 3)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,

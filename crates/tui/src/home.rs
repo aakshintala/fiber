@@ -1088,13 +1088,14 @@ impl Sessions {
                 .iter()
                 .filter(|r| r.project == row.project && r.left != Some(Left::Exited))
                 .collect();
-            let exited: Vec<&Row> = self
+            let mut exited: Vec<&Row> = self
                 .feed
                 .iter()
                 .rev()
                 .filter(|r| r.project == row.project && r.left == Some(Left::Exited))
                 .chain(self.recent.iter().filter(|r| r.project == row.project))
                 .collect();
+            exited.sort_by_key(|row| std::cmp::Reverse(row.status.as_ref().map(|s| s.since)));
             let shown_exited = if self.expanded.contains(&row.project) {
                 exited.len()
             } else {
@@ -1106,11 +1107,12 @@ impl Sessions {
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
             let total = self.totals.get(&row.project).copied();
-            let archived: Vec<&Row> = self
+            let mut archived: Vec<&Row> = self
                 .archived
                 .get(row.project.as_str())
                 .map(|rows| rows.iter().collect())
                 .unwrap_or_default();
+            archived.sort_by_key(|row| std::cmp::Reverse(row.status.as_ref().map(|s| s.since)));
             let shown_archived = if self.archived_open.contains(&row.project) {
                 archived.len()
             } else {

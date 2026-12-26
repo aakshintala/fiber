@@ -1352,7 +1352,7 @@ fn a_rewound_session_shell_child_receives_the_new_session_id() {
     let (client, greeting) = connect_detached_hub(&setup, &hub);
     assert_eq!(greeting["kind"], "hub_hello");
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(
         &serde_json::to_string(&json!({
             "id": "start_session",

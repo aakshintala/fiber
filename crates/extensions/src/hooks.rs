@@ -659,6 +659,24 @@ impl SessionExtensions {
             .collect()
     }
 
+    /// Takes what the repository set decides for the session: its required
+    /// names, whether it declares hooks, its approved hook copies, its
+    /// failed hook copies, its holds and its notices. Every return from
+    /// `load_registry` goes through it, so `missing_required` and the hook
+    /// filter never depend on the personal inventory being readable.
+    fn adopt_repository(&mut self, repository: crate::RepositorySet) {
+        self.has_repository_hooks = repository.has_hook_declarations();
+        self.notices.extend(repository.notices);
+        self.holds = repository.holds;
+        self.required = repository.required;
+        for (name, state) in &repository.hooks {
+            if let crate::repository::HookState::Approved(snapshot) = state {
+                self.hook_snapshots.insert(name.clone(), snapshot.clone());
+            }
+        }
+        self.hook_failures = repository.hook_failures;
+    }
+
     /// `restart` names the lazy extensions to start before the session is
     /// returned.
     #[allow(
@@ -687,6 +705,10 @@ impl SessionExtensions {
         let entries = match crate::installed::locked_entries(home, clock.as_ref()) {
             Ok(entries) => entries,
             Err(e) => {
+                // Adopted before the early return, so the session still
+                // refuses a required extension and filters the repository
+                // hook layer, as a read that succeeded would.
+                session.adopt_repository(repository);
                 session.notices.push(notice(e.code(), e.to_string(), None));
                 return session;
             }
@@ -704,19 +726,8 @@ impl SessionExtensions {
         // own policy, so a disabled package's provider data still loads.
         let (merged, mut candidate_notices): (Vec<crate::repository::Candidate>, Vec<Notice>) =
             crate::repository::candidates(found, &repository, &|_: &str| true);
-        session.has_repository_hooks = repository.has_hook_declarations();
-        session.notices.extend(repository.notices);
+        session.adopt_repository(repository);
         session.notices.append(&mut candidate_notices);
-        session.holds = repository.holds;
-        session.required = repository.required;
-        for (name, state) in &repository.hooks {
-            if let crate::repository::HookState::Approved(snapshot) = state {
-                session
-                    .hook_snapshots
-                    .insert(name.clone(), snapshot.clone());
-            }
-        }
-        session.hook_failures = repository.hook_failures;
         // The authorized repository contribution for the hooks extension:
         // approved entries mapped to their pinned copies, withheld entries
         // absent so the person's entry runs unchanged.
