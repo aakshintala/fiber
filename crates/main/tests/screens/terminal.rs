@@ -919,7 +919,11 @@ fn seeded_hub() -> (support::Setup, hub_start::Served) {
 /// alive. Dropping the guard kills it; the watchdog covers a panic,
 /// so the leak scan stays clean either way.
 fn guard_other(a: &support::Setup) -> support::SessionGuard {
-    support::SessionGuard::arm(a.deadline, &a.root.path().join("other").to_string_lossy())
+    support::SessionGuard::arm(
+        a.deadline,
+        &a.home(),
+        &a.root.path().join("other").to_string_lossy(),
+    )
 }
 
 /// Pairs a fresh client to the already-running hub as `box`: the client
