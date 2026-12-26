@@ -881,13 +881,14 @@ fn generate_with_existing(
             }
         }
         let mut file = provider_layer;
-        file.insert(
-            "models_dev".to_owned(),
-            serde_json::json!({
-                "source": package.source,
-                "pins": pins,
-            }),
-        );
+        let mut catalog_metadata = serde_json::json!({
+            "source": package.source,
+            "pins": pins,
+        });
+        if let Some(window) = layer(package, package.every_model)?.get("context_window") {
+            catalog_metadata["context_window"] = window.clone();
+        }
+        file.insert("models_dev".to_owned(), catalog_metadata);
         file.insert(
             "models".to_owned(),
             Value::Array(

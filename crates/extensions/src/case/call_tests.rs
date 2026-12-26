@@ -715,6 +715,27 @@ fn selected(
 }
 
 #[test]
+fn provider_call_uses_package_memory_cap() {
+    let (_root, home) = fixture_home("fiber-call-memory");
+    install_package(&home, "casepkg", Some("p"));
+    let dir = home.join("extensions").join(config::dir_name("casepkg"));
+    std::fs::write(dir.join("extension.json"), json!({"name":"casepkg", "version":"0.1.0", "fiber":"0.0.0", "api":1, "memory_mib":8, "providers":{"p":[]}}).to_string()).unwrap();
+    std::fs::write(dir.join("providers/p.lua"), "fiber.provider('p', { models = { timeout = 5000, run = function() local x = string.rep('x', 1500000); return {} end } })").unwrap();
+    let extension = selected(&[installed("casepkg")], "p", &home);
+    let provider = crate::LuaProvider::new(extension, "p");
+    assert!(
+        provider
+            .list_models(&crate::ModelsArg {
+                key: None,
+                token: None,
+                headers: None,
+                placeholders: Default::default()
+            })
+            .is_ok()
+    );
+}
+
+#[test]
 fn a_declared_dependency_loads_in_the_case_path() {
     let (_root, home) = fixture_home("fiber-call-dep-loads");
     install_package(&home, "casepkg", Some("p"));

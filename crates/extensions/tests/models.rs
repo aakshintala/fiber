@@ -581,6 +581,113 @@ fn unknown_non_chat_models_are_filtered_by_shared_admission() {
 }
 
 #[test]
+fn codex_large_vendor_reply_fits_manifest_cap() {
+    let setup = Setup::new();
+    let package = setup.root().join("codex-large-listing");
+    write(
+        &package.join("providers/codex.lua"),
+        include_str!("../../../providers/codex/providers/codex.lua"),
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap();
+    let cap = manifest["memory_mib"].as_u64().unwrap_or(1) as usize * 1024 * 1024;
+    let models: Vec<_> = (0..13)
+        .map(|i| {
+            json!({
+                "slug": format!("vendor-{i}"), "display_name": format!("Vendor {i}"),
+                "visibility": if i < 9 { "list" } else { "hide" }, "description": "x".repeat(70_000)
+            })
+        })
+        .collect();
+    let body = json!({"models": models}).to_string();
+    assert!(body.len() >= 900_000);
+    let host = extensions::HostScript::new(
+        vec![extensions::HttpEntry {
+            request: json!({"method":"GET", "url":"https://chatgpt.com/backend-api/codex/models?client_version=0.180.0"}),
+            reply: Ok((200, body.into_bytes())),
+        }],
+        Vec::new(),
+        Vec::new(),
+    );
+    let extension = std::sync::Arc::new(
+        extensions::LuaExtension::new(
+            "codex-large-listing",
+            package,
+            setup.home(),
+            fakes::clock::FakeClock::new(),
+        )
+        .with_memory_cap(std::num::NonZeroUsize::new(cap).unwrap())
+        .with_host_script(std::sync::Arc::clone(&host)),
+    );
+    let provider = extensions::LuaProvider::new(extension, "codex");
+    let (models, _) = fakes::within(
+        "codex.large",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            provider.list_models(&ModelsArg {
+                key: None,
+                placeholders: Default::default(),
+                token: Some(Secret::new("fake-token".to_owned())),
+                headers: Some(
+                    [(
+                        "chatgpt-account-id".to_owned(),
+                        Secret::new("fake-account".to_owned()),
+                    )]
+                    .into_iter()
+                    .collect(),
+                ),
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(models.len(), 9);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
+fn codex_package_window_pins_vendor_only_models_with_or_without_catalog() {
+    let setup = Setup::new();
+    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/codex");
+    let models: Vec<ModelData> = [
+        "gpt-5.6-luna",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "gpt-6.2-sol",
+    ]
+    .into_iter()
+    .map(|id| {
+        serde_json::from_value(json!({
+            "id": id, "protocol": "openai-responses", "base_url": "https://example.test"
+        }))
+        .unwrap()
+    })
+    .collect();
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "openai",
+            json!({
+                "gpt-5.6-luna": {"limit": {"context": 1050000}}
+            }),
+        ),
+    )
+    .unwrap();
+    for enabled in [false, true] {
+        let admitted = extensions::models_dev::merge_admission(
+            &setup.home(),
+            &package,
+            "codex",
+            models.clone(),
+            enabled,
+        );
+        assert_eq!(admitted[0].context_window, Some(272_000));
+        for model in &admitted[1..] {
+            assert_eq!(model.context_window, Some(500_000), "{}", model.id);
+        }
+    }
+}
+
+#[test]
 fn codex_recorded_list_filters_non_chat_models() {
     let setup = Setup::new();
     let package = setup.root().join("codex-listing");
@@ -672,6 +779,19 @@ fn codex_recorded_list_filters_non_chat_models() {
         .collect();
     assert!(!by_id["gpt-6-luna"].is_new);
     assert!(by_id["gpt-vendor-only"].is_new);
+    assert!(
+        by_id["gpt-vendor-only"].subscription,
+        "vendor-only model must be covered by the subscription"
+    );
+    assert_eq!(by_id["gpt-vendor-only"].context_window, Some(272_000));
+    assert_eq!(
+        by_id["gpt-vendor-only"].compat.get("store"),
+        Some(&json!(false))
+    );
+    assert_eq!(
+        by_id["gpt-vendor-only"].compat.get("cache_key_header"),
+        Some(&json!("session_id"))
+    );
     assert!(
         !by_id.contains_key("codex-functionless"),
         "vendor-visible model disabled for tool calls remains in the admitted list"

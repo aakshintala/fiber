@@ -1072,6 +1072,8 @@ Each field of a listed model takes the first of these that names it:
 2. The fetched models.dev catalog.
 3. The generated list.
 
+A value the table gives every model of a package also pins a model only the vendor lists.
+
 Fields only Fiber keeps, such as `thinking_levels`, `compat`, `base_url` and
 `web_search`, come from the package's table alone, except `web_search` on
 `openrouter`'s discovered rows ("Model discovery").
