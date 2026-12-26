@@ -193,7 +193,11 @@ fn ask_sessions(setup: &support::Setup) -> PathBuf {
 /// command line, so a failing test leaves no child behind. First, before
 /// any fallible step.
 fn arm(setup: &support::Setup) -> SessionGuard {
-    SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy())
+    SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    )
 }
 
 /// An `openai-responses` stream answering `text`: what a reviewer verdict

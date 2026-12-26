@@ -179,7 +179,7 @@ fn debug_times_hub_start_resume_listing_replay_and_socket() {
     let (client, hello) = connect_hub(&setup, &hub);
     assert_eq!(hello["kind"], "hub_hello");
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let mut seen: Vec<Value> = Vec::new();
 
     // Hub start, accepted subscription and first turn.
@@ -404,7 +404,7 @@ fn info_home_writes_no_operation_timing(explicit: bool) {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROBE);
     subscribe(&client, &session);
     until(&client, "the turn to complete", |line| {

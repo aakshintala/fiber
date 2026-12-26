@@ -73,8 +73,8 @@ fn rail_cards_tint_by_state() {
     let other = setup.root.path().join("v");
     std::fs::create_dir_all(&other).unwrap();
     let other_text = other.to_string_lossy().into_owned();
-    let launch_guard = SessionGuard::arm(setup.deadline, &launch_text);
-    let other_guard = SessionGuard::arm(setup.deadline, &other_text);
+    let launch_guard = SessionGuard::arm(setup.deadline, &setup.home(), &launch_text);
+    let other_guard = SessionGuard::arm(setup.deadline, &setup.home(), &other_text);
     // The retrying card: its first model call fails, and the long backoff
     // holds it in RETRYING while the test reads the rail.
     let _retrying = start_session(&control, &other_text, "retry work");
