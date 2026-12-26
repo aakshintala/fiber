@@ -65,6 +65,36 @@ fn viewed(rx: &mpsc::Receiver<Input>) -> Result<(), String> {
 }
 
 #[test]
+fn image_copy_creates_private_cache_parents_and_tightens_existing_leaf() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::image_copy_creates_private_cache_parents_and_tightens_existing_leaf"
+    )) {
+        return;
+    }
+    let home = fakes::TempDir::new("viewer-private-cache");
+    let cache = home.path().join("cache");
+    let images = cache.join("images");
+    let copy = super::write_copy(&images, "session", "image.png", b"image").unwrap();
+    for dir in [&cache, &images] {
+        assert_eq!(
+            std::fs::metadata(dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    assert_eq!(
+        std::fs::metadata(copy).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    std::fs::set_permissions(&images, std::fs::Permissions::from_mode(0o775)).unwrap();
+    super::write_copy(&images, "session", "image.png", b"new").unwrap();
+    assert_eq!(
+        std::fs::metadata(&images).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[test]
 fn the_command_per_system() {
     assert_eq!(command(true), ["open".to_owned()]);
     assert_eq!(command(false), ["xdg-open".to_owned()]);

@@ -22,6 +22,7 @@ use crate::install::{
 };
 use crate::installed::lock;
 use crate::prepare::{Observe, download_observed};
+use crate::update::compat;
 use unpack::{LIMITS, unpack};
 
 /// The release's docs archive.
@@ -299,7 +300,7 @@ fn install_release_checked(
         return Err(bad(DOCS, "holds no entries".into()));
     }
     let extensions_dir = unpack_into(&scratch, &extensions.bytes, EXTENSIONS, "extensions")?;
-    let members = layout(&extensions_dir, &release.version)?;
+    let members = layout(&extensions_dir, &compat(&release.version))?;
 
     *reached_home = true;
     config::create_fiber_home(home)?;
