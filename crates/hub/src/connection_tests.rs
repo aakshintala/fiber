@@ -1107,9 +1107,9 @@ fn a_written_but_undrained_answer_waits_out_the_bound() {
         line.pointer("/payload/command_id").and_then(Value::as_str),
         Some("c_1")
     );
-    // EOF after the answer: the writer shut its side down.
+    // The pump's end marker, then EOF: the writer shut its side down.
     let rest = drain_to_eof(&mut read).unwrap();
-    assert!(rest.is_empty());
+    assert_eq!(rest, b"\0\n");
 }
 
 /// An unwritten answer with a drained web still waits: the writer blocks
@@ -1173,7 +1173,10 @@ fn an_unwritten_answer_with_a_drained_web_still_waits() {
     let start = text
         .find("{\"kind\"")
         .expect("the answer follows the filler");
-    let line: Value = serde_json::from_str(&text[start..]).unwrap();
+    let answer = text[start..]
+        .strip_suffix("\n\0\n")
+        .expect("the end marker follows the answer");
+    let line: Value = serde_json::from_str(answer).unwrap();
     assert_eq!(
         line.get("kind").and_then(Value::as_str),
         Some("command_accepted")
@@ -1182,6 +1185,59 @@ fn an_unwritten_answer_with_a_drained_web_still_waits() {
         line.pointer("/payload/command_id").and_then(Value::as_str),
         Some("c_2")
     );
+}
+
+/// A drained stop answer ends the pump without end of file, while the hub
+/// still holds its own end. macOS can lose the wake-up of a write-side
+/// shutdown; the forwarder between the two socket pairs forces that, since
+/// it keeps the pump's input open after the hub's side ends.
+#[test]
+fn every_drained_stop_answer_ends_the_pumps_read() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let (web, peer) = crate::port::Web::with_peer();
+    peer.set_read_timeout(Some(DEADLINE)).unwrap();
+    let (writer, mut bridge) = UnixStream::pair().unwrap();
+    // `forward` is held to the end of the test: the pump never sees EOF.
+    let (forward, pumped) = UnixStream::pair().unwrap();
+    let mut copy = forward.try_clone().unwrap();
+    thread::spawn(move || io::copy(&mut bridge, &mut copy));
+    let (ended, done) = mpsc::channel();
+    thread::spawn({
+        let web = Arc::clone(&web);
+        move || {
+            crate::port::pump_lines(&web, pumped);
+            ended.send(()).unwrap_or(());
+        }
+    });
+    // Held across the wait, as a serving thread holds its connection.
+    let writer = Arc::new(Mutex::new(writer));
+    thread::spawn({
+        let hub = Arc::clone(&hub);
+        let web = Arc::clone(&web);
+        let writer = Arc::clone(&writer);
+        move || {
+            drain_web(
+                &hub,
+                &writer,
+                &web,
+                contract::HubEventKind::CommandAccepted,
+                serde_json::Map::new(),
+            );
+        }
+    });
+    Deadline::after(DEADLINE).recv_or_fail(&done, "the pump to end without end of file");
+    // The answer as one text frame, then close 1000, and nothing else.
+    let answer = line(
+        &hub,
+        contract::HubEventKind::CommandAccepted,
+        serde_json::Map::new(),
+    );
+    let mut frames = vec![0x81, u8::try_from(answer.len()).unwrap()];
+    frames.extend_from_slice(&answer);
+    frames.extend_from_slice(&[0x88, 2, 0x03, 0xe8]);
+    assert_eq!(drain_to_eof(peer).unwrap(), frames);
+    drop(forward);
 }
 
 /// Idle-wait passes on a thread until one is not `Woken`, as the hub's own
