@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Run, write_within};
 use support::{
     SessionGuard, Setup, Socket, TRUECOLOUR, close_session, connect_hub, connect_hub_within, recv,
     start_session, subscribe, until, write_json,
@@ -428,7 +428,7 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
     let hub = Arc::new(Mutex::new(None));
     let (watch, _) = connect_hub(&setup, &hub);
     let away = second_dir.to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &away);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &away);
     let control = Socket::connect(setup.deadline, &setup.hub_socket());
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     let b = start_session(&control, &away, "second");
@@ -569,8 +569,19 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
             && line["payload"]["decision"] == "allow"
             && line["payload"]["decided_by"] == "person"
     });
-    // Allow B: the queue empties and the panel closes.
+    // Allow B: Enter does nothing for 500 ms after the panel moved on
+    // (`docs/tui.md`, "Approvals and questions"), so it is pressed until
+    // B's log holds the answer. The queue empties and the panel closes.
     let allow_b_mark = run.write(b"\r");
+    let writer = run.writer();
+    let deadline = setup.deadline;
+    let b_log = log::sessions_dir(&setup.home(), &worktree::project(&second_dir))
+        .join(&b)
+        .join("events.jsonl");
+    fakes::wait_until("B's permission_resolved", deadline, move || {
+        write_within(&writer, b"\r", deadline).expect("typing on the terminal");
+        fs::read_to_string(&b_log).is_ok_and(|log| log.contains("permission_resolved"))
+    });
     run.wait_screen(allow_b_mark, "the queue emptied", |grid| {
         !grid.contents.contains("Approval 1 of 1")
     });

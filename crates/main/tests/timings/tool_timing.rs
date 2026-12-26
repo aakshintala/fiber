@@ -775,7 +775,7 @@ fn a_debug_escalation_times_two_stages_and_the_wait() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({
@@ -871,7 +871,7 @@ fn a_suspended_approval_resumes_with_a_fresh_segment() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({
@@ -1005,7 +1005,7 @@ fn a_suspended_interaction_resumes_with_no_second_order() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({

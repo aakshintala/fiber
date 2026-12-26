@@ -41,6 +41,10 @@ pub use shown::{
 pub const NO_MODEL_MESSAGE: &str =
     "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.";
 
+/// A default equal to the session model is deliberately not used.
+pub const SAME_MODEL_MESSAGE: &str =
+    "The default reviewer is the session's own model, so it isn't used. Set reviewer.model.";
+
 /// What a `no_model` notice says when no person can answer.
 const NO_MODEL_HEADLESS_MESSAGE: &str =
     "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";
@@ -340,6 +344,7 @@ impl ReviewEndpoint {
 enum StageReply<T> {
     Read(T),
     Fail(Failure),
+    Unreadable(Failure),
     Cancelled,
     Budget,
 }
@@ -417,7 +422,7 @@ impl Loop {
             read_first_reply,
         )? {
             StageReply::Read(First::Allow) => self.second_allow(&under, &endpoint, 1, None),
-            StageReply::Read(First::Check) => match self.ask_stage(
+            StageReply::Read(First::Check) | StageReply::Unreadable(_) => match self.ask_stage(
                 &under,
                 &endpoint,
                 &prompt.shared,
@@ -434,7 +439,7 @@ impl Loop {
                 StageReply::Read(Second::Block { reason }) => {
                     self.second_block(&under, &endpoint, reason)
                 }
-                StageReply::Fail(failure) => {
+                StageReply::Fail(failure) | StageReply::Unreadable(failure) => {
                     let reviewer = Some(ReviewerRef {
                         model: endpoint.reference.clone(),
                         stage: 2,
@@ -572,7 +577,7 @@ impl Loop {
         }
         // The escalation carries the last reply, quoted: a person's
         // escalation may show reviewer text that no reviewer request may.
-        Ok(StageReply::Fail(unreadable(&format!(
+        Ok(StageReply::Unreadable(unreadable(&format!(
             "{why}, but got {last:?}"
         ))))
     }
@@ -1081,13 +1086,8 @@ impl Loop {
             Ok(first) => match read_first_reply(&first, channel) {
                 Ok(First::Allow) => self.second_allow(under, endpoint, 1, None),
                 Ok(First::Check) => self.apply_stored_stage2(under, endpoint, second, turn),
-                // A re-ask the pre-send could not read fails here, as the
-                // serial path's second unreadable reply does.
-                Err(unread) => self.review_failure(
-                    under,
-                    unreadable(&format!("{unread}, but got {:?}", shown(&first, channel))),
-                    Some(reviewer_ref(endpoint, 1)),
-                ),
+                // A twice-unreadable first stage takes the reasoning pass.
+                Err(_) => self.apply_stored_stage2(under, endpoint, second, turn),
             },
         }
     }
