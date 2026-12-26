@@ -542,7 +542,12 @@ On Linux x86_64 alone:
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
   search those logs. At most
-  16 shards run at once, and a concurrency group prevents scheduled runs from
+  6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
+  machines and pull request jobs get theirs. At 16, the 26 December sweep held
+  16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
+  so pull requests waited up to 15 minutes. The 16 shards of
+  that run took 38.4 machine hours: about 6.5 hours at 6 at once, against about
+  3 at 16. A concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
   ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
   mutants:
