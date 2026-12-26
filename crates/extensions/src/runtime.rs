@@ -521,7 +521,7 @@ impl Runtime {
     pub(crate) fn wait_for_watchers_idle(
         &self,
         owner: &str,
-    ) -> std::collections::BTreeMap<usize, String> {
+    ) -> std::collections::BTreeMap<usize, Vec<String>> {
         let lua = lock(&self.inner)
             .owners
             .get(owner)
@@ -529,6 +529,16 @@ impl Runtime {
             .and_then(|weak| weak.upgrade());
         lua.map(|lua| lua.wait_for_watchers_idle())
             .unwrap_or_default()
+    }
+
+    /// Process owners have no Lua VM to abandon; a Lua owner must still be ready.
+    pub(crate) fn watcher_replay_available(&self, owner: &str) -> bool {
+        let lua = lock(&self.inner)
+            .owners
+            .get(owner)
+            .and_then(|known| known.lua.clone())
+            .and_then(|weak| weak.upgrade());
+        lua.is_none_or(|lua| lua.watcher_replay_available())
     }
 
     /// Whether this thread's hook would wait behind its own command: Lua

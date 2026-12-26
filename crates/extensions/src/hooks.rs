@@ -1863,13 +1863,17 @@ impl SessionExtensions {
         let mut errors = Vec::new();
         let mut failed = BTreeSet::new();
         for owner in &owners {
-            for (index, message) in self.runtime.wait_for_watchers_idle(owner) {
-                failed.insert((owner.clone(), index));
-                errors.push(WatcherError {
-                    extension: owner.clone(),
-                    callback: format!("watcher:{index}"),
-                    message,
-                });
+            for (index, messages) in self.runtime.wait_for_watchers_idle(owner) {
+                if !self.runtime.watcher_replay_available(owner) {
+                    failed.insert((owner.clone(), index));
+                }
+                for message in messages {
+                    errors.push(WatcherError {
+                        extension: owner.clone(),
+                        callback: format!("watcher:{index}"),
+                        message,
+                    });
+                }
             }
         }
         let offered = lock(&self.cursors).clone();

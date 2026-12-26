@@ -517,9 +517,62 @@ fn a_sealed_live_watcher_failure_is_retained_for_the_drain() {
     hub.finish_watcher("ext", 7, 0, Err(stopped("ext")));
     let failures = hub.wait_for_watchers_idle();
     assert_eq!(failures.len(), 1);
-    assert!(failures[&0].contains("ext"));
+    assert!(failures[&0][0].contains("ext"));
     assert!(hub.wait_for_watchers_idle().is_empty());
     assert!(hub.lock().router.emitted_events().is_empty());
+}
+
+#[test]
+fn sealed_live_failures_preserve_each_delivery() {
+    let hub = Hub::new(fakes::clock::FakeClock::new());
+    hub.seal();
+    hub.finish_watcher("first", 7, 0, Err(stopped("first")));
+    hub.finish_watcher("second", 8, 0, Err(stopped("second")));
+    {
+        let mut shared = hub.lock();
+        shared.watcher_busy.insert(0);
+        shared.push(Target::Watcher { index: 0 }, Value::Null, hub.clock().now());
+        drop(shared.abandon(StopReason::Abandoned {
+            extension: "third".to_owned(),
+            callback: "watcher:0".to_owned(),
+        }));
+    }
+    let failures = hub.wait_for_watchers_idle();
+    assert_eq!(failures[&0].len(), 3);
+    assert!(failures[&0][0].contains("first"));
+    assert!(failures[&0][1].contains("second"));
+    assert!(failures[&0][2].contains("third"));
+}
+
+#[test]
+fn a_sealed_parked_watcher_is_reported_when_a_timer_abandons() {
+    let hub = Hub::new(fakes::clock::FakeClock::new());
+    hub.seal();
+    {
+        let mut shared = hub.lock();
+        shared.phase = Phase::Ready(CallbackTimeouts::default());
+        shared.calls.insert(
+            7,
+            Progress::Started {
+                deadline: Some(hub.clock().now() + Duration::from_secs(1)),
+                run: Run::Parked,
+            },
+        );
+        shared.watcher_busy.insert(3);
+        shared.abandon = Some(AbandonWatch {
+            id: 9,
+            target: Target::Timer { id: 2 },
+            deadline: Some(hub.clock().now()),
+        });
+        drop(shared.abandon(StopReason::Abandoned {
+            extension: "parked".to_owned(),
+            callback: "timer 2".to_owned(),
+        }));
+    }
+    let failures = hub.wait_for_watchers_idle();
+    assert_eq!(failures[&3].len(), 1);
+    assert!(failures[&3][0].contains("timer 2"));
+    assert!(hub.wait_for_watchers_idle().is_empty());
 }
 
 /// The actual scheduler arms a timer both at start and after a host call. A
@@ -597,7 +650,7 @@ end }})"#
         .recv(&drained)
         .unwrap();
     assert_eq!(failures.len(), 1);
-    assert!(failures[&0].contains("timer"), "{failures:?}");
+    assert!(failures[&0][0].contains("timer"), "{failures:?}");
     assert!(matches!(
         hub.lock().phase,
         Phase::Stopped(StopReason::Abandoned { .. })
@@ -630,6 +683,50 @@ fn repeated_resumes_reuse_the_worker_before_it_observes_the_park() {
     }
     hub.notify();
     wait_for_watch_thread(watch);
+}
+
+#[test]
+fn a_reused_worker_follows_the_replacement_deadline_and_target() {
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, _, _, first, watch) = started_watcher_watch(&clock);
+    let second = first + Duration::from_millis(100);
+    let first_abandon = first + super::super::GRACE;
+    assert!(clock.await_parked(first_abandon, Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    {
+        let mut shared = hub.lock();
+        shared.abandon = None;
+        shared.arm_abandon_watch(
+            "fiber.test/watcher",
+            99,
+            &Target::Timer { id: 8 },
+            Some(second),
+        );
+        assert_eq!(shared.abandon_watch_spawns.load(Ordering::Relaxed), 1);
+    }
+    hub.notify();
+    let second_abandon = second + super::super::GRACE;
+    assert!(clock.await_thread_parked(
+        watch.thread().id(),
+        Some(second_abandon),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    ));
+    clock.advance_when_parked(
+        Some(second_abandon),
+        Some(watch.thread().id()),
+        first_abandon.duration_since(clock.now()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    assert!(matches!(hub.lock().phase, Phase::Ready(_)));
+    clock.advance_when_parked(
+        Some(second_abandon),
+        Some(watch.thread().id()),
+        second_abandon.duration_since(clock.now()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    wait_for_watch_thread(watch);
+    assert!(matches!(hub.lock().phase,
+        Phase::Stopped(StopReason::Abandoned { ref callback, .. }) if callback == "timer 8"
+    ));
 }
 
 /// A started watcher delivery owns one abandonment worker. The drain takes
@@ -709,7 +806,7 @@ fn a_watcher_abandon_watch_stops_at_deadline_plus_grace_and_wakes_the_drain() {
         .recv(&drained_rx)
         .expect("abandonment wakes the session-end drain");
     assert_eq!(failures.len(), 1);
-    assert!(failures[&0].contains("watcher:0"));
+    assert!(failures[&0][0].contains("watcher:0"));
     assert!(
         hub.wait_for_watchers_idle().is_empty(),
         "failure collected once"

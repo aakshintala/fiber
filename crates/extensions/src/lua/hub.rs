@@ -264,7 +264,11 @@ impl Hub {
             }
         } else if let Err(error) = &result {
             if shared.router.closed() {
-                shared.watcher_failures.insert(index, error.to_string());
+                shared
+                    .watcher_failures
+                    .entry(index)
+                    .or_default()
+                    .push(error.to_string());
             } else {
                 shared.router.emit_event(Event::Notice(Notice {
                     code: ErrorCode::ExtensionFailed,
@@ -364,7 +368,7 @@ impl Hub {
     /// then takes failures of live deliveries for the drain. The live
     /// cursor already covers these deliveries, so replay cannot collect
     /// their failures. A stop wakes the wait too.
-    pub(super) fn wait_for_watchers_idle(&self) -> BTreeMap<usize, String> {
+    pub(super) fn wait_for_watchers_idle(&self) -> BTreeMap<usize, Vec<String>> {
         let mut shared = self.lock();
         #[cfg(test)]
         let mut signalled = false;
@@ -654,7 +658,7 @@ pub(crate) struct Shared {
     /// Durable offers always queue, whatever is here.
     pub(super) watcher_busy: HashSet<usize>,
     /// Failed live deliveries retained for the session-end drain, by watcher.
-    pub(super) watcher_failures: BTreeMap<usize, String>,
+    pub(super) watcher_failures: BTreeMap<usize, Vec<String>>,
     /// Test-only count of workers successfully started for an abandon watch.
     /// Lets tests detect duplicate arming without waiting on wall time.
     #[cfg(test)]
@@ -1271,19 +1275,24 @@ impl Shared {
     pub(super) fn abandon(&mut self, reason: StopReason) -> Unsent {
         if let StopReason::Abandoned { extension, .. } = &reason {
             let message = reason.error(extension).to_string();
+            let mut affected = self.watcher_busy.clone();
             if let Some(AbandonWatch {
                 target: Target::Watcher { index },
                 ..
             }) = &self.abandon
             {
-                self.watcher_failures.insert(*index, message.clone());
+                affected.insert(*index);
             }
             for job in &self.queue {
                 if let Target::Watcher { index } = job.target {
-                    self.watcher_failures
-                        .entry(index)
-                        .or_insert_with(|| message.clone());
+                    affected.insert(index);
                 }
+            }
+            for index in affected {
+                self.watcher_failures
+                    .entry(index)
+                    .or_default()
+                    .push(message.clone());
             }
         }
         let deliveries = self.stop(reason);
