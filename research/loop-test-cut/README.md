@@ -9,7 +9,9 @@ past bug has been taken back out. The set was fixed first so that no result
 could shape it, and it does not change once measuring starts.
 
 Base commit: `9584cbfc0e054c56d2a74dab78918cb037e532b4`. Nothing under
-`crates/` changes; the set exists only as `smaller-tests.patch`.
+`crates/` changes: the set is `kept-tests.txt`, the list of kept tests, and
+`cut.py`, which rebuilds the set from the base commit. The git tree hash of the
+rebuilt `crates/loop` is `18844d949c96bcb2630ffe3a3a4bfef3a6dd750e`.
 
 ## Counts
 
@@ -69,8 +71,7 @@ It names no file of this crate, so it can be used on another one.
 
 - Tests were judged from their names, their file and what that file covers, not
   by reading every body. A name that misdescribes its test would be misjudged.
-- `kept-tests.txt` lists every kept test by file. Every other test is dropped;
-  the patch shows each one.
+- `kept-tests.txt` lists every kept test by file. Every other test is dropped.
 - No test was merged or rewritten.
 - The first list came to 1.10 lines per product line. Tests were then dropped
   under step 8 until it came to 0.99. No breaking edit or past bug had been run.
@@ -82,8 +83,8 @@ It names no file of this crate, so it can be used on another one.
 
 ## Repeating it
 
-Apply the saved set to a throwaway copy of the base and run it (run from the
-repository root):
+Rebuild the set in a throwaway copy of the base, count it and run it (run from
+the repository root):
 
 ```sh
 base=9584cbfc0e054c56d2a74dab78918cb037e532b4
@@ -91,16 +92,17 @@ notes=$PWD/research/loop-test-cut
 tree=$(mktemp -d)
 git archive "$base" | tar -x -C "$tree"
 git -C "$tree" init -q
-git -C "$tree" apply "$notes/smaller-tests.patch"
+git -C "$tree" add -A
+git -C "$tree" commit -qm base
+python3 -I "$notes/cut.py" "$tree" "$notes/kept-tests.txt"
 python3 -I "$notes/count.py" "$tree/crates/loop"
 (cd "$tree" && cargo nextest run -p loop)
 ```
 
-To rebuild the set from the list instead, extract the base again, commit it in
-the throwaway repository, and run
-`python3 -I "$notes/cut.py" "$tree" "$notes/kept-tests.txt"`. It removes the
-unlisted tests, then the helpers the compiler reports as unused.
+`cut.py` removes the unlisted tests, then the helpers the compiler reports as
+unused. It prints the tree hash of the rebuilt `crates/loop` and exits non-zero
+when it is not the one above.
 
 The cut tree still compiles with some unused-code warnings, such as unused
-fields, variants, imports and macros.
-Clippy was not run on it: it is never merged.
+fields, variants, imports and macros. Clippy was not run on it: it is never
+merged.

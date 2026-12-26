@@ -3,6 +3,9 @@
 
 Usage: python3 -I cut.py <tree> <kept-tests.txt>
 
+At the end it prints the git tree hash of the rebuilt crates/loop, and exits
+non-zero when that is not the hash of the fixed set.
+
 <tree> is a git checkout of the base commit that may be thrown away. The
 script (1) drops every #[test] of crates/loop not named in the list, the two
 jigs and the reviewer-eval tool's tests with their helpers, and every
@@ -13,11 +16,17 @@ stays, with any hook the product code calls.
 """
 
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
+# The git tree hash of crates/loop in the fixed smaller set.
+EXPECTED = "18844d949c96bcb2630ffe3a3a4bfef3a6dd750e"
+
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from count import item_end, strip  # noqa: E402
 
@@ -271,12 +280,31 @@ def prune(tree, crate):
     subprocess.run(["cargo", "fmt", "-p", "loop"], cwd=tree, check=True)
 
 
+def tree_hash(tree):
+    """The git tree hash of crates/loop as it stands in the checkout."""
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {**os.environ, "GIT_INDEX_FILE": f"{scratch}/index"}
+        for args in (["add", "-A", "-f", "crates/loop"], ["write-tree", "--prefix=crates/loop/"]):
+            out = subprocess.run(
+                ["git", "-C", str(tree), *args],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+    return out.stdout.strip()
+
+
 def main():
     tree = pathlib.Path(sys.argv[1]).resolve()
     crate = tree / "crates/loop"
     drop_tests(crate, read_kept(sys.argv[2]))
     drop_jigs(crate)
     prune(tree, crate)
+    found = tree_hash(tree)
+    print(f"crates/loop tree: {found}")
+    if found != EXPECTED:
+        sys.exit(f"not the fixed set: expected {EXPECTED}")
 
 
 if __name__ == "__main__":
