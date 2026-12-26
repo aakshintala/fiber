@@ -668,8 +668,9 @@ flag values, so it carries no URL.
 ### How it runs
 
 Two stages. The first asks for one word: `check`, meaning the call goes
-to the reasoning pass, or `allow`. Only a call answered `check` gets the
-reasoning pass. The first stage answers `check` for any call that escalates
+to the reasoning pass, or `allow`. A first-stage reply still unreadable on its
+second ask, including an empty reply, counts as `check` and gets the reasoning
+pass. The first stage answers `check` for any call that escalates
 privilege, such as `sudo`, `doas`, `su` or `pkexec`. The first-stage requests
 for the reviewed calls of one reply
 go out concurrently, and all of them share the reply's prefix. Second-stage
@@ -793,8 +794,10 @@ to the model. Settings offers it as "No limit".
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
-credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
+after its one retry ("Its verdict"), a timeout, a second-stage verdict still
+unreadable on that second ask, a missing credential: each escalates to a human,
+and blocks where no answer is possible ("Headless"). An unreadable first stage
+instead goes to the second stage; only its `allow` runs the call. There is no
 path on this page where an error results in an action running.
 
 A call denied that way has no verdict, and the model is not told the reviewer

@@ -86,8 +86,11 @@ another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
-overlay ("Look", "Overlays") and adds no notices. A `1` or `2` pressed before the hub connects
-still imports once it does, so an early press is never lost. Over a
+overlay ("Look", "Overlays") and adds no notices. The offer waits until the
+input box is empty and home has no other question; keys typed into a nonempty
+box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+still imports once it does, so an early answer is never lost. Esc puts the offer
+aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
 `fiber import` first, writes the receipt, and the offer never shows again.
@@ -297,14 +300,16 @@ list is one row tall, it shows the focused row's first line.
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
 - **The project's exited sessions** follow under a dim "exited · N": up to
-  three, the most recent first, each one dim row: ○, the name, and at the
-  right the id, turns, spend and age ("3h ago"). A session that moved
+  three, youngest displayed status age first, each one dim row: ○, the name, and at the
+  right the id, turns, spend and age ("3h ago"). The age is time since the
+  last status change, not time since exit; rows without a status follow those
+  with one. Equal ages keep their recent order. A session that moved
   workspace appears like any other exited session. When there are more, a
   last row reads "… N more", and Enter or a click on it lists
   the rest of the project's exited sessions in place.
 - **The project's archived sessions** sit under a dim "archived · N" after
   its exited rows, folded. Enter or a click on that line lists them all in
-  place, paging the project's archived `recent`, the most recent first,
+  place, paging the project's archived `recent`, in the same age order,
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
@@ -336,7 +341,7 @@ the path in `attention`. Long paths are cut from the left at a slash to keep
 the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run, with or without a draft in the box; the draft stays as it was. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named, stops every running one first, then
@@ -2298,6 +2303,23 @@ shows. A message sent before the switch is held for the new session ("Rewind").
 
 Approvals and questions waiting at the same time share one queue, "1 of N" in
 the order they arrived, each labelled with the session asking.
+
+A click answers only the request it was drawn for: one aimed at a request the
+panel no longer shows does nothing. For 500 ms after the shown request is
+answered, declined or withdrawn and the panel moves on to another, every click
+on the panel and Enter do nothing, so a double-click or a double press of Enter
+answers one request.
+
+- It does not matter who ended the request: the person here, another terminal,
+  or its session exiting. The end of a request that is not shown starts
+  nothing.
+- Every click on the panel means all its rows: the title row, choices,
+  options, tabs, the answer in words, the note, `Next →`, Submit and "Chat
+  about this". An ignored click changes nothing and does not restart the
+  500 ms.
+- Other keys, Esc and typing included, work at once.
+- Moving on by choice starts nothing: Esc putting an approval aside, Alt+A, a
+  click on the title row, or `/approvals`.
 
 ### An approval
 

@@ -1029,7 +1029,7 @@ fn a_client_that_starts_with_content_through_the_hub_is_offered_the_code() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_session(&client, &workspace, "hi");
     subscribe(&client, &id);
     let lines = until(&client, "repository_code_offered", |line| {
@@ -1059,7 +1059,7 @@ fn a_start_with_content_that_never_subscribes_runs_unattended() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_session(&client, &workspace, "hi");
     // The offer is decided once, before the first model request: by then
     // the session has decided with nobody to answer.

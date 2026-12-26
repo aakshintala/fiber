@@ -37,6 +37,7 @@ const SUPERVISED_FIRST_CALL: &[&str] = &[
     "assistant_message_completed",
     "usage_recorded",
     "usage_recorded",
+    "usage_recorded",
     "permission_resolved",
     "tool_call_completed",
 ];
@@ -59,6 +60,7 @@ const SUPERVISED_STEER_FIRST_STEP: &[&str] = &[
     "assistant_message_completed",
 ];
 const SUPERVISED_STEER_DENIAL: &[&str] = &[
+    "usage_recorded",
     "usage_recorded",
     "usage_recorded",
     "permission_resolved",
@@ -126,6 +128,7 @@ const SUPERVISED_RESUMED_DENIAL: &[&str] = &[
     "tool_call_requested",
     "usage_recorded",
     "assistant_message_completed",
+    "usage_recorded",
     "usage_recorded",
     "usage_recorded",
 ];
@@ -432,7 +435,7 @@ fn a_supervised_subscribe_can_receive_clients_before_session_started() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     control.send(&format!(
         "{{\"id\":\"c_start\",\"command\":\"start\",\"args\":{{\"workspace\":\"{workspace}\",\"supervised\":true,\"content\":[{{\"type\":\"text\",\"text\":\"say hello\"}}]}}}}"
     ));
@@ -481,6 +484,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
@@ -490,7 +494,7 @@ fn a_supervised_start_denies_without_asking_and_sends_no_attention() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_supervised(&control, &workspace, true, "run it");
     let lines = until(&control, "the turn end", |line| {
         line["kind"] == "turn_completed"
@@ -583,6 +587,7 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
@@ -596,7 +601,7 @@ fn a_supervised_steer_grants_a_fresh_review_and_allows() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_supervised(&control, &workspace, true, "run it");
     // Reviewer requests are the provider calls without tools: the session
     // model always offers its tools, the reviewer offers none.
@@ -738,7 +743,7 @@ fn a_supervised_ask_user_completes_with_its_questions() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_supervised(&control, &workspace, true, "pick one");
     let lines = until(&control, "the turn end", |line| {
         line["kind"] == "turn_completed"
@@ -793,10 +798,12 @@ fn a_supervised_resume_stays_unanswerable() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-FIRST"),
         verdict("perhaps SUP-LAST"),
         hello(),
         shell_call("touch .fiber-review-marker"),
+        verdict("check"),
         verdict("maybe SUP-AGAIN"),
         verdict("perhaps SUP-LAST-AGAIN"),
         hello(),
@@ -806,7 +813,7 @@ fn a_supervised_resume_stays_unanswerable() {
     let hub = Arc::new(Mutex::new(None::<DetachedHub>));
     let control = started_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let id = start_supervised(&control, &workspace, true, "run it");
     until(&control, "the first turn end", |line| {
         line["kind"] == "turn_completed"

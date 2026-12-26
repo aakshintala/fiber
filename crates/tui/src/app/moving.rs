@@ -20,6 +20,7 @@ impl App {
         self.screen.pages_mut().recount_animated();
         self.screen.pages_mut().ext.wall_ms = Some(wall_ms);
         self.motion.set_now(now, wall_ms);
+        self.queue.set_now(now);
         self.set_wall(wall_ms);
     }
 

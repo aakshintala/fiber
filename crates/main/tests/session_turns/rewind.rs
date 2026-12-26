@@ -184,7 +184,7 @@ impl Hubbed {
         let (client, hello) = connect_detached_hub(setup, &hub);
         assert_eq!(hello["kind"], "hub_hello");
         let workspace = setup.workspace().to_string_lossy().into_owned();
-        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         Self {
             hub,
             client: Some(client),
@@ -1856,7 +1856,7 @@ fn a_rewind_keeps_the_worktree_for_the_next_session() {
         worktree,
         "the worktree is the workspace"
     );
-    let sessions_guard = SessionGuard::arm(setup.deadline, &worktree);
+    let sessions_guard = SessionGuard::arm(setup.deadline, &setup.home(), &worktree);
 
     let hubbed = Hubbed::new(&setup);
     let client = hubbed.client();
@@ -1977,7 +1977,7 @@ fn a_rewind_to_a_point_before_a_move_records_no_worktree() {
         .as_str()
         .expect("the session runs in a worktree")
         .to_owned();
-    let sessions_guard = SessionGuard::arm(setup.deadline, &worktree);
+    let sessions_guard = SessionGuard::arm(setup.deadline, &setup.home(), &worktree);
 
     let hubbed = Hubbed::new(&setup);
     let client = hubbed.client();

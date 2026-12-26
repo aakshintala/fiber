@@ -1220,7 +1220,18 @@ pub(crate) fn reviewer_model<'a>(
     session: &extensions::Model<'_>,
 ) -> Result<extensions::Model<'a>, Failure> {
     routing::reviewer::model(providers, config, session)?
-        .ok_or_else(|| failure(ErrorCode::NoModel, r#loop::NO_MODEL_MESSAGE))
+        .ok_or_else(|| missing_reviewer(config, session))
+}
+
+// A successful lookup with no model means either no reference existed, or
+// the default resolved to the session model and was deliberately skipped.
+fn missing_reviewer(config: &Config, session: &extensions::Model<'_>) -> Failure {
+    let message = if routing::reviewer::reference(config, session).is_some() {
+        r#loop::SAME_MODEL_MESSAGE
+    } else {
+        r#loop::NO_MODEL_MESSAGE
+    };
+    failure(ErrorCode::NoModel, message)
 }
 
 /// The session's `Diag` as routing's observed factories take it: the writer
@@ -1261,7 +1272,7 @@ pub(crate) fn choose_reviewer(
     let diag = diag.map(diagnostics);
     let chosen =
         routing::reviewer::choose(providers, config, session, here, credential, diag.as_ref())?
-            .ok_or_else(|| failure(ErrorCode::NoModel, r#loop::NO_MODEL_MESSAGE))?;
+            .ok_or_else(|| missing_reviewer(config, session))?;
     let model = chosen.model;
     Ok((
         r#loop::Reviewer {

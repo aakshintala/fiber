@@ -65,7 +65,11 @@ fn first_request(protocol: &str, extra: &[&str]) -> Value {
     let child = setup.fiber(&args).spawn().unwrap();
     let group = child.id();
     let _guard = KillGroup(group);
-    let _sessions = SessionGuard::arm(setup.deadline, &setup.workspace().to_string_lossy());
+    let _sessions = SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.workspace().to_string_lossy(),
+    );
     let _watchdog = Watchdog::group(group);
     let (done, finished) = mpsc::channel();
     thread::spawn(move || done.send(child.wait_with_output()).unwrap());
