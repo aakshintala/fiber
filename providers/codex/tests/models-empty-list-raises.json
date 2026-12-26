@@ -12,7 +12,7 @@
       {
         "request": {
           "method": "GET",
-          "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.99.0",
+          "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.180.0",
           "headers": {
             "authorization": "Bearer eyJhbGciOiJub25lIn0.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjdF8xIn0sImV4cCI6NDEwMjQ0NDgwMH0.",
             "chatgpt-account-id": "acct_1"
