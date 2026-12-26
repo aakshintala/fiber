@@ -1030,6 +1030,26 @@ mod sandbox_tests {
     use fakes::clock::FakeClock;
     use support::clock::Sleep;
 
+    #[test]
+    fn protected_state_creation_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let home = fakes::TempDir::new("protected-state-private");
+        let dir = home.path().join("protected-paths");
+        create_dir(&dir).expect("create protected state");
+        let baseline_lock = dir.join("baseline.lock");
+        let active_lock = dir.join("active.lock");
+        let _baseline = open_lock(&baseline_lock).expect("open baseline lock");
+        let _active = open_lock(&active_lock).expect("open active lock");
+        let baseline = dir.join("baseline.json");
+        write_baseline(&baseline, &[]).expect("write baseline");
+        let modes: Vec<_> = [&dir, &baseline_lock, &active_lock, &baseline]
+            .into_iter()
+            .map(|path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777)
+            .collect();
+        assert_eq!(modes, vec![0o700, 0o600, 0o600, 0o600]);
+    }
+
     const TEST_DEADLINE: Duration = Duration::from_secs(25);
 
     fn fake_program(dir: &Path, name: &str, script: &str) -> String {
