@@ -40,6 +40,42 @@ fn go(session: &mut Session) -> Vec<Envelope> {
     session.lines()
 }
 
+#[test]
+fn second_stage_keeps_later_calls_complete_after_a_reask() {
+    let tool = shell(Some("later-effects-marker"), None);
+    let marker = "middle-arguments-marker";
+    let arguments = json!({"city": format!("{}{}{}", "x".repeat(4000), marker, "y".repeat(4000))});
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", arguments)]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer(vec![
+        Scripted::text("unreadable"),
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let _lines = go(&mut session);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[1].conversation.iter().any(|input| format!("{input:?}").contains(marker)), "the later first-stage request contains its complete arguments");
+    assert_eq!(requests[1].conversation.len(), 7);
+    assert_eq!(requests[2].conversation.len(), 7);
+    assert_eq!(requests[3].conversation.len(), 9);
+    assert_eq!(requests[4].conversation.len(), 11);
+    let later = &requests[requests.len() - 1].conversation;
+    let text = later.iter().map(|input| format!("{input:?}")).collect::<String>();
+    assert!(text.contains(marker), "later second-stage request is missing the middle of its arguments");
+    let call_at = later.iter().position(|input| format!("{input:?}").contains(marker)).unwrap();
+    assert!(user_text(&later[call_at + 1]).contains("Declared effects: {\"effects\":[\"executes\"]"), "later second-stage request is missing its declared effects");
+    assert_eq!(tool.ran().len(), 2);
+}
+
 fn line<'a>(lines: &'a [Envelope], kind: &str) -> &'a Envelope {
     lines
         .iter()
