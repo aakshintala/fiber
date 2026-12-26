@@ -1869,6 +1869,17 @@ fn manifest(name: &str) -> serde_json::Value {
 /// Approves the declared `kind` item `name`, as an in-session `fiber approve`
 /// would: the next preparation reads the approval fresh.
 fn approve(fixture: &Fixture, kind: contract::events::OfferedKind, name: &str) {
+    approve_for(fixture, &fixture.state.sources.project, kind, name);
+}
+
+/// As `approve`, keyed by `project`: a session start keys approvals by the
+/// workspace's identity as it is now, which a later `git init` changes.
+fn approve_for(
+    fixture: &Fixture,
+    project: &config::ProjectKey,
+    kind: contract::events::OfferedKind,
+    name: &str,
+) {
     let clock: std::sync::Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let items =
         extensions::declared_items(&fixture.rig.workspace, &*clock).expect("declared items");
@@ -1878,16 +1889,12 @@ fn approve(fixture: &Fixture, kind: contract::events::OfferedKind, name: &str) {
         .expect("the declared item");
     let mut index = extensions::Index::load(&fixture.rig.home);
     let digest = extensions::hash(&mut index, &found).expect("the content hash");
-    let store = extensions::Store::new(
-        &fixture.rig.home,
-        &fixture.state.sources.project,
-        std::sync::Arc::clone(&clock),
-    )
-    .fetching(extensions::Fetch::new(
-        extensions::Origin::github(),
-        env!("CARGO_PKG_VERSION"),
-        clock,
-    ));
+    let store = extensions::Store::new(&fixture.rig.home, project, std::sync::Arc::clone(&clock))
+        .fetching(extensions::Fetch::new(
+            extensions::Origin::github(),
+            env!("CARGO_PKG_VERSION"),
+            clock,
+        ));
     store.approve(&found, &digest).expect("the approval");
 }
 
@@ -2038,6 +2045,19 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
         "{:?}",
         old.notices()
     );
+    // `declare_pkgs` makes the workspace a git repository after the fixture
+    // keyed its project, so a session start now derives a different project
+    // key. Approve under that key too, as a checkout approved after its
+    // `git init` would be: the start below then sees the same approved
+    // guard the reload does.
+    let (_, start_project) =
+        ::cli::project_of(&fixture.rig.home, &fixture.rig.workspace).expect("the project key");
+    approve_for(
+        &fixture,
+        &start_project,
+        contract::events::OfferedKind::Extension,
+        "fiber.test/guard",
+    );
     // Another process holds the inventory lock, as `fiber extension
     // install` does while it waits for its answer.
     let held = std::fs::File::options()
@@ -2095,6 +2115,69 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
         "a required package must refuse both; reload: {reload:?}, start: {start:?}"
     );
     assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
+}
+
+#[test]
+fn a_busy_extension_list_still_reloads_and_starts_without_a_required_package() {
+    let fixture = Fixture::new();
+    declare_pkgs(
+        &fixture.rig,
+        &[(
+            "pkg",
+            manifest("fiber.test/guard"),
+            "fiber.tool('guard_tool',{description='d',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end})",
+            false,
+        )],
+    );
+    // Another process holds the inventory lock, as in the required case.
+    let held = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(fixture.rig.home.join("extensions/.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let state = fixture.state.clone();
+    let home = fixture.rig.home.clone();
+    let workspace = fixture.rig.workspace.clone();
+    let (reload, start) = fakes::within(
+        "reload and start on a busy extension list",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let reload = state
+                .prepare_inner(
+                    &r#loop::ReloadRoute {
+                        model: "scripted/s.json".into(),
+                        credential: None,
+                    },
+                    super::Preparation::Explicit,
+                )
+                .err()
+                .map(|rejection| rejection.code);
+            let start = crate::parts_in(
+                home,
+                workspace,
+                Vec::new(),
+                None,
+                None.into(),
+                None,
+                fakes::clock::FakeClock::new(),
+                None,
+                None,
+                Arc::default(),
+                log::diag::Process::Session,
+                extensions::StateSeed::new(),
+                crate::session_extensions::RepositoryScope::default(),
+            )
+            .map(|_| ())
+            .map_err(|failure| failure.code);
+            (reload, start)
+        },
+    );
+    drop(held);
+    assert!(
+        reload.is_none() && start.is_ok(),
+        "a busy list with no required package keeps reload and start as before; reload: {reload:?}, start: {start:?}"
+    );
 }
 
 #[test]
