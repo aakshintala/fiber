@@ -625,6 +625,24 @@ fn a_fork_that_may_not_answer_ends_when_its_session_leaves() {
 }
 
 #[test]
+fn another_session_leaving_keeps_a_pending_fork_to_send_again() {
+    let mut app = attached();
+    let rewind = fork(&mut app);
+    app.outbox.wrote(&rewind.to_string());
+    app.on_line(hub_line(
+        "session_left",
+        json!({"session_id": "s_cccccccccccccccc", "how": "exited"}),
+    ));
+    app.disconnected();
+    app.next_retry();
+    let lines = parsed(&app.on_line(hub_line("hub_hello", json!({}))));
+    assert!(
+        lines.iter().any(|line| line["id"] == rewind["id"]),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn a_hub_relayed_fork_answer_after_leaving_the_session_does_not_move() {
     let other = "s_cccccccccccccccc";
     let mut app = attached();
