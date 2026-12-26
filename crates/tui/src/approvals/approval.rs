@@ -117,6 +117,11 @@ fn scrolled_tail(tail: &str, prefix_cells: usize, width: usize) -> String {
 /// The hint below the choices (`docs/tui.md`, "An approval").
 const HINT: &str = "↑↓ choose · Enter confirms · typing goes to the feedback · click a choice";
 
+/// "Approval k of n", the start of the panel's header.
+pub(super) fn title(k: usize, n: usize) -> String {
+    format!("Approval {k} of {n}")
+}
+
 /// The styled run `bytes` on the panel's `line`, or nothing when the run
 /// is empty: an empty run draws nothing, so it leaves no mark. Callers
 /// extend the panel's marks with it instead of guarding the push with a
@@ -333,7 +338,7 @@ impl Approval {
         // " · irreversible" when the call declares itself so, "Esc puts
         // it aside" right-aligned with spaces. Past the width the right
         // part follows one space after the left and the line wraps.
-        let head = format!("Approval {k} of {n}");
+        let head = title(k, n);
         let mut left = format!("{head} · {session}");
         if !self.reversible {
             left.push_str(" · irreversible");

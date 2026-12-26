@@ -2299,6 +2299,23 @@ shows. A message sent before the switch is held for the new session ("Rewind").
 Approvals and questions waiting at the same time share one queue, "1 of N" in
 the order they arrived, each labelled with the session asking.
 
+A click answers only the request it was drawn for: one aimed at a request the
+panel no longer shows does nothing. For 500 ms after the shown request is
+answered, declined or withdrawn and the panel moves on to another, every click
+on the panel and Enter do nothing, so a double-click or a double press of Enter
+answers one request.
+
+- It does not matter who ended the request: the person here, another terminal,
+  or its session exiting. The end of a request that is not shown starts
+  nothing.
+- Every click on the panel means all its rows: the title row, choices,
+  options, tabs, the answer in words, the note, `Next →`, Submit and "Chat
+  about this". An ignored click changes nothing and does not restart the
+  500 ms.
+- Other keys, Esc and typing included, work at once.
+- Moving on by choice starts nothing: Esc putting an approval aside, Alt+A, a
+  click on the title row, or `/approvals`.
+
 ### An approval
 
 An approval request is a panel at the bottom that replaces the input box

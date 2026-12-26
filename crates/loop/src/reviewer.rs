@@ -41,6 +41,10 @@ pub use shown::{
 pub const NO_MODEL_MESSAGE: &str =
     "No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.";
 
+/// A default equal to the session model is deliberately not used.
+pub const SAME_MODEL_MESSAGE: &str =
+    "The default reviewer is the session's own model, so it isn't used. Set reviewer.model.";
+
 /// What a `no_model` notice says when no person can answer.
 const NO_MODEL_HEADLESS_MESSAGE: &str =
     "No reviewer model is set and no person can answer. Set reviewer.model or a standing rule.";

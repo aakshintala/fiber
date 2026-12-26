@@ -5172,6 +5172,19 @@ fn named_reviewer_model_resolution_failure_notice() {
     }
 }
 
+#[test]
+fn skipped_default_notice_explains_it_in_attended_and_headless_sessions() {
+    for attended in [true, false] {
+        let notice =
+            notice_for_reviewer_failure(no_model_failure(r#loop::SAME_MODEL_MESSAGE), attended);
+        let message = notice.payload["message"].as_str().unwrap();
+        assert!(!message.contains("No reviewer model is set"));
+        assert!(message.contains("default"));
+        assert!(message.contains("session"));
+        assert!(message.contains("reviewer.model"));
+    }
+}
+
 // The second stage's verdict by tool call (`docs/permissions.md`, "Its
 // verdict"): routes that declare a tool use calls on both stages. `AutoOnly`
 // and `Ignored` routes use prose and declare no tool.
