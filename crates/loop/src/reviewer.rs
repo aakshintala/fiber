@@ -224,38 +224,14 @@ fn unwrap_verdict(verdict: &str) -> &str {
     verdict.strip_suffix('.').unwrap_or(verdict).trim()
 }
 
-/// Whether a failed reviewer request is sent once more before it counts
-/// as a failure (`docs/permissions.md`, "Its verdict"): only the first
-/// transient failure of a stage retries, delegating to the model-call
-/// policy with one attempt, so no new configuration key is needed. The
-/// `Fail` failure is the policy's, so an over-cap wait carries code
-/// `rate_limited`.
-///
-/// Retry behaviour is unchanged by the transport error codes: a transport
-/// `Timeout` and `TlsFailed` retry once through the model-call policy;
-/// `HttpError` and the callback deadline (`should_retry` `Some(false)`) do
-/// not.
-///
-/// Producer audit: the only `Timeout` producers that reach this function are
-/// transport timeouts from the net and extension transports, including the
-/// extension `host.http` global bound, which reports `Timeout`. No
-/// production reviewer verdict-deadline `Timeout` exists (`reviewer.rs:509-539`,
-/// `retry.rs:331`, `reviewer.rs:1247`, `cancel.rs:205`).
+/// Apply the model-call retry policy to a failure within a reviewer stage.
 pub(crate) fn reviewer_retry(
     policy: &crate::Retry,
     failure: &Failure,
     should_retry: Option<bool>,
-    retried: bool,
+    retries: u32,
 ) -> crate::Decision {
-    if retried || policy.attempts == 0 {
-        return crate::Decision::Fail(failure.clone());
-    }
-    let once = crate::Retry {
-        attempts: 1,
-        initial: policy.initial,
-        max: policy.max,
-    };
-    once.decide(failure, should_retry, 0)
+    policy.decide(failure, should_retry, retries)
 }
 
 /// A reason whose last word is the opposite verdict word: the reply does
@@ -486,7 +462,7 @@ impl Loop {
         let mut note: Option<String> = None;
         let mut why = String::new();
         let mut last = String::new();
-        let mut retried = false;
+        let mut retries = 0;
         let mut reasked = false;
         // A budget already reached admits no stage and times nothing.
         if self.review_over_budget() {
@@ -546,9 +522,9 @@ impl Loop {
                     failure,
                     should_retry,
                     ..
-                }) => match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                }) => match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                     crate::Decision::Retry(delay) => {
-                        retried = true;
+                        retries += 1;
                         // A budget reached while the failure was in hand
                         // denies without waiting.
                         if self.review_over_budget() {
