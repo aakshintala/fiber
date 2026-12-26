@@ -178,7 +178,11 @@ fn escape_from_login_view_unblocks_after_silent_cancel() {
     let clock = fakes::clock::FakeClock::new();
     let router = Router::with_clock(clock.clone());
     let (client, socket) = UnixStream::pair().unwrap();
-    let reader = client.try_clone().unwrap();
+    let (reader, stop) = support::stoppable::reader(client.try_clone().unwrap()).unwrap();
+    let clock_for_retry: Arc<dyn support::clock::Clock> = clock.clone();
+    let retry = crate::retry::Retry::new(&clock_for_retry);
+    assert!(retry.track(&client, stop).unwrap());
+    router.set_retry(retry);
     router.attach(client);
     let (feed_tx, feed_rx) = mpsc::channel();
     let feed = crate::link::Feed::from(feed_tx).routed(Arc::clone(&router));

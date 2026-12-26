@@ -123,6 +123,25 @@ fn loop_catalogue_reads_have_a_ten_second_deadline() {
 }
 
 #[test]
+fn losing_a_connection_stops_its_watched_reader() {
+    use std::io::Read;
+
+    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+    let retry = crate::retry::Retry::new(&clock);
+    let router = Router::with_clock(clock);
+    router.set_retry(Arc::clone(&retry));
+    let (client, _hub) = UnixStream::pair().unwrap();
+    let (mut reader, stop) = support::stoppable::reader(client.try_clone().unwrap()).unwrap();
+    assert!(retry.track(&client, stop).unwrap());
+    router.attach(client);
+    let pending = router.send(configure()).unwrap();
+    router.lose_on(pending.epoch());
+    let error = reader.read(&mut [0; 1]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::ConnectionAborted);
+    assert!(matches!(pending.wait(), Err(AskError::Lost)));
+}
+
+#[test]
 fn routes_each_answer_once_and_forgets_it() {
     let router = Router::new();
     let (client, hub) = UnixStream::pair().unwrap();

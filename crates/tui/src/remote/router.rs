@@ -44,6 +44,7 @@ struct State {
     global_file: Option<std::path::PathBuf>,
     requests: HashMap<String, Answer>,
     feed: Option<(Sender<Input>, Arc<link::Credits>)>,
+    retry: Option<Arc<crate::retry::Retry>>,
     #[cfg(test)]
     waiting: usize,
 }
@@ -167,14 +168,25 @@ impl Router {
         drop(requests);
     }
     pub(crate) fn lose_on(&self, epoch: u64) {
-        let (stream, requests) = {
+        let (stream, requests, retry, credits) = {
             let mut state = support::lock(&self.state);
-            if state.epoch != epoch {
+            if state.epoch != epoch || state.stream.is_none() {
                 return;
             }
             state.global_file = None;
-            (state.stream.take(), std::mem::take(&mut state.requests))
+            (
+                state.stream.take(),
+                std::mem::take(&mut state.requests),
+                state.retry.clone(),
+                state.feed.as_ref().map(|(_, credits)| Arc::clone(credits)),
+            )
         };
+        if let Some(retry) = retry {
+            retry.end_read();
+        }
+        if let Some(credits) = credits {
+            credits.cancel();
+        }
         if let Some(stream) = stream {
             drop(stream.shutdown(std::net::Shutdown::Both));
         }
@@ -192,6 +204,9 @@ impl Router {
     pub(crate) fn wake(&self) {
         let _state = support::lock(&self.state);
         self.changed.notify_all();
+    }
+    pub(crate) fn set_retry(&self, retry: Arc<crate::retry::Retry>) {
+        support::lock(&self.state).retry = Some(retry);
     }
     pub(crate) fn set_feed(&self, tx: Sender<Input>, credits: Arc<link::Credits>) {
         support::lock(&self.state).feed = Some((tx, credits));
