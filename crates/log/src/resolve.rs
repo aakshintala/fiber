@@ -146,25 +146,15 @@ pub fn explain_missing(
     }
     let [legacy, keyed] = candidate_sessions_dirs(home, project);
     let mut found: Vec<(String, Opening)> = Vec::new();
-    for other in std::fs::read_dir(home.join("projects"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let sessions = other.path().join("sessions");
-        if sessions == keyed {
+    for started in crate::started_sessions(home) {
+        let sessions = started.dir.parent();
+        if sessions == Some(keyed.as_path()) || !started.id.as_str().starts_with(selector) {
             continue;
         }
-        for entry in std::fs::read_dir(&sessions).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with(selector) || SessionId::parse(&name).is_err() {
-                continue;
-            }
-            // The legacy directory can be shared with another project.
-            let here = |recorded: &str| sessions == legacy && in_project(recorded);
-            if let Some(opening) = opening(&entry.path(), &|recorded| !here(recorded)) {
-                found.push((name, opening));
-            }
+        // The legacy directory can be shared with another project.
+        let here = |recorded: &str| sessions == Some(legacy.as_path()) && in_project(recorded);
+        if let Some(opening) = opening(&started.dir, &|recorded| !here(recorded)) {
+            found.push((started.id.as_str().to_owned(), opening));
         }
     }
     let (Some((id, opening)), true) = (found.pop(), found.is_empty()) else {
