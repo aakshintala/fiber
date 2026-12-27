@@ -1017,20 +1017,7 @@ fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) -> bo
     let marker = restore_failed_marker(dir);
     let written = serde_json::to_vec(&report.failed)
         .map_err(io::Error::other)
-        .and_then(|bytes| {
-            let temp = marker.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
-            use std::io::Write as _;
-            use std::os::unix::fs::OpenOptionsExt as _;
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temp)?;
-            file.write_all(&bytes)?;
-            std::fs::rename(&temp, &marker).inspect_err(|_| {
-                let _removed = std::fs::remove_file(&temp);
-            })
-        });
+        .and_then(|bytes| support::private_fs::write_private_file(&marker, &bytes));
     let Err(source) = written else {
         return true;
     };
@@ -1424,6 +1411,12 @@ mod deferred_tests {
 
     #[test]
     fn call_open_marker_is_private() {
+        if !fakes::under_group_writable_umask(concat!(
+            module_path!(),
+            "::call_open_marker_is_private"
+        )) {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt as _;
         let temp = fakes::TempDir::new("protected-marker-private");
         let dir = baseline::StatePaths {
