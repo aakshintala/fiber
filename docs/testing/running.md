@@ -1,6 +1,7 @@
 # Running tests
 
 How the suite is run, and how a flaky test is worked. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Running tests
 

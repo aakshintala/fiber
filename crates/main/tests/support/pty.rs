@@ -1590,6 +1590,20 @@ impl Run {
         self.shared.lock().unwrap().grid.clone()
     }
 
+    /// Reads the last screen later, also after the run has dropped: for a
+    /// failure report.
+    pub(crate) fn screen_watch(&self) -> Box<dyn Fn() -> String> {
+        let shared = Arc::clone(&self.shared);
+        Box::new(move || {
+            shared
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .grid
+                .contents
+                .clone()
+        })
+    }
+
     /// Waits under one bound fixed when the wait starts until the grid
     /// matches, however many frames arrive, and returns the matching
     /// grid. A completed wait records the output through its grid, and
