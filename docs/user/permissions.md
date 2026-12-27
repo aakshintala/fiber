@@ -17,3 +17,28 @@ A delegate inherits its parent's mode unless `delegate_spawn` or `delegate_fork`
 A tool can require a person to approve a specific call. This rule is stricter than reviewer mode, fast paths, session grants and standing allows. The reviewer and `host.drive` cannot answer it, and the approval cannot be saved as a session grant or standing rule.
 
 In an answerable session with no client attached, the request stays pending; Fiber does not approve it automatically. An unanswerable session, such as one started by `fiber ask` or a delegate, writes the existing denial instead. A person's refusal fails the call. If an answerable session exits while the request is pending, Fiber raises it again when the session resumes.
+
+## Allow or deny a command for good
+
+Standing rules live in two files in Fiber home: `rules` for every project and `projects/<key>/rules` for one. A repository cannot ship one. Each line is one JSON object. These allow commands starting with `npm test` and deny `git push`:
+
+```json
+{"decision":"allow","tool":"shell","prefix":"npm test"}
+{"decision":"deny","tool":"shell","prefix":"git push"}
+```
+
+`decision` is `allow`, `ask` or `deny`. A file or line Fiber cannot read denies calls until you fix it. Type `/rules` to see your rules. See [Standing rules](../configuration.md#standing-rules) and [what a rule matches](../permissions.md#what-a-rule-matches).
+
+## The sandbox
+
+The sandbox is off by default. On Linux and macOS it confines shell calls: they can write only the workspace, the temp directory and paths you grant, and cannot open sockets, so they have no network. Turn it on for all sessions, or for the running one:
+
+```sh
+fiber config set sandbox.enabled true
+```
+
+```text
+/sandbox on
+```
+
+A confined call normally runs without review; the model can ask to run a call unconfined, and that call is reviewed. See [the OS sandbox](../sandbox.md).

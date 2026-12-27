@@ -8,7 +8,7 @@ See [MCP server commands](../invocation.md#commands-and-flags) and [MCP server c
 
 ## Add a stdio server
 
-Run `fiber mcp add [--project | --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` to declare a stdio server. `fiber mcp list` shows the declaration and its layer.
+Run `fiber mcp add [--project | --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` to declare a stdio server. `fiber mcp list` shows each server's name and layer and, for a repository's server, whether it is approved. It does not print the declaration.
 
 See [MCP server commands](../invocation.md#commands-and-flags) and [MCP server configuration](../mcp.md#configuration) for the full rules.
 
@@ -35,6 +35,8 @@ See [MCP server commands](../invocation.md#commands-and-flags) and [MCP server c
 ## Remove a server
 
 Run `fiber mcp remove <name>` to remove a server's declaration. Run `fiber mcp list` to check the declared servers and their layers.
+
+Removing a server removes only its declaration. A secret stored with `--secret` stays in `credentials/mcp.<name>.<KEY>` in Fiber home; delete that file if you no longer want it. Approvals also stay. `fiber mcp logout <name>` deletes a server's stored sign-in token.
 
 See [MCP server commands](../invocation.md#commands-and-flags) and [MCP server configuration](../mcp.md#configuration) for the full rules.
 
