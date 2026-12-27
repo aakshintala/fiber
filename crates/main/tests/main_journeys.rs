@@ -3447,6 +3447,10 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let server = ProviderServer::start([support::hello(), support::hello()]).unwrap();
+            // The first reply is held until the row is dismissed: the walk
+            // needs the stops to hold still (see `focus_notice`), and
+            // waiting for the turn to finish would race the row's fade.
+            server.hold();
             install_fake_provider_extension(&setup, &server);
             std::fs::create_dir_all(setup.home().join("credentials/fake")).unwrap();
             std::fs::write(setup.home().join("credentials/fake/work"), "test-key").unwrap();
@@ -3482,10 +3486,11 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                     .filter(|row| row.contains("25 skills are shadowed"))
                     .count()
                     == 1
+                    // The turn's own rows are drawn: only the reply is
+                    // still to come.
+                    && shows(grid, "you ")
+                    && shows(grid, "Esc to interrupt")
             });
-            // The walk needs the stops to hold still (see `focus_notice`):
-            // a running turn moves rows and drops the interrupt stop.
-            run.turn_finished(first_write_mark);
             // Enter on the focused box opens its whole text in the
             // overlay (`docs/tui.md`, "Notices"). `focus_notice`
             // returns only on the box, and Enter there opens (see its
@@ -3561,6 +3566,8 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                     && grid.cell(x - 1, y).symbol == " "
                     && grid.cell(x, y).symbol == " "
             });
+            server.release();
+            run.turn_finished(first_write_mark);
             // `/new` returns home with the cursor in the input box; the
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run

@@ -30,7 +30,8 @@ use support::journey::{
     shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
-    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, focus_notice, until_hub_exits,
+    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, focus_notice, reversed_cells,
+    until_hub_exits,
 };
 use support::{PIXEL, PIXEL_BASE64, Setup, TRUECOLOUR, write_json};
 
@@ -1731,6 +1732,67 @@ fn the_working_line_shows_mcp_startup_progress() {
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
+/// One skill in two discovered places, so the session's opening stacks a
+/// `skill_shadowed` notice.
+fn shadowed_skill(setup: &Setup) {
+    let body = "---\nname: dup\ndescription: dup skill.\n---\ndup does things.\n";
+    for root in [setup.workspace(), setup.root.path().to_path_buf()] {
+        let skill = root.join(".agents/skills/dup");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), body).unwrap();
+    }
+}
+
+/// Why `focus_notice` needs still stops: a reply landing changes the
+/// reversed cells with no key written, so a step waiting for them to
+/// change can take that frame for its own key's and send one too many.
+#[test]
+fn a_reply_landing_moves_the_reversed_cells_without_a_key() {
+    let setup = Setup::new();
+    let model = ProviderServer::start([support::hello()]).unwrap();
+    model.hold();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    shadowed_skill(&setup);
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt_mark = run.write(b"say hi\r");
+    let held = run.wait_screen(prompt_mark, "the held turn", |screen| {
+        shows(screen, "is shadowed") && shows(screen, "you ") && shows(screen, "Esc to interrupt")
+    });
+    let cursor = reversed_cells(&held);
+    let focus_mark = run.write(b"\x1b[Z");
+    let focused = run.wait_screen(focus_mark, "the focused turn", |screen| {
+        reversed_cells(screen) != cursor
+    });
+    assert!(reversed_row(&focused, "say hi"), "{}", focused.contents);
+    assert!(
+        !reversed_row(&focused, "is shadowed"),
+        "{}",
+        focused.contents
+    );
+    let before = reversed_cells(&focused);
+    // No key after this point until the changed frame has been read.
+    let release_mark = run.write(b"");
+    model.release();
+    let landed = run.wait_screen(release_mark, "the reply on the screen", |screen| {
+        shows(screen, "Hello.") && reversed_cells(screen) != before
+    });
+    assert!(reversed_row(&landed, "say hi"), "{}", landed.contents);
+    assert!(!reversed_row(&landed, "is shadowed"), "{}", landed.contents);
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the primary screen", |screen| {
+        !screen.alternate_screen && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Whether the row showing `needle` has any reversed cell.
+fn reversed_row(grid: &Grid, needle: &str) -> bool {
+    grid.text_at(needle)
+        .is_some_and(|(_, y)| reversed_cells(grid).iter().any(|&(_, row)| row == y))
+}
+
 /// The notice walk starting below the notice: between the opening's
 /// notices and `turn_started` no turn item is drawn, so Shift+Tab lands on
 /// the working line's interrupt, under the notice row. A held
@@ -1740,12 +1802,7 @@ fn the_notice_walk_climbs_from_the_working_line() {
     let setup = Setup::new();
     let model = ProviderServer::start([stalled()]).unwrap();
     provider_full(&setup, &json!({}), &model, &json!({}));
-    let body = "---\nname: dup\ndescription: dup skill.\n---\ndup does things.\n";
-    for root in [setup.workspace(), setup.root.path().to_path_buf()] {
-        let skill = root.join(".agents/skills/dup");
-        fs::create_dir_all(&skill).unwrap();
-        fs::write(skill.join("SKILL.md"), body).unwrap();
-    }
+    shadowed_skill(&setup);
     let release = setup.root.path().join("release");
     fakes::fifo(&release);
     let mut hold = fakes::Hold::on(&release, release.to_str().unwrap());
