@@ -28,6 +28,65 @@ pub struct Deferrals {
     pub full_servers: std::collections::BTreeSet<String>,
 }
 
+/// The configuration's tool modes (`docs/tools.md`, "Which tools the
+/// model sees"): read when a preamble is built. `PromptInputs::new` leaves
+/// every tool on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ToolModes {
+    /// `tools."<name>".mode` by tool name: `true` is on.
+    pub tools: std::collections::BTreeMap<String, bool>,
+    /// `tools_default` is `off`.
+    pub default_off: bool,
+}
+
+impl ToolModes {
+    /// Whether the tool named `name` is on: its own mode wins, else
+    /// `tools_default` for a built-in's name, whoever holds it, else on.
+    pub fn on(&self, name: &str) -> bool {
+        self.tools
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| !(self.default_off && contract::tool::is_built_in(name)))
+    }
+
+    /// Whether any of Fiber's built-in tools is off.
+    pub fn any_built_in_off(&self) -> bool {
+        contract::tool::built_in_names().any(|name| !self.on(name))
+    }
+
+    /// The built-in and registered names that are off.
+    pub(crate) fn off(
+        &self,
+        tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
+    ) -> std::collections::BTreeSet<String> {
+        contract::tool::built_in_names()
+            .map(|name| -> &str { name })
+            .chain(tools.keys().map(String::as_str))
+            .filter(|name| !self.on(name))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// One notice for each mode set on a name no tool has: not a built-in's
+    /// and not registered.
+    pub(crate) fn unknown_notices(
+        &self,
+        tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
+    ) -> Vec<contract::events::Notice> {
+        self.tools
+            .keys()
+            .filter(|name| !contract::tool::is_built_in(name) && !tools.contains_key(*name))
+            .map(|name| contract::events::Notice {
+                code: contract::ErrorCode::ConfigKeyIgnored,
+                message: format!(
+                    "`tools.\"{name}\".mode` has no effect: no tool is named `{name}`."
+                ),
+                extension: None,
+            })
+            .collect()
+    }
+}
+
 /// Where the session's docs line points (`docs/system-prompt.md`, "The
 /// docs line"): the installed `docs/` tree, or the website when it is
 /// missing from Fiber home.
@@ -95,6 +154,8 @@ pub struct PromptInputs {
     /// Which registered tools the preamble sends deferred (`docs/tools.md`,
     /// "Tool search").
     pub deferrals: Deferrals,
+    /// Which tools are on (`docs/tools.md`, "Which tools the model sees").
+    pub modes: ToolModes,
 }
 
 impl PromptInputs {
@@ -131,6 +192,7 @@ impl PromptInputs {
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             thinking: None,
             deferrals: Deferrals::default(),
+            modes: ToolModes::default(),
         }
     }
 }
@@ -278,6 +340,15 @@ fn append_line(section: &mut String, line: &str) {
     }
 }
 
+/// The unattended line, without its last sentence when `ask_user` is off.
+pub(crate) fn unattended_line(ask_user: bool) -> &'static str {
+    let line = message("unattended");
+    match line.split_once(" Ask with `ask_user`") {
+        Some((kept, _)) if !ask_user => kept,
+        Some(_) | None => line,
+    }
+}
+
 /// The system prompt (`docs/system-prompt.md`, "The system prompt", R1
 /// with R4, R5, P2 and P3). `tools` is `(name, guidelines, deferred)` in
 /// any order; a deferred tool's guidelines are left out and the rest go
@@ -332,7 +403,7 @@ pub(crate) fn system_prompt(
         append_line(&mut third, &line);
     }
     if unattended {
-        let line = message("unattended").to_owned();
+        let line = unattended_line(inputs.modes.on(contract::tool::PERSON_ASKER)).to_owned();
         append_line(&mut third, &line);
     }
     if let Some(addendum) = inputs.addendum.as_deref().and_then(present) {
@@ -444,7 +515,16 @@ pub(crate) fn build(
     // Otherwise a per-tool key wins over `full_servers`, which wins over
     // the tool's own definition. A hosted tool is never effectively
     // deferred: the provider runs it, so there is nothing to load.
-    let deferring = provider.defers() && factory.is_some();
+    let on: std::collections::BTreeMap<String, crate::calls::Registered> = tools
+        .iter()
+        .filter(|(name, _)| inputs.modes.on(name))
+        .map(|(name, registered)| (name.clone(), registered.clone()))
+        .collect();
+    let tools = &on;
+    // With `tool_search` off nothing could load a deferred tool, so every
+    // tool is declared in full.
+    let deferring =
+        provider.defers() && factory.is_some() && inputs.modes.on(contract::provider::TOOL_SEARCH);
     let mut effective: std::collections::BTreeMap<&str, bool> = std::collections::BTreeMap::new();
     for (name, (by, _, definition)) in tools.iter() {
         let own = match inputs.deferrals.tools.get(name) {
@@ -571,6 +651,8 @@ pub(crate) fn build(
     let tool_choice = "auto".to_owned();
     let cache_lifetime = inputs.cache_lifetime;
     let event = contract::events::PreambleBuilt {
+        // The loop sets it from the modes, beside the budget.
+        built_in_off: false,
         reason,
         model: model.to_owned(),
         context_window: inputs.context_window,
@@ -625,3 +707,7 @@ pub(crate) fn definitions_notice(
 #[cfg(test)]
 #[path = "prompt_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tool_modes_tests.rs"]
+mod tool_modes_tests;

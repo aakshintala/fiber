@@ -207,6 +207,7 @@ fn function_calling(choice: &str, strict: bool) -> Value {
 /// content.
 fn contents(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value> {
     let reference = endpoint.reference();
+    let as_text = crate::wire::declares_no_tool(request);
     // Each call with the model reference that produced it. An orphan result
     // keeps today's native rendering.
     let calls: BTreeMap<&ActionId, (&ToolCallRequested, &String)> = request
@@ -245,14 +246,12 @@ fn contents(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value> {
         // A result whose call another model reference made goes as
         // plain text (`docs/model-routing.md`, "Google Generative
         // AI wire facts"). An orphan keeps today's native rendering.
-        if let Some((made, made_model)) = found
-            && *made_model != reference
-        {
-            let line = if is_error { "failed" } else { "returned" };
+        if as_text || found.is_some_and(|(_, made_model)| *made_model != reference) {
+            let name = call.map_or("", |c| c.name.as_str());
             push(
                 out,
                 "user",
-                json!({"text": format!("The tool {} {line}:\n{}", made.name, prepared.text)}),
+                json!({"text": crate::wire::result_line(name, is_error, &prepared.text)}),
             );
             for image in &prepared.images {
                 push(
@@ -365,14 +364,10 @@ fn contents(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value> {
                 // it carries no thought signature (`docs/loop.md`, "What
                 // the model is sent"). Parked first, so a waiting signature
                 // never rides onto a later own call.
-                if *model != reference {
+                if as_text || *model != reference {
                     park(&mut out, &mut signature);
-                    let args = call.arguments.to_string();
-                    push(
-                        &mut out,
-                        "user",
-                        json!({"text": format!("{model} called the tool {} with arguments {args}", call.name)}),
-                    );
+                    let line = crate::wire::call_line(model, &call.name, &call.arguments);
+                    push(&mut out, "user", json!({ "text": line }));
                     continue;
                 }
                 // Only an id the model emitted is sent back

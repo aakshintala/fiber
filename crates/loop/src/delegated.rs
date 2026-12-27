@@ -13,7 +13,7 @@ use log::Log;
 /// `finished` with its text cut to [`Bound::DEFAULT`], the notice naming
 /// the final-message file when the finish names one. A text of exactly
 /// 16 KiB is not cut.
-pub(crate) fn bounded(finished: DelegateFinished) -> DelegateFinished {
+pub(crate) fn bounded(finished: DelegateFinished, read_off: bool) -> DelegateFinished {
     let cap = Bound::DEFAULT.start.saturating_add(Bound::DEFAULT.end);
     if finished.text.len() <= cap {
         return finished;
@@ -25,7 +25,7 @@ pub(crate) fn bounded(finished: DelegateFinished) -> DelegateFinished {
         .as_deref()
         .map(Path::new)
         .ok_or("the delegate's final-message file was not written");
-    let notice = log::cut_notice(removed, saved);
+    let notice = log::cut_notice(removed, saved, read_off);
     let text = log::cut_joined(
         finished.text.get(..head).unwrap_or_default(),
         &notice,

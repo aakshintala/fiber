@@ -298,6 +298,7 @@ fn an_exited_confirm_resumes_asking_nothing_and_rejects_yes_as_stale() {
         skill_call("reviewer-setup"),
         save_call(),
         text_reply("resumed"),
+        text_reply("resumed again"),
     ])
     .unwrap();
     setup.provider(&server);
