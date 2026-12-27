@@ -1831,7 +1831,7 @@ fn package_wait(
                 })
                 .collect::<String>();
             let _ = fakes::kill_group(pid, "KILL");
-            let cleanup = ::support::deadline::Deadline::after(std::time::Duration::from_secs(5));
+            let cleanup = ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
             let _ = cleanup.recv(&rx);
             let emptied = fakes::group_empties(pid, cleanup);
             watchdog.stand_down(cleanup);
@@ -1939,13 +1939,12 @@ fn package_process_snapshot(root: u32) -> String {
 #[test]
 fn package_timeout_reports_output_and_processes() {
     use std::os::unix::process::CommandExt;
-    use std::time::Duration;
     let mut command = std::process::Command::new("sh");
     command.args(["-c", "echo case-started; echo problem >&2; sleep 30 & wait"]);
     command.process_group(0);
     let report = package_wait(
         command,
-        ::support::deadline::Deadline::after(Duration::from_secs(1)),
+        ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     )
     .unwrap_err();
     eprintln!("{report}");
