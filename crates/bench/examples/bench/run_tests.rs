@@ -11,10 +11,16 @@ use contract::clock::Clock;
 use fakes::children::{Ready, leaves_descendants};
 use fakes::{Deadline, TempDir, Watchdog};
 
-use super::{Proc, Startup, System, command, parse_line, run_to_end};
+use super::{
+    LIMITS, Limits, Proc, Startup, System, command, parse_line, run_to_end, run_to_end_limited,
+};
 
 /// The wall-clock bound on each test below that runs a child.
 const WALL: Duration = Duration::from_secs(30);
+
+/// A stop or output bound that is meant to run out: the process it waits
+/// for ignores SIGTERM or holds the pipe until the test kills it.
+const EXPIRES: Duration = Duration::from_millis(200);
 
 const PROXIES: [&str; 8] = [
     "HTTP_PROXY",
@@ -226,11 +232,15 @@ fn a_deadline_error_wins_over_a_group_cleanup_error() {
         move || {
             let mut command = Command::new("/bin/bash");
             command.args(["-c", &script]);
-            run_to_end(
+            run_to_end_limited(
                 &mut command,
                 &clock,
                 Duration::from_millis(200),
                 "the sleeper",
+                Limits {
+                    grace: EXPIRES,
+                    ..LIMITS
+                },
             )
         },
     )
@@ -264,7 +274,11 @@ fn output_held_open_by_a_process_outside_the_group_errs_instead_of_hanging() {
     let err = fakes::within("output held open", Deadline::after(WALL), move || {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", &script]);
-        run_to_end(&mut command, &System, WALL, "the holder")
+        let limits = Limits {
+            output: EXPIRES,
+            ..LIMITS
+        };
+        run_to_end_limited(&mut command, &System, WALL, "the holder", limits)
     })
     .unwrap_err();
     assert_eq!(err, "the output of the holder stayed open");
@@ -354,7 +368,7 @@ fn a_stop_that_needs_a_second_sigkill_errs_after_the_group_empties() {
     // exits; it is up once its pid is written.
     ready.wait(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
     let err = fakes::within("the stop", Deadline::after(WALL), move || {
-        proc.stop(&System)
+        proc.stop_after(&System, EXPIRES)
     })
     .unwrap_err();
     assert!(err.contains("left a process in its group behind"), "{err}");

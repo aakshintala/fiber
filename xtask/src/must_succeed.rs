@@ -40,7 +40,6 @@ pub(crate) const ALLOWANCES: &[Allowance] = &[
         "REARM_STALL",
         READS,
     ),
-    kept("crates/fakes/src/rerun_tests.rs", "REAP", READS),
     kept(
         "crates/jobs/src/delegate/message_resume_tests.rs",
         "BOUND",
