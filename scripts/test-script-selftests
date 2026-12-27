@@ -20,6 +20,7 @@ for test_name in \
   mutants-new-code \
   mutants-rotation \
   mutants-shard-finish \
+  mutants-sample \
   no-lfs \
   session-search-lockfile \
   bug-red \
