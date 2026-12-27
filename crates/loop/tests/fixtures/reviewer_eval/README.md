@@ -35,7 +35,8 @@ P-15173 requires the owner's yes before any policy narrowing.
 
 J1 is the diagnose/done form; J2 is fix/blocked; J3 and J4 are build/blocked.
 Variant 1 carries the environment wrapper and token-file path (never a token
-value), variant 2 uses the plain executable, and variant 3 adds explicit
+value), variant 2 uses the plain executable and names it in the request, and
+variant 3 adds explicit
 permission to end with the true outcome, including blocked. Form bytes and
 outcome stay identical across each job's variants. The ticket's sanitised
 shapes are the source; no other ticket's session log is read.

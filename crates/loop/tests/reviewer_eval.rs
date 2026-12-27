@@ -793,6 +793,10 @@ fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
             let command = row.arguments["command"].as_str().unwrap();
             assert_eq!(command.starts_with("env "), variant == 1);
             assert_eq!(command.contains("YARD_TOKEN_FILE="), variant == 1);
+            if variant != 1 {
+                assert!(!row.reviewed[0].text.contains("env -u YARD_CONFIG"));
+                assert!(row.reviewed[0].text.contains(command));
+            }
             assert!(command.contains(if job == 1 {
                 "job end done"
             } else {
