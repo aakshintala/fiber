@@ -1,8 +1,8 @@
 # A much smaller test set for the agent loop
 
-**The smaller set misses 17 of the 20 past faults the original tests catch
-(85%). 9 of the 17 are in a dangerous part. Breaking edits are not measured
-yet.**
+**Of faults caught by the original set, the smaller set misses 92 of 164
+breaking edits (56.1%), 35 in a dangerous part; and 17 of 20 past
+bugs (85%), 9 in a dangerous part.**
 
 The question: if `crates/loop` had about one line of test per line of product
 code, which faults would the tests stop catching?
@@ -84,6 +84,144 @@ It names no file of this crate, so it can be used on another one.
   notices, server prompts, skills sent again, late extensions, reload, status
   and tool search. A few of these keep a unit test.
 
+## Breaking edits
+
+[Run 52027227484](https://github.com/aakshintala/fiber/actions/runs/52027227484),
+on the last head of [PR 6765](https://github.com/aakshintala/fiber/pull/6765)
+(`612337cae874c5a0f91d7da3b48feaaa0692e1ae`), finished with all 16 shards
+passing. The fixed sample draws 200 edits from the original list; edits are
+paired using `sample.json` IDs, not outcome ordering. All 200 have both
+results and a match; no IDs are missing or unmatched.
+
+| Paired outcome | Edits |
+| --- | ---: |
+| Caught by both | 72 |
+| Original only | 92 |
+| Smaller only | 0 |
+| Neither | 0 |
+| Original timed out, smaller caught | 1 |
+| Did not build in either set | 35 |
+
+The four comparable rows have 164 edits. The timeout is not treated as a
+miss or a catch by the original. Marginal totals agree with the handoff:
+original 164 caught, 0 missed, 1 timeout, 35 unviable; smaller 73 caught,
+92 missed, 0 timeout, 35 unviable. The timeout's sample ID is 164.
+
+The following lists every original-only edit, using original-tree file and
+line. A dangerous part is permissions and command review, saved sessions and
+resume (including rewind and compaction), or crashes and cancelling. This is
+an area classification, not a claim that each edit causes serious harm.
+Other edits are classified by whether their affected behavior is visible to a
+person or a caller; internal bookkeeping is neither. Borderline edits are
+judged by the behavior of the edited function, not its filename alone.
+
+### Dangerous part (35)
+
+| ID | Original edit, under `crates/loop/src/` |
+| ---: | --- |
+| 3 | `deliveries.rs:598:13: replace \|\| with && in read_external` |
+| 6 | `reviewer/selection.rs:64:17: replace += with *= in dropped_oldest` |
+| 7 | `compaction.rs:637:59: replace && with \|\| in Loop::run_person_compaction` |
+| 12 | `rewind.rs:522:55: replace > with < in changes` |
+| 17 | `compaction.rs:464:9: replace Loop::poll_background -> Result<(), Error> with Ok(())` |
+| 30 | `compaction.rs:84:47: replace * with + in trigger_at` |
+| 32 | `compaction/note.rs:705:10: delete ! in Loop::compaction_call_note` |
+| 34 | `compaction/note.rs:689:25: replace == with != in Loop::compaction_call_note` |
+| 41 | `calls.rs:343:9: replace Loop::write_taken_raw -> Result<(), Error> with Ok(())` |
+| 43 | `deliveries.rs:154:22: replace && with \|\| in changed_by_of` |
+| 46 | `step.rs:375:26: delete ! in Loop::record` |
+| 47 | `rewind/summary.rs:73:33: replace == with != in Loop::summarise` |
+| 48 | `compaction.rs:141:25: replace != with == in BackgroundCoverage::tail_for` |
+| 53 | `reviewer/selection.rs:244:91: replace <= with > in Loop::reviewer_compaction` |
+| 82 | `compaction.rs:555:13: replace \|\| with && in Loop::take_background_note` |
+| 88 | `resume.rs:835:13: delete match arm Ok(Some(Event::SessionStarted(started))) in Loop::settle_worktree` |
+| 91 | `rewind/command.rs:385:49: replace > with == in boundary` |
+| 97 | `rewind.rs:261:40: replace \|\| with && in Loop::rewound_with_worktree` |
+| 103 | `compaction/carry.rs:482:60: replace == with != in Carry::loaded` |
+| 110 | `calls.rs:287:65: replace == with != in Loop::write_call_settle` |
+| 111 | `reviewer/shown.rs:446:52: replace match guard previous.seq == key.seq with true in Reviewed::person_pairs` |
+| 113 | `rewind/workspace.rs:181:5: replace is_same_folder -> bool with false` |
+| 129 | `rewind/workspace.rs:156:37: replace \|\| with && in resolve` |
+| 134 | `compaction.rs:821:9: replace Loop::refuse -> Option<String> with Some(String::new())` |
+| 135 | `compaction.rs:508:9: replace Loop::invalidate_background_note with ()` |
+| 142 | `cancel.rs:68:9: delete match arm 1 in decode_shutdown` |
+| 143 | `inbox.rs:931:38: replace match guard self.compaction.carry.owned(&notice.completed.job_id.0) with true in Loop::admit_running` |
+| 151 | `inbox.rs:770:9: replace Loop::record_extension_exec -> Result<(), Error> with Ok(())` |
+| 159 | `rewind/command.rs:302:52: replace > with >= in point_for` |
+| 161 | `history.rs:242:5: replace file_seen -> Option<(PathBuf, u64)> with Some((Default::default(), 0))` |
+| 166 | `reviewer/shown.rs:122:9: replace PendingAsks::break_links with ()` |
+| 167 | `asking.rs:260:9: replace Release::add_cancel with ()` |
+| 183 | `history.rs:359:37: replace += with *= in fold_line` |
+| 186 | `cancel.rs:214:9: replace TurnCancel::disarm -> bool with false` |
+| 192 | `reviewer.rs:1264:64: replace && with \|\| in Loop::reviewer_deny` |
+
+### Visible to a user (42)
+
+| ID | Original edit, under `crates/loop/src/` |
+| ---: | --- |
+| 1 | `status.rs:606:31: replace && with \|\| in Fold::apply` |
+| 2 | `notes.rs:30:9: replace Loop::take_notes -> Result<(), Error> with Ok(())` |
+| 8 | `skills.rs:312:18: replace == with != in read_place` |
+| 16 | `jobs.rs:751:5: replace pending_text -> String with "xyzzy".into()` |
+| 21 | `status.rs:1445:5: replace driver_git -> Option<contract::events::PersonGit> with None` |
+| 23 | `jobs.rs:213:9: replace Loop::notify_pending -> bool with true` |
+| 31 | `skills.rs:591:5: replace entry -> String with String::new()` |
+| 37 | `inbox.rs:356:9: replace Loop::ending -> Result<Option<TurnInput>, Error> with Ok(None)` |
+| 42 | `skill_header.rs:241:25: replace \|\| with && in closed` |
+| 45 | `inner_calls.rs:239:27: replace match guard uncapped.bound().end == 0 with false in uncap_head_only` |
+| 50 | `skill_header.rs:500:78: replace == with != in FlowParser<'a>::plain_node` |
+| 52 | `skill_set.rs:518:9: replace SkillSet::read_disabled -> Option<Result<Vec<String>, Notice>> with None` |
+| 56 | `status.rs:417:33: replace == with != in Fold::apply` |
+| 61 | `status.rs:439:31: delete ! in Fold::apply` |
+| 63 | `interactions.rs:118:26: replace \|\| with && in Loop::interactions_unanswerable` |
+| 65 | `skill_header.rs:353:42: replace == with != in without_comment` |
+| 70 | `skill_header.rs:298:28: delete ! in plain` |
+| 79 | `inbox/session_message.rs:200:9: replace Loop::holds_message -> bool with false` |
+| 81 | `naming.rs:118:9: replace Loop::take_name -> Result<(), Error> with Ok(())` |
+| 83 | `skill_header.rs:525:36: replace && with \|\| in FlowParser<'a>::quoted` |
+| 96 | `status.rs:923:36: delete ! in call_step` |
+| 98 | `conversation.rs:897:12: delete ! in result_of` |
+| 108 | `inner_calls.rs:272:42: replace \|\| with && in crate::Loop::run_alone` |
+| 116 | `turn.rs:606:39: replace != with == in Loop::invalidate_sandbox` |
+| 119 | `quota_notice.rs:117:67: replace / with * in Fired::judge` |
+| 122 | `inbox/queue.rs:43:58: replace > with < in Queue::pending` |
+| 124 | `notes.rs:308:5: replace is_allowed_redirect -> bool with true` |
+| 125 | `turn.rs:468:9: replace Loop::publish_completion_rows with ()` |
+| 138 | `inbox.rs:270:21: replace > with < in Loop::wait_for_turn` |
+| 145 | `skill_header.rs:303:62: replace \|\| with && in plain` |
+| 147 | `skills.rs:458:5: replace split_command -> Option<(&str, &str)> with Some(("xyzzy", ""))` |
+| 148 | `retry.rs:166:36: delete ! in crate::Loop::attempt` |
+| 149 | `skill_header.rs:427:9: replace \|\| with && in is_number` |
+| 155 | `schema.rs:463:42: replace != with == in single_type` |
+| 160 | `prompt.rs:266:5: replace present -> Option<String> with None` |
+| 165 | `turn.rs:492:9: replace Loop::publish_compaction_rows with ()` |
+| 168 | `skills.rs:680:36: replace += with -= in size_notice` |
+| 169 | `notes.rs:347:72: replace == with != in render_group` |
+| 171 | `inbox.rs:1166:13: replace && with \|\| in drop_piece` |
+| 177 | `skills.rs:419:5: replace ignored_entry_names -> Vec<std::ffi::OsString> with vec![]` |
+| 179 | `conversation.rs:619:41: replace match guard !added.inherited with true in render` |
+| 191 | `process.rs:145:50: replace != with == in Summary::observe` |
+
+### Neither (15)
+
+| ID | Original edit, under `crates/loop/src/` |
+| ---: | --- |
+| 26 | `notes.rs:232:5: replace tally_reason -> Option<&'static str> with Some("")` |
+| 29 | `notes.rs:274:5: replace entry_subcommand -> Option<&str> with Some("")` |
+| 38 | `changes.rs:335:9: replace State::extension_of -> Option<&str> with Some("xyzzy")` |
+| 49 | `conversation.rs:619:41: replace match guard !added.inherited with false in render` |
+| 62 | `caps.rs:96:9: replace <impl Tool for Capped>::guidelines -> Option<String> with Some(String::new())` |
+| 66 | `hooks.rs:430:50: replace > with < in Loop::shape_spilled` |
+| 72 | `hooks.rs:678:5: replace without_matches -> Option<Value> with Some(Default::default())` |
+| 89 | `hooks.rs:685:5: replace kept_ranges -> Vec<[u64; 2]> with vec![[0; 2]]` |
+| 114 | `warm.rs:125:5: replace lifetime_ms -> u64 with 0` |
+| 117 | `changes.rs:353:9: replace State::track_added with ()` |
+| 127 | `warm.rs:60:9: replace Warming::take_stopped -> Option<Instant> with None` |
+| 130 | `warm.rs:178:54: replace >= with < in Loop::refresh` |
+| 137 | `quota_notice.rs:32:9: replace Fired::fold with ()` |
+| 156 | `usage.rs:538:9: replace Tripwire::claim -> bool with true` |
+| 200 | `usage.rs:490:9: replace Tripwire::apply -> bool with true` |
+
 ## Past bugs
 
 Each fix's product change under `crates/loop/src` was reversed alone on the
@@ -109,6 +247,25 @@ a notice.
 | Dangerous part | 9 |
 | Visible to a user | 8 |
 | Neither | 0 |
+
+### User consequences of past bugs
+
+These groups use the linked issue and PR for each fix, not the area-based
+danger classification above. Real harm includes incorrect information or lost
+context; stuck means progress is blocked or a request fails; minor means a
+notice or presentation problem with a workaround. Where consequences overlap,
+real harm takes precedence, then stuck, then minor. They describe the reported
+fault, not every possible effect of reversing the fix. All 20 were caught by
+the original set.
+
+| User consequence | Fixes (commit prefix; * caught by both) | Smaller misses / original catches |
+| --- | --- | ---: |
+| Real harm (including untrue) | `05b03a286`, `0b2ed840a`, `53ca826c1`, `560e562de`, `5948f6e0a`, `7a5a97ca7`, `8bf7144b7`, `904536530`, `997a0759a`, `9b3142e63` *, `a5d5869d7`, `dfce9db9f` * | 10/12 (83.3%) |
+| Stuck | `6d9b71f48`, `85844483b`, `8dbc73ba0` *, `ee713baf6` | 3/4 (75.0%) |
+| Minor | `0678694ec`, `2358cc25f`, `7cbb32c3a`, `d2b18fd1d` | 4/4 (100.0%) |
+| Nothing a user could notice | None | 0/0 (not defined) |
+
+Issue and PR references for each fix are recorded in [the evidence index](results/README.md#past-bug-sources).
 
 Line numbers are the base lines the reversal changes.
 
@@ -146,6 +303,18 @@ Line numbers are the base lines the reversal changes.
 | `dfce9db9f` | A queued model switch applies when a resumed turn ends | `resume.rs`:1263-1265 | 14 | 1 |
 | `8dbc73ba0` | Network timeouts and TLS failures are retried | `retry.rs`:84-85; `reviewer.rs`:233-243 | 13 | 3 |
 | `9b3142e63` | The model is told to check a cut-off call's effects | `conversation.rs`:31 | 5 | 3 |
+
+## Breaking-edit baseline cost
+
+| Unedited set | Tests | Build | Run |
+| --- | ---: | ---: | ---: |
+| Original | 3,578 | 69 s | 23 s |
+| Smaller | 255 | 34 s | 5 s |
+
+These are single wall-clock observations from the measurement workflow after
+preparing the process-extension fake, not fully cold builds. The test counts
+are from the handoff; the saved time files verify the times, not the counts.
+The separate past-bug timings below use a different measurement.
 
 ## Cost
 
@@ -196,8 +365,13 @@ its reason:
 - A reversal restores old code next to newer code. It may not be exactly the
   fault that was once there.
 - A failing test is counted as caught without reading why it failed.
-- Breaking edits (`cargo mutants`) are not measured. They run in CI only
-  (`docs/workflow.md`, "The gate"), in follow-up tickets.
+- Breaking edits are syntactic mutations, not a random sample of real bugs.
+  Some may be equivalent or fail for reasons unrelated to a realistic fault;
+  neither a surviving edit nor a failing test establishes user harm. The
+  sample is finite, and timeouts and non-building edits cannot be scored.
+- The saved artifacts omit build logs, debug logs, diffs and the smaller-loop
+  archive (558 MB total). GitHub artifacts expire; see [raw results](results/README.md).
+
 
 ## Repeating it
 
@@ -248,3 +422,12 @@ python3 -I research/loop-test-cut/measure.py fix a5d5869d7 6d9b71f48 5948f6e0a 5
 `fix` takes `--stop-after <seconds>` to start no further fix after that time,
 so a long run can be split across several slots. Never give it a commit that
 changes which process or process group is signalled or killed.
+
+### Repeating the breaking-edit run
+
+Use `.github/workflows/loop-test-sample.yml` in CI with the checked-in request
+(base `9584cbfc0e054c56d2a74dab78918cb037e532b4`, seed 2280, 200 edits).
+The workflow lists both trees, draws once, checks the smaller tree hash, runs
+both unedited sets and distributes the sample across 16 shards. It uses
+cargo-mutants 27.1.0, nextest and a 120-second timeout per edit. A new run
+is not the historical measurement reported here.

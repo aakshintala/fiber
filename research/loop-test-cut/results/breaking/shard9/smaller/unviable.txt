@@ -1,0 +1,4 @@
+crates/loop/src/calls.rs:146:5: replace register -> (BTreeMap<String, Registered>, Vec<ToolReplaced>) with (BTreeMap::new(), vec![Default::default()])
+crates/loop/src/compaction.rs:860:5: replace resent_skills -> (Vec<SkillSent>, Vec<Notice>) with (vec![Default::default()], vec![])
+crates/loop/src/resume.rs:870:5: replace settle_completed -> JobCompleted with Default::default()
+crates/loop/src/reviewer/selection.rs:305:13: replace && with || in Loop::selection_fallback

@@ -1,0 +1,12 @@
+edit 12 smaller: missed (build 15.3s, test 1.4s): crates/loop/src/rewind.rs:522:55: replace > with < in changes
+edit 28 smaller: caught (build 15.3s, test 0.4s): crates/loop/src/deliveries.rs:54:20: replace match guard started.kind != Some(contract::events::JobKind::Detached) with false in Starts::fold
+edit 44 smaller: does not build (build 2.3s): crates/loop/src/rewind.rs:141:9: replace Continuation::reviewer_mode -> (Self, bool) with (Default::default(), false)
+edit 60 smaller: caught (build 15.5s, test 1.0s): crates/loop/src/opening.rs:263:5: replace render_section -> String with String::new()
+edit 76 smaller: caught (build 15.5s, test 0.4s): crates/loop/src/permission.rs:161:5: replace known_network -> bool with false
+edit 92 smaller: caught (build 15.5s, test 0.6s): crates/loop/src/compaction.rs:367:9: replace Loop::context_size -> Option<u64> with None
+edit 108 smaller: missed (build 15.4s, test 1.8s): crates/loop/src/inner_calls.rs:272:42: replace || with && in crate::Loop::run_alone
+edit 124 smaller: missed (build 15.9s, test 1.4s): crates/loop/src/notes.rs:308:5: replace is_allowed_redirect -> bool with true
+edit 140 smaller: caught (build 15.5s, test 2.0s): crates/loop/src/retry.rs:351:5: replace delay_ms -> u64 with 0
+edit 156 smaller: missed (build 15.2s, test 1.4s): crates/loop/src/usage.rs:538:9: replace Tripwire::claim -> bool with true
+edit 172 smaller: caught (build 15.2s, test 1.0s): crates/loop/src/schema.rs:65:16: delete ! in check_list
+edit 188 smaller: caught (build 15.2s, test 1.4s): crates/loop/src/usage.rs:442:9: replace Tripwire::billed_cost -> f64 with -1.0

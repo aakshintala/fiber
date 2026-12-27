@@ -1,0 +1,4478 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:709:17: delete field parent from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 709,
+              "column": 17
+            },
+            "end": {
+              "line": 709,
+              "column": 24
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_709_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_709_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 71.255498966,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.025824237,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:710:17: delete field forked_from from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 710,
+              "column": 17
+            },
+            "end": {
+              "line": 710,
+              "column": 35
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "MissedMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_710_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_710_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 55.501235363,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 20.80194835,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:711:17: delete field rewind from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 711,
+              "column": 17
+            },
+            "end": {
+              "line": 711,
+              "column": 30
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "MissedMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_711_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_711_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.801048306,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 20.752894124,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:712:17: delete field worktree from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 712,
+              "column": 17
+            },
+            "end": {
+              "line": 712,
+              "column": 26
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_712_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_712_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.062190367,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 4.618170513,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:713:17: delete field supervised from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 713,
+              "column": 17
+            },
+            "end": {
+              "line": 713,
+              "column": 54
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_713_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_713_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.900439834,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.137383399,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:714:17: delete field env from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 714,
+              "column": 17
+            },
+            "end": {
+              "line": 714,
+              "column": 21
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_714_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_714_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.873903915,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.842818557,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/lib.rs:715:17: delete field overrides from struct SessionStarted expression in Loop::open",
+          "package": "loop",
+          "file": "crates/loop/src/lib.rs",
+          "function": {
+            "function_name": "Loop::open",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 689,
+                "column": 5
+              },
+              "end": {
+                "line": 754,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 17
+            },
+            "end": {
+              "line": 715,
+              "column": 27
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__lib.rs_line_715_col_17.log",
+      "diff_path": "diff/crates__loop__src__lib.rs_line_715_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.892591196,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.843084075,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:120:13: delete field hosts from struct PermissionResolved expression in Answered::allow",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Answered::allow",
+            "return_type": "-> PermissionResolved",
+            "span": {
+              "start": {
+                "line": 110,
+                "column": 5
+              },
+              "end": {
+                "line": 131,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 120,
+              "column": 13
+            },
+            "end": {
+              "line": 120,
+              "column": 19
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_120_col_13.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_120_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.91844146,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 24.290075868,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:121:13: delete field grant from struct PermissionResolved expression in Answered::allow",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Answered::allow",
+            "return_type": "-> PermissionResolved",
+            "span": {
+              "start": {
+                "line": 110,
+                "column": 5
+              },
+              "end": {
+                "line": 131,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 121,
+              "column": 13
+            },
+            "end": {
+              "line": 121,
+              "column": 31
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_121_col_13.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_121_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.174681317,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.006990439,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:122:13: delete field rule from struct PermissionResolved expression in Answered::allow",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Answered::allow",
+            "return_type": "-> PermissionResolved",
+            "span": {
+              "start": {
+                "line": 110,
+                "column": 5
+              },
+              "end": {
+                "line": 131,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 122,
+              "column": 13
+            },
+            "end": {
+              "line": 122,
+              "column": 29
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_122_col_13.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_122_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.066985714,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.9558658,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1787:17: delete field status from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1787,
+              "column": 17
+            },
+            "end": {
+              "line": 1787,
+              "column": 24
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1787_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1787_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.049337452,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.80729332,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1788:17: delete field error from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1788,
+              "column": 17
+            },
+            "end": {
+              "line": 1788,
+              "column": 23
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1788_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1788_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.277374750999996,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.853354278,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1789:17: delete field process from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1789,
+              "column": 17
+            },
+            "end": {
+              "line": 1789,
+              "column": 25
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1789_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1789_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.176261094,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 19.801475279,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1790:17: delete field details from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1790,
+              "column": 17
+            },
+            "end": {
+              "line": 1790,
+              "column": 41
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1790_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1790_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.023190302,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.811420785,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1791:17: delete field changes from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1791,
+              "column": 17
+            },
+            "end": {
+              "line": 1791,
+              "column": 25
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1791_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1791_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.15871962,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 19.994904144,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1792:17: delete field control from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1792,
+              "column": 17
+            },
+            "end": {
+              "line": 1792,
+              "column": 25
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1792_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1792_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.800422059,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.933052968,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1793:17: delete field artifact from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1793,
+              "column": 17
+            },
+            "end": {
+              "line": 1793,
+              "column": 43
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1793_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1793_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.354485509,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.70571158,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1794:17: delete field kept from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1794,
+              "column": 17
+            },
+            "end": {
+              "line": 1794,
+              "column": 35
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1794_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1794_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.245904591,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 3.26793001,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1795:17: delete field content from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1795,
+              "column": 17
+            },
+            "end": {
+              "line": 1795,
+              "column": 41
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1795_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1795_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.017254335,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.702627735,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1796:17: delete field changed_by from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1796,
+              "column": 17
+            },
+            "end": {
+              "line": 1796,
+              "column": 47
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1796_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1796_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.214570298,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.9129330700000002,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1797:17: delete field hosts_surfaced from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1797,
+              "column": 17
+            },
+            "end": {
+              "line": 1797,
+              "column": 32
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1797_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1797_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.749265624,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 14.31485868,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1798:17: delete field loaded from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1798,
+              "column": 17
+            },
+            "end": {
+              "line": 1798,
+              "column": 24
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1798_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1798_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.510891531,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.955148708,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/calls.rs:1799:17: delete field protected_paths from struct ToolCallCompleted expression in Loop::finish",
+          "package": "loop",
+          "file": "crates/loop/src/calls.rs",
+          "function": {
+            "function_name": "Loop::finish",
+            "return_type": "-> Result<(ToolCallCompleted, Vec<contract::hook::StateLine>), Error>",
+            "span": {
+              "start": {
+                "line": 1628,
+                "column": 5
+              },
+              "end": {
+                "line": 1804,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1799,
+              "column": 17
+            },
+            "end": {
+              "line": 1799,
+              "column": 33
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__calls.rs_line_1799_col_17.log",
+      "diff_path": "diff/crates__loop__src__calls.rs_line_1799_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.679044398,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.958092325,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/cancel.rs:294:9: delete field status from struct ToolCallCompleted expression in never_ran",
+          "package": "loop",
+          "file": "crates/loop/src/cancel.rs",
+          "function": {
+            "function_name": "never_ran",
+            "return_type": "-> Box<ToolCallCompleted>",
+            "span": {
+              "start": {
+                "line": 289,
+                "column": 1
+              },
+              "end": {
+                "line": 297,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 294,
+              "column": 9
+            },
+            "end": {
+              "line": 294,
+              "column": 39
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__cancel.rs_line_294_col_9.log",
+      "diff_path": "diff/crates__loop__src__cancel.rs_line_294_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.02555721,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.703757163,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/cancel.rs:308:17: delete field status from struct ToolCallCompleted expression in crate::Loop::cancelled_before_ran",
+          "package": "loop",
+          "file": "crates/loop/src/cancel.rs",
+          "function": {
+            "function_name": "crate::Loop::cancelled_before_ran",
+            "return_type": "-> Box<ToolCallCompleted>",
+            "span": {
+              "start": {
+                "line": 300,
+                "column": 5
+              },
+              "end": {
+                "line": 314,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 308,
+              "column": 17
+            },
+            "end": {
+              "line": 308,
+              "column": 47
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__cancel.rs_line_308_col_17.log",
+      "diff_path": "diff/crates__loop__src__cancel.rs_line_308_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.719890464,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.65501482,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/changes.rs:780:29: delete field content from struct InstructionFile expression in State::take_queued",
+          "package": "loop",
+          "file": "crates/loop/src/changes.rs",
+          "function": {
+            "function_name": "State::take_queued",
+            "return_type": "-> Vec<Event>",
+            "span": {
+              "start": {
+                "line": 746,
+                "column": 5
+              },
+              "end": {
+                "line": 814,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 780,
+              "column": 29
+            },
+            "end": {
+              "line": 780,
+              "column": 52
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__changes.rs_line_780_col_29.log",
+      "diff_path": "diff/crates__loop__src__changes.rs_line_780_col_29.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.130213939,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.3060566900000001,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/changes.rs:781:29: delete field sent from struct InstructionFile expression in State::take_queued",
+          "package": "loop",
+          "file": "crates/loop/src/changes.rs",
+          "function": {
+            "function_name": "State::take_queued",
+            "return_type": "-> Vec<Event>",
+            "span": {
+              "start": {
+                "line": 746,
+                "column": 5
+              },
+              "end": {
+                "line": 814,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 781,
+              "column": 29
+            },
+            "end": {
+              "line": 781,
+              "column": 57
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__changes.rs_line_781_col_29.log",
+      "diff_path": "diff/crates__loop__src__changes.rs_line_781_col_29.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.119313018,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.209045654,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/changes.rs:782:29: delete field size from struct InstructionFile expression in State::take_queued",
+          "package": "loop",
+          "file": "crates/loop/src/changes.rs",
+          "function": {
+            "function_name": "State::take_queued",
+            "return_type": "-> Vec<Event>",
+            "span": {
+              "start": {
+                "line": 746,
+                "column": 5
+              },
+              "end": {
+                "line": 814,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 782,
+              "column": 29
+            },
+            "end": {
+              "line": 782,
+              "column": 45
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__changes.rs_line_782_col_29.log",
+      "diff_path": "diff/crates__loop__src__changes.rs_line_782_col_29.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.38257137,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.206890023,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/changes.rs:790:29: delete field content from struct InstructionFile expression in State::take_queued",
+          "package": "loop",
+          "file": "crates/loop/src/changes.rs",
+          "function": {
+            "function_name": "State::take_queued",
+            "return_type": "-> Vec<Event>",
+            "span": {
+              "start": {
+                "line": 746,
+                "column": 5
+              },
+              "end": {
+                "line": 814,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 790,
+              "column": 29
+            },
+            "end": {
+              "line": 790,
+              "column": 52
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__changes.rs_line_790_col_29.log",
+      "diff_path": "diff/crates__loop__src__changes.rs_line_790_col_29.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.237297482,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.30640634,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/completion.rs:50:9: delete field status from struct ToolCallCompleted expression in denied",
+          "package": "loop",
+          "file": "crates/loop/src/completion.rs",
+          "function": {
+            "function_name": "denied",
+            "return_type": "-> Box<ToolCallCompleted>",
+            "span": {
+              "start": {
+                "line": 47,
+                "column": 1
+              },
+              "end": {
+                "line": 54,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 50,
+              "column": 9
+            },
+            "end": {
+              "line": 50,
+              "column": 36
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__completion.rs_line_50_col_9.log",
+      "diff_path": "diff/crates__loop__src__completion.rs_line_50_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.029352755,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.704907688,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/completion.rs:51:9: delete field reason from struct ToolCallCompleted expression in denied",
+          "package": "loop",
+          "file": "crates/loop/src/completion.rs",
+          "function": {
+            "function_name": "denied",
+            "return_type": "-> Box<ToolCallCompleted>",
+            "span": {
+              "start": {
+                "line": 47,
+                "column": 1
+              },
+              "end": {
+                "line": 54,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 51,
+              "column": 9
+            },
+            "end": {
+              "line": 51,
+              "column": 41
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__completion.rs_line_51_col_9.log",
+      "diff_path": "diff/crates__loop__src__completion.rs_line_51_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.903820594,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.703470158,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/completion.rs:59:9: delete field status from struct ToolCallCompleted expression in failed",
+          "package": "loop",
+          "file": "crates/loop/src/completion.rs",
+          "function": {
+            "function_name": "failed",
+            "return_type": "-> ToolCallCompleted",
+            "span": {
+              "start": {
+                "line": 56,
+                "column": 1
+              },
+              "end": {
+                "line": 70,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 59,
+              "column": 9
+            },
+            "end": {
+              "line": 59,
+              "column": 36
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__completion.rs_line_59_col_9.log",
+      "diff_path": "diff/crates__loop__src__completion.rs_line_59_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.676443403,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.705449377,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/conversation.rs:134:9: delete field carry from struct Rendered expression in rebuild_with_cut",
+          "package": "loop",
+          "file": "crates/loop/src/conversation.rs",
+          "function": {
+            "function_name": "rebuild_with_cut",
+            "return_type": "-> Result<Rebuilt, Error>",
+            "span": {
+              "start": {
+                "line": 100,
+                "column": 1
+              },
+              "end": {
+                "line": 184,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 134,
+              "column": 9
+            },
+            "end": {
+              "line": 134,
+              "column": 21
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__conversation.rs_line_134_col_9.log",
+      "diff_path": "diff/crates__loop__src__conversation.rs_line_134_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.879658912,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.9602527539999999,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with true in render",
+          "package": "loop",
+          "file": "crates/loop/src/conversation.rs",
+          "function": {
+            "function_name": "render",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 512,
+                "column": 1
+              },
+              "end": {
+                "line": 873,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 619,
+              "column": 41
+            },
+            "end": {
+              "line": 619,
+              "column": 57
+            }
+          },
+          "replacement": "true",
+          "genre": "MatchArmGuard"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__conversation.rs_line_619_col_41.log",
+      "diff_path": "diff/crates__loop__src__conversation.rs_line_619_col_41.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.904005872,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.160768138,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/delegated.rs:34:24: delete field text from struct DelegateFinished expression in bounded",
+          "package": "loop",
+          "file": "crates/loop/src/delegated.rs",
+          "function": {
+            "function_name": "bounded",
+            "return_type": "-> DelegateFinished",
+            "span": {
+              "start": {
+                "line": 13,
+                "column": 1
+              },
+              "end": {
+                "line": 35,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 34,
+              "column": 24
+            },
+            "end": {
+              "line": 34,
+              "column": 29
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__delegated.rs_line_34_col_24.log",
+      "diff_path": "diff/crates__loop__src__delegated.rs_line_34_col_24.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.180974329,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.3145077499999998,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/deliveries.rs:598:13: replace || with && in read_external",
+          "package": "loop",
+          "file": "crates/loop/src/deliveries.rs",
+          "function": {
+            "function_name": "read_external",
+            "return_type": "-> Result<OutputRead, Unreadable>",
+            "span": {
+              "start": {
+                "line": 572,
+                "column": 1
+              },
+              "end": {
+                "line": 624,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 598,
+              "column": 13
+            },
+            "end": {
+              "line": 598,
+              "column": 15
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__deliveries.rs_line_598_col_13.log",
+      "diff_path": "diff/crates__loop__src__deliveries.rs_line_598_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.938967014,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 4.577420733,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:631:17: delete field jobs from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 631,
+              "column": 17
+            },
+            "end": {
+              "line": 631,
+              "column": 49
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_631_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_631_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.978206001,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 3.465400165,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:632:17: delete field extension_jobs from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 632,
+              "column": 17
+            },
+            "end": {
+              "line": 632,
+              "column": 69
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_632_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_632_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.351763826,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.562502278,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:633:17: delete field session_log from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 633,
+              "column": 17
+            },
+            "end": {
+              "line": 633,
+              "column": 63
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_633_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_633_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.918033923,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.261370668,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:634:17: delete field preamble from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 634,
+              "column": 17
+            },
+            "end": {
+              "line": 634,
+              "column": 57
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_634_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_634_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.049394886,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 3.417790927,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:635:17: delete field skills from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 635,
+              "column": 17
+            },
+            "end": {
+              "line": 635,
+              "column": 53
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_635_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_635_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.204950456,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 3.5160424040000002,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:636:17: delete field reviewed from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 636,
+              "column": 17
+            },
+            "end": {
+              "line": 636,
+              "column": 57
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_636_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_636_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.326036817,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.212257604,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/history.rs:637:17: delete field pending_asks from struct Carry expression in fold_line",
+          "package": "loop",
+          "file": "crates/loop/src/history.rs",
+          "function": {
+            "function_name": "fold_line",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 339,
+                "column": 1
+              },
+              "end": {
+                "line": 677,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 637,
+              "column": 17
+            },
+            "end": {
+              "line": 637,
+              "column": 49
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__history.rs_line_637_col_17.log",
+      "diff_path": "diff/crates__loop__src__history.rs_line_637_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.500153231,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 2.659267397,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/inner_calls.rs:159:9: delete field status from struct ToolCallCompleted expression in cancelled",
+          "package": "loop",
+          "file": "crates/loop/src/inner_calls.rs",
+          "function": {
+            "function_name": "cancelled",
+            "return_type": "-> Box<ToolCallCompleted>",
+            "span": {
+              "start": {
+                "line": 157,
+                "column": 1
+              },
+              "end": {
+                "line": 162,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 159,
+              "column": 9
+            },
+            "end": {
+              "line": 159,
+              "column": 39
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__inner_calls.rs_line_159_col_9.log",
+      "diff_path": "diff/crates__loop__src__inner_calls.rs_line_159_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.526467336,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 4.121184633,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/inner_calls.rs:363:39: replace + with - in crate::Loop::take_inner",
+          "package": "loop",
+          "file": "crates/loop/src/inner_calls.rs",
+          "function": {
+            "function_name": "crate::Loop::take_inner",
+            "return_type": "-> Result<(), crate::Error>",
+            "span": {
+              "start": {
+                "line": 345,
+                "column": 5
+              },
+              "end": {
+                "line": 371,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 363,
+              "column": 39
+            },
+            "end": {
+              "line": 363,
+              "column": 40
+            }
+          },
+          "replacement": "-",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__inner_calls.rs_line_363_col_39.log",
+      "diff_path": "diff/crates__loop__src__inner_calls.rs_line_363_col_39.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.22812285,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.553900235,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/late_cost.rs:102:17: delete field pending from struct State expression in LateCost::schedule",
+          "package": "loop",
+          "file": "crates/loop/src/late_cost.rs",
+          "function": {
+            "function_name": "LateCost::schedule",
+            "return_type": "-> Result<(), std::io::Error>",
+            "span": {
+              "start": {
+                "line": 67,
+                "column": 5
+              },
+              "end": {
+                "line": 114,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 102,
+              "column": 17
+            },
+            "end": {
+              "line": 102,
+              "column": 59
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__late_cost.rs_line_102_col_17.log",
+      "diff_path": "diff/crates__loop__src__late_cost.rs_line_102_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.244727872,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.07469315,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/offer.rs:121:13: delete field folded from struct Self expression in State::resumed",
+          "package": "loop",
+          "file": "crates/loop/src/offer.rs",
+          "function": {
+            "function_name": "State::resumed",
+            "return_type": "-> Self",
+            "span": {
+              "start": {
+                "line": 118,
+                "column": 5
+              },
+              "end": {
+                "line": 124,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 121,
+              "column": 13
+            },
+            "end": {
+              "line": 121,
+              "column": 20
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__offer.rs_line_121_col_13.log",
+      "diff_path": "diff/crates__loop__src__offer.rs_line_121_col_13.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.959688676,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.728052263,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/process.rs:321:5: replace write_exit -> Result<Exited, Error> with Ok(Default::default())",
+          "package": "loop",
+          "file": "crates/loop/src/process.rs",
+          "function": {
+            "function_name": "write_exit",
+            "return_type": "-> Result<Exited, Error>",
+            "span": {
+              "start": {
+                "line": 306,
+                "column": 1
+              },
+              "end": {
+                "line": 366,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 321,
+              "column": 5
+            },
+            "end": {
+              "line": 365,
+              "column": 7
+            }
+          },
+          "replacement": "Ok(Default::default())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__loop__src__process.rs_line_321_col_5.log",
+      "diff_path": "diff/crates__loop__src__process.rs_line_321_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.123341736,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/resume.rs:611:68: replace += with -= in Loop::prepare_backfill",
+          "package": "loop",
+          "file": "crates/loop/src/resume.rs",
+          "function": {
+            "function_name": "Loop::prepare_backfill",
+            "return_type": "-> Result<Vec<(SessionId, Vec<UsageRecorded>)>, Error>",
+            "span": {
+              "start": {
+                "line": 567,
+                "column": 5
+              },
+              "end": {
+                "line": 619,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 611,
+              "column": 68
+            },
+            "end": {
+              "line": 611,
+              "column": 70
+            }
+          },
+          "replacement": "-=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__resume.rs_line_611_col_68.log",
+      "diff_path": "diff/crates__loop__src__resume.rs_line_611_col_68.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.156892192,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 14.878603331,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:202:17: delete field parent from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 202,
+              "column": 17
+            },
+            "end": {
+              "line": 202,
+              "column": 24
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_202_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_202_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.898710259,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.533608164,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:203:17: delete field forked_from from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 203,
+              "column": 17
+            },
+            "end": {
+              "line": 203,
+              "column": 47
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_203_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_203_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.273975037,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 8.642179325,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:204:17: delete field rewind from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 204,
+              "column": 17
+            },
+            "end": {
+              "line": 204,
+              "column": 24
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_204_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_204_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.059620723,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.686768301,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:205:17: delete field worktree from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 205,
+              "column": 17
+            },
+            "end": {
+              "line": 205,
+              "column": 26
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_205_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_205_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.988758275,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 12.562233888,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:206:17: delete field overrides from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 206,
+              "column": 17
+            },
+            "end": {
+              "line": 206,
+              "column": 27
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_206_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_206_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.996717873,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.486085291,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/rewind.rs:209:17: delete field supervised from struct SessionStarted expression in Loop::rewound_with_worktree",
+          "package": "loop",
+          "file": "crates/loop/src/rewind.rs",
+          "function": {
+            "function_name": "Loop::rewound_with_worktree",
+            "return_type": "-> Result<Self, Error>",
+            "span": {
+              "start": {
+                "line": 170,
+                "column": 5
+              },
+              "end": {
+                "line": 302,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 209,
+              "column": 17
+            },
+            "end": {
+              "line": 209,
+              "column": 35
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "MissedMutant",
+      "log_path": "log/crates__loop__src__rewind.rs_line_209_col_17.log",
+      "diff_path": "diff/crates__loop__src__rewind.rs_line_209_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.328127493,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 20.904364407,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/schema.rs:348:5: replace repaired_list -> Option<Vec<&'a Value>> with Some(vec![])",
+          "package": "loop",
+          "file": "crates/loop/src/schema.rs",
+          "function": {
+            "function_name": "repaired_list",
+            "return_type": "-> Option<Vec<&'a Value>>",
+            "span": {
+              "start": {
+                "line": 347,
+                "column": 1
+              },
+              "end": {
+                "line": 353,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 348,
+              "column": 5
+            },
+            "end": {
+              "line": 352,
+              "column": 31
+            }
+          },
+          "replacement": "Some(vec![])",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__schema.rs_line_348_col_5.log",
+      "diff_path": "diff/crates__loop__src__schema.rs_line_348_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.929361342,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 8.139592363,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/skill_header.rs:525:36: replace && with || in FlowParser<'a>::quoted",
+          "package": "loop",
+          "file": "crates/loop/src/skill_header.rs",
+          "function": {
+            "function_name": "FlowParser<'a>::quoted",
+            "return_type": "-> Result<(), Invalid>",
+            "span": {
+              "start": {
+                "line": 517,
+                "column": 5
+              },
+              "end": {
+                "line": 535,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 525,
+              "column": 36
+            },
+            "end": {
+              "line": 525,
+              "column": 38
+            }
+          },
+          "replacement": "||",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__skill_header.rs_line_525_col_36.log",
+      "diff_path": "diff/crates__loop__src__skill_header.rs_line_525_col_36.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.993632518,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 8.138093884,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/skills.rs:84:5: replace places -> Vec<Place> with vec![]",
+          "package": "loop",
+          "file": "crates/loop/src/skills.rs",
+          "function": {
+            "function_name": "places",
+            "return_type": "-> Vec<Place>",
+            "span": {
+              "start": {
+                "line": 79,
+                "column": 1
+              },
+              "end": {
+                "line": 144,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 84,
+              "column": 5
+            },
+            "end": {
+              "line": 143,
+              "column": 11
+            }
+          },
+          "replacement": "vec![]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__skills.rs_line_84_col_5.log",
+      "diff_path": "diff/crates__loop__src__skills.rs_line_84_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.143487343,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.704751768,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/skills.rs:458:5: replace split_command -> Option<(&str, &str)> with Some((\"xyzzy\", \"\"))",
+          "package": "loop",
+          "file": "crates/loop/src/skills.rs",
+          "function": {
+            "function_name": "split_command",
+            "return_type": "-> Option<(&str, &str)>",
+            "span": {
+              "start": {
+                "line": 450,
+                "column": 1
+              },
+              "end": {
+                "line": 469,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 458,
+              "column": 5
+            },
+            "end": {
+              "line": 468,
+              "column": 72
+            }
+          },
+          "replacement": "Some((\"xyzzy\", \"\"))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__skills.rs_line_458_col_5.log",
+      "diff_path": "diff/crates__loop__src__skills.rs_line_458_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.969149533,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 0.654922698,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/status.rs:1204:41: replace match guard name == STOP with false in Observer::line",
+          "package": "loop",
+          "file": "crates/loop/src/status.rs",
+          "function": {
+            "function_name": "Observer::line",
+            "return_type": "-> Flow",
+            "span": {
+              "start": {
+                "line": 1201,
+                "column": 5
+              },
+              "end": {
+                "line": 1312,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1204,
+              "column": 41
+            },
+            "end": {
+              "line": 1204,
+              "column": 53
+            }
+          },
+          "replacement": "false",
+          "genre": "MatchArmGuard"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__status.rs_line_1204_col_41.log",
+      "diff_path": "diff/crates__loop__src__status.rs_line_1204_col_41.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.154106231,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 13.533345028,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/status.rs:1206:46: replace == with != in Observer::line",
+          "package": "loop",
+          "file": "crates/loop/src/status.rs",
+          "function": {
+            "function_name": "Observer::line",
+            "return_type": "-> Flow",
+            "span": {
+              "start": {
+                "line": 1201,
+                "column": 5
+              },
+              "end": {
+                "line": 1312,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 1206,
+              "column": 46
+            },
+            "end": {
+              "line": 1206,
+              "column": 48
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__status.rs_line_1206_col_46.log",
+      "diff_path": "diff/crates__loop__src__status.rs_line_1206_col_46.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.146028827,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 13.535535791000001,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/usage.rs:51:9: replace + with - in price",
+          "package": "loop",
+          "file": "crates/loop/src/usage.rs",
+          "function": {
+            "function_name": "price",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 15,
+                "column": 1
+              },
+              "end": {
+                "line": 53,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 51,
+              "column": 9
+            },
+            "end": {
+              "line": 51,
+              "column": 10
+            }
+          },
+          "replacement": "-",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__usage.rs_line_51_col_9.log",
+      "diff_path": "diff/crates__loop__src__usage.rs_line_51_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.072485701,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 1.606875467,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/compaction/note.rs:735:21: delete field compact from struct Control expression in Loop::record_note",
+          "package": "loop",
+          "file": "crates/loop/src/compaction/note.rs",
+          "function": {
+            "function_name": "Loop::record_note",
+            "return_type": "-> Result<Noted, Error>",
+            "span": {
+              "start": {
+                "line": 708,
+                "column": 5
+              },
+              "end": {
+                "line": 766,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 735,
+              "column": 21
+            },
+            "end": {
+              "line": 735,
+              "column": 46
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__compaction__note.rs_line_735_col_21.log",
+      "diff_path": "diff/crates__loop__src__compaction__note.rs_line_735_col_21.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.006932864,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.769335184,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/inbox/asked.rs:33:17: delete field git from struct InteractionResolved expression in Loop::record_resolved",
+          "package": "loop",
+          "file": "crates/loop/src/inbox/asked.rs",
+          "function": {
+            "function_name": "Loop::record_resolved",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 25,
+                "column": 5
+              },
+              "end": {
+                "line": 44,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 33,
+              "column": 17
+            },
+            "end": {
+              "line": 33,
+              "column": 92
+            }
+          },
+          "replacement": "",
+          "genre": "StructField"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__inbox__asked.rs_line_33_col_17.log",
+      "diff_path": "diff/crates__loop__src__inbox__asked.rs_line_33_col_17.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 53.853863462,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 4.619221385,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/loop/src/reviewer/selection.rs:100:9: replace Loop::reviewer_compaction -> Result<(), Error> with Ok(())",
+          "package": "loop",
+          "file": "crates/loop/src/reviewer/selection.rs",
+          "function": {
+            "function_name": "Loop::reviewer_compaction",
+            "return_type": "-> Result<(), Error>",
+            "span": {
+              "start": {
+                "line": 91,
+                "column": 5
+              },
+              "end": {
+                "line": 262,
+                "column": 6
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 100,
+              "column": 9
+            },
+            "end": {
+              "line": 261,
+              "column": 15
+            }
+          },
+          "replacement": "Ok(())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__loop__src__reviewer__selection.rs_line_100_col_9.log",
+      "diff_path": "diff/crates__loop__src__reviewer__selection.rs_line_100_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 54.19151337,
+          "process_status": "Success",
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--no-run",
+            "--verbose",
+            "--package=loop@0.0.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.641446967,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "/home/runner/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin/cargo",
+            "nextest",
+            "run",
+            "--verbose",
+            "--package=loop@0.0.0",
+            "--profile",
+            "mutants"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 65,
+  "missed": 3,
+  "caught": 61,
+  "timeout": 0,
+  "unviable": 1,
+  "success": 0,
+  "start_time": "2026-12-26T23:57:10.463935327Z",
+  "end_time": "2026-12-27T01:01:43.425028065Z",
+  "cargo_mutants_version": "27.1.0"
+}

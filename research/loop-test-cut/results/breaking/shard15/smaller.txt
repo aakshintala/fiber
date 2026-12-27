@@ -1,0 +1,12 @@
+edit 16 smaller: missed (build 21.7s, test 2.6s): crates/loop/src/jobs.rs:751:5: replace pending_text -> String with "xyzzy".into()
+edit 32 smaller: missed (build 21.5s, test 3.6s): crates/loop/src/compaction/note.rs:705:10: delete ! in Loop::compaction_call_note
+edit 48 smaller: missed (build 21.7s, test 2.5s): crates/loop/src/compaction.rs:141:25: replace != with == in BackgroundCoverage::tail_for
+edit 64 smaller: caught (build 21.6s, test 0.6s): crates/loop/src/schema.rs:531:5: replace property -> Option<&'a Value> with None
+edit 80 smaller: caught (build 22.3s, test 1.0s): crates/loop/src/retry.rs:210:47: replace match guard failure.code == ErrorCode::ContextOverflow with false in crate::Loop::attempt
+edit 96 smaller: missed (build 21.8s, test 3.8s): crates/loop/src/status.rs:923:36: delete ! in call_step
+edit 112 smaller: caught (build 21.6s, test 0.7s): crates/loop/src/usage.rs:50:15: replace * with + in price
+edit 128 smaller: does not build (build 3.0s): crates/loop/src/slash.rs:50:9: replace Loop::skills_disabled -> Self with Default::default()
+edit 144 smaller: caught (build 21.7s, test 0.6s): crates/loop/src/reviewer.rs:780:9: replace Loop::second_stage_conversation -> (Vec<Input>, Option<usize>) with (vec![], None)
+edit 160 smaller: missed (build 21.8s, test 2.6s): crates/loop/src/prompt.rs:266:5: replace present -> Option<String> with None
+edit 176 smaller: does not build (build 2.9s): crates/loop/src/inner_calls.rs:122:9: replace <impl InnerCalls for InnerSlot>::run -> Result<Box<ToolCallCompleted>, String> with Ok(Box::new(Default::default()))
+edit 192 smaller: missed (build 21.5s, test 2.6s): crates/loop/src/reviewer.rs:1264:64: replace && with || in Loop::reviewer_deny

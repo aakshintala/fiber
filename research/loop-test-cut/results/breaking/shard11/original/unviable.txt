@@ -1,0 +1,1 @@
+crates/loop/src/rewind.rs:141:9: replace Continuation::reviewer_mode -> (Self, bool) with (Default::default(), false)

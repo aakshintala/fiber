@@ -1,0 +1,12 @@
+edit 14 smaller: caught (build 18.6s, test 0.7s): crates/loop/src/inbox.rs:1228:9: replace Loop::remove_steer -> bool with true
+edit 30 smaller: missed (build 18.6s, test 2.0s): crates/loop/src/compaction.rs:84:47: replace * with + in trigger_at
+edit 46 smaller: missed (build 18.9s, test 2.4s): crates/loop/src/step.rs:375:26: delete ! in Loop::record
+edit 62 smaller: missed (build 17.9s, test 2.6s): crates/loop/src/caps.rs:96:9: replace <impl Tool for Capped>::guidelines -> Option<String> with Some(String::new())
+edit 78 smaller: caught (build 18.7s, test 0.4s): crates/loop/src/permission.rs:330:5: replace under_root -> bool with false
+edit 94 smaller: caught (build 19.0s, test 0.5s): crates/loop/src/reviewer/answer.rs:178:14: replace != with == in read_verdict_call
+edit 110 smaller: missed (build 17.6s, test 2.9s): crates/loop/src/calls.rs:287:65: replace == with != in Loop::write_call_settle
+edit 126 smaller: caught (build 18.9s, test 0.7s): crates/loop/src/progress.rs:49:9: replace Pacer::hold with ()
+edit 142 smaller: missed (build 18.0s, test 2.3s): crates/loop/src/cancel.rs:68:9: delete match arm 1 in decode_shutdown
+edit 158 smaller: does not build (build 2.7s): crates/loop/src/cancel.rs:169:9: replace TurnCancel::state -> SignalState with Default::default()
+edit 174 smaller: caught (build 18.9s, test 0.5s): crates/loop/src/history.rs:712:18: replace < with <= in read_window
+edit 190 smaller: caught (build 18.7s, test 0.5s): crates/loop/src/schema.rs:403:9: delete match arm "integer" | "number" in read_string

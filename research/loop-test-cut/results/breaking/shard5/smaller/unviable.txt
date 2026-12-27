@@ -1,0 +1,3 @@
+crates/loop/src/progress.rs:324:9: replace <impl Ask for Stream>::ask -> Answered with Default::default()
+crates/loop/src/schema.rs:227:9: replace && with || in item_counts
+crates/loop/src/switch.rs:127:9: replace Loop::settings -> ModelSettings with Default::default()

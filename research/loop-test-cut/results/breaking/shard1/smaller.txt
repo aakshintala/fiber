@@ -1,0 +1,13 @@
+edit 2 smaller: missed (build 15.1s, test 1.4s): crates/loop/src/notes.rs:30:9: replace Loop::take_notes -> Result<(), Error> with Ok(())
+edit 18 smaller: caught (build 14.6s, test 0.7s): crates/loop/src/compaction/carry.rs:310:9: replace Carry::restart_from -> Vec<Input> with vec![]
+edit 34 smaller: missed (build 14.6s, test 1.4s): crates/loop/src/compaction/note.rs:689:25: replace == with != in Loop::compaction_call_note
+edit 50 smaller: missed (build 14.7s, test 1.4s): crates/loop/src/skill_header.rs:500:78: replace == with != in FlowParser<'a>::plain_node
+edit 66 smaller: missed (build 15.5s, test 1.4s): crates/loop/src/hooks.rs:430:50: replace > with < in Loop::shape_spilled
+edit 82 smaller: missed (build 14.9s, test 1.4s): crates/loop/src/compaction.rs:555:13: replace || with && in Loop::take_background_note
+edit 98 smaller: missed (build 15.0s, test 2.4s): crates/loop/src/conversation.rs:897:12: delete ! in result_of
+edit 114 smaller: missed (build 14.6s, test 1.9s): crates/loop/src/warm.rs:125:5: replace lifetime_ms -> u64 with 0
+edit 130 smaller: missed (build 14.5s, test 1.9s): crates/loop/src/warm.rs:178:54: replace >= with < in Loop::refresh
+edit 146 smaller: caught (build 14.8s, test 0.4s): crates/loop/src/schema.rs:198:18: replace < with > in lengths
+edit 162 smaller: caught (build 14.5s, test 0.9s): crates/loop/src/reviewer/shown.rs:230:39: replace == with != in render_reviewed
+edit 178 smaller: caught (build 14.6s, test 1.1s): crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with Some(0.0)
+edit 194 smaller: does not build (build 2.2s): crates/loop/src/compaction.rs:571:9: replace Loop::check_context -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))

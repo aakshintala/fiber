@@ -1,0 +1,12 @@
+edit 15 smaller: caught (build 19.0s, test 1.0s): crates/loop/src/usage.rs:48:22: replace * with / in price
+edit 31 smaller: missed (build 19.1s, test 2.1s): crates/loop/src/skills.rs:591:5: replace entry -> String with String::new()
+edit 47 smaller: missed (build 18.6s, test 2.1s): crates/loop/src/rewind/summary.rs:73:33: replace == with != in Loop::summarise
+edit 63 smaller: missed (build 18.9s, test 2.1s): crates/loop/src/interactions.rs:118:26: replace || with && in Loop::interactions_unanswerable
+edit 79 smaller: missed (build 18.9s, test 3.7s): crates/loop/src/inbox/session_message.rs:200:9: replace Loop::holds_message -> bool with false
+edit 95 smaller: caught (build 19.1s, test 12.0s): crates/loop/src/inbox.rs:236:24: delete ! in Loop::wait_for_turn
+edit 111 smaller: missed (build 18.8s, test 3.7s): crates/loop/src/reviewer/shown.rs:446:52: replace match guard previous.seq == key.seq with true in Reviewed::person_pairs
+edit 127 smaller: missed (build 19.0s, test 2.1s): crates/loop/src/warm.rs:60:9: replace Warming::take_stopped -> Option<Instant> with None
+edit 143 smaller: missed (build 19.0s, test 3.2s): crates/loop/src/inbox.rs:931:38: replace match guard self.compaction.carry.owned(&notice.completed.job_id.0) with true in Loop::admit_running
+edit 159 smaller: missed (build 18.8s, test 2.1s): crates/loop/src/rewind/command.rs:302:52: replace > with >= in point_for
+edit 175 smaller: does not build (build 2.7s): crates/loop/src/lib.rs:931:9: replace Loop::steering -> Self with Default::default()
+edit 191 smaller: missed (build 19.0s, test 2.2s): crates/loop/src/process.rs:145:50: replace != with == in Summary::observe
