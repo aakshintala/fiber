@@ -1421,7 +1421,11 @@ Without `--as`, the label is the account's email when the login reveals one,
 as `credential()`'s `email` does, and `default` otherwise. A login whose label is
 already stored is refused, and the message names `--as`. The first label a
 provider stores is written to `providers."<name>".credential` in the global
-file, unless that key is already set. A provider that logs in by browser
+file, unless that key is already set. Logging out the selected label clears
+that global key, including with `--all`; a project selection is left alone.
+If other stored labels remain, none is selected automatically: use
+`/credential` to choose one. The next login saves its label when the global
+key is unset. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose

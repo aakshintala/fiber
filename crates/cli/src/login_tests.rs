@@ -711,7 +711,7 @@ fn logout_deletes_the_one_stored_key_and_names_it() {
 }
 
 #[test]
-fn logging_in_then_out_leaves_the_global_label_and_no_key() {
+fn logging_out_clears_the_global_label_and_next_login_saves_it_again() {
     let setup = Setup::new();
     setup.install("acme", None, None);
     setup
@@ -720,12 +720,51 @@ fn logging_in_then_out_leaves_the_global_label_and_no_key() {
         .unwrap();
     setup.logout(Some("acme")).0.unwrap();
     assert_eq!(setup.stored("acme", "default"), None);
-    // The label stays: the next login has nothing to write and still works.
-    assert_eq!(setup.global()["providers"]["acme"]["credential"], "default");
+    assert!(
+        setup.global()["providers"]["acme"]
+            .get("credential")
+            .is_none()
+    );
     setup
         .login(Some("acme"), false, "", &mut Fake::new(KEY))
         .0
         .unwrap();
+    assert_eq!(setup.global()["providers"]["acme"]["credential"], "default");
+}
+
+#[test]
+fn logout_selected_label_with_other_stored_explains_selection() {
+    let setup = Setup::new();
+    setup.install("acme", None, None);
+    for label in ["work", "home"] {
+        setup
+            .login_as(Some("acme"), Some(label), false, "", &mut Fake::new(KEY))
+            .0
+            .unwrap();
+    }
+    let (result, message) = setup.logout_target(Some("acme"), LogoutTarget::Label("work"));
+    result.unwrap();
+    assert_eq!(
+        message,
+        "fiber: removed credentials/acme/work\nfiber: no credential is selected for acme; use /credential to choose one.\n"
+    );
+    assert!(
+        setup.global()["providers"]["acme"]
+            .get("credential")
+            .is_none()
+    );
+    assert_eq!(setup.stored("acme", "home").as_deref(), Some(KEY));
+}
+
+#[test]
+fn logout_missing_label_does_not_clear_selection() {
+    let setup = Setup::new();
+    setup.write_config(&json!({"providers": {"acme": {"credential": "work"}}}));
+    assert_eq!(
+        super::logout_label(&setup.home(), "acme", "acme", "work").unwrap(),
+        (false, false)
+    );
+    assert_eq!(setup.global()["providers"]["acme"]["credential"], "work");
 }
 
 #[test]
