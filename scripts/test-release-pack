@@ -94,7 +94,6 @@ short_sha_merge=
 long_sha_merge=
 missing_object_merge=
 non_ancestor_merge=
-equal_merge=
 decrease_merge=
 workflow_diff_merge=
 nightly_tag=v1.3.0-nightly.20261223
@@ -166,7 +165,7 @@ CHANGELOG
 
 - Equal-version release fixture.
 CHANGELOG
-  equal_merge=$(commit_release_tree 1.2.2 "$selected" 'equal-version release merge')
+  commit_release_tree 1.2.2 "$selected" 'equal-version release merge' > /dev/null
 
   cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 # Changelog
