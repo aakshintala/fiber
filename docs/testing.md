@@ -19,21 +19,54 @@ Parts. Read the part a job needs:
 - `docs/testing/fakes.md`: model calls, fakes, testing an extension, jigs, and live calls and evals.
 - `docs/testing/running.md`: running the suite, and working a flaky test.
 - `docs/testing/mutants.md`: proving a test bites.
+- `docs/testing/journeys.md`: what people do in Fiber, and how bad each failure is,
+  which decides how thoroughly it is tested.
 
 ## Work counts
 
 A test of how much work something does counts the work, such as scans or
 opens.
 
+## What a test is for
+
+A test checks what a user means to happen: behaviour a user would notice, or a
+rule whose failure does real harm. It never checks only how the code is
+arranged, such as which function calls which, where a value sits inside the
+code, or the order of steps no consumer sees. Users include people at the
+terminal, and scripts and agents that run `fiber ask`. A test that pins only
+the arrangement breaks on every refactor and shows nothing about Fiber. A
+failing test of that kind is deleted, not repaired.
+
+How much to test follows the harm a failure does:
+
+- **Real harm** gets a test for every odd case. Real harm is lost work, leaked
+  secrets, a refused command running, wasted money, work quietly stopping, and
+  anything that tells a person or a program something untrue.
+- **Something a user needs no longer works** gets one start-to-finish test, at
+  the fastest level that runs the whole path.
+- **Annoying, or looks slightly off,** gets no test.
+
+One test covers a family of mistakes where it can: a table of inputs that all
+fail the same way, not one test per example.
+
+Where the mutation check (`docs/testing/mutants.md`, "Proving a test bites"),
+a review rule (`docs/workflow.md`, "Review"), the red-commit rule for a bug
+fix (`docs/testing/mutants.md`, "Proving a test bites") or the security-boundary
+rule ("Levels") still demands a test this section would skip, that rule wins.
+The pull request lists each such conflict for Fiber's role to settle.
+
 ## Levels
 
-Tests sit at three levels. Test each behaviour once, at the fastest level
-that can show it. A second test needs a fault only it can catch. The mutation
-check's same-crate requirement remains as described in
-`docs/testing/mutants.md`, and security boundaries retain the binary-level
-rule below.
+Tests sit at three levels. Each behaviour is tested at the fastest level that
+can show it, as "What a test is for" requires. A second test needs a fault
+only it can catch. The mutation check's same-crate requirement remains as
+described in `docs/testing/mutants.md`, and security boundaries retain the
+binary-level rule below.
 
-- **Inside a crate.** Tests beside the code may call private functions freely.
+- **Inside a crate.** A test beside the code goes through the crate's own
+  interface where that can show the behaviour. A private call is allowed where
+  real harm has many cases, or a race needs a pause point; the test's comment
+  says which.
 - **Across crates.** The loop runs with test tools and a test provider plugged
   into its seams, exactly as an extension would plug in. These tests prove turn
   and step behaviour without a binary or a network.
@@ -45,7 +78,8 @@ rule below.
 
 A higher-level test is warranted when it catches a fault, such as broken
 wiring, that no present test catches. When a change makes an older test
-redundant, delete it in the same pull request.
+redundant, leave it in place and say so in the pull request: deleting existing
+tests waits until start-to-finish tests have caught past bugs put back.
 
 CI wiring has no Rust test of its own: a workflow step, or a script only CI
 runs, is proven by the pull request's own CI run exercising it, and the pull
@@ -83,10 +117,11 @@ a file an extension writes, is tested at binary level in `crates/main/tests`.
 A test asserts the behaviour under test as a consumer can observe it, as
 `docs/events.md` rules: "the lines and the file left behind".
 
-Every promise a `docs/<area>.md` page makes is tested once, at the fastest
-level where the promise shows. A security boundary, such as the credential deny or a
-permission denial, is tested at binary level: the call is refused, it never
-starts, and no protected bytes reach the output or an artifact.
+Each promise a `docs/<area>.md` page makes gets a test where "What a test is
+for" calls for one, at the level "Levels" names for it. A security boundary, such
+as the credential deny or a permission denial, is tested at binary level: the
+call is refused, it never starts, and no protected bytes reach the output or
+an artifact.
 
 Tests read a repository file only by compiling it in. The exception is a
 first-party package under `providers/` or `extensions/`: a test may read one
@@ -327,9 +362,8 @@ In `docs/testing/running.md`.
 
 ## What a change ships with
 
-- **Any change:** the mutation check passes, and each behaviour is tested once
-  at the fastest level that can show it. A second test needs a fault only it
-  can catch.
+- **Any change:** the mutation check passes, and each behaviour is tested as
+  "What a test is for" and "Levels" require.
 - **A bug fix:** a test that reproduces the report at the level it was
   observed and fails on the code before the fix, which CI checks. A bug seen on screen gets a
   screen test; a bug in the JSON lines gets a binary-level test. A race

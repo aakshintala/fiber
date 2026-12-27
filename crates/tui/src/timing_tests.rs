@@ -1049,7 +1049,10 @@ fn refused_connect_writes_only_first_render() {
         let clock: Arc<dyn Clock> = FakeClock::new();
         clock
     });
-    let lines = refused_run_with_startup(home.path(), diag, None);
+    let mut lines = refused_run_with_startup(home.path(), diag, None);
+    // The refused connect writes its own line, on its own thread, so it may
+    // or may not be there by the quit.
+    lines.retain(|line| line["code"] != "hub_connect_failed");
     // `docs/state.md`, "What each part holds" promises the entry-to-first-draw operation.
     assert_terminal_wire(&lines, "tui.first_render");
     // The `None` guard this run passes writes no startup line: the only

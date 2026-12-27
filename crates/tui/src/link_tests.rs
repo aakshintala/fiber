@@ -756,3 +756,50 @@ fn the_queue_cap_holds_64_then_waits() {
     credits.received(&hub_line(0));
     assert!(Deadline::after(DEADLINE).recv_or_fail(&done, "the take to return"),);
 }
+
+#[test]
+fn a_debug_feed_records_the_connection_and_durable_lines_by_kind_only() {
+    let home = fakes::TempDir::new("feed-diag");
+    let diag = Arc::new(diag::diag::Diag::new(
+        home.path(),
+        diag::diag::Process::Tui,
+        diag::diag::Level::Debug,
+        fakes::clock::FakeClock::new(),
+    ));
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let feed = Feed::new(tx, Credits::new(QUEUE)).with_diag(diag);
+    let session = |kind: &str, seq: &str| {
+        let text = format!(
+            r#"{{"kind":"{kind}","session_id":"s_1","ts":1,"schema_version":1{seq},"payload":{{"text":"secret"}}}}"#
+        );
+        Input::Hub(parse_line(&text).unwrap())
+    };
+
+    feed.lane()
+        .send(session("fiber_exited", r#","seq":3"#))
+        .unwrap();
+    feed.send(session("assistant_message_delta", "")).unwrap();
+    feed.send(Input::Disconnected).unwrap();
+
+    let name = format!("tui-{}.log", std::process::id());
+    let log = std::fs::read_to_string(home.path().join("logs").join(name)).unwrap();
+    let lines: Vec<serde_json::Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let recorded: Vec<(&str, &serde_json::Value)> = lines
+        .iter()
+        .map(|line| (line["code"].as_str().unwrap(), &line["data"]))
+        .collect();
+    assert_eq!(
+        recorded,
+        [
+            (
+                "hub_line_received",
+                &serde_json::json!({"kind": "fiber_exited", "session": "s_1"})
+            ),
+            ("hub_disconnected", &serde_json::json!({})),
+        ]
+    );
+    assert!(!log.contains("secret"), "{log}");
+}

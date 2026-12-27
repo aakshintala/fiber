@@ -116,22 +116,6 @@ fn deny_inside_the_workspace_is_unavailable_naming_the_path() {
 }
 
 #[test]
-fn refresh_replaces_the_held_settings_with_the_fresh_config() {
-    let rig = Rig::new("fiber-sandbox-refresh");
-    let handle: SandboxHandle =
-        std::sync::Arc::new(std::sync::Mutex::new(tools::SandboxSettings {
-            enabled: false,
-            allow_write: Vec::new(),
-            deny_read: Vec::new(),
-            fiber_home: rig.home.clone(),
-        }));
-    rig.write_global(&serde_json::json!({"sandbox": {"enabled": true}}));
-    let config = rig.config(Vec::<String>::new());
-    refresh_sandbox(&handle, &config, &[]);
-    assert!(support::lock(&handle).enabled);
-}
-
-#[test]
 fn a_clone_taken_before_refresh_sees_the_new_settings() {
     let rig = Rig::new("fiber-sandbox-refresh-clone");
     let handle: SandboxHandle =

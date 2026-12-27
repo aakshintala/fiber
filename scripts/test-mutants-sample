@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# The self-test for scripts/mutants-sample: the draw, the matching of an edit
+# across two trees, the cargo-mutants filters, the result lines and the raw
+# results kept for upload.
+set -euo pipefail
+top=$(git rev-parse --show-toplevel)
+python3 -I - "$top/scripts/mutants-sample" <<'PY'
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("sample", sys.argv[1])
+sample = importlib.util.module_from_spec(importlib.util.spec_from_loader("sample", loader))
+loader.exec_module(sample)
+
+ORIGINAL = """\
+#[cfg(test)]
+mod helpers {}
+
+fn pick(a: u8) -> bool {
+    #[cfg(test)]
+    hook();
+    // a == comment
+    let x = a == 1;
+    let y = a == 2;
+    x && y
+}
+
+fn twin(a: u8) -> bool { a == 3 }
+"""
+SMALLER = """\
+fn pick(a: u8) -> bool {
+    let x = a == 1;
+    let y = a == 2;
+    x && y
+}
+
+fn twin(a: u8) -> bool { a == 4 }
+"""
+
+
+def mutants(text, tree):
+    """A `--list --json` of every `==` in `text`, written to `tree`."""
+    (tree / "a.rs").write_text(text)
+    lines = text.split("\n")
+    found = []
+    for number, line in enumerate(lines, 1):
+        if "==" not in line or line.lstrip().startswith("//"):
+            continue
+        head = max(n for n in range(number) if lines[n].startswith("fn "))
+        tail = head + 1 if lines[head].endswith("}") else lines.index("}", head) + 1
+        name = re.match(r"fn (\w+)", lines[head])[1]
+        column = line.index("==") + 1
+        found.append(
+            {
+                "name": f"a.rs:{number}:{column}: replace == with != in {name}",
+                "file": "a.rs",
+                "function": {
+                    "function_name": name,
+                    "return_type": "-> bool",
+                    "span": {
+                        "start": {"line": head + 1, "column": 1},
+                        "end": {"line": tail, "column": len(lines[tail - 1]) + 1},
+                    },
+                },
+                "span": {
+                    "start": {"line": number, "column": column},
+                    "end": {"line": number, "column": column + 2},
+                },
+                "replacement": "!=",
+                "genre": "BinaryOperator",
+            }
+        )
+    return found
+
+
+class Sample(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        trees = [pathlib.Path(self.tmp.name) / n for n in ("o", "s")]
+        for tree in trees:
+            tree.mkdir()
+        self.original = sample.keys(mutants(ORIGINAL, trees[0]), trees[0])
+        self.smaller = sample.keys(mutants(SMALLER, trees[1]), trees[1])
+
+    def test_matches_by_change_when_lines_move(self):
+        drawn = sample.draw(self.original, self.smaller, 1, 3)
+        by = {e["original"]: e for e in drawn}
+        for old, new in ((8, 2), (9, 3)):
+            edit = by[f"a.rs:{old}:15: replace == with != in pick"]
+            self.assertEqual(edit["smaller"], f"a.rs:{new}:15: replace == with != in pick")
+        twin = by["a.rs:13:28: replace == with != in twin"]
+        self.assertIsNone(twin["smaller"])
+        self.assertIn("0 in the smaller", twin["why"])
+
+    def test_two_matches_are_reported_not_guessed(self):
+        key = next(iter(self.original.values()))
+        drawn = sample.draw({"one": key}, {"x": key, "y": key}, 1, 1)
+        self.assertIsNone(drawn[0]["smaller"])
+        self.assertIn("2 in the smaller", drawn[0]["why"])
+        drawn = sample.draw({"one": key, "two": key}, {"x": key}, 1, 2)
+        self.assertEqual([e["smaller"] for e in drawn], [None, None])
+
+    def test_the_seed_fixes_the_draw(self):
+        names = {str(n): (n,) for n in range(100)}
+        first = sample.draw(names, names, 7, 40)
+        self.assertEqual(first, sample.draw(dict(reversed(names.items())), names, 7, 40))
+        self.assertNotEqual(first, sample.draw(names, names, 8, 40))
+        self.assertEqual(len({e["original"] for e in first}), 40)
+        self.assertEqual({e["shard"] for e in first}, set(range(16)))
+
+    def test_filters_select_exactly_the_shard(self):
+        name = "a.rs:1:2: replace || with && in <impl A for B>::f[0]"
+        drawn = [
+            {"shard": 0, "original": name, "smaller": None},
+            {"shard": 1, "original": "other", "smaller": "other"},
+        ]
+        flag, pattern = sample.filters(drawn, 0, "original")
+        self.assertEqual(flag, "--re")
+        self.assertRegex(name, pattern)
+        self.assertNotRegex(name + "x", pattern)
+        self.assertEqual(sample.filters(drawn, 0, "smaller"), [])
+
+    def test_one_line_per_edit(self):
+        drawn = [
+            {"id": n, "shard": 0, "original": f"m{n}", "smaller": f"m{n}", "why": ""}
+            for n in range(1, 6)
+        ]
+        drawn.append({"id": 6, "shard": 0, "original": "m6", "smaller": None, "why": "none"})
+        kinds = ["CaughtMutant", "MissedMutant", "Timeout", "Unviable"]
+        outcomes = [{"scenario": "Baseline"}] + [
+            {
+                "scenario": {"Mutant": {"name": f"m{n}"}},
+                "summary": kind,
+                "phase_results": [{"phase": "Build", "duration": 2}],
+            }
+            for n, kind in enumerate(kinds, 1)
+        ]
+        lines = sample.report(drawn, 0, "smaller", {"outcomes": outcomes})
+        expected = ["caught", "missed", "timeout", "does not build"]
+        for n, result in enumerate(expected, 1):
+            self.assertEqual(lines[n - 1], f"edit {n} smaller: {result} (build 2.0s): m{n}")
+        self.assertEqual(lines[4], "edit 5 smaller: no result: m5")
+        self.assertEqual(lines[5], "edit 6 smaller: unmatched (none): m6")
+
+    def test_a_truncated_outcomes_file_keeps_both_raw_results(self):
+        temp = pathlib.Path(self.tmp.name)
+        drawn = [{"id": 1, "shard": 0, "original": "m1", "smaller": "m1", "why": ""}]
+        (temp / "sample.json").write_text(json.dumps(drawn))
+        for which, outcomes in (("original", '{"outcomes": ['), ("smaller", "{}")):
+            raw = temp / which / "mutants.out"
+            raw.mkdir(parents=True)
+            (raw / "outcomes.json").write_text(outcomes)
+            (raw / "debug.log").write_text(which)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as end:
+            sample.main(["collect", str(temp / "sample.json"), "0", str(temp)])
+        self.assertEqual(end.exception.code, 1)
+        results = temp / "results"
+        for which in ("original", "smaller"):
+            self.assertEqual((results / f"{which}-mutants.out" / "debug.log").read_text(), which)
+        self.assertIn("original: cannot report", (results / "original.txt").read_text())
+        self.assertEqual((results / "smaller.txt").read_text(), "edit 1 smaller: no result: m1\n")
+
+
+unittest.main(argv=["mutants-sample"])
+PY

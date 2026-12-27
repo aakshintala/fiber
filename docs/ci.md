@@ -1146,6 +1146,34 @@ The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
 regenerates it and fails when the committed copy differs.
 
+## Sampled breaking edits of the agent loop
+
+`.github/workflows/loop-test-sample.yml` compares what the original tests of
+`crates/loop` and the smaller set (`research/loop-test-cut/README.md`) catch.
+It starts only on a pull request that changes
+`research/loop-test-cut/mutants/request.json`, which names the base commit, the
+seed and the number of edits. It reads the repository with `contents: read`,
+uses no secret, gates no merge, and a newer run of the same pull request cancels
+the older one.
+
+The list job rebuilds the smaller set with `cut.py`, which fails the job when
+the tree hash is wrong. It takes the full `cargo mutants --list` of
+`crates/loop` in both trees, draws the sample from the base list with the seed,
+and uploads the lists, the sample and the rebuilt crate.
+`scripts/mutants-sample` matches each sampled edit to the smaller tree by its
+change and its place in the function, not its line. An edit without exactly one
+match is reported as unmatched and runs against the original tests only.
+
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
+profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
+line per edit and set: caught, missed, timeout or does not build, with its build
+and test seconds. A missed edit does not fail the job. Each shard uploads those
+lines and both `mutants.out` directories, even when it fails. The unedited
+runs record their build and run times in the job summary and an artifact.
+
 ## Manually dispatched workflows
 
 Seven workflows run only on manual dispatch. They never run on a push, pull
