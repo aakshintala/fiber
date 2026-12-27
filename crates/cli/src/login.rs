@@ -17,8 +17,8 @@ use std::thread::{self, JoinHandle};
 
 use config::{
     Config, CredentialFile, CredentialLock, Login, ProviderData, Secret, Sources,
-    credential_labels, delete_credential, delete_credential_held, read_credential, read_secret,
-    set_global_if_unset, store_credential, store_secret,
+    credential_labels, delete_credential_held, read_credential, read_secret, set_global_if_unset,
+    store_credential, store_secret,
 };
 use contract::clock::Clock;
 use contract::events::Notice;
@@ -867,6 +867,22 @@ fn declared_source(config: &Config, provider: &ProviderData) -> Option<String> {
     Some(source.describe())
 }
 
+/// Deletes a stored label and clears the matching global selection under its lock.
+pub fn logout_label(
+    home: &Path,
+    name: &str,
+    stored: &str,
+    label: &str,
+) -> Result<(bool, bool), CliError> {
+    let file = CredentialFile::new(home, stored, label).map_err(CliError::CredentialFile)?;
+    let lock = file.lock_for_logout()?;
+    if !delete_credential_held(home, stored, label, &lock)? {
+        return Ok((false, false));
+    }
+    let cleared = config::clear_global_if_equals(home, &credential_key(name), &label.into())?;
+    Ok((true, cleared))
+}
+
 /// Deletes a provider's stored key, one label or every label. A key that
 /// comes from an environment variable, a file or a command is named, never
 /// removed.
@@ -929,8 +945,11 @@ pub(crate) fn logout(
     } else {
         format!(", which {} also reads", siblings.join(", "))
     };
+    let mut cleared = false;
     for label in doomed {
-        if !delete_credential(home, stored, label)? {
+        let (deleted, selected) = logout_label(home, name, stored, label)?;
+        cleared |= selected;
+        if !deleted {
             return Err(CliError::NoStoredLabel {
                 name: name.to_owned(),
                 label: label.to_owned(),
@@ -938,6 +957,18 @@ pub(crate) fn logout(
         }
         writeln!(err, "fiber: removed credentials/{stored}/{label}{also}")
             .map_err(CliError::Terminal)?;
+    }
+    let selected_elsewhere = config
+        .get(&credential_key(name), None)
+        .is_some_and(|(_, source)| {
+            matches!(source, config::Source::Project(_) | config::Source::Run)
+        });
+    if cleared && !selected_elsewhere && !credential_labels(home, stored)?.is_empty() {
+        writeln!(
+            err,
+            "fiber: no credential is selected for {name}; use /credential to choose one."
+        )
+        .map_err(CliError::Terminal)?;
     }
     Ok(())
 }
