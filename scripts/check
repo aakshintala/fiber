@@ -379,6 +379,7 @@ step_failed() {
 }
 
 if [ "$scans_only" = 1 ]; then
+  phase "rules checks"
   run_scans
   exit $?
 fi

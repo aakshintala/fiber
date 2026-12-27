@@ -103,4 +103,11 @@ failed='selection,self-tests,lint,example build,test build,test run,leak scan'
 [ "$(summarised)" = "$failed" ] || fail "failing run summarised: $(summarised)"
 [ "$(tail -1 "$work/run.out")" = 'scripts/check: FAIL (exit 100)' ] || fail "FAIL is not the last line"
 
+# A scan-only run times its one phase too.
+code=0
+(cd "$work/fixture" && bash scripts/check --base HEAD --scans scan:loop-tool-names) >"$work/run.out" 2>&1 || code=$?
+[ "$code" -eq 0 ] || fail "scan-only run exited $code"
+[ "$(timed)" = 'rules checks' ] || fail "scan-only run timed: $(timed)"
+[ "$(summarised)" = 'rules checks' ] || fail "scan-only run summarised: $(summarised)"
+
 echo "test-check-phases: ok"
