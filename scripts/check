@@ -379,7 +379,7 @@ log=$(mktemp)
 # own. step_failed turns a killed compile or link step into exit 75.
 # With no base to compare with, every self-test runs. Selection needs the base
 # and fails below, so they run first.
-if [ "$scope" != shared ] && ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+if ! git merge-base "$base" HEAD >/dev/null 2>&1; then
   count_threads
   run_script_selftests
 fi

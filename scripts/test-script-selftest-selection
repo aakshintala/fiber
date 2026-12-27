@@ -190,9 +190,11 @@ grep -qx 'test-script-selftests: failed: look-diff' "$work/check.out" || fail "c
 grep -q '^scripts/check: FAIL (exit 1)' "$work/check.out" || fail "check did not report the failure"
 reset
 
-SELECT_FAILS=1 check --platform-only --base no-such-rev
-expect_check "no usable base" 1
-grep -qx test-look-diff "$work/ran" || { cat "$work/check.out" >&2; fail "check with no base did not run the self-tests"; }
+for scope in --platform-only --shared-only; do
+  SELECT_FAILS=1 check "$scope" --base no-such-rev
+  expect_check "no usable base, $scope" 1
+  grep -qx test-look-diff "$work/ran" || { cat "$work/check.out" >&2; fail "check $scope with no base did not run the self-tests"; }
+done
 
 # `--shared-only` runs them only for a docs diff with no crate to test.
 change research/session-search/notes.md
