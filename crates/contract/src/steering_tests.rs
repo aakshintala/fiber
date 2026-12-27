@@ -17,8 +17,6 @@ use support::deadline::Deadline;
 /// One hang bound for every wait: the queue takes no clock, so real time
 /// only bounds the test's own waits.
 const BOUND: Duration = Duration::from_secs(10);
-/// How long an append that must stay blocked is watched for.
-const QUIET: Duration = Duration::from_millis(200);
 
 /// An [`Emit`] that records every event in arrival order. Keep the recorder
 /// local so the contract tests do not depend on either fixture crate.
@@ -270,7 +268,9 @@ fn a_drop_released_while_the_push_is_held_still_lands_empty_last() {
         // inside the bound and this assertion fails.
         let _sent = free_tx.send(());
         assert!(
-            Deadline::after(QUIET).recv(&entered_rx).is_err(),
+            Deadline::after(Duration::from_millis(200))
+                .recv(&entered_rx)
+                .is_err(),
             "the drop's append stays blocked while the push holds the lock"
         );
         // Only then is the push released: it emits `[A]`, the drop takes
