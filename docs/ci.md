@@ -549,16 +549,37 @@ On Linux x86_64 alone:
   A separate workflow runs daily at 04:00 UTC against the scheduled commit,
   generating mutants across every workspace package. It runs one full-workspace
   nextest baseline under the `ci` profile, with the same retry as the test job
-  (a failed binary-level test retries once), then a list job counts the workspace
-  mutants and picks one rotation day's 16 shards, and the shards run once the
-  baseline passes. Each scheduled shard builds the test fakes `scripts/check`
+  (a failed binary-level test retries once), then a list job plans the new
+  code's shards ("New code first", below), counts the workspace mutants and
+  picks one rotation day's 16 shards. Once the baseline passes, the new code's
+  shards run, then the rotation's. Each scheduled shard builds the test fakes `scripts/check`
   builds, then runs the unmutated test
   `process_extension::tests::startup_captures_each_json_line_exactly` before
   `cargo mutants --in-place`. The test starts the process-extension fake, so
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
-  search those logs. At most
-  6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
+  search those logs.
+
+  **New code first.** The list job finds the last scheduled run whose new-code
+  shards all finished, from the `mutants-new-code-state` artifact that run
+  saved, and takes the diff from the commit it covered to tonight's commit.
+  The lookup needs `actions: read`, which only the list job holds. The edits in
+  that diff (`cargo mutants --in-diff`) run in shards of at most about 160, at
+  most 8 a night (1,280 edits), before the rotation. Edits past the cap are not
+  dropped: the state keeps the same two commits, and the following nights run
+  the next shards of that range, at its own head commit, until none are left;
+  only then does a night take newer merges. A night on which a new-code shard
+  fails saves no state, so the next starts from the same place. With no saved
+  state, the first run starts from the commit before the one that added
+  `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
+  needs, the run takes the last 48 hours of merges and its summary says so.
+  The list job's summary says how many edits are left. A later job's summary
+  gives, per package, the edits tried, caught, missed, timed out and unviable,
+  with each missed edit's file and line. Missed edits in ordinary code are
+  reported only, never filed as tickets.
+
+  At most
+  6 shards run at once, the rotation starting after the new code's, so the sweep holds at most 6 of the account's 40 Linux
   machines and pull request jobs get theirs. At 16, the 26 December sweep held
   16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
   so pull requests waited up to 15 minutes. The 16 shards of
