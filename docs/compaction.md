@@ -274,7 +274,12 @@ Scrollback keeps everything. A compaction shortens what the model sees, never
 what a person can scroll back to.
 
 The terminal draws a divider at each compaction, showing the trigger and the
-context size before and after. The note can be expanded under the divider. This
+context size before and after. The size before is the tokens the last reply
+reported (input, cache reads and writes, and output) plus an estimate of what was
+added since, so it includes the preamble; when no reply has measured the context,
+it is an estimate of the conversation alone, without the preamble. The size after
+is the input tokens, cache included, of the first later request that reports them,
+preamble included. The note can be expanded under the divider. This
 includes a note supplied by a checked call that Fiber records but does not run.
 
 A driver sees the same thing as events: `compaction_started`, the note request's

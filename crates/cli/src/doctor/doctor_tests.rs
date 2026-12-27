@@ -16,6 +16,44 @@ use contract::clock::Clock;
 use fakes::Deadline;
 use serde_json::{Value, json};
 
+#[test]
+fn models_dev_zero_matches_warn_in_the_report_without_blocking() {
+    let setup = Setup::new();
+    setup.place_ready_provider();
+    let extension = setup.home().join("extensions/fake");
+    let path = extension.join("providers/fake.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["models_dev"] = json!({"source": "fake", "pins": {}});
+    fs::write(&path, data.to_string()).unwrap();
+    fakes::write_record(&extension);
+    fakes::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested("fake", json!({"other": {"name": "Other"}})),
+    )
+    .unwrap();
+    let env = HashMap::from([("FIBER_TEST_FAKE_KEY".to_owned(), "key".to_owned())]);
+    for enabled in [true, false] {
+        setup.write_config(&json!({
+            "model": "fake/m", "model_lists": {"models_dev": enabled}
+        }));
+        let report = setup.report_value_with(&env, Hub::NotRunning);
+        assert_eq!(report.verdict, contract::feedback::DoctorVerdict::Ready);
+        let provider = report.providers.iter().find(|p| p.name == "fake").unwrap();
+        assert_eq!(
+            provider.models_dev_warning.as_deref(),
+            enabled.then_some("models.dev: 0 of 1 fake models matched")
+        );
+        let (ready, stdout, _) = setup.report(&env);
+        assert!(ready);
+        assert_eq!(
+            stdout
+                .lines()
+                .any(|line| line == "models.dev: 0 of 1 fake models matched"),
+            enabled
+        );
+    }
+}
+
 /// The version line the literals pin.
 const VERSION: &str = "0.0.0 (abc1234)";
 
