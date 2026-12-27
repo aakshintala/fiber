@@ -17,6 +17,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::hub_start::EndsWithChild;
 use crate::support;
 
 use contract::HubEventKind;
@@ -229,8 +230,10 @@ fn await_hello(
         }
         let until = SystemClock.now() + left.saturating_sub(REPORT_MARGIN).min(HELLO_SLICE);
         let home = setup.home();
+        // The slice ends as soon as the hub has exited.
+        let clock = EndsWithChild(process.child.as_ref().map(std::process::Child::id));
         let slice = bounded(setup.deadline, "the installed hub's hello", move || {
-            doors::hub::connect_until(&home, &mut || Ok(()), &SystemClock, until, &mut || {})
+            doors::hub::connect_until(&home, &mut || Ok(()), &clock, until, &mut || {})
         });
         let error = match slice {
             Ok(hub) => return Ok((hub, process)),

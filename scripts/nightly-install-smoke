@@ -6,10 +6,11 @@
 # `scripts/test-nightly-install-smoke` can drive it against a stub `fiber`.
 #
 # Usage: scripts/nightly-install-smoke <install|extension|doctor|shell> <version>
+#        scripts/nightly-install-smoke extension <version> [<hooks-version>]
 #        scripts/nightly-install-smoke identity <version> <commit>
 #
 # <version> is the bare nightly version, such as 1.1.0-nightly.20261211, or a
-# candidate's, such as 1.2.0-rc.1. `identity` is the candidate's extra check:
+# candidate's, such as 1.2.0. `identity` is the candidate's extra check:
 # `fiber --version` names that version and the commit it was built from.
 # Exit 0 prints `nightly-install-smoke: <check>: ok`; exit 1 prints the
 # reason on stderr; a bad argument exits 2. The script never relies on
@@ -29,8 +30,13 @@ usage() {
 check=${1:-}
 version=${2:-}
 commit=
+hooks_version=
 case $check in
-  install | extension | doctor | shell) [ "$#" -eq 2 ] || usage ;;
+  install | doctor | shell) [ "$#" -eq 2 ] || usage ;;
+  extension)
+    [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ -n "$3" ]; } || usage
+    hooks_version=${3:-}
+    ;;
   identity)
     [ "$#" -eq 3 ] || usage
     commit=$3
@@ -62,17 +68,11 @@ fiber() {
   (cd "$work/cwd" && "$bin/fiber" "$@" < /dev/null)
 }
 
-# One leading `v` is dropped from a listed version: a git install records
-# the tag `v<version>`, a release install the bare version.
-row_version_ok() {
-  [ "${1#v}" = "$version" ]
-}
-
 # Every row of the listing is `<name> <version> <commit>` at this version.
 # The listing is in $list; the names seen end up in $seen, one per line.
 check_rows() {
   seen=
-  local line name row_version commit extra
+  local line name row_version commit extra expected
   while IFS= read -r line; do
     case $line in
       *[![:space:]]*) ;;
@@ -83,7 +83,11 @@ check_rows() {
     if [ -z "$commit" ] || [ -n "$extra" ]; then
       fail "the listing row is not '<name> <version> <commit>': $line"
     fi
-    row_version_ok "$row_version" || fail "$name is at $row_version, not $version"
+    expected=$version
+    if [ "$name" = github.com/aakshintala/fiber/extensions/hooks ] && [ -n "$hooks_version" ]; then
+      expected=$hooks_version
+    fi
+    [ "${row_version#v}" = "$expected" ] || fail "$name is at $row_version, not $expected"
     seen="$seen$name
 "
   done <<< "$list"

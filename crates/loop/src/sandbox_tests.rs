@@ -334,6 +334,7 @@ impl Rows {
                     .unwrap()
                     .push((name.to_owned(), info));
             }),
+            built_in_off: Arc::new(|_| {}),
             state: Arc::new(|_, _| {}),
         }
     }
