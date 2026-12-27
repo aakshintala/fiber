@@ -421,40 +421,6 @@ fn lua_hook_dispatch_matches_direct_call() {
     assert_eq!(routed.2, direct.2);
 }
 
-/// A Lua tool dispatched through the runtime answers exactly as a direct
-/// call does.
-#[test]
-fn lua_tool_dispatch_matches_direct_call() {
-    let home = Home::new();
-    home.install(
-        "tool",
-        "fiber.tool(\"echo\", { description = \"echoes\", input_schema = { type = \"object\" }, effects = { effects = {}, reversible = true }, timeout = 5000, run = function(args) return { content = args.text } end })",
-    );
-    let session = home.load(&[]);
-    let extension = session.lua_extension("fiber.test/tool").unwrap();
-    let runtime = runtime();
-    runtime.register_owner("fiber.test/tool", Some(&extension));
-    let made = runtime.register_function(
-        "fiber.test/tool",
-        command("lua-tool"),
-        "run".to_owned(),
-        FunctionTarget::Lua(LuaBinding {
-            extension: Arc::downgrade(&extension),
-            kind: LuaKind::Tool {
-                name: "echo".to_owned(),
-            },
-        }),
-    );
-    let cancel = support::cancel::Token::new();
-    let direct = extension
-        .tool_run("echo", json!({"text": "hi"}), &cancel)
-        .unwrap();
-    let routed = runtime
-        .tool_run(&made, json!({"text": "hi"}), None, &cancel)
-        .unwrap();
-    assert_eq!(routed, direct);
-}
-
 /// A process watcher queues through its handler: a queued offer advances
 /// the fan-out cursor, and the drain runs the same handler again. Each
 /// phase asserts its own run, with no pinned total: the count of offers

@@ -343,6 +343,49 @@ base that does not build, or whose test list fails, proves nothing old, so
 every head failure fails the pull request. Both files travel to the verdict
 as an artifact; a missing file fails closed there too.
 
+### Test partitions
+
+`scripts/check` can run the selected tests as several partitions, on several
+machines, from one build. No workflow uses these modes yet, and
+`scripts/check` with none of them still runs everything in one command.
+
+- `scripts/check --archive FILE [--base REV]` builds the selected crates'
+  tests and writes them to a nextest archive (`FILE` ends in `.tar.zst`),
+  with the examples the tests start. It runs no test. A selection with no
+  crate writes no archive and passes.
+- `scripts/check --partition N/M --archive-file FILE --results DIR` runs part
+  N of M from the archive and compiles no test. The archive unpacks into the
+  checkout's `target`, and a test starts `fiber` by the path it was built at,
+  so the checkout is the commit the archive was built from, at the same path
+  as on the building machine. `NEXTEST_PROFILE` applies as in a whole run, so
+  under `ci` a failed binary-level test retries once. The leak scan runs
+  after the tests, and a leak fails the partition. `DIR/partition-N` then
+  holds the partition's `junit.xml` and a `result.txt` with the partition, the
+  number of tests the whole selection has, the leak scan's exit code and the
+  run's exit code. nextest keeps its own thread count.
+- `scripts/check --merge DIR` finds every `result.txt` under `DIR` and joins
+  them (`scripts/partition-results`). It fails, naming each reason, when a
+  partition is missing, unfinished or failed, when a test ran in two
+  partitions, when the partitions disagree about the selected total, or when
+  the tests they ran do not add up to it. It prints how many tests ran.
+
+The merge writes to `DIR` what the steps after a whole run read:
+
+| File | Holds | Read by |
+|---|---|---|
+| `junit.xml` | every partition's test cases | the `junit` artifact |
+| `flaky-tests.txt` | the tests that passed on retry | `flake_decide`, `cargo xtask touched-retries` |
+| `collection-complete.txt` | `true` when the partitions add up, else `false` | `flake_decide`, the `touched_retries` step |
+| `head-failures.txt` | the failed tests' nextest ids | the comparison with the base, `mutants_eligible` |
+
+`head-failures.txt` can excuse a failed run, because a test that also fails at
+the base does not block. The merge leaves it out when the partitions do not
+add up, when a partition's leak scan failed, even beside a failed test, and
+when a partition failed with no failed test, so none of these can be excused.
+
+These modes run only the tests: the leak probe, the script self-tests, clippy,
+the extension cases and the doc-tests are not in them.
+
 ### The one-week trial
 
 For one week after this gate lands, count pull-request CI failures where
@@ -1021,13 +1064,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the inputs and picks the number.
+job runs. `candidate-preflight` validates the final version and refuses reused
+or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
-commit, stamp the candidate version and run what the nightly's build, assets
+commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release, uploads and publishes; only it holds
-`contents: write`. A failed or cancelled publish deletes only the draft whose
-page links that run attempt.
+creates the draft pre-release under `candidate-<version>` and uploads the
+files. Before publishing, it saves SHA-256 digests of every uploaded file in a
+workflow artifact named for the candidate tag, retained for 90 days. Only
+publish holds `contents: write`. A failed or cancelled publish deletes only
+the draft whose page links that run attempt.
 
 `Candidate install smoke` then installs the published candidate with
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
@@ -1036,6 +1082,13 @@ nightly smoke's four checks ("The nightly install smoke"), after one that
 characters. Its last step writes the candidate, its full commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
+
+`candidate-hooks-version` runs `cargo xtask newest-stable` against origin's
+tags before the smoke. The extension check expects `hooks` at that stable
+version, because the candidate has no `v<version>` tag yet; every other row
+must stay at the candidate's final version. A failed lookup fails the run and
+skips the smoke. If a stable release arrives between lookup and smoke, rerun
+the lookup and smoke jobs.
 
 A candidate runs no journey suite, update check, benchmarks or site deploy,
 and files no issue: a candidate failure is not a red nightly.
@@ -1080,6 +1133,7 @@ cannot dispatch it.
 
 The `nightly-install-smoke` job in `.github/workflows/release.yml` proves that
 what a nightly published installs and works for a person with nothing set up.
+Candidates reuse its checks with a stable `hooks` expectation ("Candidate runs").
 It runs only after a nightly publishes, under the same publish gate as the
 update check, on Linux x86_64; macOS can follow. The job runs in a clean
 `ubuntu:24.04` container, and its install step fails when `$HOME/.fiber`

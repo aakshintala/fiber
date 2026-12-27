@@ -1936,8 +1936,8 @@ Each entry is one of:
   last value
 
 Until the loader has checked every provider for `quota()`, the quota
-section is the one line `Quota: loading`. Once it has, a session with no
-credentialed label reads `Quota: none`.
+section is the one line `Quota: loading. Call delegate_models again in a few seconds.`
+Once it has, a session with no credentialed label reads `Quota: none`.
 
 A window whose reset time has passed shows as reset. Quota never appears in a
 tool definition or the system prompt (`docs/prompt-cache.md`, "Tools").
