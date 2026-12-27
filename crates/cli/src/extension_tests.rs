@@ -1696,8 +1696,20 @@ fn run_case(case: &str) {
                 FIBER_VERSION,
                 &*clock,
             ),
-            "update-one" => super::extension_update(Some(NAME_A), FIBER_VERSION, &*clock),
-            "update-all" => super::extension_update(None, FIBER_VERSION, &*clock),
+            "update-one" => super::extension_update_with_bases(
+                Some(NAME_A),
+                FIBER_VERSION,
+                None,
+                &super::ReleaseBases::production(),
+                &*clock,
+            ),
+            "update-all" => super::extension_update_with_bases(
+                None,
+                FIBER_VERSION,
+                None,
+                &super::ReleaseBases::production(),
+                &*clock,
+            ),
             "remove" => super::extension_remove(NAME_A, true, &*clock),
             "reinstall" => super::extension_reinstall(NAME_A, FIBER_VERSION, &*clock),
             "install-by-name" => super::extension_install(
