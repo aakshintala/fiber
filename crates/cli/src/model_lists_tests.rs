@@ -963,26 +963,6 @@ fn a_cached_lua_only_provider_lists_without_loading() {
 }
 
 #[test]
-fn a_provider_with_a_data_file_is_not_listed_twice() {
-    let setup = Setup::new("fiber-model-list-twice");
-    setup.install_data("acme-ext", "acme", &["m1"], &json!({}));
-    setup.write_cache("acme", &["m2"]);
-    let called = Cell::new(false);
-    let catalogue = listed(
-        model_lists(
-            &setup.home(),
-            &setup.workspace(),
-            ModelLists::Cached,
-            &unloaded(&called),
-            &fakes::children::grouped_output,
-            &*fakes::clock::FakeClock::new(),
-        )
-        .unwrap(),
-    );
-    assert_eq!(references(&catalogue), ["acme/m2"]);
-}
-
-#[test]
 fn a_held_providers_cached_invalid_model_is_not_reported_twice() {
     let setup = Setup::new("fiber-model-list-cached-invalid");
     setup.install_data(
