@@ -1552,8 +1552,9 @@ jobs:
             echo
             if grep -sFq 'No space left on device' "$run_log" || grep -rqsF 'No space left on device' mutants.out/log; then
               echo "::error title=Runner out of disk::Mutants shard $SHARD did not complete: the runner ran out of disk; no mutant result"
+              exit "$status"
             fi
-            exit "$status"
+            bash scripts/mutants-pr-finish "$status"
           fi
       - name: Upload mutants.out
         if: always()

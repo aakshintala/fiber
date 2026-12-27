@@ -10,7 +10,11 @@ every pull request with mutation testing: `cargo-mutants --in-diff` makes small
 breaking edits to the code the diff changed in the listed files (`docs/ci.md`,
 "The listed files"), such as replacing a function body
 with a default or flipping a comparison, and runs the mutated crate's tests
-against each one. An edit that no test notices fails CI. Only the mutated
+against each one. A missed edit that no test notices fails CI; a timed-out
+edit is named in the job summary but does not fail the pull request check.
+Other failures still fail. The shell `guard.rs` note-only file is not listed;
+its small plain and `sudo` note tests remain, including when the test cut
+reaches them. Only the mutated
 crate's own tests run, so a test in another crate, the binary's included,
 kills none of its mutants: each behaviour a listed file exposes is tested in
 its own crate. Outside the listed files a test in another package counts.
@@ -53,8 +57,7 @@ mutants run on Linux, where it is not compiled. The macOS test job still runs
 it, so its tests must reach it.
 
 Code is written so a mutant fails fast. A loop that steps an index by hand can
-spin forever when a mutant breaks the arithmetic, and a hung mutant fails CI as
-a timeout; walk with an iterator instead. Code also avoids forms that leave a mutant no
+spin forever when a mutant breaks the arithmetic; walk with an iterator instead. Code also avoids forms that leave a mutant no
 test can catch. Disjoint flags are combined with a method such as `union`,
 not `|`: cargo-mutants swaps `|` for `^`, which gives the same value when no
 bit overlaps. A test reaches the code under test
@@ -71,8 +74,8 @@ such as `config`, which reaches the shared atomic write's failure-injection
 hooks in `support`, and no workflow or script runs one.
 
 cargo-mutants stops each mutant's test run after 120 s, set with `--timeout 120`
-in `.github/workflows/ci.yml` (`mutants`). A mutant stopped there fails CI as a
-timeout, not as caught. In-source unit tests run before integration-test
+in `.github/workflows/ci.yml` (`mutants`). A mutant stopped there is reported as a
+timeout, not as caught, and does not fail a pull request by itself. In-source unit tests run before integration-test
 binaries, so a mutant caught by a unit test stops early; a mutant caught only
 by an integration-test binary must be caught within 120 s. A mutant can turn a
 wait that returns early into one that runs out its whole bound, as a flipped
