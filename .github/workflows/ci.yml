@@ -564,7 +564,7 @@ jobs:
       - name: The alloc-stats unit tests
         if: github.event_name == 'push'
         run: cargo nextest run -p diag --lib --features alloc-stats
-      # One ticket test inside the `timings` binary, not the whole feature
+      # One ticket test inside the `integration` binary, not the whole feature
       # suite: the two profiling features cannot be combined, because each
       # sets the global allocator (docs/performance.md, "Measuring"), so
       # the two runs stay separate. Each run writes

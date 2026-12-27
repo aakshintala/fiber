@@ -619,10 +619,10 @@ On Linux x86_64 alone:
   on `main` runs the tests that exist only under those features, on Linux
   x86_64, Linux arm64 and macOS arm64: the `diag` unit tests
   (`cargo nextest run -p diag --lib --features alloc-stats`) and one exact
-  test each inside the `timings` binary
-  (`test(=alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
+  test each inside the `integration` binary
+  (`test(=timings::alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
   `alloc-stats`,
-  `test(=dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
+  `test(=timings::dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
   never the whole suite under either feature.
 
 No pull request runs `release`. The backstop measures the release build on
