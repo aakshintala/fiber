@@ -486,6 +486,7 @@ impl Checked<'_> {
                     readiness: DoctorReadiness::NotChecked,
                     credentials: vec![credential],
                     is_default: chosen,
+                    models_dev_warning: None,
                 });
                 continue;
             }
@@ -531,6 +532,7 @@ impl Checked<'_> {
                 readiness,
                 credentials,
                 is_default: chosen,
+                models_dev_warning: None,
             });
         }
         if let Some(selected) = self.selected_label.as_deref() {
