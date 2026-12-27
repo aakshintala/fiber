@@ -1618,6 +1618,8 @@ fn rust_files(members: &Members) -> Result<Vec<RustFile>, String> {
 #[cfg(test)]
 mod check_resources_tests;
 #[cfg(test)]
+mod mutants_paths_tests;
+#[cfg(test)]
 mod release_lower_report_tests;
 #[cfg(test)]
 #[path = "main_tests.rs"]

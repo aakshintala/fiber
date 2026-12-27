@@ -144,12 +144,15 @@ those.
 - As the last step before the job ends, run `scripts/check --scans` to catch
   source scan failures without building workspace crates other than xtask.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
-  process-group id into 1 signals every process the user owns. It runs the
-  mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
-  so new code needs tests in its own crate; binary-level tests in `main` do
-  not cover another crate. Before it pushes, a lane names the test that catches
-  each function and comparison its diff changes, and writes the missing ones
-  ("Proving a test bites" in `docs/testing/mutants.md`).
+  process-group id into 1 signals every process the user owns. On a pull
+  request it covers the listed files (`docs/ci.md`, "The listed files") and
+  runs the mutated crate's tests alone ("Proving a test bites" in
+  `docs/testing.md`), so new code in a listed file needs tests in its own
+  crate; binary-level tests in `main` do not cover another crate. Before it
+  pushes, a lane names the test that catches each function and comparison its
+  diff changes in a listed file, and writes the missing ones ("Proving a test
+  bites" in `docs/testing/mutants.md`). Elsewhere a test in another package
+  counts.
 - A pull request for a `bug` ticket lays out its red commit as "The pull
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never

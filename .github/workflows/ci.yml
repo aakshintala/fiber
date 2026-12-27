@@ -166,9 +166,13 @@ jobs:
           count=0
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$MODE" != docs ]; then
             git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
-            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
+            # Only the listed files' edits (docs/ci.md, "The listed files");
+            # the mutants job passes the same arguments.
+            files=$(scripts/mutants-file-args)
+            mapfile -t file_args <<<"$files"
+            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
             {
-              echo "### Mutants in the diff: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
+              echo "### Mutants in the diff's listed files: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
               echo '```'
               cat "$RUNNER_TEMP/mutants.txt"
               echo '```'
@@ -176,7 +180,7 @@ jobs:
             cat "$RUNNER_TEMP/mutants.txt"
             count=$(wc -l <"$RUNNER_TEMP/mutants.txt")
           fi
-          echo "mutants in the diff: $count"
+          echo "mutants in the diff's listed files: $count"
 
           lookup_ok=true
           args=(--base "$BASE" --mode "$MODE" --packages "$PACKAGES" --event "$GITHUB_EVENT_NAME"
@@ -1486,7 +1490,9 @@ jobs:
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
           mutant_list="$RUNNER_TEMP/mutants-$SHARD.txt"
-          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
+          files=$(scripts/mutants-file-args)
+          mapfile -t file_args <<<"$files"
+          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
           # A shard with no mutants of its own stops here.
           if [ ! -s "$mutant_list" ]; then
             echo "no mutants in shard $SHARD"
@@ -1514,6 +1520,7 @@ jobs:
           fi
           mutant_args=(
             --in-diff "$RUNNER_TEMP/diff.patch"
+            "${file_args[@]}"
             --in-place
             --test-tool nextest
             --baseline=skip
