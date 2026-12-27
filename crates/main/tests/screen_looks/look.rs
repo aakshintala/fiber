@@ -868,8 +868,13 @@ fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
 
 /// An attached terminal with a stream-start mark for deterministic frame-order cases.
 fn attached_turn_finished_run() -> (Run, fs::File, Mark) {
+    attached_run_within(Deadline::start())
+}
+
+/// [`attached_turn_finished_run`] whose waits all end by `deadline`.
+fn attached_run_within(deadline: Deadline) -> (Run, fs::File, Mark) {
     let (main, mut terminal) = pair_sized(160, 48);
-    let mut run = Run::attach(main, 160, 48, Deadline::start());
+    let mut run = Run::attach(main, 160, 48, deadline);
     terminal.write_all(b"\x1b[1;1H").unwrap();
     let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
     (run, terminal, from)
@@ -987,7 +992,8 @@ fn the_running_frame_after_the_finished_title_fails_at_once() {
 #[test]
 #[should_panic(expected = "last frame:\nlast frame")]
 fn no_completed_frame_by_the_deadline_names_the_last_frame() {
-    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    const DEADLINE: Duration = Duration::from_secs(5);
+    let (mut run, mut terminal, from) = attached_run_within(Deadline::after(DEADLINE));
     terminal.write_all(b"\x1b[1;1Hlast frame").unwrap();
     run.wait_screen(from, "the last complete frame", |grid| {
         grid.contents.contains("last frame")
