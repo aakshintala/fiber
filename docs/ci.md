@@ -132,6 +132,16 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 
 ## Selection
 
+`scripts/check --scans` runs the docs check and the shared source scan list
+without building workspace crates other than xtask and its dependencies. It
+accepts `--base REV` and optional `scan:<name>` arguments to run only named
+scans. It runs all selected scans even after a failure and reports their names
+on one `scripts/check: failed:` line. The full check uses the same list for
+code changes, as does `--rules-by-path`. The shared-only check skips
+`unsafe-table` and `dependency-list`, which CI's selection job runs instead.
+ShellCheck and cargo-about remain in the full check because they require
+separately installed tools.
+
 A pull request runs only what its diff can affect. `scripts/check-reviewer-eval` rebuilds and compares the committed reviewer-eval set when a diff touches `crates/loop/tests/fixtures/reviewer_eval/`, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 
 - A diff in which every file is Markdown, or is under `docs/` or
@@ -575,7 +585,12 @@ On Linux x86_64 alone:
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
   search those logs. At most
-  16 shards run at once, and a concurrency group prevents scheduled runs from
+  6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
+  machines and pull request jobs get theirs. At 16, the 26 December sweep held
+  16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
+  so pull requests waited up to 15 minutes. The 16 shards of
+  that run took 38.4 machine hours: about 6.5 hours at 6 at once, against about
+  3 at 16. A concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
   ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
   mutants:
@@ -888,8 +903,20 @@ missing evidence, a smoke with no start time, or evidence still unreadable
 after a few retries fails with a message naming which. A successful rerun
 clears an earlier failed attempt. The check adds no workflow permissions.
 
+The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
+release version, headed exactly `## <version>` (the form `/release-notes`
+reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
+in its own pull request before the nightly is chosen, so a release in the
+documented order meets this check (`docs/releasing.md`, "Cutting a release").
+The binaries report the notes from the selected source, while the publish step
+uses the merge's section, so a missing or empty section in the selected commit
+fails with a message naming the commit and the version. The check reads the
+file from the commit with no API request.
+
 A failed tag listing, malformed or pre-release version, a version decrease,
-or a missing `CHANGELOG.md` section also fails before a release builds. If the
+or a missing `CHANGELOG.md` section in the release merge also fails before a
+release builds, as does a missing or empty section in the selected commit (see
+below). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:

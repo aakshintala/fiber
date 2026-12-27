@@ -168,6 +168,10 @@ for bad in '--partition 1/3' '--partition 4/3 --archive-file a --results b' '--p
   says 'scripts/check --partition N/M'
 done
 
+check --merge a --scans
+expect 2 "scripts/check --merge a --scans"
+says '--scans cannot be combined with another mode'
+
 check --archive tests.tar.zst --base HEAD
 expect 0 "--archive"
 [ -s "$work/tests.tar.zst" ] || fail "--archive wrote no archive"

@@ -49,9 +49,31 @@ struct Pending {
 #[derive(Debug, Default)]
 pub(super) struct Switching {
     pending: Vec<Pending>,
+    /// The session the latest fork was made from, until the person leaves
+    /// it: opening it again does not bring this back. One fork waits at a
+    /// time, and the hub's `fork` holds no message, so it has no
+    /// [`Pending`].
+    fork_source: Option<SessionId>,
 }
 
 impl Switching {
+    /// Notes that a fork of `source` went out.
+    pub(super) fn fork_from(&mut self, source: &SessionId) {
+        self.fork_source = Some(source.clone());
+    }
+
+    /// Notes that the terminal shows `to`, or home with `None`.
+    pub(super) fn moved_to(&mut self, to: Option<&SessionId>) {
+        if self.fork_source.as_ref() != to {
+            self.fork_source = None;
+        }
+    }
+
+    /// Whether the person left the session the fork was made from.
+    pub(super) fn fork_left(&self) -> bool {
+        self.fork_source.is_none()
+    }
+
     fn take(&mut self, id: &str) -> Option<Pending> {
         let at = self.pending.iter().position(|pending| pending.id == id)?;
         Some(self.pending.remove(at))
@@ -178,9 +200,19 @@ impl App {
 
     /// `session` left: a wait whose answer may never come ends.
     pub(super) fn switch_source_left(&mut self, session: &SessionId) {
-        self.switching
-            .pending
-            .retain(|pending| !(pending.unanswered && pending.source == *session));
+        let mut forks = Vec::new();
+        self.switching.pending.retain(|pending| {
+            let ends = pending.unanswered && pending.source == *session;
+            if ends && pending.switch == Switch::Fork {
+                forks.push(pending.id.clone());
+            }
+            !ends
+        });
+        // Its tag would keep every later `/fork` from going out.
+        for id in forks {
+            self.outbox.settled(&id);
+            self.outbox.answered(&id);
+        }
     }
 
     /// The command `id` answered after the person left its session, so the
