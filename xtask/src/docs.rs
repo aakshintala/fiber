@@ -258,12 +258,14 @@ pub(crate) struct DocCache {
 
 impl DocCache {
     fn target(&mut self, path: &Path) -> Result<&(BTreeSet<String>, Vec<String>), String> {
-        if !self.targets.contains_key(path) {
-            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            self.targets
-                .insert(path.to_path_buf(), (anchors(&text), headings(&text)));
+        match self.targets.entry(path.to_path_buf()) {
+            std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let text =
+                    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok(entry.insert((anchors(&text), headings(&text))))
+            }
         }
-        Ok(&self.targets[path])
     }
 }
 
