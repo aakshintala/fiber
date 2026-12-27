@@ -977,8 +977,7 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// Its latest status; none for an unreadable row.
     pub(crate) status: Option<SessionStatus>,
-    /// When that status line was written, its `ts`; zero for a row from
-    /// `recent`, which carries none.
+    /// Timestamp of the status envelope, or zero for recent rows.
     pub(crate) sent: u64,
 }
 
@@ -1104,6 +1103,7 @@ impl Sessions {
             let start = self
                 .all()
                 .into_iter()
+                .chain(self.archived.values().flatten())
                 .find(|r| r.project == row.project && !r.workspace.is_empty())
                 .map(|r| r.key);
             let total = self.totals.get(&row.project).copied();
@@ -1167,12 +1167,12 @@ impl Sessions {
     /// new id goes after the rows already there. A status means the
     /// session is live, so it clears `left`: a resumed session. A status
     /// is a late copy, and changes nothing, when it began before the one the
-    /// row holds; if the row is exited, an equal timestamp keeps it exited
-    /// too. A resumed session rebuilds `since` from its log, so a crashed
-    /// row takes an equal one only from a line written after the one it
-    /// holds: the feed and the `full` subscription each deliver every
-    /// status, by separate writers, so a copy written before the crash can
-    /// arrive after `session_left`. A status in the same millisecond also
+    /// row holds in the same process; if the row is exited, an equal timestamp
+    /// keeps it exited too. A crashed row only accepts a status from a later
+    /// process (`process_started`): resume rebuilds `since` from the log, which can
+    /// predate a transient retry, while either subscription can deliver a
+    /// late status from the dead process. A newer process supersedes the
+    /// old process's state watermark. A status in the same millisecond also
     /// loses while the row waits and the new one does not (a tool call and
     /// its approval can share a millisecond).
     pub(crate) fn status(&mut self, row: Row) {
@@ -1193,17 +1193,24 @@ impl Sessions {
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
             if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
                 && !row.status.as_ref().is_some_and(|new| match left {
-                    Left::Crashed => (new.since, row.sent) > (held.since, existing.sent),
+                    Left::Crashed
+                        if new.process_started.is_none() && held.process_started.is_none() =>
+                    {
+                        (new.since, row.sent) > (held.since, existing.sent)
+                    }
+                    Left::Crashed => new.process_started > held.process_started,
                     Left::Exited => new.since > held.since,
                 })
             {
                 return;
             }
             if let (Some(held), Some(new)) = (existing.status.as_ref(), row.status.as_ref())
-                && (new.since < held.since
-                    || (new.since == held.since
-                        && matches!(held.state, SessionState::Waiting { .. })
-                        && !matches!(new.state, SessionState::Waiting { .. })))
+                && (new.process_started < held.process_started
+                    || (new.process_started == held.process_started
+                        && (new.since < held.since
+                            || (new.since == held.since
+                                && matches!(held.state, SessionState::Waiting { .. })
+                                && !matches!(new.state, SessionState::Waiting { .. })))))
             {
                 return;
             }
@@ -1346,6 +1353,22 @@ impl Sessions {
     /// Whether `project` owes exactly one follow-up scoped ask.
     pub(crate) fn is_dirty(&self, project: &str) -> bool {
         self.dirty.contains(project)
+    }
+
+    /// Replaces a project's archived rows with a fresh first page,
+    /// retaining keys for sessions still present. Later pages append
+    /// through `archived_scoped`; rows deleted while disconnected must
+    /// not survive a fresh answer.
+    pub(crate) fn archived_first_scoped(&mut self, project: &str, rows: Vec<Row>) {
+        let old = self.archived.remove(project).unwrap_or_default();
+        self.archived_scoped(project, rows);
+        if let Some(rows) = self.archived.get_mut(project) {
+            for row in rows {
+                if let Some(kept) = old.iter().find(|kept| kept.id == row.id) {
+                    row.key = kept.key;
+                }
+            }
+        }
     }
 
     /// Appends an archived project-scoped `recent` page: rows of other
