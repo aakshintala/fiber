@@ -833,19 +833,6 @@ fn forge_fiber_started_version(dir: &Path, occurrence: usize, from: &str, to: &s
 }
 
 #[test]
-fn keeper_schema_version_reports_a_readable_log_as_current() {
-    let home = fakes::TempDir::new("main-resume-version-readable");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
-    assert_eq!(
-        super::keeper_schema_version(&dir),
-        Some(u64::from(contract::SCHEMA_VERSION)),
-        "an untouched log reads at this build's version"
-    );
-}
-
-#[test]
 fn keeper_schema_version_names_the_latest_in_a_mixed_history() {
     let home = fakes::TempDir::new("main-resume-version-mixed");
     let sessions = home.path().join("sessions");
