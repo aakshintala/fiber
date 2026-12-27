@@ -84,6 +84,7 @@ for test_name in \
   check-rules-by-path \
   check-scans \
   check-keep-going \
+  check-partitions \
   check-phases \
   flake-report \
   retry-filter \
