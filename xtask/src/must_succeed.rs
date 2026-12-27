@@ -84,11 +84,7 @@ pub(crate) const ALLOWANCES: &[Allowance] = &[
     ),
     kept("crates/fakes/src/finished_tests.rs", "SHORT", ABSENT),
     kept("crates/main/src/read_signals_tests.rs", "SHORT", ABSENT),
-    kept(
-        "crates/main/tests/screen_looks/look.rs",
-        "NO_COMPLETED_FRAME",
-        ABSENT,
-    ),
+    kept("crates/main/tests/screen_looks/look.rs", "DEADLINE", ABSENT),
     kept(
         "crates/fakes/src/deadline_tests.rs",
         "SPAN",

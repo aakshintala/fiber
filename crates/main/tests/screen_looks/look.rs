@@ -992,8 +992,8 @@ fn the_running_frame_after_the_finished_title_fails_at_once() {
 #[test]
 #[should_panic(expected = "last frame:\nlast frame")]
 fn no_completed_frame_by_the_deadline_names_the_last_frame() {
-    const NO_COMPLETED_FRAME: Duration = Duration::from_secs(5);
-    let (mut run, mut terminal, from) = attached_run_within(Deadline::after(NO_COMPLETED_FRAME));
+    const DEADLINE: Duration = Duration::from_secs(5);
+    let (mut run, mut terminal, from) = attached_run_within(Deadline::after(DEADLINE));
     terminal.write_all(b"\x1b[1;1Hlast frame").unwrap();
     run.wait_screen(from, "the last complete frame", |grid| {
         grid.contents.contains("last frame")
