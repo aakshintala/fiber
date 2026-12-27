@@ -60,4 +60,62 @@ if grep -Fxq 'no tests were retried' "$tmp/incomplete/out"; then
   fail "incomplete: skipped before checking completeness"
 fi
 
-echo 'touched-retries workflow step: 4 cases passed'
+# The auxiliary jobs must gate CI even though the collector retains the
+# existing test_linux selection entry. Run the actual workflow gate so a
+# missing, cancelled or failed partition cannot silently become a pass.
+awk '
+  index($0, "- name: Every archive, partition and parallel check job finished") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml >"$tmp/parts-gate.sh"
+[ -s "$tmp/parts-gate.sh" ] || fail "partition gate not found"
+gate() {
+  local selected=$1 expected=$2 code=0
+  RESULTS=$3 SELECTED=$selected bash -eo pipefail "$tmp/parts-gate.sh" || code=$?
+  [ "$code" = "$expected" ] || fail "partition gate: expected $expected, got $code"
+}
+gate true 0 '{"test_archive":{"result":"success"},"test_parts":{"result":"success"},"platform_checks":{"result":"success"}}'
+gate false 0 '{"test_archive":{"result":"skipped"},"test_parts":{"result":"skipped"},"platform_checks":{"result":"skipped"}}'
+for result in skipped failure cancelled null; do
+  gate true 1 "{\"test_archive\":{\"result\":\"success\"},\"test_parts\":{\"result\":\"$result\"},\"platform_checks\":{\"result\":\"success\"}}"
+done
+gate true 1 '{"test_archive":{"result":"success"},"platform_checks":{"result":"success"}}'
+gate false 1 '{"test_archive":{"result":"success"},"test_parts":{"result":"skipped"},"platform_checks":{"result":"skipped"}}'
+
+# A narrow selection still needs the ignored hub test, but must not run
+# main's ordinary tests or rebuild its suite on the collector.
+awk '
+  index($0, "- name: Build the selected test archive") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml >"$tmp/archive.sh"
+[ -s "$tmp/archive.sh" ] || fail "archive step not found"
+mkdir -p "$tmp/archive/scripts" "$tmp/archive/bin"
+for command in check test-leak-probe; do
+  printf '#!/bin/bash\necho "%s $*" >> "$TRACE"\n' "$command" >"$tmp/archive/scripts/$command"
+done
+printf '#!/bin/bash\necho "cargo $*" >> "$TRACE"\n' >"$tmp/archive/bin/cargo"
+chmod +x "$tmp/archive/scripts/"* "$tmp/archive/bin/cargo"
+archive_case() {
+  : >"$tmp/trace"
+  (cd "$tmp/archive" && PATH="$tmp/archive/bin:$PATH" TRACE="$tmp/trace" \
+    BASE=main RUNNER_TEMP=. PACKAGES="$1" PACKAGE_SPECS="$2" bash -eo pipefail "$tmp/archive.sh")
+}
+archive_case 'main log' 'main@1.0.0 log@0.0.0'
+grep -Fxq 'test-leak-probe -p main@1.0.0 -p log@0.0.0' "$tmp/trace" || fail "archive omitted the leak probe"
+! grep -q '^cargo ' "$tmp/trace" || fail "archive rebuilt main"
+archive_case 'xtask' 'xtask@0.0.0'
+grep -Fxq 'cargo nextest archive -p main --test hub_service --archive-file ./hub-tests.tar.zst' "$tmp/trace" || fail "narrow archive omitted the ignored service test"
+! grep -q '^test-leak-probe ' "$tmp/trace" || fail "narrow archive ran an unselected probe"
+
+echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed'

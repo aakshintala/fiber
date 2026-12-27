@@ -63,7 +63,7 @@ export PATH="$work/bin:$PATH" CARGO_TRACE="$work/calls" FAKE_TARGET="$work/targe
 run() {
   code=0
   : >"$CARGO_TRACE"
-  (cd "$work/fixture" && bash scripts/check --platform-only --base HEAD) >"$work/run.out" 2>&1 || code=$?
+  (cd "$work/fixture" && bash scripts/check "${@---platform-only}" --base HEAD) >"$work/run.out" 2>&1 || code=$?
 }
 # The phase names in the order their lines printed, and in the summary.
 timed() { sed -n 's/^== time: \(.*\) [0-9][0-9]*s$/\1/p' "$work/run.out" | paste -sd, -; }
@@ -87,6 +87,18 @@ called "leak-probe $specs"
 # With main selected the extension tests run the binary the test build made.
 called 'fiber extension test extensions/hooks'
 ! grep -Eq '^cargo (run -q|build .*--bin fiber)' "$CARGO_TRACE" || fail "fiber was built again"
+
+# Parallel checks must keep lint, extensions and doc tests, but must not run
+# the suite a second time or spend another machine's time building its tests.
+run --platform-checks-only
+[ "$code" -eq 0 ] || fail "parallel checks exited $code"
+checks='selection,self-tests,lint,example build,extension build and tests,doc tests,leak scan'
+[ "$(timed)" = "$checks" ] || fail "parallel checks timed: $(timed)"
+called "cargo clippy -q --keep-going --all-targets $specs -- -D warnings"
+called 'cargo build -q -p main --bin fiber'
+called 'fiber extension test extensions/hooks'
+called 'cargo test --doc -p log@0.0.0'
+! grep -Eq '^cargo nextest|^leak-probe' "$CARGO_TRACE" || fail "parallel checks ran nextest or its probe"
 
 # A named build target puts the binary under that target's directory.
 mkdir -p "$work/target/some-target/debug"
