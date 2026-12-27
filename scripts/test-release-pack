@@ -572,6 +572,102 @@ grep -Fqx "release-commit=$large_source" "$stdout" || fail "large changelog pref
 selected=$small_selected
 nightly_tag=$small_nightly_tag
 
+# changelog_notes counts only the first section for the version. The merge
+# form and the raw form, which reads the selected source, both read it through
+# this one function. A first section with no notes, then a duplicate with a
+# note, counts 0 in both forms; a first section with a note counts 1 in both.
+changelog_notes_source=$(sed -n '/^changelog_notes() {/,/^}/p' "$top/scripts/release-pack")
+[ -n "$changelog_notes_source" ] || fail 'could not read changelog_notes from scripts/release-pack'
+eval "$changelog_notes_source"
+duplicate_empty_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '## 1.2.2' '' '- Older note.' '' '## 1.2.3' '' '### Bug fixes' '' '- Duplicate section note.')
+adjacent_empty_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '## 1.2.3' '' '- Duplicate section note.')
+duplicate_noted_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '- First section note.' '' '## 1.2.2' '' '- Older note.' '' '## 1.2.3' '' '- Duplicate section note.')
+[ "$(printf '%s\n' "$duplicate_empty_first" | changelog_notes 1.2.3)" = 0 ] ||
+  fail 'the merge form counted a duplicate section after an empty first section'
+[ "$(printf '%s\n' "$duplicate_empty_first" | changelog_notes 1.2.3 raw)" = 0 ] ||
+  fail 'the raw form counted a duplicate section after an empty first section'
+[ "$(printf '%s\n' "$adjacent_empty_first" | changelog_notes 1.2.3)" = 0 ] ||
+  fail 'the merge form counted an adjacent duplicate after an empty first section'
+[ "$(printf '%s\n' "$adjacent_empty_first" | changelog_notes 1.2.3 raw)" = 0 ] ||
+  fail 'the raw form counted an adjacent duplicate after an empty first section'
+[ "$(printf '%s\n' "$duplicate_noted_first" | changelog_notes 1.2.3)" = 1 ] ||
+  fail 'the merge form did not count the first section'
+[ "$(printf '%s\n' "$duplicate_noted_first" | changelog_notes 1.2.3 raw)" = 1 ] ||
+  fail 'the raw form did not count the first section'
+
+# A selected source whose "## 1.2.3" heading is empty, followed by a duplicate
+# heading with a note, is refused: the binaries would show no notes, and the
+# duplicate is not the section they read.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## 1.2.3
+
+## 1.2.2
+
+### Improvements
+
+- Source commit fixture.
+
+## 1.2.3
+
+### Bug fixes
+
+- Duplicate section note.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with an empty release section before a duplicate'
+duplicate_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261228 "$duplicate_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261228
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+duplicate_source_merge=$(commit_release_tree 1.2.3 "$duplicate_source" 'release naming a source with a duplicate section')
+selected=$duplicate_source
+nightly_tag=v1.3.0-nightly.20261228
+prepare_api completed success
+expect_rejection "$duplicate_source_merge" 'empty CHANGELOG.md section for 1.2.3'
+selected=$small_selected
+nightly_tag=$small_nightly_tag
+
+# docs/ci.md refuses a release merge only when its section is missing, so a
+# merge whose "## 1.2.3" heading is empty, followed by a duplicate with a note,
+# is accepted. The binaries take their notes from the selected source, which
+# holds one, so the release proceeds.
+git -C "$repo" checkout -q --detach "$selected"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Older merge note.
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Duplicate merge note.
+CHANGELOG
+duplicate_merge=$(commit_release_tree 1.2.3 "$selected" 'release with an empty merge section before a duplicate')
+prepare_api completed success
+if ! run_preflight "$duplicate_merge"; then
+  fail "preflight refused a merge whose empty section precedes a duplicate: $(cat "$stderr")"
+fi
+grep -Fqx 'version-changed=true' "$stdout" || fail "duplicate merge preflight did not enable the release: $(cat "$stdout")"
+grep -Fqx "release-commit=$selected" "$stdout" || fail "duplicate merge preflight lost the selected commit: $(cat "$stdout")"
+
 # The workflow token is tried first, and the saved latest-attempt jobs reply
 # accepts only the completed-success smoke. The unrelated run in the saved
 # list must not be used, and the jobs request must ask for the latest attempt.
