@@ -8,6 +8,7 @@ for test_name in \
   check-rules-by-path \
   check-scans \
   check-keep-going \
+  check-phases \
   flake-report \
   retry-filter \
   release-publish-reachability \
@@ -19,6 +20,7 @@ for test_name in \
   mutants-new-code \
   mutants-rotation \
   mutants-shard-finish \
+  mutants-sample \
   no-lfs \
   session-search-lockfile \
   bug-red \
