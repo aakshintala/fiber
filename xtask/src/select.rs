@@ -22,7 +22,7 @@ use compiled_in::PACKAGE_READERS;
 pub(crate) use compiled_in::{compiled_in_rows, package_reader_mismatches};
 use plan::BINARY_TESTS;
 pub(crate) use plan::{BaseOutcome, BaseResults, classify_base, new_breaks, parse_head_failures};
-pub(crate) use plan::{ChangedPath, PathState};
+pub(crate) use plan::{ChangedPath, PathState, changes_target_os_line};
 pub(crate) use plan::{MutantPlanInput, plan_with_budget_breach_body, plan_with_changed_paths};
 pub(crate) use plan::{base_rows_skipped, plan, shard_timeout_minutes, ten_turns_runs, verdict};
 #[cfg(test)]
