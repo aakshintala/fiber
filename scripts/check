@@ -2,11 +2,12 @@
 # The gate (`docs/workflow.md`, "The gate"). Runs the checks `docs/ci.md`,
 # "Selection", chooses for the diff.
 #
-# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path]
+# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
 #        scripts/check --release-publish-reachability [WORKFLOW]
 #
 #   --base REV       compare against the merge base with REV (default origin/main);
 #                    uncommitted and untracked files count as changed
+#   --scans          source scans only; optionally select scan:<name> entries
 #   --rules-by-path  only the "Rules by path" checks (`docs/workflow.md`)
 #   --platform-only  only clippy, nextest and doc-tests: what CI runs on
 #                    every platform
@@ -22,6 +23,7 @@ log=
 # The resource-exhaustion cause for the FAIL line: set by the preflight and
 # by step_failed when classify matches, empty otherwise.
 resource_cause=
+failed_scans=()
 rc=0
 # Set inside the EXIT trap below; initialised here so shellcheck sees the
 # assignment (the trap string is the only other place it is set).
@@ -73,6 +75,7 @@ on_exit() {
     echo "scripts/check: PASS"
   else
     [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"
+    if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi
     if [ -n "$resource_cause" ]; then
       echo "scripts/check: FAIL (exit $rc): $resource_cause"
     else
@@ -89,6 +92,8 @@ cd "$repo_root"
 base=origin/main
 scope=all
 rules=0
+scans_only=0
+requested_scans=()
 release_check_only=0
 release_workflow=$repo_root/.github/workflows/release.yml
 while [ $# -gt 0 ]; do
@@ -97,6 +102,8 @@ while [ $# -gt 0 ]; do
     --platform-only) scope=platform; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
+    --scans) scans_only=1; shift ;;
+    scan:*) requested_scans+=("$1"); shift ;;
     --release-publish-reachability)
       release_check_only=1
       shift
@@ -105,6 +112,23 @@ while [ $# -gt 0 ]; do
     *) sed -n '5,17p' "$0" >&2; exit 2 ;;
   esac
 done
+scan_names=(docs signal-sites spawn-sites support-tests compiled-in image-isolation
+  tui-isolation crate-edges preserve-order session-paths fiber-home-paths
+  loop-tool-names must-succeed budget-bounds narrating-comments screen-ratchet
+  kinds-ratchet census-ratchet stale-wait-ratchet unsafe-table dependency-list)
+if [ "$scans_only" = 1 ] && { [ "$rules" = 1 ] || [ "$scope" != all ] || [ "$release_check_only" = 1 ]; }; then
+  echo "scripts/check: --scans cannot be combined with another mode" >&2; exit 2
+fi
+if [ ${#requested_scans[@]} -gt 0 ] && [ "$scans_only" != 1 ]; then
+  echo "scripts/check: scan names require --scans" >&2; exit 2
+fi
+if [ ${#requested_scans[@]} -gt 0 ]; then
+  for requested in "${requested_scans[@]}"; do
+    known=0
+    for name in "${scan_names[@]}"; do [ "$requested" != "scan:$name" ] || known=1; done
+    if [ "$known" = 0 ]; then echo "scripts/check: unknown scan: $requested" >&2; exit 2; fi
+  done
+fi
 if [ "$release_check_only" = 1 ]; then
   cargo xtask release-publish-reachability "$release_workflow"
   exit $?
@@ -114,6 +138,217 @@ if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { ex
   echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
   exit 1
 fi
+
+# One list drives full, rules-by-path and scan-only runs. ShellCheck and
+# cargo-about remain in the full check: they require separately installed tools.
+run_scans() {
+  local name requested selected scan_rc
+  for name in "${scan_names[@]}"; do
+    if [ "${1-}" = docs ] && [ "$name" != docs ]; then continue; fi
+    if [ "${1-}" = docs-full ] && [ "$name" != docs ] && [ "$name" != unsafe-table ] && [ "$name" != dependency-list ]; then continue; fi
+    if [ "$scope" = shared ] && { [ "$name" = unsafe-table ] || [ "$name" = dependency-list ]; }; then continue; fi
+    selected=1
+    if [ ${#requested_scans[@]} -gt 0 ]; then
+      selected=0
+      for requested in "${requested_scans[@]}"; do [ "$requested" != "scan:$name" ] || selected=1; done
+    fi
+    [ "$selected" = 1 ] || continue
+    echo "== scan:$name"
+    scan_rc=0
+    case "$name" in
+      docs) scripts/check-docs || scan_rc=$? ;;
+      budget-bounds|narrating-comments) cargo xtask "$name" --base "$base" || scan_rc=$? ;;
+      screen-ratchet)
+        cargo xtask screen-ratchet <<'EOF' || scan_rc=$?
+crates/main/tests/commands/change_workspace.rs 1
+crates/main/tests/commands/changed_files_editor.rs 4
+crates/main/tests/commands/clear.rs 2
+crates/main/tests/commands/delete.rs 13
+crates/main/tests/commands/doctor_command.rs 3
+crates/main/tests/commands/exit_alias.rs 1
+crates/main/tests/commands/release_notes.rs 5
+crates/main/tests/commands/slash_aliases.rs 8
+crates/main/tests/delegation/delegates.rs 31
+crates/main/tests/extension_host/reviewer_setup.rs 15
+crates/main/tests/extension_host/tui_extensions.rs 7
+crates/main/tests/hub_daemon/hub_pairing.rs 1
+crates/main/tests/hub_daemon/hub_remote_terminal.rs 5
+crates/main/tests/hub_daemon/hub_version.rs 11
+crates/main/tests/hub_daemon/stream_closed_notice.rs 13
+crates/main/tests/hub_daemon/support_helpers.rs 11
+crates/main/tests/look_diff.rs 6
+crates/main/tests/main_journeys.rs 63
+crates/main/tests/providers/cache_countdown.rs 2
+crates/main/tests/providers/credential_signals.rs 3
+crates/main/tests/providers/model_picker_keys.rs 14
+crates/main/tests/providers/model_picker_name.rs 3
+crates/main/tests/providers/quota_fetch_session.rs 9
+crates/main/tests/screen_looks/approval_look.rs 53
+crates/main/tests/screen_looks/ask_user_form_look.rs 66
+crates/main/tests/screen_looks/compaction_look.rs 24
+crates/main/tests/screen_looks/group_look.rs 38
+crates/main/tests/screen_looks/hover_look.rs 9
+crates/main/tests/screen_looks/item_views_look.rs 31
+crates/main/tests/screen_looks/light_no_color_look.rs 61
+crates/main/tests/screen_looks/link_look.rs 21
+crates/main/tests/screen_looks/look.rs 163
+crates/main/tests/screen_looks/look_markdown.rs 29
+crates/main/tests/screen_looks/opened_call_look.rs 52
+crates/main/tests/screen_looks/panel_look.rs 38
+crates/main/tests/screen_looks/rail_look.rs 18
+crates/main/tests/screen_looks/search_look.rs 91
+crates/main/tests/screen_looks/swapped_panels_look.rs 50
+crates/main/tests/screen_looks/working_line_look.rs 69
+crates/main/tests/screens/at_path_search.rs 1
+crates/main/tests/screens/attach_first_frame.rs 4
+crates/main/tests/screens/call_view.rs 34
+crates/main/tests/screens/home_rail.rs 17
+crates/main/tests/screens/inline_images.rs 10
+crates/main/tests/screens/journeys.rs 19
+crates/main/tests/screens/line_start_end.rs 6
+crates/main/tests/screens/pinned_call_row.rs 19
+crates/main/tests/screens/placeholders_picker.rs 2
+crates/main/tests/screens/pty_sync_output.rs 13
+crates/main/tests/screens/rail_focus.rs 17
+crates/main/tests/screens/rail_shown.rs 2
+crates/main/tests/screens/rail_state_tints.rs 3
+crates/main/tests/screens/resume_bind_timeout.rs 0
+crates/main/tests/screens/steer_drawn.rs 11
+crates/main/tests/screens/terminal.rs 24
+crates/main/tests/screens/tui_context_after_cd.rs 0
+crates/main/tests/screens/tui_key_whole_screen.rs 8
+crates/main/tests/screens/wheel_scroll.rs 10
+crates/main/tests/screens/workspace_picker.rs 1
+crates/main/tests/session_turns/history_page_failed.rs 4
+crates/main/tests/session_turns/quit_after_completed.rs 4
+crates/main/tests/timings/tui_timing_tests.rs 2
+mouse crates/main/tests/commands/doctor_command.rs 1
+mouse crates/main/tests/commands/release_notes.rs 2
+mouse crates/main/tests/delegation/delegates.rs 1
+mouse crates/main/tests/hub_daemon/stream_closed_notice.rs 1
+mouse crates/main/tests/providers/model_picker_keys.rs 2
+mouse crates/main/tests/screen_looks/approval_look.rs 1
+mouse crates/main/tests/screen_looks/hover_look.rs 2
+mouse crates/main/tests/screen_looks/link_look.rs 1
+mouse crates/main/tests/screen_looks/look.rs 2
+mouse crates/main/tests/screen_looks/opened_call_look.rs 1
+mouse crates/main/tests/screen_looks/panel_look.rs 1
+mouse crates/main/tests/screen_looks/search_look.rs 2
+mouse crates/main/tests/screen_looks/swapped_panels_look.rs 1
+mouse crates/main/tests/screens/call_view.rs 1
+mouse crates/main/tests/screens/inline_images.rs 1
+mouse crates/main/tests/screens/pinned_call_row.rs 1
+mouse crates/main/tests/screens/wheel_scroll.rs 1
+EOF
+        ;;
+      kinds-ratchet)
+        cargo xtask kinds-ratchet --max 238 --support-max 36 || scan_rc=$?
+        ;;
+      census-ratchet)
+        cargo xtask census-ratchet <<'EOF' || scan_rc=$?
+crates/bench/examples/bench/attach.rs 3
+crates/bench/examples/bench/busy.rs 1
+crates/bench/examples/bench/debug.rs 1
+crates/bench/examples/bench/idle.rs 2
+crates/bench/examples/bench/resume.rs 1
+crates/bench/examples/bench/run.rs 1
+crates/bench/examples/bench/session_list.rs 2
+crates/cli/src/doctor/files.rs 2
+crates/cli/src/feedback.rs 1
+crates/cli/src/hub_pair.rs 2
+crates/cli/src/login/browser.rs 1
+crates/cli/src/login/reviewer.rs 1
+crates/cli/src/sessions.rs 1
+crates/contract/src/events.rs 1
+crates/doors/src/attach.rs 2
+crates/doors/src/client/writer.rs 3
+crates/doors/src/hub.rs 1
+crates/doors/src/isolation.rs 2
+crates/extensions/src/attend.rs 2
+crates/extensions/src/case/format.rs 1
+crates/extensions/src/case/run.rs 5
+crates/extensions/src/host.rs 2
+crates/extensions/src/host/failure.rs 1
+crates/extensions/src/host/script.rs 1
+crates/extensions/src/oauth/mod.rs 2
+crates/extensions/src/process/context.rs 1
+crates/extensions/src/process/context/native/oauth.rs 1
+crates/extensions/src/repository/store.rs 1
+crates/fakes/src/oauth_server.rs 1
+crates/hub/src/attention.rs 1
+crates/hub/src/device_login.rs 1
+crates/hub/src/fake.rs 1
+crates/hub/src/pairing.rs 1
+crates/hub/src/resume.rs 2
+crates/hub/src/rewind.rs 2
+crates/hub/src/sessions_stop/transport.rs 1
+crates/hub/src/spawn.rs 2
+crates/hub/src/start.rs 2
+crates/jobs/src/error.rs 1
+crates/diag/src/diag.rs 4
+crates/log/src/name.rs 1
+crates/log/src/rate.rs 1
+crates/log/src/read.rs 1
+crates/log/src/scan.rs 3
+crates/log/src/search/session.rs 1
+crates/log/src/write.rs 4
+crates/loop/src/conversation.rs 2
+crates/loop/src/history.rs 7
+crates/loop/src/resume.rs 10
+crates/loop/src/rewind.rs 5
+crates/loop/src/rewind/command.rs 9
+crates/loop/src/rewind/stop.rs 1
+crates/loop/src/rewind/workspace.rs 1
+crates/loop/src/suspend.rs 2
+crates/main/src/configure/login.rs 1
+crates/main/src/configure/remote.rs 1
+crates/mcp/src/login.rs 3
+crates/mcp/src/rpc.rs 1
+crates/provider/src/error.rs 3
+crates/provider/src/hosted.rs 1
+crates/provider/src/openai_responses.rs 1
+crates/provider/src/scripted.rs 1
+crates/tools/src/error.rs 1
+crates/tools/src/files.rs 1
+crates/tools/src/web_search.rs 2
+crates/tui/src/app/call_view.rs 2
+crates/tui/src/app/change_workspace.rs 1
+crates/tui/src/app/clear.rs 1
+crates/tui/src/app/commands_testkit.rs 1
+crates/tui/src/app/home.rs 8
+crates/tui/src/app/home/open.rs 3
+crates/tui/src/app/home/prompt.rs 1
+crates/tui/src/app/home/prompt/hooks_offer.rs 2
+crates/tui/src/app/home/recent.rs 1
+crates/tui/src/app/items/retry.rs 1
+crates/tui/src/app/rewind/send.rs 1
+crates/tui/src/app/session_views.rs 1
+crates/tui/src/configure.rs 1
+crates/tui/src/ext.rs 1
+crates/tui/src/highlight.rs 1
+crates/tui/src/history.rs 1
+crates/tui/src/login_view.rs 1
+crates/tui/src/login_worker.rs 2
+crates/tui/src/markdown.rs 3
+crates/tui/src/notices.rs 8
+crates/tui/src/remote/decode.rs 2
+crates/tui/src/remote/login.rs 1
+crates/tui/src/view/notice_rows.rs 5
+EOF
+        ;;
+      stale-wait-ratchet)
+        cargo xtask stale-wait-ratchet <<'EOF' || scan_rc=$?
+EOF
+        ;;
+      *) cargo xtask "$name" || scan_rc=$? ;;
+    esac
+    if [ "$scan_rc" -ne 0 ]; then
+      echo "scripts/check: scan:$name failed (exit $scan_rc)" >&2
+      failed_scans+=("scan:$name")
+    fi
+  done
+  [ ${#failed_scans[@]} -eq 0 ]
+}
 
 # A compile or link step, wrapped: the pipeline status is the step's (tee
 # exits 0, and pipefail keeps cargo's), so a pass truncates the shared log
@@ -142,6 +377,11 @@ step_failed() {
     exit "$1"
   fi
 }
+
+if [ "$scans_only" = 1 ]; then
+  run_scans
+  exit $?
+fi
 
 # The preflight runs before any build step and before the log exists: a
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence
@@ -177,8 +417,11 @@ echo "== extension cases: ${extension_packages:-none}"
 if [ "$rules" = 1 ]; then
   # rules-by-path: start
   phase "rules checks"
-  echo "== docs check"
-  scripts/check-docs
+  if [ "$mode" = docs ]; then
+    run_scans docs
+  else
+    run_scans
+  fi
   prototype=research/tui-prototype
   changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
   if grep -q "^$prototype/" <<<"$changed"; then
@@ -328,12 +571,10 @@ count() {
 
 if [ "$scope" != platform ]; then
   phase "rules checks"
-  echo "== docs check"
-  scripts/check-docs
-  if [ "$scope" = all ]; then
-    echo "== unsafe table, dependency list"
-    cargo xtask unsafe-table
-    cargo xtask dependency-list
+  if [ "$mode" = docs ]; then
+    if [ "$scope" = all ]; then run_scans docs-full; else run_scans docs; fi
+  else
+    run_scans
   fi
   # research/tui-prototype is not a workspace member, so nothing else here lints
   # it, and a diff that touches only research/ is mode docs. It has its own
@@ -350,241 +591,6 @@ if [ "$scope" != platform ]; then
       echo "== cargo fmt --check"
       cargo fmt --check "${package_args[@]}"
     fi
-    echo "== signal and spawn sites, compiled-in list, image and tui isolation, crate edges, preserve-order"
-    cargo xtask signal-sites
-    cargo xtask spawn-sites
-    cargo xtask support-tests
-    cargo xtask compiled-in
-    cargo xtask image-isolation
-    cargo xtask tui-isolation
-    cargo xtask crate-edges
-    cargo xtask preserve-order
-    echo "== architecture rules 3, 4 and 5"
-    cargo xtask session-paths
-    cargo xtask fiber-home-paths
-    cargo xtask loop-tool-names
-    echo "== must-succeed bounds"
-    cargo xtask must-succeed
-    echo "== budget bounds"
-    cargo xtask budget-bounds --base "$base"
-    echo "== narrating comments"
-    cargo xtask narrating-comments --base "$base"
-    echo "== grid-read ratchet"
-    # A grid read outside a wait observes a frame no wait settled, so the
-    # frame it compares can differ from the waited one
-    # (`docs/testing/screens.md`, "Screens"). Each file under
-    # crates/main/tests/ holds at most its inline maximum of unmarked
-    # grid-read lines (`.screen()`, `.cell(`, `.contents`, `.rows`), and a
-    # file missing from the list holds none: a line inside a `wait_screen`
-    # call's span is the wait's own check, while the literal text
-    # `// settled:` on the read line or the line before it exempts a read,
-    # even inside a string literal, since the count is a conservative
-    # upper bound. `crates/main/tests/support/` is outside the rule,
-    # and a `.screen` field access (as in `login.rs`) is not a call. A
-    # `mouse <path> <maximum>` line caps that file's mouse-event lines
-    # (`[<0;`, `[<3;`, `[<32;`, `[<35;` press, release, drag and motion
-    # reports) outside the frame-locked click helper the same way, and a
-    # file missing from the mouse entries holds none; wheel reports stay
-    # outside the count. Read detection, wait-span tracking, comment
-    # recognition and the per-file comparison live in
-    # `cargo xtask screen-ratchet` (`docs/testing.md`, "Levels").
-    cargo xtask screen-ratchet <<'EOF'
-crates/main/tests/commands/change_workspace.rs 1
-crates/main/tests/commands/changed_files_editor.rs 4
-crates/main/tests/commands/clear.rs 2
-crates/main/tests/commands/delete.rs 13
-crates/main/tests/commands/doctor_command.rs 3
-crates/main/tests/commands/exit_alias.rs 1
-crates/main/tests/commands/release_notes.rs 5
-crates/main/tests/commands/slash_aliases.rs 8
-crates/main/tests/delegation/delegates.rs 31
-crates/main/tests/extension_host/reviewer_setup.rs 15
-crates/main/tests/extension_host/tui_extensions.rs 7
-crates/main/tests/hub_daemon/hub_pairing.rs 1
-crates/main/tests/hub_daemon/hub_remote_terminal.rs 5
-crates/main/tests/hub_daemon/hub_version.rs 11
-crates/main/tests/hub_daemon/stream_closed_notice.rs 13
-crates/main/tests/hub_daemon/support_helpers.rs 11
-crates/main/tests/look_diff.rs 6
-crates/main/tests/main_journeys.rs 63
-crates/main/tests/providers/cache_countdown.rs 2
-crates/main/tests/providers/credential_signals.rs 3
-crates/main/tests/providers/model_picker_keys.rs 14
-crates/main/tests/providers/model_picker_name.rs 3
-crates/main/tests/providers/quota_fetch_session.rs 9
-crates/main/tests/screen_looks/approval_look.rs 53
-crates/main/tests/screen_looks/ask_user_form_look.rs 66
-crates/main/tests/screen_looks/compaction_look.rs 24
-crates/main/tests/screen_looks/group_look.rs 38
-crates/main/tests/screen_looks/hover_look.rs 9
-crates/main/tests/screen_looks/item_views_look.rs 31
-crates/main/tests/screen_looks/light_no_color_look.rs 61
-crates/main/tests/screen_looks/link_look.rs 21
-crates/main/tests/screen_looks/look.rs 163
-crates/main/tests/screen_looks/look_markdown.rs 29
-crates/main/tests/screen_looks/opened_call_look.rs 52
-crates/main/tests/screen_looks/panel_look.rs 38
-crates/main/tests/screen_looks/rail_look.rs 18
-crates/main/tests/screen_looks/search_look.rs 91
-crates/main/tests/screen_looks/swapped_panels_look.rs 50
-crates/main/tests/screen_looks/working_line_look.rs 69
-crates/main/tests/screens/at_path_search.rs 1
-crates/main/tests/screens/attach_first_frame.rs 4
-crates/main/tests/screens/call_view.rs 34
-crates/main/tests/screens/home_rail.rs 17
-crates/main/tests/screens/inline_images.rs 10
-crates/main/tests/screens/journeys.rs 19
-crates/main/tests/screens/line_start_end.rs 6
-crates/main/tests/screens/pinned_call_row.rs 19
-crates/main/tests/screens/placeholders_picker.rs 2
-crates/main/tests/screens/pty_sync_output.rs 13
-crates/main/tests/screens/rail_focus.rs 17
-crates/main/tests/screens/rail_shown.rs 2
-crates/main/tests/screens/rail_state_tints.rs 3
-crates/main/tests/screens/resume_bind_timeout.rs 0
-crates/main/tests/screens/steer_drawn.rs 11
-crates/main/tests/screens/terminal.rs 24
-crates/main/tests/screens/tui_context_after_cd.rs 0
-crates/main/tests/screens/tui_key_whole_screen.rs 8
-crates/main/tests/screens/wheel_scroll.rs 10
-crates/main/tests/screens/workspace_picker.rs 1
-crates/main/tests/session_turns/history_page_failed.rs 4
-crates/main/tests/session_turns/quit_after_completed.rs 4
-crates/main/tests/timings/tui_timing_tests.rs 2
-mouse crates/main/tests/commands/doctor_command.rs 1
-mouse crates/main/tests/commands/release_notes.rs 2
-mouse crates/main/tests/delegation/delegates.rs 1
-mouse crates/main/tests/hub_daemon/stream_closed_notice.rs 1
-mouse crates/main/tests/providers/model_picker_keys.rs 2
-mouse crates/main/tests/screen_looks/approval_look.rs 1
-mouse crates/main/tests/screen_looks/hover_look.rs 2
-mouse crates/main/tests/screen_looks/link_look.rs 1
-mouse crates/main/tests/screen_looks/look.rs 2
-mouse crates/main/tests/screen_looks/opened_call_look.rs 1
-mouse crates/main/tests/screen_looks/panel_look.rs 1
-mouse crates/main/tests/screen_looks/search_look.rs 2
-mouse crates/main/tests/screen_looks/swapped_panels_look.rs 1
-mouse crates/main/tests/screens/call_view.rs 1
-mouse crates/main/tests/screens/inline_images.rs 1
-mouse crates/main/tests/screens/pinned_call_row.rs 1
-mouse crates/main/tests/screens/wheel_scroll.rs 1
-EOF
-    echo "== kinds ratchet"
-    cargo xtask kinds-ratchet --max 238 --support-max 36
-    echo "== census ratchet"
-    # String-typed closed-set sites (ticket #3982): each production file
-    # under crates/ holds at most its inline count of the census pattern
-    # (`kind: String`, `code: String` / `code: &str`, `.kind.as_str(`-style
-    # calls, `.kind == "`-style compares, `["kind"]`-style indexes and
-    # `.get("kind")`-style lookups, for kind, code, view and format). A file
-    # whose count rises fails; lowering a count is always free, and a file
-    # missing from the list holds none. Detection and the per-file
-    # comparison live in `cargo xtask census-ratchet`
-    # (`docs/code-quality.md`, "Types").
-    cargo xtask census-ratchet <<'EOF'
-crates/bench/examples/bench/attach.rs 3
-crates/bench/examples/bench/busy.rs 1
-crates/bench/examples/bench/debug.rs 1
-crates/bench/examples/bench/idle.rs 2
-crates/bench/examples/bench/resume.rs 1
-crates/bench/examples/bench/run.rs 1
-crates/bench/examples/bench/session_list.rs 2
-crates/cli/src/doctor/files.rs 2
-crates/cli/src/feedback.rs 1
-crates/cli/src/hub_pair.rs 2
-crates/cli/src/login/browser.rs 1
-crates/cli/src/login/reviewer.rs 1
-crates/cli/src/sessions.rs 1
-crates/contract/src/events.rs 1
-crates/doors/src/attach.rs 2
-crates/doors/src/client/writer.rs 3
-crates/doors/src/hub.rs 1
-crates/doors/src/isolation.rs 2
-crates/extensions/src/attend.rs 2
-crates/extensions/src/case/format.rs 1
-crates/extensions/src/case/run.rs 5
-crates/extensions/src/host.rs 2
-crates/extensions/src/host/failure.rs 1
-crates/extensions/src/host/script.rs 1
-crates/extensions/src/oauth/mod.rs 2
-crates/extensions/src/process/context.rs 1
-crates/extensions/src/process/context/native/oauth.rs 1
-crates/extensions/src/repository/store.rs 1
-crates/fakes/src/oauth_server.rs 1
-crates/hub/src/attention.rs 1
-crates/hub/src/device_login.rs 1
-crates/hub/src/fake.rs 1
-crates/hub/src/pairing.rs 1
-crates/hub/src/resume.rs 2
-crates/hub/src/rewind.rs 2
-crates/hub/src/sessions_stop/transport.rs 1
-crates/hub/src/spawn.rs 2
-crates/hub/src/start.rs 2
-crates/jobs/src/error.rs 1
-crates/diag/src/diag.rs 4
-crates/log/src/name.rs 1
-crates/log/src/rate.rs 1
-crates/log/src/read.rs 1
-crates/log/src/scan.rs 3
-crates/log/src/search/session.rs 1
-crates/log/src/write.rs 4
-crates/loop/src/conversation.rs 2
-crates/loop/src/history.rs 7
-crates/loop/src/resume.rs 10
-crates/loop/src/rewind.rs 5
-crates/loop/src/rewind/command.rs 9
-crates/loop/src/rewind/stop.rs 1
-crates/loop/src/rewind/workspace.rs 1
-crates/loop/src/suspend.rs 2
-crates/main/src/configure/login.rs 1
-crates/main/src/configure/remote.rs 1
-crates/mcp/src/login.rs 3
-crates/mcp/src/rpc.rs 1
-crates/provider/src/error.rs 3
-crates/provider/src/hosted.rs 1
-crates/provider/src/openai_responses.rs 1
-crates/provider/src/scripted.rs 1
-crates/tools/src/error.rs 1
-crates/tools/src/files.rs 1
-crates/tools/src/web_search.rs 2
-crates/tui/src/app/call_view.rs 2
-crates/tui/src/app/change_workspace.rs 1
-crates/tui/src/app/clear.rs 1
-crates/tui/src/app/commands_testkit.rs 1
-crates/tui/src/app/home.rs 8
-crates/tui/src/app/home/open.rs 3
-crates/tui/src/app/home/prompt.rs 1
-crates/tui/src/app/home/prompt/hooks_offer.rs 2
-crates/tui/src/app/home/recent.rs 1
-crates/tui/src/app/items/retry.rs 1
-crates/tui/src/app/rewind/send.rs 1
-crates/tui/src/app/session_views.rs 1
-crates/tui/src/configure.rs 1
-crates/tui/src/ext.rs 1
-crates/tui/src/highlight.rs 1
-crates/tui/src/history.rs 1
-crates/tui/src/login_view.rs 1
-crates/tui/src/login_worker.rs 2
-crates/tui/src/markdown.rs 3
-crates/tui/src/notices.rs 8
-crates/tui/src/remote/decode.rs 2
-crates/tui/src/remote/login.rs 1
-crates/tui/src/view/notice_rows.rs 5
-EOF
-    echo "== stale-wait ratchet"
-    # A stale wait answers from the fold's replay instead of the live
-    # stream. Each file under crates/main/tests/ holds at most its inline
-    # maximum of stale-wait occurrences — a full subscribe on a session
-    # that can replay, then the test's action, then an unbounded wait for
-    # that action's event, plus the kept `recv_reply`, `fn subscribe(`
-    # and `fn subscribe_full(` spellings — and the table stays empty:
-    # a new occurrence fails, and so does a file the table does not name.
-    # Each occurrence counts even inside a string literal or a block
-    # comment, while a line whose trimmed start is a `//` comment never
-    # counts. Occurrence detection and the per-file comparison live in
-    # `cargo xtask stale-wait-ratchet`.
-    cargo xtask stale-wait-ratchet <<'EOF'
-EOF
     # CI runs this on Linux x86_64 alone (docs/ci.md), where CI installs the
     # pinned ShellCheck 0.11.0 release and verifies its SHA-256, so a missing
     # one fails rather than skips.

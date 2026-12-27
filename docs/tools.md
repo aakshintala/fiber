@@ -951,9 +951,11 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   command text (`docs/permissions.md`, "What it is shown"). It marks a pip or
   uv pip command that passes `--break-system-packages`, and a command that
   sets `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` by a shell
-  assignment or `env`, unless the value is empty, `0`, `false`, `no` or
-  `off`. Wrappers such as `sudo` and `timeout` are followed to the program
-  they run. A command that does not parse, or is past 10,000 bytes, is split
+  assignment, or by an assignment passed to `env` or `sudo`, unless the value
+  is empty, `0`, `false`, `no` or `off`. Wrappers such as `sudo` and `timeout`
+  are followed to the program they run. Words are read as Bash reads them, so
+  `$'--break-system-packages'` and a flag split by a backslash-newline inside
+  quotes both count. A command that does not parse, or is past 10,000 bytes, is split
   at newlines and operators outside quotes, comments and heredoc bodies, and
   matched by the same rules. Unmarked: other
   guard-override flags, a command inside a quoted script (`sh -c "..."`) or

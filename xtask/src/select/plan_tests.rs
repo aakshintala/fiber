@@ -40,6 +40,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
         ),
         true,
         &[deleted, unreadable],
+        false,
     );
     assert!(!plan_result.jobs["clippy_macos"]);
     assert!(!plan_result.jobs["scripts_self_test_macos"]);
@@ -60,6 +61,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
         ),
         true,
         &[changed("scripts/probe", None)],
+        false,
     );
     assert!(!deleted_script.jobs["scripts_self_test_macos"]);
 
@@ -82,6 +84,7 @@ fn deleted_and_unreadable_paths_do_not_match_macos_triggers() {
             path: "scripts/probe".into(),
             state: PathState::Present(None),
         }],
+        false,
     );
     assert!(unreadable_script.jobs["scripts_self_test_macos"]);
 }
@@ -104,6 +107,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
         ),
         true,
         &[changed(".cargo/config.toml", Some("config"))],
+        false,
     );
     assert!(selected.jobs["arm64_static_pie"]);
 
@@ -131,6 +135,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             ),
             true,
             &[changed(path, Some("content"))],
+            false,
         );
         assert!(plan.jobs["arm64_static_pie"], "{path}");
     }
@@ -156,6 +161,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             ),
             true,
             &[changed(path, Some("content"))],
+            false,
         );
         assert!(!unselected.jobs["arm64_static_pie"], "{path}");
     }
@@ -182,6 +188,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
             ),
             true,
             &[changed(path, None)],
+            false,
         );
         assert!(!unselected.jobs["arm64_static_pie"], "deleted: {path}");
     }
@@ -202,6 +209,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
         ),
         true,
         &[changed("README.md", Some("docs"))],
+        false,
     );
     assert!(!unselected.jobs["arm64_static_pie"]);
     let push = plan_with_changed_paths(
@@ -220,6 +228,7 @@ fn arm64_static_pie_selection_follows_pr_paths_and_verdict_names_job() {
         ),
         false,
         &[changed(".cargo/config.toml", Some("config"))],
+        false,
     );
     assert!(!push.jobs["arm64_static_pie"]);
     let verdict_results = results(&[("select", "success"), ("arm64_static_pie", "success")]);
@@ -248,10 +257,12 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            false,
             &BOTH_TEST_RUNNERS[..],
         ),
         (
             vec![changed("src/lib.rs", Some("target_os"))],
+            true,
             true,
             false,
             true,
@@ -262,10 +273,12 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            false,
             &BOTH_TEST_RUNNERS[..],
         ),
         (
             vec![changed("scripts/test-x", Some("plain"))],
+            false,
             false,
             true,
             false,
@@ -276,6 +289,7 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            false,
             &BOTH_TEST_RUNNERS[..],
         ),
         (
@@ -283,10 +297,12 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            false,
             &BOTH_TEST_RUNNERS[..],
         ),
         (
             vec![changed("target_os.rs", None)],
+            false,
             false,
             false,
             false,
@@ -300,10 +316,11 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             false,
             false,
             false,
+            false,
             &BOTH_TEST_RUNNERS[..],
         ),
     ];
-    for (paths, clippy, scripts, test, test_runners) in cases {
+    for (paths, target_os_line, clippy, scripts, test, test_runners) in cases {
         let plan = plan_with_changed_paths(
             plan(
                 "docs",
@@ -320,6 +337,7 @@ fn macos_jobs_follow_pull_request_paths_and_contents() {
             ),
             true,
             &paths,
+            target_os_line,
         );
         assert_eq!(plan.jobs["clippy_macos"], clippy);
         assert_eq!(plan.jobs["scripts_self_test_macos"], scripts);
@@ -373,6 +391,7 @@ fn pull_request_plan_for(entry: ChangedPath) -> Plan {
         ),
         true,
         &[entry],
+        false,
     )
 }
 
@@ -440,7 +459,12 @@ fn changed_paths_restore_missing_macos_job_keys() {
     plan.jobs.remove("clippy_macos");
     plan.jobs.remove("scripts_self_test_macos");
 
-    let plan = plan_with_changed_paths(plan, true, &[changed("scripts/test-x", Some("plain"))]);
+    let plan = plan_with_changed_paths(
+        plan,
+        true,
+        &[changed("scripts/test-x", Some("plain"))],
+        false,
+    );
 
     assert_eq!(plan.jobs.get("clippy_macos"), Some(&false));
     assert_eq!(plan.jobs.get("scripts_self_test_macos"), Some(&true));
@@ -464,6 +488,7 @@ fn moved_matching_file_uses_its_head_path_and_content() {
         ),
         true,
         &[changed("renamed.rs", Some("target_os"))],
+        true,
     );
     assert!(plan.jobs["clippy_macos"]);
     // The test selection follows (`docs/ci.md`, "On every pull request
@@ -498,6 +523,7 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
                 changed("scripts/test-x", Some("target_os")),
                 changed("crates/worktree/src/create.rs", Some("plain")),
             ],
+            true,
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
@@ -506,6 +532,94 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
         // (`docs/ci.md`, "Runners").
         assert!(plan.jobs["test"]);
         assert_eq!(plan.test_runners.as_slice(), &BOTH_TEST_RUNNERS[..]);
+    }
+}
+
+/// A code pull request's plan with `bug` and `labels`, then `paths` and
+/// whether a `target_os` line changed (`docs/ci.md`, "Runners").
+fn macos_plan(bug: bool, labels: &[&str], paths: &[ChangedPath], target_os_line: bool) -> Plan {
+    plan_with_changed_paths(
+        plan(
+            "crates",
+            &strings(&["log"]),
+            "pull_request",
+            false,
+            bug,
+            MutantPlanInput {
+                labels: strings(labels),
+                head_ref: String::new(),
+                count: 0,
+                reuse: None,
+            },
+        ),
+        true,
+        paths,
+        target_os_line,
+    )
+}
+
+#[test]
+fn only_a_changed_target_os_line_or_worktree_code_selects_the_macos_tests() {
+    let gated = changed("src/lib.rs", Some("#[cfg(target_os = \"macos\")]"));
+    let worktree = changed("crates/worktree/src/create.rs", Some("plain"));
+    for (path, line, clippy, test) in [
+        (&gated, false, true, false),
+        (&gated, true, true, true),
+        // A removed line leaves no `target_os` at head.
+        (&changed("src/lib.rs", Some("plain")), true, false, true),
+        (&worktree, false, false, true),
+    ] {
+        let plan = macos_plan(false, &[], std::slice::from_ref(path), line);
+        assert_eq!(plan.jobs["clippy_macos"], clippy, "{path:?} {line}");
+        let runners: &[&str] = if test {
+            &MACOS_TEST_RUNNERS
+        } else {
+            &BOTH_TEST_RUNNERS
+        };
+        assert_eq!(plan.test_runners.as_slice(), runners, "{path:?} {line}");
+        assert_eq!(plan.jobs["test"], test, "{path:?} {line}");
+    }
+}
+
+#[test]
+fn the_macos_bug_red_leg_follows_the_macos_test_rule_or_the_label() {
+    let plain = [changed("src/lib.rs", Some("target_os"))];
+    let worktree = [changed("crates/worktree/src/create.rs", Some("plain"))];
+    for (bug, labels, paths, line, linux, macos) in [
+        (true, &[][..], &plain, false, true, false),
+        (true, &[][..], &plain, true, true, true),
+        (true, &[][..], &worktree, false, true, true),
+        (true, &["macos-proof"][..], &plain, false, true, true),
+        (true, &["macos"][..], &plain, false, true, false),
+        (false, &["macos-proof"][..], &plain, true, false, false),
+    ] {
+        let plan = macos_plan(bug, labels, paths, line);
+        assert_eq!(plan.jobs["bug_red"], linux, "{bug} {labels:?} {line}");
+        assert_eq!(plan.jobs["bug_red_macos"], macos, "{bug} {labels:?} {line}");
+    }
+    let breach = "## Budget breach\nBase: 1\nHead: 2\n";
+    let exempt = plan_with_changed_paths(
+        plan_with_budget_breach_body(bug_pr_plan(0), true, breach),
+        true,
+        &worktree,
+        true,
+    );
+    assert!(!exempt.jobs["bug_red_macos"]);
+}
+
+#[test]
+fn only_added_and_removed_lines_count_as_target_os_changes() {
+    let header = "diff --git a/target_os b/target_os\n--- a/target_os\n+++ b/target_os\n";
+    for (hunk, expected) in [
+        ("@@ -1 +1 @@ fn target_os()\n-a\n+b\n", false),
+        ("@@ -1,2 +1,2 @@\n target_os\n-a\n+b\n", false),
+        ("@@ -0,0 +1 @@\n+#[cfg(target_os = \"macos\")]\n", true),
+        ("@@ -1 +0,0 @@\n-#[cfg(target_os = \"macos\")]\n", true),
+        // A removed line that itself starts with `--`.
+        ("@@ -1 +0,0 @@\n--- target_os\n", true),
+    ] {
+        let diff = format!("{header}{hunk}{header}");
+        assert_eq!(changes_target_os_line(diff.as_bytes()), expected, "{hunk}");
     }
 }
 
@@ -526,6 +640,7 @@ fn jobs(
         ("test", test),
         ("mutants", mutants),
         ("bug_red", bug_red),
+        ("bug_red_macos", false),
         ("release", release),
         ("stress", stress),
         ("arm64_static_pie", false),

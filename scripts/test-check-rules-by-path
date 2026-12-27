@@ -183,17 +183,21 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     if not fields or fields[0] != "CALL":
         continue
     if len(fields) > 2 and fields[1] == "xtask" and fields[2] not in {
-        "select", "rules-tests", "check-docs", "ci-needs"
+        "select", "rules-tests", "check-docs", "ci-needs",
+        "signal-sites", "spawn-sites", "support-tests", "compiled-in",
+        "image-isolation", "tui-isolation", "crate-edges", "preserve-order",
+        "session-paths", "fiber-home-paths", "loop-tool-names", "must-succeed",
+        "budget-bounds", "narrating-comments", "screen-ratchet", "kinds-ratchet",
+        "census-ratchet", "stale-wait-ratchet", "unsafe-table", "dependency-list"
     }:
         raise SystemExit(f"rules-by-path ran an unrelated xtask check: {line}")
     if len(fields) > 1 and fields[1] == "nextest" and "-E" not in fields and "--no-run" not in fields:
         raise SystemExit(f"rules-by-path ran an unfiltered nextest suite: {line}")
 PY
-for name in signal-sites compiled-in crate-edges dependency-list image-isolation tui-isolation must-succeed; do
-  if grep -Fq "$(printf 'CALL\txtask\t%s\t' "$name")" "$CARGO_TRACE"; then
-    fail "rules-by-path ran cargo xtask $name"
-  fi
+for name in signal-sites compiled-in crate-edges image-isolation tui-isolation must-succeed; do
+  has_call xtask "$name"
 done
+for name in unsafe-table dependency-list; do has_call xtask "$name"; done
 if grep -Fq "$(printf 'CALL\ttest\t')" "$CARGO_TRACE"; then fail "rules-by-path ran cargo test"; fi
 if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; then
   fail "rules-by-path ran a whole-target nextest suite"
