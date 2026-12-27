@@ -48,6 +48,11 @@ static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 pub struct TempDir {
     path: PathBuf,
     owner: Option<String>,
+    holders_within: Duration,
+    /// Hears each holder scan of the drop, so a test can release a holder
+    /// only once the drop has seen it.
+    #[cfg(test)]
+    scanned: Option<mpsc::Sender<Vec<u32>>>,
 }
 
 /// The name of the thread creating the directory, best-effort: the test's
@@ -84,8 +89,11 @@ impl TempDir {
             panic!("writing {}: {error}", marker.display());
         }
         Self {
+            #[cfg(test)]
+            scanned: None,
             path,
             owner: creating_thread_name(),
+            holders_within: MUST_SUCCEED_WITHIN,
         }
     }
 
@@ -114,8 +122,11 @@ impl TempDir {
             panic!("writing {}: {error}", marker.display());
         }
         Self {
+            #[cfg(test)]
+            scanned: None,
             path,
             owner: creating_thread_name(),
+            holders_within: MUST_SUCCEED_WITHIN,
         }
     }
 
@@ -137,6 +148,13 @@ impl TempDir {
         fs::write(path, content).unwrap();
     }
 
+    /// Sets how long the drop waits for the directory's holders, for a test
+    /// whose holder outlives it on purpose. The default is
+    /// [`MUST_SUCCEED_WITHIN`].
+    pub fn set_holders_within(&mut self, within: Duration) {
+        self.holders_within = within;
+    }
+
     /// The directory's path.
     pub fn path(&self) -> &Path {
         &self.path
@@ -152,7 +170,18 @@ impl Drop for TempDir {
             return;
         }
         let clock = SystemClock;
-        let holders = wait_for_holders(&self.path, &clock, clock.now(), MUST_SUCCEED_WITHIN);
+        let scan = |path: &Path| {
+            let found = holder_pids(path);
+            #[cfg(test)]
+            if let (Some(scanned), Ok(pids)) = (&self.scanned, &found) {
+                match scanned.send(pids.clone()) {
+                    Ok(()) | Err(_) => {}
+                }
+            }
+            found
+        };
+        let holders =
+            wait_for_holders_with_scan(&self.path, &clock, clock.now(), self.holders_within, scan);
         if !holders.is_empty() {
             fail_on_holders(&self.path, self.owner.as_deref(), &holders);
         }
@@ -319,6 +348,7 @@ fn restore_modes(path: &Path) {
 /// bound, and rescans until nothing holds it or the bound expires. An
 /// expired bound returns the first scan at once, so a post-bound fake clock
 /// never waits.
+#[cfg(test)]
 fn wait_for_holders(path: &Path, clock: &dyn Clock, start: Instant, bound: Duration) -> Vec<u32> {
     wait_for_holders_with_scan(path, clock, start, bound, holder_pids)
 }

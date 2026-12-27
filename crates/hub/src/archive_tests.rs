@@ -1349,3 +1349,23 @@ fn the_first_unscoped_page_names_the_projects_with_archived_sessions() {
         );
     }
 }
+
+#[test]
+fn archiving_an_old_row_stores_both_names_cut() {
+    let temp = Temp::new();
+    let hub = temp.hub();
+    temp.logged(1, &["fiber_exited"]);
+    temp.exited_row(1);
+    // An older build stored a whole first prompt in both names.
+    let mut old: Value = serde_json::from_str(temp.recent_text().trim_end()).unwrap();
+    old["name"] = Value::String("word ".repeat(1_000));
+    old["status"]["name"] = Value::String("word ".repeat(1_000));
+    fs::write(temp.dir.join("recent.jsonl"), format!("{old}\n")).unwrap();
+    call(&hub, serde_json::json!({"session": testkit::id(1)})).unwrap();
+    let text = temp.recent_text();
+    let row: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    let cut = format!("{}word…", "word ".repeat(15));
+    assert_eq!(row["archived"], true);
+    assert_eq!(row["name"], cut);
+    assert_eq!(row["status"]["name"], cut);
+}

@@ -5401,7 +5401,7 @@ fn delegate_models_returns_the_roles_and_references_and_its_definition_lists_nei
     let text = completed["payload"]["content"][0]["text"].as_str().unwrap();
     assert_eq!(
         text,
-        "Session model: fiber:pa/m\nRoles:\ndeep: fiber:pb/m\nReferences:\npa (1):\nfiber:pa/m\npb (1):\nfiber:pb/m\nQuota: loading"
+        "Session model: fiber:pa/m\nRoles:\ndeep: fiber:pb/m\nReferences:\npa (1):\nfiber:pa/m\npb (1):\nfiber:pb/m\nQuota: loading. Call delegate_models again in a few seconds."
     );
     let first: Value = serde_json::from_slice(&requests[0].body).unwrap();
     let tools = first["tools"].as_array().unwrap();
@@ -5414,9 +5414,9 @@ fn delegate_models_returns_the_roles_and_references_and_its_definition_lists_nei
     assert!(!encoded.contains("pb/m"), "{encoded}");
 }
 
-/// The first `delegate_models` call answers `Quota: loading`: `pa` holds
-/// two credential labels (its environment key and a configured `work`
-/// label), and the loader has not checked either provider yet. A built
+/// The first `delegate_models` call asks the agent to retry while quota loads:
+/// `pa` holds two credential labels (its environment key and a configured
+/// `work` label), and the loader has not checked either provider yet. A built
 /// `fiber` holds no loader pause, so no signal proves the loader ended:
 /// the loaded entries are pinned in the quota unit tests instead.
 #[test]
@@ -5458,7 +5458,7 @@ fn the_first_delegate_models_call_reads_quota_loading_with_two_credential_labels
     assert_eq!(completed["payload"]["status"], "completed");
     let text = completed["payload"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.ends_with("\nQuota: loading"),
+        text.ends_with("\nQuota: loading. Call delegate_models again in a few seconds."),
         "the first call answers loading: {text:?}"
     );
 }

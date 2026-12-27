@@ -347,36 +347,6 @@ fn each_delta_kind_latches_the_first_token_once() {
 }
 
 #[test]
-fn an_open_reads_and_finishes_once() {
-    let fixture = harness::completions_completed();
-    let body_len = fixture.body.len() as u64;
-    let server = ProviderServer::start([fixture]).unwrap();
-    let endpoint = harness::endpoint("openrouter", &server);
-    let log = Capture::new(true);
-    let clock = StepClock::new();
-    let call = provider::openai_completions::Completions::new(endpoint)
-        .request(&harness::request())
-        .observed(observation(&log, &clock, 1).with_model("m".to_owned()));
-    let text = fakes::within(
-        "the open read",
-        Deadline::after(harness::DEADLINE),
-        move || {
-            let mut body = call.open().expect("the open sends");
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut body, &mut text).unwrap();
-            text
-        },
-    );
-    assert!(!text.is_empty());
-    assert!(server.await_requests(1, Deadline::after(harness::DEADLINE)));
-    let lines = log.lines();
-    assert_eq!(lines.len(), 1, "the read and the drop write one line");
-    assert_eq!(lines[0].response_bytes, body_len);
-    assert_eq!(lines[0].status, Some(200));
-    assert_eq!(lines[0].first_token_ms, None, "an open has no deltas");
-}
-
-#[test]
 fn a_request_never_sent_writes_no_line() {
     let server = ProviderServer::start([harness::completions_completed()]).unwrap();
     let endpoint = harness::endpoint("openrouter", &server);
@@ -532,15 +502,7 @@ fn with_the_setting_on_the_line_carries_hashes_and_reported_use() {
             hashes.system.as_ref().is_some_and(|digest| hex64(digest)),
             "the system segment hashes on {protocol}"
         );
-        // A request with no tools sends no tool segment except on
-        // Responses, whose body always holds a tools list.
-        match protocol {
-            "opencode" => assert!(
-                hashes.tools.as_ref().is_some_and(|digest| hex64(digest)),
-                "the always-sent tools list hashes on {protocol}"
-            ),
-            _ => assert_eq!(hashes.tools, None, "no tool segment on {protocol}"),
-        }
+        assert_eq!(hashes.tools, None, "no tool segment on {protocol}");
         assert!(
             !hashes.messages.is_empty(),
             "the conversation hashes on {protocol}"

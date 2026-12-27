@@ -225,14 +225,21 @@ fn messages(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value> {
     // none.
     let mut out: Vec<(&'static str, Vec<Value>)> = Vec::new();
     let mut positions: Vec<Option<(usize, usize)>> = Vec::with_capacity(request.conversation.len());
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     for input in request.conversation.iter() {
-        let blocks = blocks_of(
-            input,
-            &reference,
-            &call_ids,
-            &request.media,
-            endpoint.text_only,
-        );
+        let blocks = match names
+            .as_ref()
+            .and_then(|names| text_blocks(input, names, &request.media, endpoint.text_only))
+        {
+            Some(blocks) => blocks,
+            None => blocks_of(
+                input,
+                &reference,
+                &call_ids,
+                &request.media,
+                endpoint.text_only,
+            ),
+        };
         if blocks.is_empty() {
             positions.push(None);
             continue;
@@ -296,6 +303,50 @@ fn image_block(image: &Encoded) -> Value {
         .strip_prefix("image/")
         .unwrap_or(&image.mime_type);
     json!({"image": {"format": format, "source": {"bytes": image.data}}})
+}
+
+/// A call or result as text blocks, for a request that declares no tool;
+/// `None` for any other input.
+fn text_blocks(
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+    media: &Media,
+    text_only: bool,
+) -> Option<Vec<Value>> {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let result = |line: String, images, pdfs| {
+        let prepared =
+            crate::images::prepare(&line, images, pdfs, media, text_only, PdfForm::Pages);
+        let mut blocks = vec![json!({"text": prepared.text})];
+        blocks.extend(prepared.images.iter().map(image_block));
+        blocks
+    };
+    match input {
+        Input::ToolCall { call, model, .. } => Some(vec![json!({
+            "text": crate::wire::call_line(model, &call.name, &call.arguments)
+        })]),
+        Input::ToolSearchResult { action_id, loaded } => Some(result(
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[],
+            &[],
+        )),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => Some(result(
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images,
+            pdfs,
+        )),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => None,
+    }
 }
 
 /// The content blocks an input renders as, empty for an input that adds
