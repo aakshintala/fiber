@@ -1033,19 +1033,14 @@ fn a_warm_cache_keeps_endpointless_service_usable() {
     assert!(endpointless_logs.is_empty(), "{lines:?}");
 }
 
-/// A disabled process package has no Lua discovery path, but its warm cache
-/// still reports the marked service during load (`docs/model-routing.md`, "Model discovery").
+/// A disabled package's warm cache reports the marked service once, during
+/// load, and no discovery runs (`docs/model-routing.md`, "Model discovery").
 #[test]
-fn a_disabled_process_package_warm_cache_names_the_omission_once() {
+fn a_disabled_package_warm_cache_names_the_omission_once() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     let to = setup.root.path().join("pkg-databricks-disabled");
     support::package::copy_package("databricks", &to, "https://", "http://");
-    let manifest_path = to.join("extension.json");
-    let mut manifest: Value =
-        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["process"] = json!({"program": "run", "exit_timeout_ms": 0});
-    std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     support::install_with_retry(
         &setup.home(),
         setup.deadline.start_wait(),

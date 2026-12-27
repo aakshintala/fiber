@@ -2751,7 +2751,6 @@ mod fiber_binary_tests {
         include_str!("../extension_host/main.rs"),
         include_str!("../extension_host/memory.rs"),
         include_str!("../extension_host/opening.rs"),
-        include_str!("../extension_host/process_extensions.rs"),
         include_str!("../extension_host/propose_notes.rs"),
         include_str!("../extension_host/repository_hooks.rs"),
         include_str!("../extension_host/repository_load.rs"),

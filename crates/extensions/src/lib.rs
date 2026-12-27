@@ -63,22 +63,11 @@ mod lua_provider;
 mod manage;
 pub mod models_dev;
 mod oauth;
-mod package;
-#[cfg(test)]
-mod package_tests;
 mod prepare;
-mod process;
-#[cfg(test)]
-#[path = "process_tests.rs"]
-mod process_tests;
 mod providers;
 mod release;
 mod repository;
 mod resolve;
-mod runtime;
-#[cfg(test)]
-#[path = "runtime_tests.rs"]
-mod runtime_tests;
 mod search;
 #[cfg(test)]
 mod stall;
@@ -102,9 +91,7 @@ pub use contract::hook::StateSeed;
 pub use extension_tools::LuaTool;
 pub use first_party::{not_installed_providers, serving_package};
 pub use git::{Origin, SHORT_NAMES, full_name, is_path};
-pub use hooks::{
-    DataDirBases, HooksState, SessionExtensions, StartContext, WatcherError, dep_dirs, hooks_state,
-};
+pub use hooks::{HooksState, SessionExtensions, WatcherError, dep_dirs, hooks_state};
 pub use host::Session;
 pub use host::script::{ExecEnd, ExecEntry, ExecReply, HostScript, HttpEntry, json_matches};
 pub use install::Provenance;
@@ -120,7 +107,6 @@ pub use lua_provider::{
 };
 pub use manage::{Item, Plan, Request, plan};
 pub use oauth::{Browser, SystemBrowser};
-pub use package::{Package, PackageOptions};
 pub use prepare::{Observe, platform};
 pub use providers::{
     Model, ProviderDiscoveryNotice, Providers, START_ONLY, StartedRefresh, Unconfigured,

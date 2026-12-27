@@ -284,7 +284,7 @@ final message, any questions, usage totals and worktree state. Their keys are
   the live sandbox snapshot last. A `/sandbox` change therefore beats a stale
   `sandbox.*` entry; forks and resumes also receive the parent's run layer.
 - After `fiber_exited`, the runner starts no further watch.
-- A delegate starts its own MCP servers and process extensions, as
+- A delegate starts its own MCP servers and extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a
   repository's offer: code its repository declares loads only if a person
   already approved that content, and is otherwise skipped, or fails the

@@ -2751,18 +2751,17 @@ fn a_warm_cache_names_an_invalid_model_once() {
 }
 
 #[test]
-fn a_disabled_process_package_warm_cache_names_an_invalid_model_once() {
+fn a_disabled_package_warm_cache_names_an_invalid_model_once() {
     fakes::within(
         "Providers::load_enabled",
         Deadline::after(MUST_SUCCEED_WITHIN),
         || {
             let setup = Setup::new();
-            // A disabled process package: its provider data still loads,
+            // A disabled package: its provider data still loads,
             // but no `add_lua` ever follows, so the load's notice is the
             // only one. The load reports one counted `model_invalid` notice
             // per discovery pass (`docs/model-routing.md`, "Model discovery").
-            let mut m = manifest("acme");
-            m["process"] = json!({"program": "run", "exit_timeout_ms": 0});
+            let m = manifest("acme");
             let mut generated = provider("acme", &["bad"]);
             generated["models"][0]["context_window"] = serde_json::Value::Null;
             let source = setup.source("acme", &m, &[generated]);
@@ -2856,14 +2855,13 @@ fn add_lua_suppresses_only_the_invalid_the_load_reported() {
 }
 
 #[test]
-fn a_disabled_process_package_warm_cache_names_an_omission_once() {
+fn a_disabled_package_warm_cache_names_an_omission_once() {
     fakes::within(
         "Providers::load_enabled",
         Deadline::after(MUST_SUCCEED_WITHIN),
         || {
             let setup = Setup::new();
-            let mut m = manifest("acme");
-            m["process"] = json!({"program": "run", "exit_timeout_ms": 0});
+            let m = manifest("acme");
             let source = setup.source("acme", &m, &[provider("acme", &["a"])]);
             install(&setup.home(), &source, "0.1.0").unwrap();
             write_model_cache(

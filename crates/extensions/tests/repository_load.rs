@@ -2867,14 +2867,12 @@ fn an_ordinary_disabled_personal_package_stays_out() {
 }
 
 #[test]
-fn a_disabled_mixed_process_package_keeps_static_data_but_starts_no_child() {
+fn a_disabled_data_only_package_keeps_its_data_but_starts_no_vm() {
     let setup = Setup::new();
-    let name = "fiber.test/proc";
-    let mut listed = manifest(name);
-    listed["process"] = json!({"program": "run", "exit_timeout_ms": 0});
-    let source = setup.source("proc", &listed, &[provider("acme", &["static-model"])]);
+    let listed = manifest("fiber.test/data");
+    let source = setup.source("data", &listed, &[provider("acme", &["static-model"])]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    let overrides = ["extensions.\"fiber.test/proc\".enabled=false"];
+    let overrides = ["extensions.\"fiber.test/data\".enabled=false"];
     let set = RepositorySet::default();
     // The static data loads through `Providers`, with no session at all.
     let (providers, notices) = load_providers(&setup, &set, &overrides);
@@ -2885,7 +2883,7 @@ fn a_disabled_mixed_process_package_keeps_static_data_but_starts_no_child() {
         session
             .loaded_names()
             .iter()
-            .all(|name| name != "fiber.test/proc")
+            .all(|name| name != "fiber.test/data")
     );
     assert_eq!(command_names(&session), Vec::<String>::new());
     assert!(session.lua_providers().is_empty());

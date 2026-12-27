@@ -299,11 +299,9 @@ fn a_fresh_install_lists_memory_enabled_and_starts_no_vm() {
         listed.stdout
     );
 
-    // The shipped package holds no code: no entry script, no TUI scripts,
-    // and no process program in its manifest.
+    // The shipped package holds no code: no entry script and no TUI scripts.
     assert!(!installed.join("init.lua").exists());
     assert!(!installed.join("tui").exists());
-    assert!(manifest.get("process").is_none());
 
     let (run, _) = setup.memory_ask(vec![hello()]);
     // The plain HELLO sequence: no `extension_failed`, no review.

@@ -113,8 +113,7 @@ pub(crate) fn carries(dir: &Path, manifest: &Manifest) -> Vec<String> {
             platforms.join(", ")
         ));
     }
-    if manifest.process.is_none()
-        && let Some(n) = manifest.memory_mib
+    if let Some(n) = manifest.memory_mib
         && n > 1
     {
         lines.push(format!("memory cap: {n} MiB"));

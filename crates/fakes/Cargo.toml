@@ -13,7 +13,6 @@ rustix.workspace = true
 # gzip for the release fixtures `ustar` builds.
 flate2.workspace = true
 serde_json.workspace = true
-signal-hook.workspace = true
 libc = "0.2"
 
 # The jig (`docs/testing.md`, "Jigs"): a binary jig tested by

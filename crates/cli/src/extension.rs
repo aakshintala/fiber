@@ -755,12 +755,6 @@ pub(crate) fn summaries(plan: &extensions::Plan<'_>) -> Vec<approve::InstallSumm
                     (name.clone(), urls)
                 })
                 .collect(),
-            process: item.manifest.process.as_ref().map(|p| {
-                std::iter::once(p.program.as_str())
-                    .chain(p.args.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }),
             install_step: item.manifest.install.as_ref().map(|step| step.join(" ")),
             carries: item.carries(),
             staged: item.staged().to_path_buf(),

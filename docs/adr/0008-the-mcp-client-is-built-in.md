@@ -40,9 +40,7 @@ tool, deferred by default where the protocol supports deferral.
   fix to any of them needs a Fiber release.
 - A server can start at session start, keep a child process with pipes open,
   hold a streaming HTTP connection and ask the person a question during a call.
-  A process extension can do all of this too, but it speaks Fiber's own
-  protocol, not MCP (`docs/extensions.md`). MCP stays the way to bring in
-  tools from the ecosystem.
+  MCP is the way to bring in tools from the ecosystem.
 - Where servers run is [ADR 0009](0009-each-session-is-one-process.md)'s:
   every session starts its own.
 - MCP tools declare effects per tool, from hints, which is weaker than an
@@ -59,10 +57,6 @@ protocol code. It needed four capabilities a Lua extension lacked:
 - asking the person from inside a tool call
 - starting at session start, where `docs/extensions.md` has a VM "created the
   first time the extension is invoked, not at startup"
-
-A process extension now has all four (`docs/extensions.md`), so this is
-possible. It is still not how Fiber does it: every session would run the
-extension as one more process, for a protocol every MCP server shares.
 
 No MCP client at all. MCP is the industry standard and the owner uses many MCP
 servers at work. Leaving it out invites someone to build an adapter, which is

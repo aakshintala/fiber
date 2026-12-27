@@ -380,10 +380,7 @@ What is recorded:
   tool, watcher, search, effects or delegate target, or the entry
   script — it records one `http_request` line with `purpose` `extension`
   and the extension's registered name in `extension`, with the same
-  attempt, timing and byte rules and no `host` or `path`. The rule
-  applies to process extensions alike: a process extension's `host.http`
-  is treated as made inside that request's callback, so it records the
-  callback's purpose. `sign()` makes no request and writes none.
+  attempt, timing and byte rules and no `host` or `path`. `sign()` makes no request and writes none.
 - **At `debug`, what `web_fetch` fetched:** one `http_request` line per
   actual HTTP request, each redirect hop included, with `purpose`
   `web_fetch`. `data` holds `status` when a response came, `attempt`
