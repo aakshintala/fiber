@@ -650,12 +650,14 @@ fn credential_for(
 
 /// The quota section `delegate_models` appends to the catalogue: one line
 /// per provider credential label, sorted by provider then credential
-/// (`docs/tools.md`, "What the model sees"). A loading view renders the
-/// single `Quota: loading` line before any per-label entry; a loaded view
-/// with no credentialed label renders `Quota: none`.
+/// (`docs/tools.md`, "What the model sees"). A loading view renders one line,
+/// which says to call again in a few seconds, before any per-label entry; a
+/// loaded view with no credentialed label renders `Quota: none`.
 fn quota_text(view: &QuotaView) -> String {
     let labels = match view {
-        QuotaView::Loading => return String::from("Quota: loading"),
+        QuotaView::Loading => {
+            return String::from("Quota: loading. Call delegate_models again in a few seconds.");
+        }
         QuotaView::Loaded(labels) if labels.is_empty() => return String::from("Quota: none"),
         QuotaView::Loaded(labels) => labels,
     };

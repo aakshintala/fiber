@@ -37,8 +37,16 @@ SemVer.
 
 ## Cutting a release
 
-A release is one pull request that changes the version in `Cargo.toml` and
-adds that version's section to `CHANGELOG.md`. Merging it releases it.
+A release comes in two steps, in this order:
+
+1. A pull request adds the version's section to `CHANGELOG.md` on `main`. It
+   changes nothing else. Merge it before the nightly is chosen.
+2. The release pull request changes the version in `Cargo.toml` and names the
+   selected commit: a nightly built from a commit at or after step 1's merge.
+   Merging it releases it.
+
+So the selected commit holds the section its binaries report. Stable preflight
+checks that it does (`docs/ci.md`, "Releases").
 
 Fiber's role gives the go for a minor or patch release, and the chief ratifies
 it. The owner gives the go for a major version.
@@ -82,11 +90,12 @@ QA, as follows:
 The go and release pull request above remain required; promotion is not
 automatic.
 
-The release pull request still sets the version and `CHANGELOG.md` section.
-It also names the source with a full commit SHA in
-`[package.metadata.release] commit` in `crates/main/Cargo.toml`. The selected
-commit supplies the binaries, tests, docs archive, extensions archive and
-benchmarks. The release tag points at that commit, and `fiber --version`
+The release pull request sets the version. It also names the source with a
+full commit SHA in `[package.metadata.release] commit` in
+`crates/main/Cargo.toml`. It may correct the version's `CHANGELOG.md` section,
+but the section itself is already on `main` (see "Cutting a release"). The
+selected commit supplies the binaries, tests, docs archive, extensions archive
+and benchmarks. The release tag points at that commit, and `fiber --version`
 reports it. The changelog section describes changes through the selected
 commit only.
 
@@ -96,8 +105,10 @@ that published the build. When the commit has more than one published build,
 the smoke that started last decides, so a later failed or running smoke
 refuses and a later pass clears an earlier failure. It also requires the selected
 SHA to exist, to be an ancestor of the release merge, and to have the same
-`.github/workflows/` tree as that merge. The workflow checks these conditions
-before any stable build (`docs/ci.md`, "Releases").
+`.github/workflows/` tree as that merge. The selected commit's `CHANGELOG.md`
+must hold a non-empty section for the version, since its binaries report it.
+The workflow checks these conditions before any stable build
+(`docs/ci.md`, "Releases").
 
 Do not merge a pull request that changes `.github/workflows/` between choosing
 the release commit and publishing. That change would make the selected commit
@@ -159,7 +170,7 @@ no fallback that publishes from the last green commit.
 
 A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes are never a red nightly. A red nightly pauses no merges: it is a red `main` bug, and its fix pull request merges as soon as it is green and reviewed (`docs/workflow.md`, "Merging"). A failed install smoke is a red nightly of this kind: the nightly it checked stays published. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
 
-A green rerun that skipped the failed scope proves nothing: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. To get a nightly that re-executes the failed scope on the same day, delete that day's nightly pre-release and its tag, then dispatch `release.yml` again from `main` (`gh workflow run release.yml --ref main`). Without the tag, preflight decides `publish`. A failure before the publish leaves no tag, so the same dispatch needs no deletion. None of this is needed to test a chosen commit: build a candidate.
+A green rerun that skipped the failed scope proves nothing: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. A published nightly is never deleted, so that day's tag stays and that day's nightly is not re-run. The failed scope runs again in the first nightly on a later day after `main` has advanced past the newest nightly tag's commit: that nightly has a new version and no tag, so preflight decides `publish` and every job runs. While `main` is still at that commit, nightlies skip. To test a chosen commit sooner, or when `main` has not advanced, build a candidate of it (below); a candidate goes through the build, release gate, signing and install smoke. A failure before the publish leaves no tag, so a new dispatch from `main` (`gh workflow run release.yml --ref main`) runs everything again.
 
 ### Release candidates
 
@@ -170,11 +181,10 @@ needed. It leaves the nightlies alone. Start one from `main`:
 gh workflow run release.yml --ref main -f candidate_commit=<full commit id> -f candidate_version=1.2.0
 ```
 
-The run publishes a GitHub pre-release tagged `v1.2.0-rc.<n>`, built from that
-commit. `<n>` is one more than the highest number any candidate tag or Release
-of that version holds, drafts included where the workflow token lists them.
-`fiber --version` prints the candidate version and the commit, and the run's
-summary names the full commit.
+The run publishes a GitHub pre-release tagged `candidate-1.2.0` at that
+commit. Every stamped file, bundled extension and signed binary carries the
+final version `1.2.0`, never the candidate tag. `fiber --version` prints that
+version and the commit, and the run's summary names the tag and full commit.
 
 The run refuses, before anything builds, when:
 
@@ -182,16 +192,23 @@ The run refuses, before anything builds, when:
 - it was not dispatched from `main`
 - the commit is not a full 40-character id, is absent, or is not on `main`
 - the commit's `.github/workflows/` tree differs from `main`'s
-- the version is not three dot-separated numbers, or is already released
+- the version is not three dot-separated numbers without leading zeros
+- its stable release or candidate tag or Release already exists, including a
+  candidate draft visible to the workflow token
+- it is not above the newest stable release and every earlier candidate
+- the tag or release listing fails
 
 A candidate goes through the same build, release gate, signing and install
 smoke as a nightly (`docs/ci.md`, "Candidate runs"). It is published draft
 first, and publishing refuses a tag or Release of its name that already exists,
 so no published nightly, candidate or tag is ever deleted or replaced. A run
-that fails before it publishes leaves no tag and no Release. A published
-candidate whose smoke fails stays published, and stable preflight does not
-accept it. Its release page links the run that built it. Old candidates are
-kept.
+that fails before it publishes leaves no tag, so its number can be reused.
+The publish job saves SHA-256 digests of every uploaded file in a workflow
+artifact named `candidate-1.2.0`, retained for 90 days, before publishing.
+A published number is never built again. A published candidate whose smoke
+fails stays published, and stable preflight does not accept it. Before building
+a fixed candidate, rename its changelog section to the next version number.
+Its release page links the run that built it. Old candidates are kept.
 
 The stable channel, the nightly channel and the nightly's skip check ignore
 candidates. A tester installs one with `scripts/install-candidate`

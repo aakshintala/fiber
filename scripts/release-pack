@@ -53,7 +53,8 @@
 #   draft-publish <version>
 #   publish-release [--prerelease] <notes-file>, with VERSION and RELEASE_COMMIT set
 #   draft-delete <version>
-#   publish-candidate <tree> <notes-file>, with VERSION and RELEASE_COMMIT set
+#   candidate-draft <tree> <notes-file> <digest-file>, with VERSION and RELEASE_COMMIT set
+#   candidate-publish, with VERSION set
 #   candidate-cleanup <version>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
@@ -294,10 +295,23 @@ version_not_decreased() {
   '
 }
 
-# Prints the line of the first changelog section for $2, or nothing.
-changelog_section() {
-  awk -v wanted="$2" '
-    /^##[[:space:]]/ {
+# Reads a CHANGELOG.md on standard input and prints how many note lines the
+# first section for $1 holds. A note line is a non-blank line that is not a
+# heading. Prints nothing when no section has that version.
+# With "raw" as $2, the heading must be exactly "## $1" and a section ends at
+# the next "## " line: the form /release-notes reads in the running binary
+# (crates/tui/src/release_notes.rs, section).
+# The input is read to its end and never cut short: an early exit closes the
+# pipe while a writer such as cat or git show still has output, which fails the
+# pipeline under pipefail and discards the count. Only the first match counts.
+changelog_notes() {
+  awk -v wanted="$1" -v mode="${2:-}" '
+    mode == "raw" && /^## / {
+      if (found) { found = 0; done = 1 }
+      else if (!done && $0 == "## " wanted) found = 1
+      next
+    }
+    mode != "raw" && /^##[[:space:]]/ {
       header = substr($0, 4)
       sub(/^[[:space:]]+/, "", header)
       if (substr(header, 1, 1) == "[") {
@@ -308,9 +322,13 @@ changelog_section() {
         header = parts[1]
       }
       sub(/^v/, "", header)
-      if (header == wanted) { print NR; exit }
+      if (found) { found = 0; done = 1 }
+      else if (!done && header == wanted) found = 1
+      next
     }
-  ' "$1/CHANGELOG.md" 2> /dev/null || true
+    found && /[^[:space:]]/ && !/^#/ { notes++ }
+    END { if (found || done) print notes + 0 }
+  '
 }
 
 # Requests one JSON response three times with one authentication mode. A
@@ -550,7 +568,7 @@ smoke_ready() {
   : > "$evidence"
   for tag in $tags; do
     case $tag in
-      *-rc.*) kind=candidate ;;
+      candidate-*) kind=candidate ;;
       *) kind=nightly ;;
     esac
     release=$temp/release-$tag.json
@@ -600,10 +618,12 @@ smoke_ready() {
 }
 
 # Validates the selected source and its published builds before any stable
-# build can start. Version and changelog inputs come from the release merge.
+# build can start. The version comes from the release merge; the changelog
+# section must be in the merge (which publishes it) and in the selected source
+# (whose binaries report it).
 stable_preflight() {
   [ "$#" -eq 3 ] || fail "usage: release-pack stable-preflight <tree> <before-sha> <merge-sha>." 2
-  local tree=$1 before=$2 merge=$3 head version selected base_version header tags build_tags tag_sha tag_ref build_tag
+  local tree=$1 before=$2 merge=$3 head version selected base_version merge_notes source_notes tags build_tags tag_sha tag_ref build_tag
   local matching_tags api_root api_temp repo
   [ -d "$tree" ] || fail "$tree is not a release tree."
   head=$(git -C "$tree" rev-parse --verify 'HEAD^{commit}' 2> /dev/null) || fail "could not read the release merge commit."
@@ -619,8 +639,8 @@ stable_preflight() {
     [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $base_version to $version."
     version_not_decreased "$base_version" "$version" || fail "release version decreased from $base_version to $version."
   fi
-  header=$(changelog_section "$tree" "$version")
-  [ -n "$header" ] || fail "$tree/CHANGELOG.md has no section for $version."
+  merge_notes=$(cat "$tree/CHANGELOG.md" 2> /dev/null | changelog_notes "$version") || merge_notes=
+  [ -n "$merge_notes" ] || fail "$tree/CHANGELOG.md has no section for $version."
 
   tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
   if [ -n "$tags" ]; then
@@ -639,14 +659,14 @@ stable_preflight() {
   git -C "$tree" diff --quiet "$selected" "$merge" -- .github/workflows/ ||
     fail "release commit has different or unreadable .github/workflows/ files from the release merge; name a commit at or after the last workflow change."
 
-  build_tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*-nightly.*' 'refs/tags/v*-rc.*') ||
+  build_tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*-nightly.*' 'refs/tags/candidate-*') ||
     fail "could not list nightly and candidate tags at origin."
   matching_tags=
   while read -r tag_sha tag_ref; do
     [ "${tag_sha:-}" = "$selected" ] || continue
     build_tag=${tag_ref#refs/tags/}
     build_tag=${build_tag%'^{}'}
-    [[ "$build_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(nightly\.[0-9]{8}|rc\.[1-9][0-9]*)$ ]] || continue
+    [[ "$build_tag" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}|candidate-[0-9]+\.[0-9]+\.[0-9]+)$ ]] || continue
     case " $matching_tags " in
       *" $build_tag "*) ;;
       *) matching_tags="$matching_tags $build_tag" ;;
@@ -655,6 +675,12 @@ stable_preflight() {
 $build_tags
 EOF
   [ -n "$matching_tags" ] || fail "no published nightly or candidate was built from $selected."
+  # The binaries report the notes in the selected source, not the merge's, so
+  # the source must hold this version's section itself, headed exactly as the
+  # binary reads it.
+  source_notes=$(git -C "$tree" show "$selected:CHANGELOG.md" 2> /dev/null | changelog_notes "$version" raw) || source_notes=
+  [ -n "$source_notes" ] || fail "release commit $selected has no CHANGELOG.md section headed \"## $version\"; its binaries would report no notes for $version."
+  [ "$source_notes" -gt 0 ] || fail "release commit $selected has an empty CHANGELOG.md section for $version; its binaries would report no notes for $version."
   repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
   [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
   api_root="https://api.github.com/repos/$repo"
@@ -667,28 +693,13 @@ EOF
   printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
-# Prints the number of every release candidate of $1 among the names on
-# stdin: tag names such as `v1.2.0-rc.10`.
-candidate_numbers() {
-  local prefix="v$1-rc." name number
-  while IFS= read -r name; do
-    case $name in
-      "$prefix"*) number=${name#"$prefix"} ;;
-      *) continue ;;
-    esac
-    [[ "$number" =~ ^(0|[1-9][0-9]*)$ ]] || continue
-    [ "${#number}" -le 15 ] || fail "$name numbers past what a candidate can follow."
-    printf '%s\n' "$number"
-  done
-}
-
-# Validates a candidate dispatch before anything builds, and picks its
-# version: the base version $5 with the next `-rc.<n>` after every candidate
-# tag and Release of that base. Drafts count wherever the token lists them.
+# Validates a candidate dispatch before anything builds. Every published
+# candidate spends its final version, so the next must exceed every stable
+# release and earlier candidate.
 candidate_preflight() {
   [ "$#" -eq 5 ] || fail "usage: release-pack candidate-preflight <tree> <event> <ref> <commit> <version>." 2
   local tree=$1 event=$2 ref=$3 selected=$4 version=$5
-  local tags release_tags numbers number highest=0 repo api_root api_temp page count result
+  local tags release_tags all_release_tags highest name prior repo api_root api_temp page count result
   [ "$event" = workflow_dispatch ] || fail "a candidate is built only by a manual dispatch."
   [ "$ref" = refs/heads/main ] || fail "a candidate is dispatched from main, not $ref."
   [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "candidate commit is not a full 40-character lowercase commit id."
@@ -700,7 +711,7 @@ candidate_preflight() {
   git -C "$tree" diff --quiet "$selected" HEAD -- .github/workflows/ ||
     fail "candidate commit has different or unreadable .github/workflows/ files from main; name a commit at or after the last workflow change."
 
-  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version-rc.*") ||
+  tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*' 'refs/tags/candidate-*') ||
     fail "could not list tags at origin."
   tags=$(printf '%s\n' "$tags" | awk '{ sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2 }')
   if printf '%s\n' "$tags" | grep -Fxq -- "v$version"; then
@@ -715,24 +726,34 @@ candidate_preflight() {
   refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
 
   release_tags=
+  all_release_tags=
   page=1
   while :; do
     [ "$page" -le 100 ] || fail "the release list is longer than 100 pages."
     result=0
     api_read_json "$api_root/releases?per_page=100&page=$page" \
-      'type == "array" and all(.[]; .tag_name | type == "string")' "$api_temp/releases.json" || result=$?
+      'type == "array" and all(.[]; (.tag_name | type == "string") and (.draft | type == "boolean"))' "$api_temp/releases.json" || result=$?
     [ "$result" -eq 0 ] || fail "could not list releases after retries."
-    release_tags=$release_tags$(jq -r '.[].tag_name' "$api_temp/releases.json")$'\n'
+    all_release_tags=$all_release_tags$(jq -r '.[].tag_name' "$api_temp/releases.json")$'\n'
+    release_tags=$release_tags$(jq -r '.[] | select(.draft == false) | .tag_name' "$api_temp/releases.json")$'\n'
     count=$(jq length "$api_temp/releases.json")
     [ "$count" -eq 100 ] || break
     page=$((page + 1))
   done
 
-  numbers=$(printf '%s\n%s\n' "$tags" "$release_tags" | candidate_numbers "$version")
-  for number in $numbers; do
-    [ "$number" -le "$highest" ] || highest=$number
-  done
-  printf 'candidate-version=%s-rc.%s\nrelease-commit=%s\n' "$version" "$((highest + 1))" "$selected"
+  if printf '%s\n%s\n' "$tags" "$all_release_tags" | grep -Fxq -- "candidate-$version"; then
+    fail "candidate-$version already exists; use the next version."
+  fi
+  highest=
+  while IFS= read -r name; do
+    [[ "$name" =~ ^(v|candidate-)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || continue
+    prior=${name#candidate-}
+    prior=${prior#v}
+    highest=$(printf '%s\n%s\n' "$version" "$prior" | sort -V | tail -n 1)
+    [ "$version" = "$highest" ] && [ "$version" != "$prior" ] ||
+      fail "candidate version $version must be above $name; use the next version."
+  done < <(printf '%s\n%s\n' "$tags" "$release_tags")
+  printf 'candidate-version=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
 # Prints the nightly pre-release version for the fiber crate in the tree at
@@ -885,47 +906,58 @@ candidate_run_line() {
     "$GH_REPO" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
 }
 
-# Prints the draft flag of `v$1`, or `missing`. Any other lookup failure
+# Prints the draft flag of `candidate-$1`, or `missing`. Any other lookup failure
 # fails: a release that cannot be read may exist.
 candidate_release_state() {
   local err state
   err=$(mktemp) || fail "could not stage the release lookup error file."
-  if state=$(gh release view "v$1" --json isDraft --jq .isDraft 2> "$err"); then
+  if state=$(gh release view "candidate-$1" --json isDraft --jq .isDraft 2> "$err"); then
     printf '%s\n' "$state"
   elif grep -qiE 'not found|could not find|no release|404' "$err"; then
     echo missing
   else
     cat "$err" >&2
     rm -f "$err"
-    fail "could not check whether v$1 exists."
+    fail "could not check whether candidate-$1 exists."
   fi
   rm -f "$err"
 }
 
-# Publishes the candidate in VERSION from RELEASE_COMMIT, from the asset
-# directory. It refuses any tag or release of that name, drafts included, and
-# deletes neither: an old rerun may hold a number that was published since.
-publish_candidate() {
-  [ "$#" -eq 2 ] || fail "usage: release-pack publish-candidate <tree> <notes-file>." 2
-  local tree=$1 notes=$2 state tags run
-  [[ "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]] || fail "publish-candidate needs a candidate VERSION."
-  [[ "${RELEASE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "publish-candidate needs RELEASE_COMMIT."
+# Creates the candidate draft and records exactly the files uploaded. Publishing
+# is separate so the workflow can retain the digests before creating the tag.
+candidate_draft() {
+  [ "$#" -eq 3 ] || fail "usage: release-pack candidate-draft <tree> <notes-file> <digest-file>." 2
+  local tree=$1 notes=$2 digests=$3 state tags run
+  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-draft needs a final VERSION."
+  [[ "${RELEASE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "candidate-draft needs RELEASE_COMMIT."
   run=$(candidate_run_line)
   state=$(candidate_release_state "$VERSION")
-  [ "$state" = missing ] || fail "v$VERSION already exists; refusing to replace it."
-  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not list tags at origin."
-  [ -z "$tags" ] || fail "the tag v$VERSION already exists; refusing to replace it."
+  [ "$state" = missing ] || fail "candidate-$VERSION already exists; refusing to replace it."
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/candidate-$VERSION") || fail "could not list tags at origin."
+  [ -z "$tags" ] || fail "the tag candidate-$VERSION already exists; refusing to replace it."
+  set -- install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  mkdir -p "$(dirname "$digests")"
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$@" > "$digests"
+  else
+    shasum -a 256 "$@" > "$digests"
+  fi
   {
     printf '%s\nCommit: %s\n\n' "$run" "$RELEASE_COMMIT"
     cat "$notes"
   } > candidate-notes.md
-  gh release create "v$VERSION" --draft --prerelease --target "$RELEASE_COMMIT" \
-    --title "v$VERSION" --notes-file candidate-notes.md
-  draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
-  draft_publish "$VERSION"
+  gh release create "candidate-$VERSION" --draft --prerelease --target "$RELEASE_COMMIT" \
+    --title "candidate-$VERSION" --notes-file candidate-notes.md
+  gh release upload "candidate-$VERSION" "$@"
 }
 
-# Deletes the draft `v$1` this run attempt created, with its tag, after a
+candidate_publish() {
+  [ "$#" -eq 0 ] || fail "usage: release-pack candidate-publish." 2
+  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-publish needs a final VERSION."
+  gh release edit "candidate-$VERSION" --draft=false
+}
+
+# Deletes the draft `candidate-$1` this run attempt created, with its tag, after a
 # failed or cancelled publish. A published release, or a draft that does not
 # link this attempt, stays.
 candidate_cleanup() {
@@ -936,13 +968,13 @@ candidate_cleanup() {
   case $state in
     missing) return 0 ;;
     true) ;;
-    *) echo "v$1 is published; leaving it."; return 0 ;;
+    *) echo "candidate-$1 is published; leaving it."; return 0 ;;
   esac
-  body=$(gh release view "v$1" --json body --jq .body) || fail "could not read the draft v$1."
+  body=$(gh release view "candidate-$1" --json body --jq .body) || fail "could not read the draft candidate-$1."
   if printf '%s\n' "$body" | tr -d '\r' | grep -Fxq -- "$run"; then
-    gh release delete "v$1" --cleanup-tag -y
+    gh release delete "candidate-$1" --cleanup-tag -y
   else
-    echo "the draft v$1 is not this run's; leaving it."
+    echo "the draft candidate-$1 is not this run's; leaving it."
   fi
 }
 
@@ -1060,7 +1092,7 @@ command=${1:-}
 shift
 case $command in
   draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup | \
-    publish-candidate | candidate-cleanup)
+    candidate-draft | candidate-publish | candidate-cleanup)
     [ -n "$GH_REPO" ] || fail "GH_REPO is unset and GITHUB_REPOSITORY is unset." ;;
 esac
 case $command in
@@ -1076,7 +1108,8 @@ case $command in
   draft-publish) draft_publish "$@" ;;
   publish-release) publish_release "$@" ;;
   draft-delete) draft_delete "$@" ;;
-  publish-candidate) publish_candidate "$@" ;;
+  candidate-draft) candidate_draft "$@" ;;
+  candidate-publish) candidate_publish "$@" ;;
   candidate-cleanup) candidate_cleanup "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
   rehearsal-target) rehearsal_target "$@" ;;

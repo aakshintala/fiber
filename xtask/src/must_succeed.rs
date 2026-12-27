@@ -40,7 +40,6 @@ pub(crate) const ALLOWANCES: &[Allowance] = &[
         "REARM_STALL",
         READS,
     ),
-    kept("crates/fakes/src/rerun_tests.rs", "REAP", READS),
     kept(
         "crates/jobs/src/delegate/message_resume_tests.rs",
         "BOUND",
@@ -84,6 +83,7 @@ pub(crate) const ALLOWANCES: &[Allowance] = &[
     ),
     kept("crates/fakes/src/finished_tests.rs", "SHORT", ABSENT),
     kept("crates/main/src/read_signals_tests.rs", "SHORT", ABSENT),
+    kept("crates/main/tests/screen_looks/look.rs", "DEADLINE", ABSENT),
     kept(
         "crates/fakes/src/deadline_tests.rs",
         "SPAN",

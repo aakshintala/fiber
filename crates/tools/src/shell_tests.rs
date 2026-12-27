@@ -2899,6 +2899,31 @@ fn guard_says(what: &[&str]) -> Option<String> {
 }
 
 #[test]
+fn review_note_marks_sudo_assignments_and_bash_literal_overrides() {
+    let cases = [
+        (
+            "sudo PIP_BREAK_SYSTEM_PACKAGES=1 pip install pytest",
+            GUARD_PIP,
+        ),
+        ("pip install $'--break-system-packages' pytest", GUARD_FLAG),
+        (
+            "pip install \"--break-system-\\\npackages\" pytest",
+            GUARD_FLAG,
+        ),
+    ];
+    let failures: Vec<_> = cases
+        .into_iter()
+        .filter_map(|(command, what)| {
+            let actual = guard_line(command);
+            let expected = guard_says(&[what]);
+            (actual != expected)
+                .then(|| format!("{command:?}: got {actual:?}, expected {expected:?}"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn review_note_marks_the_guard_override() {
     for command in [
         "pip install --break-system-packages x",
@@ -2933,6 +2958,7 @@ fn review_note_marks_the_guard_override() {
         "sudo -E pip install --break-system-packages x",
         "env -v pip install --break-system-packages x",
         r"pip install --break\-system-packages x",
+        r"pip install $'\x2d\x2dbreak-system-packages' x",
     ] {
         assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
     }
@@ -2959,6 +2985,8 @@ fn review_note_ignores_the_flag_outside_pip() {
         "pip install x && echo hi >log --break-system-packages",
         "pip install \"--break'-system-packages\" x",
         r"pip install '--break\-system-packages' x",
+        r#"pip install "--break-system-\packages" x"#,
+        r"pip install $'--break-system-packages\\' x",
         "pip3.x install --break-system-packages x",
     ] {
         assert_eq!(guard_line(command), None, "{command}");
@@ -3044,6 +3072,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         "cat <<-'EOF'\n\tpip install --break-system-packages x\n\tEOF\ntrue",
         r"pip install '--break\-system-packages' x",
         r#"pip install "a\" --break-system-packages""#,
+        // Bash keeps the backslash before `p`, so the word is not the flag.
+        r#"pip install "--break-system-\packages" x"#,
     ] {
         assert_eq!(guard_line(&padded(unmarked, limit + 1)), None, "{unmarked}");
     }
@@ -3058,6 +3088,8 @@ fn review_note_marks_the_override_in_an_over_limit_command() {
         r"pip install \--break-system-packages x",
         "cat < in.txt\npip install --break-system-packages x\nin.txt\ntrue",
         r#""pip3" install --break-system-packages x"#,
+        r"pip install $'\x2d\x2dbreak-system-packages' x",
+        "pip install \"--break-system-\\\npackages\" x",
     ] {
         assert_eq!(
             guard_line(&padded(marked, limit + 1)),
@@ -3078,4 +3110,78 @@ fn review_note_keeps_both_lines() {
             guard_says(&[GUARD_FLAG]).unwrap()
         ))
     );
+}
+
+#[test]
+fn review_note_marks_the_flag_spelled_with_octal_and_unicode_escapes() {
+    for command in [
+        r"pip install $'\055\055\142\162\145\141\153\055\163\171\163\164\145\155\055\160\141\143\153\141\147\145\163' x",
+        r"pip install $'\u002d\u002dbreak-system-packages' x",
+        r"pip install $'\U0000002d\U0000002dbreak-system-packages' x",
+    ] {
+        assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
+    }
+}
+
+#[test]
+fn review_note_marks_an_escape_that_is_a_wrapper_option() {
+    // Each escape decodes to a letter or a byte that the wrapper's option
+    // table reads, so deleting its arm would swallow the next word.
+    for command in [
+        r"sudo -$'\t' pip install --break-system-packages x",
+        r"sudo -$'\r' pip install --break-system-packages x",
+        r"nice -$'\n' pip install --break-system-packages x",
+        r"exec -$'\a' pip install --break-system-packages x",
+        r"xargs -$'\E' pip install --break-system-packages x",
+        r"command -$'\v' pip install --break-system-packages x",
+    ] {
+        assert_eq!(guard_line(command), guard_says(&[GUARD_FLAG]), "{command}");
+    }
+}
+
+#[test]
+fn review_note_keeps_a_dollar_no_ansi_c_quote_opens() {
+    for command in [
+        r#"pip install "--break-system-packages$" x"#,
+        "pip install '--break-system-packages$' x",
+        "pip install --break-system-$packages x",
+    ] {
+        assert_eq!(guard_line(command), None, "{command}");
+    }
+}
+
+#[test]
+fn review_note_follows_ansi_c_quotes_in_a_malformed_command() {
+    // The unclosed quote makes the command unparsed, so the text scan reads
+    // it: the `\'` inside `$'...'` must not close the quote early.
+    assert_eq!(
+        guard_line(r#"pip install $'a\'' '--break-system-packages' ""#),
+        guard_says(&[GUARD_FLAG])
+    );
+}
+
+#[test]
+fn remove_quotes_decodes_each_ansi_c_escape() {
+    for (raw, cooked) in [
+        (r"$'\a'", "\u{7}"),
+        (r"$'\b'", "\u{8}"),
+        (r"$'\e'", "\u{1b}"),
+        (r"$'\E'", "\u{1b}"),
+        (r"$'\f'", "\u{c}"),
+        (r"$'\n'", "\n"),
+        (r"$'\r'", "\r"),
+        (r"$'\t'", "\t"),
+        (r"$'\v'", "\u{b}"),
+        (r"$'\\'", "\\"),
+        (r"$'\''", "'"),
+        (r#"$'\"'"#, "\""),
+        (r"$'\?'", "?"),
+        (r"$'\0'", "\u{0}"),
+        (r"$'\101'", "A"),
+        (r"$'\u0041'", "A"),
+        (r"$'\U00000041'", "A"),
+        (r"$'\q'", r"\q"),
+    ] {
+        assert_eq!(super::guard::remove_quotes(raw), cooked, "{raw}");
+    }
 }

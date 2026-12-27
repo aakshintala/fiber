@@ -118,12 +118,25 @@ release_metadata=$(awk '
 release_metadata_tables=$(grep -c '^\[package\.metadata\.release\]$' "$tmp/crates/main/Cargo.toml")
 [ "$release_metadata_tables" = 1 ] || fail "stable stamping wrote $release_metadata_tables release metadata tables"
 
-# A candidate stamps its `-rc.<n>` version and the commit it was built from.
-if ! (cd "$tmp" && bash "$top/scripts/release-stamp-version" 1.4.0-rc.10 "$release_commit"); then
+# A candidate's tree and bundled extensions carry only its final version.
+if ! (cd "$tmp" && bash "$top/scripts/release-stamp-version" 1.4.0 "$release_commit"); then
   fail "release-stamp-version rejected a candidate version"
 fi
-grep -Fqx 'version = "1.4.0-rc.10"' "$tmp/crates/main/Cargo.toml" || fail "Cargo.toml lost the candidate version"
+grep -Fqx 'version = "1.4.0"' "$tmp/crates/main/Cargo.toml" || fail "Cargo.toml lost the final version"
 grep -Fqx "commit = \"$release_commit\"" "$tmp/crates/main/Cargo.toml" || fail "release metadata lost the candidate commit"
+awk '/^name = "main"$/ { getline; if ($0 != "version = \"1.4.0\"") exit 1; found=1 } END { if (!found) exit 1 }' "$tmp/Cargo.lock" || fail 'Cargo.lock lost the final version'
+for manifest in "$tmp"/providers/*/extension.json "$tmp"/extensions/*/extension.json; do
+  [ "$(jq -r .version "$manifest")" = 1.4.0 ] || fail "$manifest lost the final version"
+done
+bash "$top/scripts/release-pack" pack-extensions "$tmp" "$tmp/assets"
+mkdir "$tmp/bundled"
+tar -xzf "$tmp/assets/fiber-extensions.tar.gz" -C "$tmp/bundled"
+for manifest in "$tmp"/bundled/*/extension.json; do
+  [ "$(jq -r .version "$manifest")" = 1.4.0 ] || fail "$manifest lost the bundled final version"
+done
+if grep -R -F 'candidate-1.4.0' "$tmp/crates" "$tmp/Cargo.lock" "$tmp/providers" "$tmp/extensions" "$tmp/bundled"; then
+  fail 'a candidate tag reached the stamped tree or bundle'
+fi
 
 printf 'test-release-stamp-version: stamped %s first-party manifests and preserved Cargo versions; stable source %s after %s\n' \
   "$manifest_count" "$release_metadata" "$previous_release_commit"

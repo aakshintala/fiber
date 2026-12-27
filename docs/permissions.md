@@ -528,8 +528,8 @@ then adds new material from the latest stage-one request, the instruction and
 the final call item. Earlier call items and stage instructions remain inert
 history; no reviewer reply enters either chain. When both stages report support
 for a declared tool, both chains use the same `verdict` definition. When both
-stages report only `auto` or ignore tools, neither chain declares a tool; both
-send `tool_choice` `auto` and read replies as prose. At compaction, both
+stages report only `auto` or ignore tools, neither chain declares a tool or
+sends a `tool_choice`, and both read replies as prose. At compaction, both
 chains restart from the kept messages. The notes change only on `reload`, on
 a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
@@ -689,7 +689,7 @@ not stop, not the answer's length.
 At each stage's requested thinking level, the provider reports what it takes
 (`docs/configuration.md`, "A provider's data", the `tool_choice` flag). When it
 reports `auto` only or ignores tools, that request declares no `verdict` tool,
-sends `tool_choice` `auto`, and reads the reply as prose. When it reports
+sends no `tool_choice`, and reads the reply as prose. When it reports
 `none` or a forced choice, that request declares the tool. The first stage
 sends `none`; the second sends `auto` for a route that takes `none`, or the
 named `verdict` choice for a route that takes a forced choice. The provider
@@ -761,11 +761,11 @@ this stage is never read as prose.
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
 connection, a connection or read that timed out, or a stream that ended early)
-is sent once more before it counts as a failure. The wait before it is
-`retry.initial_delay_ms`, or the wait the provider asked for when that is
-longer. A wait over
-`retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
-retries at most once, and not at all when `retry.attempts` is 0.
+is retried up to `retry.attempts` times per stage before it counts as a
+failure. The wait starts at `retry.initial_delay_ms` and doubles with each
+retry; a longer wait requested by the provider is kept. A wait over
+`retry.max_delay_ms` is not waited, and the failure counts at once. When
+`retry.attempts` is 0 there are no retries.
 
 There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
@@ -794,7 +794,7 @@ to the model. Settings offers it as "No limit".
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), a timeout, a second-stage verdict still
+after its retries ("Its verdict"), a timeout, a second-stage verdict still
 unreadable on that second ask, a missing credential: each escalates to a human,
 and blocks where no answer is possible ("Headless"). An unreadable first stage
 instead goes to the second stage; only its `allow` runs the call. There is no

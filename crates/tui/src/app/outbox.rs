@@ -6,7 +6,7 @@
 //! The outbox owns only this correlation state: applying a failure stays
 //! with `App`, which owns the queue, the offer, the phase and the draft.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use contract::commands::hub::{HubCommand, HubCommandLine};
@@ -239,6 +239,8 @@ pub(crate) struct Outbox {
     pub(crate) link: Link,
     /// The constructed `start` lines with no answer yet, by command id.
     starts: HashMap<String, String>,
+    /// The ids of the `start` lines written to the hub.
+    written_starts: HashSet<String>,
     /// Commands waiting for their answer: kind and the draft they carried.
     pub(crate) pending: HashMap<String, (Kind, Draft)>,
     /// The id and line of every fold-cruising hub line with no answer
@@ -392,6 +394,7 @@ impl Outbox {
     pub(crate) fn fail(&mut self, id: &str) -> Option<(Kind, Draft)> {
         self.purge_hub(id);
         self.starts.remove(id);
+        self.written_starts.remove(id);
         self.pending.remove(id)
     }
 
@@ -402,7 +405,26 @@ impl Outbox {
         self.purge_hub(id);
         self.kept.retain(|kept| kept.id != id);
         self.starts.remove(id);
+        self.written_starts.remove(id);
         self.pending.remove(id)
+    }
+
+    /// Whether the `start` under `id` was written and has no answer yet.
+    pub(crate) fn start_written(&self, id: &str) -> bool {
+        self.written_starts.contains(id)
+    }
+
+    /// The ids of the written hub `fork`s with no answer yet. A `fork` names
+    /// its source in `session_id`, so it is kept like a session command.
+    pub(crate) fn written_hub_forks(&self) -> Vec<String> {
+        self.kept
+            .iter()
+            .filter(|kept| {
+                serde_json::from_str::<Value>(&kept.line)
+                    .is_ok_and(|line| line.get("command").and_then(Value::as_str) == Some("fork"))
+            })
+            .map(|kept| kept.id.clone())
+            .collect()
     }
 
     /// The kept commands for a reconnect, in the order they went out:
@@ -422,10 +444,12 @@ impl Outbox {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return;
         };
-        let (Some(id), Some(session)) = (
-            value.get("id").and_then(Value::as_str),
-            value.get("session_id").and_then(Value::as_str),
-        ) else {
+        let id = value.get("id").and_then(Value::as_str);
+        if let Some(id) = id.filter(|id| self.starts.contains_key(*id)) {
+            self.written_starts.insert(id.to_owned());
+        }
+        let (Some(id), Some(session)) = (id, value.get("session_id").and_then(Value::as_str))
+        else {
             return;
         };
         if matches!(

@@ -1576,6 +1576,12 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         &server,
         include_str!("../../../../providers/databricks/thinking.lua"),
     );
+    // The rate-limited service is retried: back off in milliseconds, not
+    // 2, 4 and 8 seconds.
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+    config["retry"] = json!({"initial_delay_ms": 1});
+    write_json(&config_path, &config);
     let services = [
         ("claude-fable-5-2", "/ai-gateway/anthropic/v1/messages"),
         ("gemini-4-carbon", "/ai-gateway/mlflow/v1/responses"),
@@ -1772,6 +1778,207 @@ fn responses_only_service_keeps_its_omission_reason() {
     );
 }
 
+// Capture lines as they arrive: waiting for `wait_with_output` would lose the
+// evidence while the process is stuck.
+fn package_wait(
+    mut command: std::process::Command,
+    deadline: ::support::deadline::Deadline,
+) -> Result<Output, String> {
+    use contract::clock::Clock;
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let pid = child.id();
+    let watchdog = fakes::Watchdog::group(pid);
+    let start = fakes::clock::SystemClock.now();
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let mut readers = Vec::new();
+    for (name, pipe) in [
+        (
+            "stdout",
+            Box::new(child.stdout.take().unwrap()) as Box<dyn std::io::Read + Send>,
+        ),
+        (
+            "stderr",
+            Box::new(child.stderr.take().unwrap()) as Box<dyn std::io::Read + Send>,
+        ),
+    ] {
+        let lines = Arc::clone(&lines);
+        readers.push(std::thread::spawn(move || {
+            for line in BufReader::new(pipe).split(b'\n') {
+                match line {
+                    Ok(line) => lines.lock().unwrap().push((
+                        fakes::clock::SystemClock
+                            .now()
+                            .saturating_duration_since(start),
+                        name,
+                        line,
+                    )),
+                    Err(_) => break,
+                }
+            }
+        }));
+    }
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        assert!(
+            tx.send(child.wait()).is_ok(),
+            "package wait receiver dropped"
+        );
+    });
+    let status = match deadline.recv(&rx) {
+        Ok(status) => status.unwrap(),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            let snapshot = package_process_snapshot(pid);
+            let captured = lines
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(elapsed, name, line)| {
+                    format!(
+                        "[{:.3}s] {name}: {}\n",
+                        elapsed.as_secs_f64(),
+                        String::from_utf8_lossy(line)
+                    )
+                })
+                .collect::<String>();
+            let kill = fakes::kill_group(pid, "KILL");
+            let cleanup = ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+            let reaped = cleanup.recv(&rx);
+            let emptied = fakes::group_empties(pid, cleanup);
+            watchdog.stand_down(cleanup);
+            let mut cleanup_errors = String::new();
+            if !matches!(kill, Ok(true)) {
+                cleanup_errors.push_str(&format!("kill group: {kill:?}\n"));
+            }
+            if !matches!(reaped, Ok(Ok(_))) {
+                cleanup_errors.push_str(&format!("reap child: {reaped:?}\n"));
+            }
+            return Err(format!(
+                "package test timed out (group emptied: {emptied})\n{captured}{snapshot}{cleanup_errors}"
+            ));
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("package wait thread disconnected"),
+    };
+    assert!(
+        !fakes::group_alive(pid),
+        "package test left a process behind"
+    );
+    for reader in readers {
+        reader.join().unwrap();
+    }
+    watchdog.stand_down(deadline.cleanup_phase());
+    let lines = lines.lock().unwrap();
+    let bytes = |name| {
+        lines
+            .iter()
+            .filter(|(_, stream, _)| *stream == name)
+            .flat_map(|(_, _, line)| line.iter().copied().chain(std::iter::once(b'\n')))
+            .collect()
+    };
+    Ok(Output {
+        status,
+        stdout: bytes("stdout"),
+        stderr: bytes("stderr"),
+    })
+}
+
+fn package_process_snapshot(root: u32) -> String {
+    use std::process::Command;
+    let mut report = String::new();
+    let listing = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output();
+    let mut pids = vec![root];
+    if let Ok(listing) = listing {
+        let rows: Vec<(u32, u32)> = String::from_utf8_lossy(&listing.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+            })
+            .collect();
+        let mut index = 0;
+        while index < pids.len() {
+            for &(pid, parent) in &rows {
+                if parent == pids[index] && !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+            index += 1;
+        }
+    } else {
+        report.push_str(&format!("could not list descendants: {listing:?}\n"));
+    }
+    for pid in pids {
+        report.push_str(&format!("process {pid} and threads:\n"));
+        #[cfg(target_os = "linux")]
+        let args = [
+            "-L",
+            "-p",
+            &pid.to_string(),
+            "-o",
+            "pid,ppid,tid,stat,time,wchan:32,args",
+        ]
+        .map(str::to_owned);
+        #[cfg(not(target_os = "linux"))]
+        let args = [
+            "-M",
+            "-p",
+            &pid.to_string(),
+            "-o",
+            "pid,ppid,stat,time,wchan,command",
+        ]
+        .map(str::to_owned);
+        match Command::new("ps").args(args).output() {
+            Ok(output) => {
+                report.push_str(&format!(
+                    "{}{}\n",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Err(error) => {
+                report.push_str(&format!("ps failed: {error}\n"));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    for resource in ["cpu", "io", "memory"] {
+        report.push_str(&format!(
+            "/proc/pressure/{resource}:\n{}\n",
+            std::fs::read_to_string(format!("/proc/pressure/{resource}"))
+                .unwrap_or_else(|error| error.to_string())
+        ));
+    }
+    report
+}
+
+#[test]
+fn package_timeout_reports_output_and_processes() {
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", "echo case-started; echo problem >&2; sleep 30 & wait"]);
+    command.process_group(0);
+    let report = package_wait(
+        command,
+        ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    )
+    .unwrap_err();
+    assert!(report.contains("stdout: case-started"), "{report}");
+    assert!(report.contains("stderr: problem"), "{report}");
+    assert!(report.matches("process ").count() >= 2, "{report}");
+    assert!(report.contains("sleep 30"), "{report}");
+    #[cfg(target_os = "linux")]
+    for resource in ["cpu", "io", "memory"] {
+        assert!(
+            report.contains(&format!("/proc/pressure/{resource}")),
+            "{report}"
+        );
+    }
+}
+
 #[test]
 fn first_party_databricks_package_cases_succeed() {
     let setup = Setup::without_provider();
@@ -1782,11 +1989,7 @@ fn first_party_databricks_package_cases_succeed() {
         "test",
         package.to_str().expect("Databricks package path is UTF-8"),
     ]);
-    let output = run_to_exit(
-        setup.deadline,
-        "fiber extension test for the first-party Databricks package",
-        command,
-    );
+    let output = package_wait(command, setup.deadline).unwrap_or_else(|report| panic!("{report}"));
     assert!(
         output.status.success(),
         "fiber extension test exited {:?}\nstdout:\n{}\nstderr:\n{}",

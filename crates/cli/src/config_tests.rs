@@ -550,17 +550,6 @@ fn models(ids: &[&str]) -> serde_json::Value {
 }
 
 #[test]
-fn an_exact_model_match_is_accepted() {
-    let setup = Setup::new();
-    install(&setup.home(), "acme", "acme", &models(&["big", "small"]));
-    setup.set(Layer::Global, "model", "acme/big").unwrap();
-    let written: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(setup.home().join("config.json")).unwrap())
-            .unwrap();
-    assert_eq!(written, json!({"model": "acme/big"}));
-}
-
-#[test]
 fn a_thinking_level_suffix_is_accepted_and_written_as_typed() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));

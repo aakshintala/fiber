@@ -189,29 +189,6 @@ fn a_non_blocking_hook_past_its_timeout_is_dropped_and_the_next_extension_still_
 }
 
 #[test]
-fn a_blocking_hook_past_its_timeout_withholds_the_output() {
-    let setup = Setup::new();
-    let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 50, "a"));
-    let went = go_module(&dir, "spin");
-    let clock = FakeClock::new();
-    let session = load(&setup, &[], clock.clone());
-    let answer = timed_out(
-        || ask(&session),
-        &clock,
-        &went,
-        Duration::from_millis(50),
-        &Deadline::after(MUST_SUCCEED_WITHIN),
-    );
-    assert_eq!(
-        answer.outcome,
-        AfterToolOutcome::Withheld {
-            extension: "fiber.test/a".into()
-        }
-    );
-    assert_eq!(answer.changed_by, ["fiber.test/a"]);
-}
-
-#[test]
 fn hook_timeout_ms_is_the_timeout_the_hook_is_stopped_at() {
     let setup = Setup::new();
     let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 60_000, "a"));
@@ -235,6 +212,7 @@ fn hook_timeout_ms_is_the_timeout_the_hook_is_stopped_at() {
             extension: "fiber.test/a".into()
         }
     );
+    assert_eq!(answer.changed_by, ["fiber.test/a"]);
 }
 
 /// Asks the `before_tool` hooks about a call, on its own thread.
@@ -886,10 +864,18 @@ fn after_fires_once() {
     let due = clock.now() + Duration::from_millis(50);
     let sentinel = clock.now() + SENTINEL;
     assert_eq!(exec_call(&ext, "arm").unwrap(), "armed");
-    // The thread parks at the `after` due before the advance.
+    // Follow the scheduler after the first due: an abandonment worker may
+    // also park on this clock while a timer callback runs.
+    let scheduler = clock
+        .mark_parked(due, Deadline::after(MUST_SUCCEED_WITHIN))
+        .expect("the timer scheduler parks at its first due")
+        .threads()
+        .into_iter()
+        .next()
+        .expect("the timer scheduler thread");
     clock.advance_when_parked(
         Some(due),
-        None,
+        Some(scheduler),
         Duration::from_millis(50),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -905,7 +891,7 @@ fn after_fires_once() {
     // at its due, the signal that it waits on the clock before the advance.
     clock.advance_when_parked(
         Some(sentinel),
-        None,
+        Some(scheduler),
         Duration::from_secs(10),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -984,11 +970,18 @@ fn every_fires_again_ms_after_each_firing_ends() {
     let first = read_fifo(timer_fifo(&dir, "f1.fifo"));
     let second = read_fifo(timer_fifo(&dir, "f2.fifo"));
     assert_eq!(exec_call(&ext, "arm").unwrap(), "armed");
-    // The thread parks at the `every` due before the advance.
+    // Follow the scheduler rather than a callback's abandonment worker.
     let due = clock.now() + Duration::from_millis(50);
+    let scheduler = clock
+        .mark_parked(due, Deadline::after(MUST_SUCCEED_WITHIN))
+        .expect("the timer scheduler parks at its first due")
+        .threads()
+        .into_iter()
+        .next()
+        .expect("the timer scheduler thread");
     clock.advance_when_parked(
         Some(due),
-        None,
+        Some(scheduler),
         Duration::from_millis(50),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -1013,7 +1006,7 @@ fn every_fires_again_ms_after_each_firing_ends() {
     // later: 49 ms must not fire it, 1 ms more must.
     clock.advance_when_parked(
         Some(rescheduled),
-        None,
+        Some(scheduler),
         Duration::from_millis(49),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -1024,7 +1017,7 @@ fn every_fires_again_ms_after_each_firing_ends() {
     );
     clock.advance_when_parked(
         Some(rescheduled),
-        None,
+        Some(scheduler),
         Duration::from_millis(1),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -1096,11 +1089,18 @@ fn cancel_inside_its_own_every_callback_stops_it() {
     let third = read_fifo(timer_fifo(&dir, "f3.fifo"));
     let sentinel = clock.now() + SENTINEL;
     exec_call(&ext, "nop").expect("loading sets the timer");
-    // The thread parks at the `every` due before the advance.
+    // Follow the scheduler rather than a callback's abandonment worker.
     let due = clock.now() + Duration::from_millis(50);
+    let scheduler = clock
+        .mark_parked(due, Deadline::after(MUST_SUCCEED_WITHIN))
+        .expect("the timer scheduler parks at its first due")
+        .threads()
+        .into_iter()
+        .next()
+        .expect("the timer scheduler thread");
     clock.advance_when_parked(
         Some(due),
-        None,
+        Some(scheduler),
         Duration::from_millis(50),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -1118,7 +1118,7 @@ fn cancel_inside_its_own_every_callback_stops_it() {
     let rescheduled = clock.now() + Duration::from_millis(50);
     clock.advance_when_parked(
         Some(rescheduled),
-        None,
+        Some(scheduler),
         Duration::from_millis(50),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
@@ -1135,7 +1135,7 @@ fn cancel_inside_its_own_every_callback_stops_it() {
     // signal that it waits on the clock before the advance.
     clock.advance_when_parked(
         Some(sentinel),
-        None,
+        Some(scheduler),
         Duration::from_secs(10),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
