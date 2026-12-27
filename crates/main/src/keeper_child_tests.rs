@@ -1561,13 +1561,27 @@ fn group_report_shows_live_and_unreaped_members() {
     child.wait().expect("reap group member");
     watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
 
+    let is_sleep = |state: &str| {
+        let Some((_, command)) = state.trim().split_once(" command=") else {
+            return false;
+        };
+        let command = command
+            .strip_prefix('(')
+            .and_then(|command| command.strip_suffix(')'))
+            .unwrap_or(command);
+        command.rsplit('/').next() == Some("sleep")
+    };
+    assert!(is_sleep("S command=/bin/sleep"));
+    assert!(is_sleep("Z command=(sleep)"));
+    assert!(!is_sleep("S command=/bin/not-sleep"));
+
     let prefix = format!("pid={pid} ppid={} state=", std::process::id());
     let live_state = live.strip_prefix(&prefix).expect(&live);
     assert!(!live_state.starts_with('Z'), "{live}");
-    assert!(live_state.contains("command=sleep"), "{live}");
+    assert!(is_sleep(live_state), "{live}");
     let zombie_state = zombie.strip_prefix(&prefix).expect(&zombie);
     assert!(zombie_state.starts_with('Z'), "{zombie}");
-    assert!(zombie_state.contains("command=sleep"), "{zombie}");
+    assert!(is_sleep(zombie_state), "{zombie}");
 }
 
 /// Asserts the keeper asked no stop of the adopted `job` and left it alive.
