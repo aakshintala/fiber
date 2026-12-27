@@ -498,9 +498,9 @@ signed reasoning block (`research/bedrock-converse-probe`).
   for `auto`, Converse's default, and for `none`, which Converse lacks; `any`
   sends `{any: {}}`, and a tool's name `{tool: {name}}`.
 - A request whose messages hold a `toolUse` or `toolResult` block and that
-  has no `toolConfig` answered 400. Fiber's requests without tools hold
-  neither: the reviewer, a note request and an extension's `host.model` call
-  send text.
+  has no `toolConfig` answered 400. When no tools are declared, Fiber sends
+  past calls and results as text naming the tool, arguments and result. The
+  reviewer, a note request and an extension's `host.model` call also send text.
 - A Mistral model reads the last nine characters of a replayed `toolUseId`,
   and refuses them unless they are letters and digits. An id Bedrock issued
   passes, and so does an action id; another provider's id, such as
@@ -1421,7 +1421,11 @@ Without `--as`, the label is the account's email when the login reveals one,
 as `credential()`'s `email` does, and `default` otherwise. A login whose label is
 already stored is refused, and the message names `--as`. The first label a
 provider stores is written to `providers."<name>".credential` in the global
-file, unless that key is already set. A provider that logs in by browser
+file, unless that key is already set. Logging out the selected label clears
+that global key, including with `--all`; a project selection is left alone.
+If other stored labels remain, none is selected automatically: use
+`/credential` to choose one. The next login saves its label when the global
+key is unset. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose

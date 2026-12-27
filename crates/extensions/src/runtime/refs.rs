@@ -90,42 +90,6 @@ pub(crate) enum LuaKind {
         /// Its place among the extension's watchers.
         index: usize,
     },
-    /// One tool's `run`.
-    #[allow(
-        dead_code,
-        reason = "runtime tests construct the Lua tool dispatch kind"
-    )]
-    Tool {
-        /// The tool's name.
-        name: String,
-    },
-    /// One tool's computed `effects`.
-    #[allow(
-        dead_code,
-        reason = "runtime tests construct the Lua effects dispatch kind"
-    )]
-    Effects {
-        /// The tool's name.
-        name: String,
-    },
-    /// One search backend's `run`.
-    #[allow(
-        dead_code,
-        reason = "runtime tests construct the Lua search dispatch kind"
-    )]
-    Search {
-        /// The backend's name.
-        name: String,
-    },
-    /// One command's `run`.
-    #[allow(
-        dead_code,
-        reason = "runtime tests construct the Lua command dispatch kind"
-    )]
-    Command {
-        /// The registered command name.
-        name: String,
-    },
 }
 
 /// A resolved reference: the owner it named and the current target.

@@ -389,6 +389,48 @@ fn an_equal_or_older_status_after_session_left_keeps_the_row_left() {
 }
 
 #[test]
+fn a_resumed_process_replaces_a_crashed_retry_with_an_older_since() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut retry = envelope(
+        id,
+        json!({"state": "retrying", "started": 10, "process_started": 10, "since": 90}),
+    );
+    retry.ts = 90;
+    sessions.status(from_status(&retry));
+    let key = sessions.all()[0].key;
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut resumed = envelope(
+        id,
+        json!({"state": "idle", "started": 10, "process_started": 100, "since": 20}),
+    );
+    resumed.ts = 110;
+    sessions.status(from_status(&resumed));
+    assert_eq!(shown(&sessions), ["✓  fix the parser"]);
+    assert_eq!(sessions.all()[0].key, key);
+}
+
+#[test]
+fn a_late_status_from_the_crashed_process_keeps_the_row_crashed() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut retry = envelope(
+        id,
+        json!({"state": "retrying", "started": 10, "process_started": 10, "since": 90}),
+    );
+    retry.ts = 90;
+    sessions.status(from_status(&retry));
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut late = envelope(
+        id,
+        json!({"state": "idle", "started": 10, "process_started": 10, "since": 95}),
+    );
+    late.ts = 110;
+    sessions.status(from_status(&late));
+    assert_eq!(shown(&sessions), ["✗  fix the parser"]);
+}
+
+#[test]
 fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
@@ -411,6 +453,20 @@ fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
     sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
     sessions.status(status(9, 30));
+    assert_eq!(shown(&sessions), ["✓  fix the parser"]);
+}
+
+#[test]
+fn an_older_writer_can_clear_a_crash_with_a_newer_since() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut held = envelope(id, json!({"state": "idle", "started": 0, "since": 9}));
+    held.ts = 20;
+    sessions.status(from_status(&held));
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut resumed = envelope(id, json!({"state": "idle", "started": 0, "since": 10}));
+    resumed.ts = 30;
+    sessions.status(from_status(&resumed));
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
 }
 
@@ -1399,6 +1455,23 @@ fn keeper_ids_hold_sixteen_lowercase_hex_digits() {
     assert!(!SessionId::parse("s_CCCCCCCCCCCCCCCC").is_ok());
     assert!(!SessionId::parse("c_cccccccccccccccc").is_ok());
     assert!(!SessionId::parse("").is_ok());
+}
+
+#[test]
+fn archived_only_project_has_a_start_action() {
+    let mut sessions = Sessions::default();
+    sessions.archived_scoped(
+        PROJECT,
+        recent_rows(&result(vec![recent_row("s_a", "a", "exited", None)])).0,
+    );
+    let key = sessions
+        .row(&SessionId("s_a".to_owned()))
+        .unwrap_or_else(|| panic!("the archived row"))
+        .key;
+    let sections = sessions.sections(None);
+    // `docs/tui.md`, "The session list": the section header has a
+    // "+" that starts a session in that project.
+    assert_eq!(sections[0].start, Some(key));
 }
 
 #[test]

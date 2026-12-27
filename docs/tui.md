@@ -332,6 +332,17 @@ each row.
 
 Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
+A crashed row accepts a status only from a process with a later `process_started`,
+regardless of its `since`: replay may restore a state older than the dead
+process's last retry. A late status from the crashed process does not clear
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
+
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
 read only: the hub replays its log (`docs/invocation.md`, "Lifecycle"), and
@@ -1304,9 +1315,8 @@ install still running.
   switches, this project and everywhere, that write that source's
   `tools.enabled` and `tools.disabled` in the project's or the global file
   (`docs/configuration.md`). A change takes effect on reload, and the view
-  says what the reload's cache rebuild costs. Built-in tools have no switch:
-  they are always declared, so every session sends the same tool list, and
-  the view shows them as rows without a switch.
+  says what the reload's cache rebuild costs. Built-in tools have no switch
+  in this view; tools that are on appear as rows without a switch.
   Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
   notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
   then " · this project " and its switch and " · everywhere " and its switch.
@@ -1318,6 +1328,7 @@ install still running.
   and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
+  when any built-in is off, the first sentence is omitted.
   the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
@@ -3254,11 +3265,14 @@ height and shares its width, so the overlay does not jump between the steps.
 Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
 body and footer. Esc goes back to the list deleting nothing.
 
-Confirming deletes the stored file only, leaving `providers."<name>".credential` as
-is, then re-lists the rows with the overlay still open: the deleted row is gone,
-and "Removed credentials/acme/work." shows below the list, with ", which beta also
-reads" when siblings share the stored directory. When a configured source covers
-the deleted label its dim row remains, and later sessions use that source. A
+Confirming deletes the stored file and clears the matching global
+`providers."<name>".credential` selection, leaving a project selection untouched.
+The overlay re-lists the rows with the deleted row gone, and "Removed
+credentials/acme/work." shows below the list, with ", which beta also reads" when
+siblings share the stored directory. If the global selection was cleared, stored
+labels remain, and no project selection applies, a separate message says to use
+`/credential` to choose one. When a configured source covers the deleted label
+its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
 list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc

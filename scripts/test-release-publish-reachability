@@ -119,7 +119,22 @@ for job in candidate-build candidate-assets candidate-gate; do
 done
 expect_job_line candidate-preflight "release-pack candidate-preflight"
 expect_job_line candidate-publish "name: Candidate publish"
-expect_job_line candidate-publish "\"\$pack\" publish-candidate \"\$GITHUB_WORKSPACE\" notes.md"
+expect_job_line candidate-publish "\"\$pack\" candidate-draft \"\$GITHUB_WORKSPACE\" notes.md \"\$RUNNER_TEMP/candidate-digests/SHA256SUMS\""
+expect_job_line candidate-publish 'run: scripts/release-pack candidate-publish'
+# shellcheck disable=SC2016 # workflow expression matched as written
+expect_job_line candidate-publish 'name: candidate-${{ env.VERSION }}'
+expect_job_line candidate-publish 'retention-days: 90'
+expect_job_line candidate-publish 'if-no-files-found: error'
+expect_job_line candidate-publish 'overwrite: true'
+# The retained digests must exist before the candidate becomes public.
+awk '
+  /^  candidate-publish:/ { inside = 1; next }
+  inside && /^  [A-Za-z0-9_-]+:/ { exit }
+  inside && /"\$pack" candidate-draft/ { draft = NR }
+  inside && /uses: actions\/upload-artifact@/ { artifact = NR }
+  inside && /run: scripts\/release-pack candidate-publish/ { publish = NR }
+  END { exit !(draft && artifact > draft && publish > artifact) }
+' "$top/.github/workflows/release.yml" || fail 'candidate becomes public before its digests are retained'
 expect_job_line candidate-publish "release-pack candidate-cleanup \"\$VERSION\""
 expect_job_line candidate-publish 'environment: release'
 expect_job_line macos-sign "needs.candidate-gate.result == 'success')"
@@ -133,7 +148,7 @@ done
 grep -Fq "(inputs.candidate_commit || inputs.candidate_version) && 'release-candidate'" "$top/.github/workflows/release.yml" ||
   fail 'candidate runs have no concurrency group of their own'
 # The only write scope on the candidate path is the publish job's release.
-for job in candidate-preflight candidate-build candidate-assets candidate-gate; do
+for job in candidate-preflight candidate-build candidate-assets candidate-gate candidate-hooks-version; do
   if job_has "$job" 'permissions:'; then fail "workflow job $job takes its own permissions"; fi
 done
 

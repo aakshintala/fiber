@@ -636,6 +636,20 @@ for result in skipped neutral ""; do
   [ ! -s "$tmp/report-result-${result:-empty}/calls" ] || fail "reporter with result '$result' called gh: $(cat "$tmp/report-result-${result:-empty}/calls")"
 done
 
+# A candidate reinstalls hooks from stable while other rows keep its version.
+reset
+rows 1.2.0 | awk '$1 == "github.com/aakshintala/fiber/extensions/hooks" { $2="v1.1.1" } { print }' > "$stub/list"
+expect_ok 'candidate hooks from stable' extension 1.2.0 1.1.1
+rows 1.2.0 > "$stub/list"
+expect_fail 'candidate hooks at the wrong version' 'hooks is at 1.2.0, not 1.1.1' extension 1.2.0 1.1.1
+rows 1.2.0 | awk '$1 == "github.com/aakshintala/fiber/extensions/hooks" { $2="v1.1.1" } { print }' > "$stub/list"
+edit_row first 1.1.1
+expect_fail 'candidate other row at stable' 'not 1.2.0' extension 1.2.0 1.1.1
+expect_usage 'empty hooks version' extension 1.2.0 ''
+expect_usage 'hooks version on install' install 1.2.0 1.1.1
+expect_usage 'hooks version on doctor' doctor 1.2.0 1.1.1
+expect_usage 'hooks version on shell' shell 1.2.0 1.1.1
+
 # --- the candidate's smoke job --------------------------------------------
 job() {
   awk -v wanted="  $1:" '
@@ -647,7 +661,7 @@ job() {
 job candidate-install-smoke >"$tmp/candidate-job"
 [ -s "$tmp/candidate-job" ] || fail "there is no candidate-install-smoke job"
 # shellcheck disable=SC2016 # workflow expressions and shell text, matched as written
-for line in 'name: Candidate install smoke' 'needs: [candidate-preflight, candidate-publish]' \
+for line in 'name: Candidate install smoke' 'needs: [candidate-preflight, candidate-publish, candidate-hooks-version]' \
   'ref: ${{ needs.candidate-preflight.outputs.release-commit }}' \
   'bash scripts/install-candidate "$VERSION" --no-path -- ' 'python3' \
   'bash scripts/nightly-install-smoke identity "$VERSION" "$RELEASE_COMMIT"' \
@@ -666,11 +680,15 @@ fi
 awk '/- name: Report the candidate/ { found = 1 } found' "$tmp/candidate-job" >"$tmp/summary-step"
 grep -Fq 'if: always()' "$tmp/summary-step" || fail "the candidate summary step does not always run"
 sed -n 's/^ *run: //p' "$tmp/summary-step" >"$tmp/summary.sh"
-env VERSION=1.2.0-rc.1 RELEASE_COMMIT="$commit" RESULT=failure GITHUB_STEP_SUMMARY="$tmp/summary" \
+env VERSION=1.2.0 RELEASE_COMMIT="$commit" RESULT=failure GITHUB_STEP_SUMMARY="$tmp/summary" \
   bash "$tmp/summary.sh"
-for word in 1.2.0-rc.1 "$commit" failure; do
+for word in 1.2.0 candidate-1.2.0 "$commit" failure; do
   grep -Fq "$word" "$tmp/summary" || fail "the candidate summary does not name $word: $(cat "$tmp/summary")"
 done
+job candidate-hooks-version > "$tmp/hooks-job"
+grep -Fq 'cargo xtask newest-stable --remote' "$tmp/hooks-job" || fail 'candidate hooks version is not resolved from stable tags'
+# shellcheck disable=SC2016 # shell text matched as written
+grep -Fq 'extension "$VERSION" "$HOOKS_VERSION"' "$tmp/candidate-job" || fail 'candidate smoke omits the stable hooks version'
 for reporter in nightly-install-smoke-report nightly-failure; do
   if job "$reporter" | grep -q 'candidate'; then fail "$reporter reports a candidate failure"; fi
 done

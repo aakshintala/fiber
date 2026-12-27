@@ -1038,3 +1038,27 @@ fn seeds_skip_archived_crashed_and_waiting_rows() {
     temp.append(&waiting);
     assert_eq!(ids(&seeds(&temp.dir)), [id(2), id(1)]);
 }
+
+#[test]
+fn a_held_index_sees_appended_rows_and_a_replaced_file() {
+    let temp = Temp::new();
+    let index = RecentIndex::new(&temp.dir);
+    assert_eq!(ids(&index.rows()), Vec::<String>::new());
+    temp.append(&row(1, "p", Left::Exited, None));
+    assert_eq!(ids(&index.rows()), [id(1)]);
+    temp.append(&row(2, "p", Left::Exited, None));
+    assert_eq!(ids(&index.rows()), [id(1), id(2)]);
+
+    // A longer file renamed over the old one is read from its start.
+    let other = Temp::new();
+    for n in [3, 4, 5] {
+        other.append(&row(n, "p", Left::Exited, None));
+    }
+    std::fs::rename(path(&other.dir), path(&temp.dir)).unwrap();
+    assert_eq!(ids(&index.rows()), [id(3), id(4), id(5)]);
+
+    // So is one shortened in place.
+    let line = serde_json::to_string(&row(6, "p", Left::Exited, None)).unwrap();
+    std::fs::write(path(&temp.dir), format!("{line}\n")).unwrap();
+    assert_eq!(ids(&index.rows()), [id(6)]);
+}

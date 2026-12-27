@@ -13,7 +13,7 @@ use contract::events::{CommandAccepted, CommandRejected, CommandResult};
 use contract::{CommandId, Envelope, ErrorCode, Seq};
 
 use super::Rewind;
-use super::view::{EnterAction, Vis};
+use super::view::{Control, EnterAction};
 use crate::app::switching::Switch;
 use crate::app::{App, Effect, Waiting, history_args, session_line};
 use crate::keys::Key;
@@ -632,13 +632,13 @@ impl App {
                 self.rewind_list_to(at, rows);
                 return self.rewind_enter();
             }
-            Spot::Cell(at, _) => match self.rewind.visible_row(at) {
-                Some(Vis::Check) => self.rewind.toggle_summarise(),
-                Some(Vis::Action) => return self.send_rewind(),
-                Some(Vis::Retry) => return self.send_rewind_as(true),
-                Some(Vis::NoSummary) => return self.send_rewind_as(false),
-                Some(Vis::Cancel) => self.rewind.send.clear_refusal(),
-                _ => self.rewind.select_at(at),
+            Spot::Cell(_, cell) => match Control::of(cell) {
+                Some(Control::Check) => self.rewind.toggle_summarise(),
+                Some(Control::Action) => return self.send_rewind(),
+                Some(Control::Retry) => return self.send_rewind_as(true),
+                Some(Control::NoSummary) => return self.send_rewind_as(false),
+                Some(Control::Cancel) => self.rewind.send.clear_refusal(),
+                None => {}
             },
             Spot::Esc | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
         }

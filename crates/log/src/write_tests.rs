@@ -640,6 +640,7 @@ fn status(name: &str) -> Event {
         output_at: None,
         tool_output_at: None,
         started: 0,
+        process_started: None,
         calls: 0,
         repeats: None,
         turns: Some(0),
@@ -1333,15 +1334,15 @@ fn open_reads_an_escaped_kind() {
 fn cut_notice_names_the_saved_file_or_the_failure() {
     let path = std::path::Path::new("/s/s_1/artifacts/out.txt");
     assert_eq!(
-        cut_notice(5, Ok(path)),
+        cut_notice(5, Ok(path), false),
         "[5 bytes cut. The full output is in /s/s_1/artifacts/out.txt; read it with `read`.]"
     );
     assert_eq!(
-        cut_notice(5, Err("disk full")),
+        cut_notice(5, Err("disk full"), false),
         "[5 bytes cut. The full output could not be saved: disk full.]"
     );
     assert_eq!(
-        cut_notice(0, Ok(path)),
+        cut_notice(0, Ok(path), false),
         "[0 bytes cut. The full output is in /s/s_1/artifacts/out.txt; read it with `read`.]"
     );
 }
@@ -1820,6 +1821,7 @@ fn sent(definition: Value) -> SentTool {
 
 fn built(reason: PreambleReason, system_prompt: &str) -> PreambleBuilt {
     PreambleBuilt {
+        built_in_off: false,
         reason,
         model: "m".into(),
         context_window: 7,
@@ -1928,5 +1930,33 @@ fn session_events_and_artifacts_are_private() {
     assert_eq!(
         fs::metadata(artifact).unwrap().permissions().mode() & 0o777,
         0o600
+    );
+}
+
+#[test]
+fn a_cut_notice_with_read_off_keeps_the_path_and_names_no_tool() {
+    let sessions = fakes::TempDir::new("log-unit-cut-read-off");
+    let log = Log::create(
+        sessions.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    log.set_read_off(true);
+    let (kept, artifact) = log.cut_output(
+        "abcdefghij",
+        contract::tool::Bound { start: 4, end: 0 },
+        "out.txt",
+    );
+    let path = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a")
+        .join(artifact.unwrap());
+    assert_eq!(
+        kept,
+        format!(
+            "abcd\n[6 bytes cut. The full output is in {}.]",
+            path.display()
+        )
     );
 }

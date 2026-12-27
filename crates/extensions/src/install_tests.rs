@@ -903,7 +903,7 @@ fn a_record_that_cannot_be_written_fails_naming_it_and_leaves_nothing() {
 }
 
 #[test]
-fn a_candidate_runs_what_it_meets_and_no_manifest_may_require_one() {
+fn an_rc_is_no_valid_required_version() {
     let dirs = Dirs::new("candidate-requirement");
     let source = dirs.path("src");
     fs::create_dir_all(&source).unwrap();
@@ -913,13 +913,9 @@ fn a_candidate_runs_what_it_meets_and_no_manifest_may_require_one() {
             format!(r#"{{"name":"acme","version":"v1","fiber":"{fiber}","api":1}}"#),
         )
         .unwrap();
-        super::check(&source, "1.2.0-rc.1").map(|_| ())
+        super::check(&source, "1.2.0").map(|_| ())
     };
-    requires("1.1.0").unwrap();
-    assert!(matches!(
-        requires("1.2.0"),
-        Err(crate::Error::NeedsNewerFiber { .. })
-    ));
+    requires("1.2.0").unwrap();
     assert!(matches!(
         requires("1.2.0-rc.1"),
         Err(crate::Error::BadVersion { .. })
