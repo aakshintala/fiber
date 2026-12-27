@@ -31,7 +31,10 @@ mkdir -p "$copy"
 git -C "$top" checkout-index -a --prefix="$copy/"
 
 # A commit of the copy as it stands, so any later change shows in git status.
+# Maintenance is off: the commit would start it in the background, and it
+# deletes loose objects while the cp below reads them.
 git -C "$copy" init -q
+git -C "$copy" config maintenance.auto false
 git -C "$copy" add -A
 git -C "$copy" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false commit -qm base
 before=$(git -C "$copy" status --short --untracked-files=all)
