@@ -20,3 +20,13 @@ More labels sit outside the roles:
 - `blocked`: the ticket is specified but waits on another ticket, or on a wave not yet ticketed. Its body names what it waits for. When that lands, swap `blocked` for `ready-for-agent`.
 - `future-candidate`: closed as not planned for now, to revisit if the need comes up. The closing comment says what would bring it back.
 - `needs-plan`: Leaves design choices open; gets a Verifier-checked plan. The label is about the work, not the crate: a few-line change in a heavily used crate does not need it, and a large refactor in a leaf crate does. Triage applies `needs-plan` (keeping the category label, never alongside `ready-for-agent`) when a ticket leaves design choices open. When its Verifier-checked plan lands, swap `needs-plan` back for `ready-for-agent`; the plan phase swaps it as its last step, when the plan is posted on the ticket. Once the backlog is relabelled, a `ready-for-agent` query returns a much shorter list, so read both labels to see all available work. A `test-only` ticket whose only open question is its cause doesn't take `needs-plan`: finding a cause is the lane's work (`docs/testing/running.md`, "Flaky tests"). It takes `needs-plan` when the fix leaves a design choice open once the cause is known, such as a new shared test helper or a change to a shared fake.
+
+## Sorting a new ticket
+
+Every new ticket gets three things when it is filed:
+
+- one category label: `bug`, `enhancement` or `test-only`, from the table above;
+- one `area:` label, naming the `docs/<area>.md` page the ticket implements;
+- one milestone.
+
+For the current names, run `gh label list` (the `area:` labels) and read the repo's milestones with `gh api repos/:owner/:repo/milestones`. This page does not copy either list, so it does not go stale when one changes.
