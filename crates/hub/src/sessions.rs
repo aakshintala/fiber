@@ -37,7 +37,7 @@ pub(crate) fn answer(
     hub.feed.settled();
     let live = hub.feed.live();
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
-    let raw_rows = recent::read_all(&hub.home);
+    let raw_rows = hub.feed.index.rows();
     let mut snapshot = recent::newest_first(raw_rows.clone());
     let candidates =
         recent::archive_candidates(&snapshot, project, hub.keep_exited, &running, |workspace| {

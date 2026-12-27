@@ -7,6 +7,72 @@ use std::path::{Component, Path, PathBuf};
 use contract::SessionId;
 use serde_json::{Map, Value};
 
+/// The stored-name limit, in Unicode scalar values.
+const NAME_LIMIT: usize = 80;
+
+/// Removes formatting and controls and caps a stored name without splitting
+/// a word when a boundary is available.
+pub fn clean_name(text: &str) -> String {
+    let mut source = text.chars().peekable();
+    let mut cleaned = String::with_capacity(text.len());
+    while let Some(ch) = source.next() {
+        if ch == '\u{001b}' && source.peek() == Some(&'[') {
+            source.next();
+            for ch in source.by_ref() {
+                if ('@'..='~').contains(&ch) {
+                    break;
+                }
+            }
+            continue;
+        }
+        match ch {
+            '\n' | '\t' => cleaned.push(' '),
+            ch if ch.is_control() || is_name_formatting(ch) => {}
+            ch => cleaned.push(ch),
+        }
+    }
+    let mut chars = cleaned.trim_start().chars();
+    let first: String = chars.by_ref().take(NAME_LIMIT).collect();
+    if chars.next().is_none() {
+        return first;
+    }
+
+    // The 80th character tells whether the 79-character prefix ends on a
+    // boundary; otherwise retreat to the last boundary before the cap.
+    let mut clipped: String = first.chars().take(NAME_LIMIT - 1).collect();
+    let boundary_after_prefix = first
+        .chars()
+        .nth(NAME_LIMIT - 1)
+        .is_some_and(char::is_whitespace);
+    if !boundary_after_prefix
+        && let Some((byte, _)) = clipped
+            .char_indices()
+            .rev()
+            .find(|(_, ch)| ch.is_whitespace())
+    {
+        clipped.truncate(byte);
+    }
+    let end = clipped.trim_end().len();
+    clipped.truncate(end);
+    clipped.push('…');
+    clipped
+}
+
+/// Whether a character is a zero-width or bidirectional formatting mark.
+fn is_name_formatting(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+    )
+}
+
 fn is_session_named(event: &Value) -> bool {
     event
         .get("kind")
