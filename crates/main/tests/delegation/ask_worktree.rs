@@ -1041,3 +1041,61 @@ fn a_missing_key_in_a_worktree_carries_the_doctor_line_first() {
         "{message}"
     );
 }
+
+/// A turn interrupted after it edited a tracked file keeps the worktree,
+/// its branch and the edit; the repository's own copy is untouched
+/// (`docs/delegates.md`, "Worktrees").
+#[test]
+fn an_interrupted_ask_worktree_keeps_its_uncommitted_edit() {
+    let setup = Setup::new();
+    let edit = stream(&[function_call(
+        "e1",
+        "edit",
+        &json!({"path": "file.txt", "edits": [{"old_text": "x", "new_text": "edited"}]}),
+    )]);
+    // The reply after the edit never finishes, so the signal finds the
+    // turn running.
+    let stalled = Response::stall(200, "", 100_000).header("content-type", "text/event-stream");
+    let server = ProviderServer::start([edit, stalled]).unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+
+    let child = ask_command(
+        &setup,
+        &setup.workspace(),
+        &[],
+        &["ask", "--worktree", "edit it"],
+    )
+    .spawn()
+    .unwrap();
+    let fiber_pid = child.id();
+    let watchdog = Watchdog::group(fiber_pid);
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the edit's result reached the provider"
+    );
+    fakes::kill_pid(fiber_pid, "INT").unwrap();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let out = match setup.deadline.recv(&finished) {
+        Ok(out) => out.unwrap(),
+        Err(_) => panic!("waited for `fiber ask --worktree` to exit on SIGINT"),
+    };
+    assert_eq!(
+        out.status.code(),
+        Some(130),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let found = lines(&out);
+    let first = started(&found);
+    let path = PathBuf::from(first["payload"]["workspace"].as_str().unwrap());
+    let branch = first["payload"]["worktree"]["branch"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(path.join("file.txt")).unwrap(), "edited");
+    assert!(branch_exists(setup.deadline, &setup.workspace(), branch));
+    assert_eq!(
+        fs::read_to_string(setup.workspace().join("file.txt")).unwrap(),
+        "x"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+}
