@@ -178,7 +178,7 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
     if log::is_archived(&dir) {
         // A retry: no new event. The derived row is appended only when
         // the newest row is not already archived.
-        let newest = newest_row(&hub.home, &session);
+        let newest = newest_row(hub, &session);
         if newest.as_ref().is_none_or(|row| !row.archived) {
             let row = newest
                 .map(marked)
@@ -187,13 +187,13 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
         }
         hub.feed
             .forget(session.as_str(), &project, Forgotten::Archived);
-        let rows = recent::newest_first(recent::read_all(&hub.home));
+        let rows = recent::newest_first(hub.feed.index.rows());
         cascade_descendants(hub, &session, &rows);
         return Ok(None);
     }
     log.append(&Event::Archived(Empty {}), None, None)
         .map_err(|error| io_failed(&session, &error))?;
-    let newest = newest_row(&hub.home, &session);
+    let newest = newest_row(hub, &session);
     let row = newest
         .map(marked)
         .unwrap_or_else(|| missing_row(hub, &dir, &session));
@@ -202,7 +202,7 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
     recent::append(&hub.home, &row).map_err(|error| io_failed(&session, &error))?;
     hub.feed
         .forget(session.as_str(), &project, Forgotten::Archived);
-    let rows = recent::newest_first(recent::read_all(&hub.home));
+    let rows = recent::newest_first(hub.feed.index.rows());
     cascade_descendants(hub, &session, &rows);
     Ok(None)
 }
@@ -236,8 +236,10 @@ fn parse(args: &Map<String, Value>) -> Option<SessionId> {
 }
 
 /// The session's newest derived row, in file order.
-fn newest_row(home: &Path, session: &SessionId) -> Option<RecentRow> {
-    recent::read_all(home)
+fn newest_row(hub: &Hub, session: &SessionId) -> Option<RecentRow> {
+    hub.feed
+        .index
+        .rows()
         .into_iter()
         .rfind(|row| row.session_id == *session)
 }
