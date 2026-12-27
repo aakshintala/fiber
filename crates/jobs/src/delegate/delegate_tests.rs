@@ -1975,7 +1975,7 @@ pub(crate) mod test_rig {
 }
 
 /// Reports `.0` off.
-struct Off(&'static [&'static str]);
+pub(crate) struct Off(pub(crate) &'static [&'static str]);
 
 impl contract::tool::Ask for Off {
     fn action(&self) -> contract::ActionId {
