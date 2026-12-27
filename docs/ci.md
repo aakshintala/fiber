@@ -21,12 +21,12 @@ which runs at most 40 jobs at once and at most 5 macOS jobs at once, shared
 by every repository on the account. A pull request runs Linux x86_64 jobs
 (`lint` and `test_linux`, plus `bug_red_linux` on bug pull requests unless
 their body has a complete `## Budget breach` section) and macOS arm64 jobs
-(`bug_red_macos` on the same bug pull requests unless their body has a
-complete `## Budget breach` section, `clippy_macos` when its diff touches a
-file containing `target_os`, the macOS leg of `test` when changed-file head
-contents contain `target_os` or a changed `.rs` file present at head has
-`worktree` in its path, and `scripts_self_test_macos` when its diff
-touches `scripts/`; these jobs run on the macOS arm64 runner
+(the macOS leg of `test` when an added or removed line contains `target_os` or
+a changed `.rs` file present at head has `worktree` in its path,
+`bug_red_macos` on the same bug pull requests under that same condition or
+with the label `macos-proof`, `clippy_macos` when its diff touches a file
+containing `target_os`, and `scripts_self_test_macos` when its diff touches
+`scripts/`; these jobs run on the macOS arm64 runner
 ("On every pull request that changes code")). The `arm64_static_pie` job
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
 `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
@@ -47,12 +47,12 @@ reviewers judge the measurements. Draft and ready pull requests select
 the same jobs, except that a draft runs mutation testing only under the rule in
 "The merge gate". The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
-runs there and runs on a pull request when changed-file head contents contain
+runs there and runs on a pull request when an added or removed line contains
 `target_os`, or when a changed file present at head has a path that ends in
 `.rs` and contains `worktree`. The selection then gives `test` a macOS-only
-runner list. A bug
-pull request uses a macOS job (`bug_red_macos`); a pull request whose diff
-touches a file containing `target_os` also uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
+runner list. A bug pull request uses a macOS job (`bug_red_macos`) under the
+same condition or with the label `macos-proof`; a pull request whose diff
+touches a file containing `target_os` uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
 2026-10-09 every job that queued for more than 15 minutes waited while 38 or
 more jobs ran, and the macOS cap held jobs back for 85 of 3,250 queued
 minutes. A change that saves jobs, such as fewer mutants shards, shortens the
@@ -61,7 +61,7 @@ queue; one that saves only macOS jobs does not.
 Nightly releases run in their own concurrency group (`release-nightly` in
 `.github/workflows/release.yml`). A nightly may overlap a backstop run and
 waits for a 5-slot macOS cap slot like any other queued job. The group does not cover the whole cap. Pull-request macOS jobs
-(`bug_red_macos` and `clippy_macos`), stable push releases (the `release-push` group), manually
+(`test`, `bug_red_macos`, `clippy_macos` and `scripts_self_test_macos`), stable push releases (the `release-push` group), manually
 dispatched workflows, and other repositories on the account still use macOS
 slots beside a nightly.
 
@@ -131,6 +131,16 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 `main`").
 
 ## Selection
+
+`scripts/check --scans` runs the docs check and the shared source scan list
+without building workspace crates other than xtask and its dependencies. It
+accepts `--base REV` and optional `scan:<name>` arguments to run only named
+scans. It runs all selected scans even after a failure and reports their names
+on one `scripts/check: failed:` line. The full check uses the same list for
+code changes, as does `--rules-by-path`. The shared-only check skips
+`unsafe-table` and `dependency-list`, which CI's selection job runs instead.
+ShellCheck and cargo-about remain in the full check because they require
+separately installed tools.
 
 A pull request runs only what its diff can affect. `scripts/check-reviewer-eval` rebuilds and compares the committed reviewer-eval set when a diff touches `crates/loop/tests/fixtures/reviewer_eval/`, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 
@@ -224,10 +234,11 @@ runs `scripts/check`, the gate CI applies (`docs/workflow.md`, "The gate").
 A pull request fails only on the tests it newly broke against its base. The
 Linux arm64 test leg of `test`, the release build and size check, and the
 stress run move to the post-merge run on `main` ("The backstop on `main`").
-When the changed-file head contents contain `target_os`, or a changed file
-present at head has a path that ends in `.rs` and contains `worktree`,
-selection gives `test` a macOS-only runner list. The path trigger is there
-because Git worktree code behaves differently on macOS without saying
+When an added or removed line contains `target_os`, or a changed file present
+at head has a path that ends in `.rs` and contains `worktree`, selection gives
+`test` a macOS-only runner list. A file that only holds `target_os` elsewhere,
+or a rename that changes no line, selects no macOS tests. The path trigger is
+there because Git worktree code behaves differently on macOS without saying
 `target_os`; it does not select `clippy_macos`. The pull request runs only that
 macOS arm64 combination, while the backstop runs both test legs. `test_linux` runs on the backstop too.
 Each job:
@@ -532,7 +543,12 @@ On Linux x86_64 alone:
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
   search those logs. At most
-  16 shards run at once, and a concurrency group prevents scheduled runs from
+  6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
+  machines and pull request jobs get theirs. At 16, the 26 December sweep held
+  16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
+  so pull requests waited up to 15 minutes. The 16 shards of
+  that run took 38.4 machine hours: about 6.5 hours at 6 at once, against about
+  3 at 16. A concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
   ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
   mutants:
@@ -559,11 +575,17 @@ On Linux x86_64 alone:
   no pull request or merge.
 - for a pull request where any issue its body resolves is labelled
   `bug`, the tests its first commit, the red commit, adds or changes run
-  at the red commit on Linux x86_64 and macOS arm64. Each leg must build
-  the red commit. The check passes only when at least one test fails on at
-  least one leg; a test may pass or have no match on the other. Every test
-  the pull request adds or changes must pass at its head on both platforms.
-  The two red-test legs report nextest's status class, or `script-failed`
+  at the red commit on Linux x86_64, and also on macOS arm64 when an added or
+  removed line contains `target_os`, a changed `.rs` file present at head has
+  `worktree` in its path, or the pull request carries the label `macos-proof`.
+  Each leg that runs must build the red commit. The check passes only when at
+  least one test fails on at least one of them; a test may pass or have no
+  match on the other. Without the macOS leg the Linux leg alone decides, so a
+  bug whose test fails only on macOS fails the check until the label is added,
+  which starts a run. Every test the pull request adds or changes must pass at
+  its head on Linux x86_64, and on macOS arm64 too: before merge when the pull
+  request runs the macOS leg of `test`, otherwise on the backstop.
+  The red-test legs report nextest's status class, or `script-failed`
   when a red-commit script self-test fails before nextest. A passing self-test
   falls through to nextest, whose status remains authoritative. Added or
   changed JSON cases under `providers/*/tests/` and `extensions/*/tests/`

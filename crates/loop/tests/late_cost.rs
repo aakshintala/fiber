@@ -728,7 +728,7 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
         vec![tool as Arc<dyn contract::tool::Tool>],
     )
     .retry(r#loop::Retry {
-        attempts: 3,
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     });
