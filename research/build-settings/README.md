@@ -96,6 +96,9 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Clinker-features=-lld -Clink-a
 It does not reach the musl release build. It does not go in
 `.cargo/config.toml`, which would break a machine without mold.
 
+Yard's build hosts set it: `check_env` under `[repos."aakshintala/fiber"]` in
+Yard's `yard.toml`, for every build in a slot. GitHub does not set it.
+
 - Every build that shares a target directory or cache must set the same value.
   Cargo rebuilds everything, dependencies included, when the flags change.
 - On GitHub that means installing mold and setting the value in every Linux
