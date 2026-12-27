@@ -405,7 +405,9 @@ issue for the test's file, or comments on the open one
 is keyed by its first test-module segment, the file the test lives in, as in
 `Flaky tests: main::reviewer_setup` for
 `main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`, while a unit-test
+an area binary falls back to `Flaky tests: main::<area>`.
+`extensions::integration` is keyed per module, so
+`extensions::integration lua::case` gives `Flaky tests: extensions::lua`. A unit-test
 binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
 single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The
