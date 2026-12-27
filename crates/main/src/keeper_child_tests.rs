@@ -1574,6 +1574,12 @@ fn group_report_shows_live_and_unreaped_members() {
     assert!(is_sleep("S command=/bin/sleep"));
     assert!(is_sleep("Z command=(sleep)"));
     assert!(!is_sleep("S command=/bin/not-sleep"));
+    // macOS may read a zombie's command as `<defunct>`; a live member keeps its name.
+    let is_dead_sleep =
+        |state: &str| is_sleep(state) || state.trim().ends_with(" command=<defunct>");
+    assert!(is_dead_sleep("Z< command=<defunct>"));
+    assert!(!is_sleep("S command=<defunct>"));
+    assert!(!is_dead_sleep("Z command=/bin/not-sleep"));
 
     let prefix = format!("pid={pid} ppid={} state=", std::process::id());
     let live_state = live.strip_prefix(&prefix).expect(&live);
@@ -1581,7 +1587,7 @@ fn group_report_shows_live_and_unreaped_members() {
     assert!(is_sleep(live_state), "{live}");
     let zombie_state = zombie.strip_prefix(&prefix).expect(&zombie);
     assert!(zombie_state.starts_with('Z'), "{zombie}");
-    assert!(is_sleep(zombie_state), "{zombie}");
+    assert!(is_dead_sleep(zombie_state), "{zombie}");
 }
 
 /// Asserts the keeper asked no stop of the adopted `job` and left it alive.
