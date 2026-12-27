@@ -72,7 +72,7 @@ test suite, mutation run or compilation benchmark was run for this design.
 
 Keep the architecture's composition-root promise. Do not rename today's
 31,000-line application package and call that a split. `main` retains only:
-executable entry, allocator/profiler installation, process-wide crash setup,
+executable entry (including `picture::main(args)` image-child dispatch), allocator/profiler installation, process-wide crash setup,
 concrete dependency construction, argv dispatch and final exit-code emission.
 Session lifecycle, command behaviour, terminal setup and reload behaviour
 have named owners outside it. Both `fiber` and `fiber-keeper` remain shipped
@@ -86,18 +86,19 @@ Do not use `#[path]` to continue compiling the same feature in two crates.
 
 | Owner | Today's source to move | Permitted workspace dependencies and boundary |
 | --- | --- | --- |
-| `invocation` (new) | `cli.rs`, `completion.rs`, `dynamic_complete.rs` | `contract`, `config`, `doors`, existing `cli` and `support` as required by completion discovery; Clap stays here. Owns parsing and static/dynamic completion together, returns a typed invocation. No session runtime or `main` dependency. Inject version/build text from the executable instead of deriving the application version from the new package version. |
-| `keeper-runtime` (new) | `keeper.rs`, `keeper_child.rs`, `keeper_restore.rs` | `contract`, `support`, `jobs`, `log`, `tools` and their lower dependencies. Owns transport, child lifecycle and adoption. No session assembly or terminal dependency. `keeper_main.rs` becomes a thin caller of this library. |
+| `invocation` (new) | `cli.rs`, `completion.rs`, `dynamic_complete.rs` | `contract`, `config`, `doors`, existing `cli`, `extensions` and `support` as required by completion discovery; Clap stays here. Owns parsing and static/dynamic completion together, returns a typed invocation. No session runtime or `main` dependency. Inject version/build text from the executable instead of deriving the application version from the new package version. |
+| `keeper-runtime` (new) | `keeper.rs`, `keeper_child.rs`, `keeper_restore.rs` | `contract`, `support`, `jobs`, `log`, `tools`, `config`, `doors`, `loop`. Owns transport, child lifecycle and adoption. No session assembly or terminal dependency. `keeper_main.rs` becomes a thin caller of this library. |
 | `terminal-extensions` (new) | `tui_extensions.rs`, `tui_vm_thread.rs`, `tui_vm_thread/` | `contract`, `support`, `extensions`, `tui`, plus data/config dependencies actually imported. Owns the extension callback worker and terminal adapter, not terminal startup. No `main`, runtime, routing or keeper dependency. |
-| `application-settings` (new) | `settings.rs` except sandbox-toggle orchestration, `compaction.rs`, `placeholders.rs`, `prompt_files.rs`, `workspace_match.rs`; the pure `per_run` layer construction now in `parts.rs` | `contract`, `support`, `config`, `extensions`, `log`, `loop`, `tools` for the settings types it returns. Reads values and builds inputs; does not start processes, choose routes or run reloads. No `cli`, `tui`, services or runtime dependency. |
+| `application-settings` (new) | `settings.rs` except sandbox-toggle orchestration, `compaction.rs`, `prompt_files.rs`, `workspace_match.rs`; the pure `per_run` layer construction now in `parts.rs` | `contract`, `support`, `config`, `extensions`, `log`, `loop`, `tools` for the settings types it returns. Reads values and builds inputs; does not start processes, choose routes or run reloads. No `cli`, `tui`, services or runtime dependency. |
 | existing `routing` | `switch/read.rs` and its tests (`Reads`, cancel guards and pending-read bookkeeping); `read_signals.rs` | Existing routing dependencies plus `support`, `rustix` and `signal-hook` for the read/guard mechanisms. Shared credential reads and cancellation are routing responsibilities, not session switching. The worktree timeout is supplied by the worktree caller, and Failure conversion is local: do not import `doors` or `worktree` just for today's helper/constant. No dependency on application settings, configuration host, session runtime or terminal. Keep live-session model state and `StartLock` in session-runtime. |
-| `configuration-host` (new) | `configure.rs`, `configure/`, `model_list.rs`, `theme_setting.rs` | `contract`, `support`, `config`, existing `cli`, `routing`, `extensions`, `mcp`, `tools`, `tui`, `hub`, `application-settings`, and the repository-set interface described below. Implements the existing hub/TUI configuration seams. Does not import live-session switching. Calls routing rather than building a provider independently. |
+| `configuration-host` (new) | `configure.rs`, `configure/`, `model_list.rs`, `theme_setting.rs` | `contract`, `support`, `config`, existing `cli`, `routing`, `extensions`, `mcp`, `tools`, `hub`, `doors`, `log`, `application-settings`, and the repository-set interface described below. Implements the hub configuration seam; terminal-entry implements the TUI seam using this headless API. No `tui` dependency. Does not import live-session switching. Calls routing rather than building a provider independently. |
 | `session-services` (new) | `builtin.rs`, `delegates.rs`, `mcp_servers.rs`, `mcp_servers/`, `session_extensions.rs`, `model_host.rs`; sandbox-toggle orchestration and its latch from `settings.rs`/`reload.rs` | `contract`, `support`, `config`, `routing`, `extensions`, `jobs`, `log`, `loop`, `mcp`, `tools`, `doors`, `worktree`, `keeper-runtime`, `application-settings`. Owns registration of assembled tools, extension hosts, delegate and MCP lifetimes, not session startup or reload publication. No configuration-host, terminal-entry, invocation or runtime dependency. |
-| `session-runtime` (new) | `parts.rs` except pure per-run layers, `switch.rs`/`switch/` except routing reads, `reload.rs` except service latch, `session_command.rs`, `resume.rs`, `rewind.rs`, `continue_session.rs`, `shutdown.rs`, `late_emit.rs`, `reap.rs`, `startup_log.rs` | `contract`, `support`, `config`, `routing`, `extensions`, `provider`, `jobs`, `log`, `loop`, `mcp`, `tools`, `doors`, `worktree`, `picture`, plus `application-settings`, `session-services`, `keeper-runtime`. Owns session assembly, switching, reload transactions, continuation, shutdown and event sequencing. No invocation, configuration-host, terminal-entry or `main` dependency. Provider construction still goes through routing. |
+| `session-runtime` (new) | `parts.rs` except pure per-run layers, `switch.rs`/`switch/` except routing reads, `reload.rs` except service latch, `session_command.rs`, `resume.rs`, `rewind.rs`, `continue_session.rs`, `shutdown.rs`, `late_emit.rs`, `reap.rs`, `startup_log.rs`, `placeholders.rs` | `contract`, `support`, `config`, `routing`, `extensions`, `provider`, `jobs`, `log`, `loop`, `mcp`, `tools`, `doors`, `worktree`, existing `cli`, `hub`, plus `application-settings`, `session-services`, `keeper-runtime`. Owns session assembly, switching, reload transactions, continuation, shutdown and event sequencing. No invocation, configuration-host, terminal-entry or `main` dependency. Provider construction still goes through routing. |
 | `terminal-entry` (new) | `open.rs`, `launch.rs`; terminal construction, guards, feedback writer, hub connect/start/target, session list/archive/delete/prune adapters now in `main.rs` | `contract`, `support`, `config`, `doors`, `hub`, `tui`, existing `cli`, `log`, `application-settings`, `configuration-host`, `terminal-extensions`, `routing`. Talks to sessions through doors/hub, never by importing session-runtime. Receives executable path and launch services. |
 | `hub-entry` (new) | `hub_command.rs`'s `serve`, hub settings/port construction and finish adapter | `contract`, `support`, `config`, `log`, `hub`, `doors`, existing `cli`, `application-settings`, `configuration-host`. Owns hub-process startup, not terminal launch or session assembly. Receives version/commit and executable path; no runtime or invocation dependency. |
-| existing `cli` | `hub_command.rs`'s non-serve command adapters, `reviewer_evidence.rs`; MCP, setup, models/refresh, doctor and feedback entry adapters now in `main.rs` | Existing lower command dependencies, plus `routing`, `mcp`, `tools` and `application-settings` for the moved command adapters. Do not add dependencies on invocation, configuration-host, hub-entry or runtime: accept command-specific inputs, not the parser's argument structs. Hub connection is an injected doors operation. |
+| `command-adapters` (new) | `hub_command.rs`'s non-serve command adapters, `reviewer_evidence.rs`; MCP, setup, models/refresh, doctor and feedback entry adapters now in `main.rs` | `contract`, `support`, `config`, `doors`, `log`, existing `cli`, `hub`, `routing`, `mcp`, `tools` and `application-settings` for the moved command adapters. Do not add dependencies on invocation, configuration-host, hub-entry or runtime: accept command-specific inputs, not the parser's argument structs. Hub connection is an injected doors operation. |
 | existing `extensions` | `case.rs`, `case/` | Keep extension-case parsing, input writing and verdict formatting with the existing extension test implementation. Inject script validation and the session-run operation; do not import session-runtime, provider or its signal guard here. Receive paths/clock and output handles, not `startup::Process` or invocation arguments. No dependency upward to application packages. |
+| existing `cli` | No new source from main | Keep its current lower-layer dependencies unchanged; command-adapters, not cli, owns commands needing routing or settings. |
 | existing `support` / `contract` | `clock.rs` uses the existing `support::clock::System`; `session_id.rs`'s validation goes in `contract` | Do not add a second system clock implementation. Session ID syntax validation fits contract's existing value validation role; both invocation and keeper use it. Error formatting/construction uses local helpers or existing Failure conversions, not callbacks to `main::failed`. |
 | executable roots | `main.rs`, `keeper_main.rs`, `alloc_stats.rs` | Only composition and process-wide setup; depends on the above packages. Retain allocator selection here, never in a library. |
 
@@ -116,7 +117,7 @@ The remaining functions in `main.rs` are not an exemption:
   the hub-client functions go to terminal-entry. Observable error text and
   status are preserved, not standardized as part of the move.
 - `McpClient`, MCP argument conversion/layer choice, models/setup/refresh,
-  doctor and feedback adapters go to existing cli. Runtime-independent
+  doctor and feedback adapters go to command-adapters. Runtime-independent
   report formatting goes with the command that emits it.
 - `print_help`, `usage` and parse-related errors go to invocation; the final
   printing of a parse error or process exit remains executable dispatch.
@@ -181,10 +182,22 @@ Make these changes inside the existing package first, keeping all tests:
    conversion. Audit `super::*`, nested quota modules and closures too, not
    merely a `crate::` grep. Keep the quota loader with switching initially.
 
-9. **Hub and extension-case entry back edges.** Hub `serve` constructs a
+9. **Placeholder lookup.** Move `placeholders.rs` and its tests with
+   session-runtime in step 6c, not with settings in step 4b. Its direct `cli`
+   and `hub` dependencies preserve the hub-marker snapshot versus live hub
+   lookup distinction. Neither application-settings nor existing cli gains
+   an upward dependency; command-adapters owns commands that need settings.
+10. **Headless configuration.** Before step 5b, split the `tui::Configure`
+   implementation and TUI-specific value conversions out of `configure/` into
+   terminal-entry (temporarily keep that adapter in main until step 7a).
+   configuration-host retains `hub::Configure` and headless operations with
+   terminal-independent inputs/results. hub-entry therefore reaches no TUI
+   dependency through configuration-host. Keep both adapters' existing tests
+   and verify the normal dependency closure before each move.
+11. **Hub and extension-case entry back edges.** Hub `serve` constructs a
    configuration-host seam today. Put that part in hub-entry, not existing
    cli: configuration-host already depends on cli. Non-serve hub commands
-   stay in cli with an injected connector; root dispatch supplies it.
+   go to command-adapters with an injected connector; root dispatch supplies it.
    Extension-case `run` currently calls `shutdown::install` and
    `session_command::new_session`. Its case API must accept a session-run
    closure and a script-validation closure. The runtime implements signal
@@ -237,7 +250,7 @@ For naming package families in the table:
 - **Models:** `provider`, `routing`, installed `providers/` packages.
 - **Services:** session-services, extensions, mcp, tools, jobs, worktree,
   keeper-runtime, installed `extensions/` packages.
-- **Commands:** invocation, existing cli, configuration-host, hub, hub-entry.
+- **Commands:** invocation, existing cli, command-adapters, configuration-host, hub, hub-entry.
 
 These are conservative semantic input sets, not just direct Rust imports.
 Every row also includes the dependencies of its named packages, its own test
@@ -519,16 +532,21 @@ not earn a fictional share of main's integration-test cost.
 | 4a / 4b | Extract routing reads, then application-settings and the sandbox latch seam. Keep these as two patches; no all-feature facade. | 0 additional credited for each. | Settings/credential tests gain smaller targets; shared routing changes still fan out widely, intentionally. This stage enables configuration-host without importing the runtime knot. |
 | 5a / 5b | Extract repository-set loader and MCP declaration formatting; move configuration-host and its tests next. | 0 additional credited for each. | Configure/model-list tests need no session assembly/keeper binary. Snapshot and fault-input paths stay valid. |
 | 6a / 6b / 6c | Prepare service consumer ports in place (delegate launch, MCP late registration, model host); move session-services; move session-runtime. | 0 additional credited for each until cases demonstrably move lower. | The runtime depends on services, never vice versa. Tool/delegate/MCP adapter tests can compile without terminal/argv/root; runtime tests compile no terminal UI. |
-| 7a / 7b / 7c | Move terminal-entry; move CLI/hub-entry adapters; move extension-case adapters and remove feature functions from executable roots. | 0 additional credited for each. | Command/terminal setup tests get dedicated targets. Main is finally just composition; roots remain cheap but real binary links are unavoidable. |
+| 7a / 7b / 7c | Move terminal-entry; move command-adapters/hub-entry adapters; move extension-case adapters and remove feature functions from executable roots. | 0 additional credited for each. | Command/terminal setup tests get dedicated targets. Main is finally just composition; roots remain cheap but real binary links are unavoidable. |
 | 8a | Move only proven lower-layer cases: synthetic PTY driver self-tests first, then public-entry cases one area per patch. Keep wiring proofs. | Not measured. Upper bound for the entire current screen_looks target is 155.880 seconds per selected run, **not** the saving from its small movable subset. | Can avoid building Fiber for driver tests; remaining program cases still build it. Re-time each moved identity, don't divide by source lines. |
 | 8b | Enable named-package selection of P areas, one reviewed row at a time, only with complete dependency/input mapping and paired failure replay. | Not measured; retain **0 credited additional saving** in the business case until measured. Conservative table has wide overlaps; many Core changes will still run everything. | Build selected test targets rather than an unrestricted main no-run build; measure binary link counts. Do not infer test scope from the executable's Cargo dependency closure alone. |
 
 Steps 2–7 are the whole source split, not an optional single new library
 leaving the rest in main. They deliberately claim compilation isolation,
-not unmeasured execution savings. There are also 50 historical diffs confined
-to main's `src/*_tests.rs` and plain docs in this population; their future
-saving depends on which feature tests move and on the retained composition
-smokes. They are an opportunity to measure, not another 50 full suites
+not unmeasured execution savings. There are also **7** historical diffs confined
+to main's source unit-test files and plain docs in this population. Count
+recursively below `crates/main/src/`: a unit-test file ends in `_tests.rs`
+or `/tests.rs`; a plain doc starts with `docs/` or ends in `.md`. Among the
+340 first-parent merged changes from the replay above, 53 touch at least one
+such unit-test file: **7** contain only these files and plain docs, and
+**46** also touch other files. The 53 is not a test-only count. Their future
+saving depends on which feature tests move and on retained composition
+smokes; this is an opportunity to measure, not another 7 full suites
 credited as saved. Test-only extraction benefits do not remove main for
 production changes to a package main normally depends on.
 
@@ -599,14 +617,14 @@ new map. Always use the actual main layout at the start of each move.
 | 3a | `keeper*`, keeper_restore tests, `session_id*`, both executable roots, contract ID validation, new keeper manifest, main manifest, packaging/discovery fixtures | Merge protocol/adoption/cleanup fixes first; unrelated UI work can wait or merge outside this surface. Two hours. Open-ticket list to be filled by fiber at review. |
 | 3b | `cli*`, `completion*`, `dynamic_complete*` in main src, invocation manifest/lib, both roots' ID imports, commands completion fixture readers | Merge flag/completion grammar changes first. Pure command implementation changes can wait or merge elsewhere. Two hours. Open-ticket list to be filled by fiber at review. |
 | 4a | routing source/manifests, `switch` reads and tests, `read_signals*`, configure/model_list callers | Cancellation/start-race fixes first. No quiet period for preparatory ports; at most two hours for relocation. Open-ticket list to be filled by fiber at review. |
-| 4b | `settings*`, `compaction*`, `placeholders*`, `prompt_files*`, `workspace_match*`, `startup*`, per_run in parts, reload latch, new settings manifest | Schema/default/reload atomicity fixes first. No quiet period for data/port preparation; two hours for the file move. Open-ticket list to be filled by fiber at review. |
+| 4b | `settings*`, `compaction*`, `prompt_files*`, `workspace_match*`, `startup*`, per_run in parts, reload latch, new settings manifest | Schema/default/reload atomicity fixes first. No quiet period for data/port preparation; two hours for the file move. Open-ticket list to be filled by fiber at review. |
 | 5a | extensions repository loader API, `session_extensions*`, MCP declaration helpers and tests, configure hooks/tools callers | Repository approval and declaration correctness fixes first. No quiet period for extraction behind compatible APIs. Open-ticket list to be filled by fiber at review. |
 | 5b | `configure*` recursively, `model_list*`, `theme_setting*`, terminal/hub callers, configuration-host manifest and tests | Configuration write/login/logout fixes first; unrelated screen work waits only on changed callers. Two hours. Open-ticket list to be filled by fiber at review. |
 | 6a | `builtin*`, `delegates*`, `mcp_servers*`, `model_host*`, `settings` toggle, `parts*`, `switch*`, `reload*` | Cleanup, refusal, credential and reload correctness fixes first. No quiet period: small compatible port changes, one service per patch. Open-ticket list to be filled by fiber at review. |
 | 6b | Those service files, `session_extensions*`, service manifest, their unit fixtures and runtime callers | Same merge-first rule; reserve up to three hours only after 6a is green. Runtime feature work waits/rebases rather than lengthening this move. Open-ticket list to be filled by fiber at review. |
-| 6c | `parts*`, `switch/`, `switch.rs`, `reload*`, `session_command*`, `resume*`, `rewind*`, `continue_session*`, `shutdown*`, `late_emit*`, `reap*`, `startup_log*`, moved headless functions from main | Session/reload/shutdown bugs merge first. Prepare interfaces without quiet, move files in at most three hours. Open-ticket list to be filled by fiber at review. |
+| 6c | `parts*`, `placeholders*`, `switch/`, `switch.rs`, `reload*`, `session_command*`, `resume*`, `rewind*`, `continue_session*`, `shutdown*`, `late_emit*`, `reap*`, `startup_log*`, moved headless functions from main | Session/reload/shutdown bugs merge first. Prepare interfaces without quiet, move files in at most three hours. Open-ticket list to be filled by fiber at review. |
 | 7a | `open*`, `launch*`, terminal/hub-client functions and feedback writer in main, terminal-entry manifest/tests | Terminal restoration/startup bugs first. At most two hours for move. Open-ticket list to be filled by fiber at review. |
-| 7b | `hub_command*`, `reviewer_evidence*`, command adapters in main, hub-entry manifest, existing cli callers/manifests/tests | Command correctness fixes first; invocation grammar work waits for caller rebase. At most two hours. Open-ticket list to be filled by fiber at review. |
+| 7b | `hub_command*`, `reviewer_evidence*`, command adapters in main, hub-entry manifest, command-adapters manifest, existing cli callers/tests | Command correctness fixes first; invocation grammar work waits for caller rebase. At most two hours. Open-ticket list to be filled by fiber at review. |
 | 7c | `case/`, `case.rs`, existing extensions entry/tests, final executable roots/manifests | Extension-case correctness fixes first. At most two hours; no whole-project freeze. Open-ticket list to be filled by fiber at review. |
 | 8a | One test area at a time, `support/pty*`, capture helpers, fakes/test-driver manifest and callers, scripts/look-diff for its entry | Test flake repairs first; t-2321 must be settled before renaming targets. At most two hours per area move. No quiet for new parallel lower-layer proofs before deletion. Open-ticket list to be filled by fiber at review. |
 | 8b | selector/mapping/tests/workflow surface from step 1, new package/fixture reader assignments | No quiet period and no source move. Competing selector changes merge first; same second-role agreement needed for every narrowed row. Open-ticket list to be filled by fiber at review. |
@@ -641,11 +659,60 @@ configuration-host implements configuration seams; session-services owns
 session tool/extension/delegate/MCP adapters; session-runtime owns assembly,
 switch/reload and lifecycle; terminal-entry owns terminal launch and hub-client attachment; hub-entry owns
 hub-process startup with its configuration seam. Extend routing with shared credential-read cancellation, extensions
-with repository-set preparation and extension-case entry, and cli with the
-moved command adapters. Retain existing lower-layer promises. The application
+with repository-set preparation and extension-case entry. command-adapters
+owns the moved command adapters above existing cli. Retain existing cli's
+lower-layer promise: invocation -> cli never reaches loop or provider.
+The application
 settings and services ports must not give contract application behaviour.
 
+Proposed replacement/addition in **The call rules**, applied per extraction:
+
+> Existing lower-layer call rules remain unchanged except that routing's
+> consumers are no longer limited to main. routing may be used by
+> configuration-host, session-services, session-runtime, terminal-entry,
+> command-adapters and main. Its credential-read ownership and dependencies
+> are as in the Source table. routing remains the provider-construction
+> owner; session-runtime may hold provider and extensions types together
+> without constructing providers independently.
+> Each new application crate's permitted direct workspace dependencies are
+> exactly those in the Source table (support is universally permitted).
+> In particular keeper-runtime may depend on config, doors and loop:
+> keeper_restore::take currently consumes loop::Resumed, and keeper child
+> binding and path discovery use doors/config. This is not session assembly.
+> invocation may depend on extensions for package-name completion.
+> configuration-host may depend on doors and log for remote socket
+> classification, diagnostics, session lookup and lock labels; it may not
+> depend on tui. session-runtime may depend on cli for project selection and
+> fix formatting and hub for append_exited and the placeholder marker.
+> application-settings may not depend on cli or hub; placeholders belong to
+> session-runtime. cli gains no upward dependencies. command-adapters may
+> depend on routing, mcp, tools and application-settings; invocation never
+> depends on command-adapters. Only main depends on picture.
+
+The follow-up must encode each table row as the quoted crate-edge allow-list
+format used by the owning document and update the xtask rule in the same
+patch. These are explicit new application-layer grants, not a relaxation of
+existing cli, hub, tui, loop or other lower-layer rules.
+
 ### `docs/ci.md`
+
+For step 2, replace the terminal dependency-isolation bullet with:
+
+> Only `tui`, `terminal-extensions`, `terminal-entry` and `main` may have
+> `ratatui` or `crossterm` in their normal dependency tree
+> (`cargo xtask tui-isolation`). The two terminal adapter crates are the
+> only new exceptions. configuration-host and hub-entry remain excluded.
+
+Update `xtask`'s TUI isolation member list in step 2 alongside that wording;
+add terminal-entry when step 7a lands. Run `cargo xtask tui-isolation` after
+steps 2, 5b, 7a and 7b, including checking that configuration-host and
+hub-entry have no transitive TUI dependency. Step 5b must first leave the TUI
+adapter in main and move only the headless implementation. Do not add either
+headless crate to the allow-list. `cargo xtask image-isolation` remains
+unchanged: only picture and main may contain the image dependency tree;
+image dispatch remains in main, never session-runtime. Run it after step 6c.
+Run `cargo xtask crate-edges` for every source extraction with the corresponding
+architecture allow-list update; do not disable it to permit a move.
 
 Proposed addition to Selection for step 1:
 
