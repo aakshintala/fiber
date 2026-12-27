@@ -1765,12 +1765,7 @@ fn a_reply_landing_moves_the_reversed_cells_without_a_key() {
     let focused = run.wait_screen(focus_mark, "the focused turn", |screen| {
         reversed_cells(screen) != cursor
     });
-    assert!(reversed_row(&focused, "say hi"), "{}", focused.contents);
-    assert!(
-        !reversed_row(&focused, "is shadowed"),
-        "{}",
-        focused.contents
-    );
+    assert_turn_focused(&focused);
     let before = reversed_cells(&focused);
     // No key after this point until the changed frame has been read.
     let release_mark = run.write(b"");
@@ -1778,13 +1773,21 @@ fn a_reply_landing_moves_the_reversed_cells_without_a_key() {
     let landed = run.wait_screen(release_mark, "the reply on the screen", |screen| {
         shows(screen, "Hello.") && reversed_cells(screen) != before
     });
-    assert!(reversed_row(&landed, "say hi"), "{}", landed.contents);
-    assert!(!reversed_row(&landed, "is shadowed"), "{}", landed.contents);
+    assert_turn_focused(&landed);
     let quit_mark = run.write(b"\x03\x03\r");
     run.wait_screen(quit_mark, "the primary screen", |screen| {
         !screen.alternate_screen && shows(screen, "fiber resume")
     });
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The turn has the focus and the notice does not.
+#[track_caller]
+fn assert_turn_focused(grid: &Grid) {
+    // settled: every caller passes a grid a wait returned.
+    let dump = &grid.contents;
+    assert!(reversed_row(grid, "say hi"), "{dump}");
+    assert!(!reversed_row(grid, "is shadowed"), "{dump}");
 }
 
 /// Whether the row showing `needle` has any reversed cell.
