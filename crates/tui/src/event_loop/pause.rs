@@ -67,10 +67,9 @@ pub(super) fn batch_ended(taken: usize) {
     });
 }
 
-/// Arms one read of page 0 on this thread: the next time the loop takes
-/// a batch that opens with the terminal bytes `keys`, before it handles
-/// them, [`page_zero_before`] sends the text of page 0's rows on
-/// `lines` and disarms. Serves
+/// Arms one read of page 0 on this thread: the next time the loop handles
+/// the terminal bytes `keys`, before it handles them, [`page_zero_before`]
+/// sends the text of page 0's rows on `lines` and disarms. Serves
 /// `a_reopen_ends_the_history_wait_at_the_opening_window` and
 /// `a_stashed_session_left_and_page_up_cannot_clear_a_pending_reopen`
 /// in `attach_tests.rs`, which check the page the fold landed before
@@ -82,16 +81,16 @@ pub(super) fn install_page_zero(keys: &[u8], lines: Sender<Vec<String>>) {
     PAGE_ZERO.with(|armed| *armed.borrow_mut() = Some((keys.to_vec(), lines)));
 }
 
-/// Sends page 0's row texts, as [`install_page_zero`] says, when `first`
+/// Sends page 0's row texts, as [`install_page_zero`] says, when `input`
 /// is the armed bytes. An empty list means page 0 is dropped. With
 /// nothing armed, or on any other input, it returns at once.
-pub(super) fn page_zero_before(app: &App, first: &Input) {
+pub(super) fn page_zero_before(app: &App, input: &Input) {
     PAGE_ZERO.with(|armed| {
         let mut armed = armed.borrow_mut();
         let Some((keys, lines)) = armed.as_ref() else {
             return;
         };
-        if !matches!(first, Input::Bytes(bytes) if bytes == keys) {
+        if !matches!(input, Input::Bytes(bytes) if bytes == keys) {
             return;
         }
         let rows = app
