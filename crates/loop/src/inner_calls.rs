@@ -461,14 +461,17 @@ impl crate::Loop {
             Some(&id),
         )?;
         let cancel = origin.cancel;
-        let stream = Arc::new(Stream::new(Arc::clone(wake), id.clone(), false).with_inner(
-            Arc::new(InnerSlot::new(
-                Arc::clone(wake),
-                id.clone(),
-                call.name.clone(),
-                origin.depth,
-            )),
+        let slot = Arc::new(InnerSlot::new(
+            Arc::clone(wake),
+            id.clone(),
+            call.name.clone(),
+            origin.depth,
         ));
+        let stream = Arc::new(
+            Stream::new(Arc::clone(wake), id.clone(), false)
+                .with_inner(slot)
+                .with_off(self.off_names()),
+        );
         // As `run_batch` records each model call's turn.
         if let Some(turn) = turn {
             self.call_turns.insert(id.clone(), turn.clone());

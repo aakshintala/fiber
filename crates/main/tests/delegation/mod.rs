@@ -11,3 +11,4 @@ mod delegate_final_message;
 mod delegate_provider_message;
 mod delegates;
 mod supervised;
+mod tool_modes;

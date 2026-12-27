@@ -1274,25 +1274,6 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.3,
-        "cache_write": 3.75,
-        "input": 3,
-        "output": 15
-      },
-      "id": "global.moonshotai.kimi-k3",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Kimi K3 (Global)",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 1050000,
       "cost": {
         "cache_read": 0.02,
@@ -2587,25 +2568,6 @@
         "xhigh",
         "max"
       ]
-    },
-    {
-      "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.33,
-        "cache_write": 4.125,
-        "input": 3.3,
-        "output": 16.5
-      },
-      "id": "us.moonshotai.kimi-k3",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Kimi K3 (US)",
-      "protocol": "bedrock-converse",
-      "thinking_levels": []
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",

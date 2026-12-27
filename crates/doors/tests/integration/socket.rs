@@ -868,6 +868,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
 
     fn preamble(reason: PreambleReason, system_prompt: &str) -> Event {
         Event::PreambleBuilt(PreambleBuilt {
+            built_in_off: false,
             reason,
             model: "fake/m".into(),
             context_window: 200_000,

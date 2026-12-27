@@ -254,6 +254,7 @@ fn prepared() -> ReloadPrepared {
             skills_disabled: Vec::new(),
             cache_lifetime: CacheLifetime::FiveMinutes,
             deferrals: Default::default(),
+            modes: Default::default(),
         },
         tools: Vec::new(),
         extensions: Vec::new(),

@@ -15,6 +15,15 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# The arguments are the `-p` options of the caller's test build. The probe
+# names the same packages and picks the probe test with a filterset, so Cargo
+# builds the same targets with the same features and reuses that build.
+# Selecting only `-p main --test integration` compiles the workspace again when the selection
+# holds `xtask` or `bench`: they turn on features of `syn`, `bytemuck` and
+# `pulldown-cmark` that `main` alone leaves off.
+packages=("$@")
+[ ${#packages[@]} -gt 0 ] || packages=(-p main)
+
 probe_dir=$(mktemp -d)
 scan_err=$(mktemp)
 nonce="probe-$$-$(date +%s)-$RANDOM"
@@ -83,7 +92,7 @@ trap cleanup EXIT
 # The default profile: the ci profile's retry and JUnit file belong to the
 # test run before it (docs/ci.md), and this run would overwrite the file.
 env -u NEXTEST_PROFILE FIBER_CHECK_RUN="$nonce" FIBER_LEAK_PROBE_DIR="$probe_dir" \
-  cargo nextest run -p main --test integration -E 'test(/^leak_probe::/)' --run-ignored only
+  cargo nextest run "${packages[@]}" -E 'package(=main) & binary(=integration) & test(/^leak_probe::/)' --run-ignored only
 
 # The shell command backgrounds the leaker, so the PID file lands after
 # `fiber ask` exits: poll read-only for up to 10 s.

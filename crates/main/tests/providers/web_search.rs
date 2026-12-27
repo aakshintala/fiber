@@ -817,7 +817,12 @@ fn openrouter_discovered_search_is_sent() {
         "0.0.0",
         None,
     );
-    write_config(&setup, &json!({"model_lists": {"models_dev": false}}));
+    // The last model call here fails and is retried: back off in
+    // milliseconds, not 2, 4 and 8 seconds.
+    write_config(
+        &setup,
+        &json!({"model_lists": {"models_dev": false}, "retry": {"initial_delay_ms": 1}}),
+    );
 
     let listed = support::run_to_exit(
         setup.deadline,

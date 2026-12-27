@@ -291,17 +291,7 @@ impl Runtime {
     ) -> Result<Option<Value>, Error> {
         let resolved = self.resolve(func)?;
         match resolved.target {
-            FunctionTarget::Lua(binding) => {
-                if let LuaKind::Tool { name } = &binding.kind {
-                    let extension = binding
-                        .extension
-                        .upgrade()
-                        .ok_or_else(|| gone(func, &resolved.owner))?;
-                    extension.tool_run(name, args, cancel)
-                } else {
-                    Err(unknown(func, Some(resolved.owner.as_str())))
-                }
-            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
             FunctionTarget::Process(invoke) => {
                 invoke(args, scope, cancel, None, None).map(|(value, _)| value)
             }
@@ -321,17 +311,7 @@ impl Runtime {
     ) -> Result<Option<Value>, Error> {
         let resolved = self.resolve(func)?;
         match resolved.target {
-            FunctionTarget::Lua(binding) => {
-                if let LuaKind::Tool { name } = &binding.kind {
-                    let extension = binding
-                        .extension
-                        .upgrade()
-                        .ok_or_else(|| gone(func, &resolved.owner))?;
-                    extension.tool_run_asking(name, args, cancel, runner)
-                } else {
-                    Err(unknown(func, Some(resolved.owner.as_str())))
-                }
-            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
             FunctionTarget::Process(invoke) => {
                 invoke(args, scope, cancel, runner, None).map(|(value, _)| value)
             }
@@ -349,17 +329,7 @@ impl Runtime {
     ) -> Result<Value, Error> {
         let resolved = self.resolve(func)?;
         match resolved.target {
-            FunctionTarget::Lua(binding) => {
-                if let LuaKind::Effects { name } = &binding.kind {
-                    let extension = binding
-                        .extension
-                        .upgrade()
-                        .ok_or_else(|| gone(func, &resolved.owner))?;
-                    extension.tool_effects(name, args)
-                } else {
-                    Err(unknown(func, Some(resolved.owner.as_str())))
-                }
-            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
             FunctionTarget::Process(invoke) => {
                 let cancel = support::cancel::Token::new();
                 invoke(args, scope, &cancel, None, None)?
@@ -381,17 +351,7 @@ impl Runtime {
     ) -> Result<Option<Value>, Error> {
         let resolved = self.resolve(func)?;
         match resolved.target {
-            FunctionTarget::Lua(binding) => {
-                if let LuaKind::Search { name } = &binding.kind {
-                    let extension = binding
-                        .extension
-                        .upgrade()
-                        .ok_or_else(|| gone(func, &resolved.owner))?;
-                    extension.search_run(name, args, cancel)
-                } else {
-                    Err(unknown(func, Some(resolved.owner.as_str())))
-                }
-            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
             FunctionTarget::Process(invoke) => {
                 invoke(args, scope, cancel, None, None).map(|(value, _)| value)
             }
@@ -409,19 +369,7 @@ impl Runtime {
     ) -> Result<CommandWait, Error> {
         let resolved = self.resolve(func)?;
         match resolved.target {
-            FunctionTarget::Lua(binding) => {
-                if let LuaKind::Command { name } = &binding.kind {
-                    let extension = binding
-                        .extension
-                        .upgrade()
-                        .ok_or_else(|| gone(func, &resolved.owner))?;
-                    extension
-                        .queue_command(id, name, text)
-                        .map(|queued| CommandWait::Lua(Arc::new(queued)))
-                } else {
-                    Err(unknown(func, Some(resolved.owner.as_str())))
-                }
-            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
             FunctionTarget::Process(invoke) => {
                 let inbox = lock(&self.inner).inbox.clone();
                 let command_inner = Arc::clone(&self.inner);
@@ -518,15 +466,27 @@ impl Runtime {
 
     /// Waits for the owner's watchers to idle at session end, as the drain
     /// does. A process owner has no queue, so it is always idle.
-    pub(crate) fn wait_for_watchers_idle(&self, owner: &str) {
+    pub(crate) fn wait_for_watchers_idle(
+        &self,
+        owner: &str,
+    ) -> std::collections::BTreeMap<usize, Vec<String>> {
         let lua = lock(&self.inner)
             .owners
             .get(owner)
             .and_then(|known| known.lua.clone())
             .and_then(|weak| weak.upgrade());
-        if let Some(lua) = lua {
-            lua.wait_for_watchers_idle();
-        }
+        lua.map(|lua| lua.wait_for_watchers_idle())
+            .unwrap_or_default()
+    }
+
+    /// Process owners have no Lua VM to abandon; a Lua owner must still be ready.
+    pub(crate) fn watcher_replay_available(&self, owner: &str) -> bool {
+        let lua = lock(&self.inner)
+            .owners
+            .get(owner)
+            .and_then(|known| known.lua.clone())
+            .and_then(|weak| weak.upgrade());
+        lua.is_none_or(|lua| lua.watcher_replay_available())
     }
 
     /// Whether this thread's hook would wait behind its own command: Lua

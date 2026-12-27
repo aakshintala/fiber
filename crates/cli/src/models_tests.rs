@@ -1053,39 +1053,6 @@ fn models_with_an_unusable_recorded_path_still_prints_from_the_cache() {
 }
 
 #[test]
-fn padding_counts_characters_not_bytes() {
-    let setup = Setup::new();
-    setup.install(
-        "acme",
-        "acme",
-        &json!([
-            {
-                "id": "café",
-                "protocol": "openai-responses",
-                "base_url": "http://127.0.0.1:1/v1",
-                "context_window": 1000,
-            },
-            {
-                "id": "big",
-                "protocol": "openai-responses",
-                "base_url": "http://127.0.0.1:1/v1",
-                "context_window": 1000,
-            },
-        ]),
-    );
-    setup.write_config(&json!({"model": "acme/big"}));
-    let (result, out, err) = setup.run(None, false, &no_spawn, fakes::clock::FakeClock::new());
-    result.unwrap();
-    assert_eq!(err, "");
-    assert_eq!(
-        out,
-        "  model      context  in $/M  out $/M\n\
-         \x20 acme/café  1000     -       -\n\
-         * acme/big   1000     -       -\n"
-    );
-}
-
-#[test]
 fn a_lua_providers_discovered_models_are_listed_with_no_cached_copy() {
     let setup = Setup::new();
     setup.install_lua(

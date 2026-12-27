@@ -22,3 +22,4 @@ mod session_search;
 mod sessions;
 mod sessions_search;
 mod stop;
+mod tool_modes;

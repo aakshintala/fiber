@@ -1,21 +1,24 @@
 # Proving a test bites
 
 How a test is shown to fail when the behaviour it guards breaks. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Proving a test bites
 
 
 A test that passes with its feature removed proves nothing. CI checks this on
 every pull request with mutation testing: `cargo-mutants --in-diff` makes small
-breaking edits to the code the diff changed, such as replacing a function body
+breaking edits to the code the diff changed in the listed files (`docs/ci.md`,
+"The listed files"), such as replacing a function body
 with a default or flipping a comparison, and runs the mutated crate's tests
 against each one. An edit that no test notices fails CI. Only the mutated
 crate's own tests run, so a test in another crate, the binary's included,
-kills none of its mutants: each behaviour a crate exposes is tested in
-that crate.
+kills none of its mutants: each behaviour a listed file exposes is tested in
+its own crate. Outside the listed files a test in another package counts.
 
 Before it pushes, a lane names the test that catches each function and
-comparison its diff changes, and writes the missing ones. For each function the
+comparison its diff changes in a listed file, and writes the missing ones. For
+each such function the
 diff adds or changes, there is a test in that same crate that fails if the
 function returned a default value or did nothing. For each comparison it
 changes, there is one that fails if the comparison were flipped. Code marked
@@ -25,7 +28,7 @@ lane checks this by reading its own diff: mutation testing runs in CI only
 (`docs/workflow.md`, "The gate").
 
 After the push, the lane confirms this against CI's list. Selection writes the
-diff's full mutant list to its job summary on every pull request event, drafts
+diff's full mutant list for the listed files to its job summary on every pull request event, drafts
 included, and prints it to the job's log
 (readable as soon as Selection finishes, before the run ends):
 `gh api --allow-escape-sequences repos/aakshintala/fiber/actions/jobs/<id>/logs`,
@@ -66,7 +69,9 @@ sets it and `[profile.release]` does not, so the released binary never
 compiles a hook. Test builds are therefore dev-profile only:
 `cargo test --release` does not compile for a crate whose tests use a hook,
 such as `config`, which reaches the shared atomic write's failure-injection
-hooks in `support`, and no workflow or script runs one.
+hooks in `support`, and no workflow or script runs one. Pull-request mutant
+shards disable dev-profile debug information for their repeated builds, without
+disabling debug assertions or changing the tests (`docs/ci.md`).
 
 cargo-mutants stops each mutant's test run after 120 s, set with `--timeout 120`
 in `.github/workflows/ci.yml` (`mutants`). A mutant stopped there fails CI as a
@@ -91,4 +96,5 @@ the code was right, so no test can show the bug.
 Diff-scoped mutation testing has two known limits. It cannot see a change in
 one place leaving other code under-tested. A pull request that changes only
 test code runs no mutants, so a rewritten test could lose its teeth unnoticed
-until the next code change in that crate runs mutants against it.
+until the next change to a listed file in that crate runs mutants against it,
+or the scheduled run reports it.

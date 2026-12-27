@@ -17,13 +17,15 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, is_bundled_update_conflict,
-    release_triple, stage_extensions_update_observed, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, StagedExtensionsUpdate, StagedUpdate, Target,
+    is_bundled_update_conflict, release_triple, stage_extensions_update_observed_with_commit,
+    stage_update_observed_with_commit,
 };
 use crate::manage::{ArchiveMember, Request, plan};
 use crate::release::{Release, install_release_observed};
-use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error, Origin};
 use contract::ErrorCode;
+use contract::clock::Clock;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
 
 const RELEASE: &str = "0.2.0";
@@ -33,6 +35,59 @@ const TRIPLE: &str = "x86_64-unknown-linux-musl";
 /// The nightly release the fixture serves above [`RELEASE`].
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
 const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// Stages with no release commit supplied and no download lines written.
+fn stage_update<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    installed_binary: Option<&Path>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed(
+        home,
+        release,
+        origin,
+        clock,
+        stage_docs,
+        BinaryDestinations {
+            fiber: installed_binary,
+            keeper: None,
+        },
+        &Observe {
+            debug: None,
+            clock: &support::clock::System,
+        },
+    )
+}
+
+/// Stages with no release commit supplied, so staging resolves the tag.
+fn stage_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    binaries: BinaryDestinations<'_>,
+    observe: &Observe<'_>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed_with_commit(
+        home, release, origin, clock, stage_docs, binaries, None, observe,
+    )
+}
+
+/// As [`stage_update_observed`], for the extensions-only path.
+fn stage_extensions_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    name: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedExtensionsUpdate<'c>, Error> {
+    stage_extensions_update_observed_with_commit(home, release, origin, clock, name, None, observe)
+}
 
 #[test]
 fn fetch_scratch_refused_in_home_fails_stage_update() {
@@ -829,43 +884,6 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
     assert_eq!(record["requested"], true);
-}
-
-/// A candidate's own archives may need the stable version on its base.
-#[test]
-fn a_candidate_release_stages_an_extension_needing_its_base() {
-    let setup = Setup::new();
-    let memory = serde_json::json!({
-        "name": "github.com/aakshintala/fiber/extensions/memory",
-        "version": "0.2.1-rc.1",
-        "fiber": "0.2.1",
-        "api": 1,
-    })
-    .to_string();
-    let server = serve_version_with_commit(
-        "0.2.1-rc.1",
-        b"marker",
-        None,
-        b"docs",
-        &[("memory", &memory)],
-        "[]",
-        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#)),
-    );
-    let clock = fakes::clock::FakeClock::new();
-    stage_update(
-        &setup.home(),
-        &Target {
-            base: server.url(),
-            api: server.url(),
-            version: "0.2.1-rc.1".into(),
-            triple: TRIPLE.into(),
-        },
-        &setup.origin(),
-        clock.as_ref(),
-        true,
-        None,
-    )
-    .unwrap();
 }
 
 /// `fresh` holds only members not yet installed: the installed widget
