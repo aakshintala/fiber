@@ -1190,7 +1190,7 @@ candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS" || fai
 grep -Fq "release create candidate-1.4.0 --draft --prerelease --target $selected" "$gh_calls" ||
   fail "the candidate draft is not a pre-release of its commit: $(cat "$gh_calls")"
 if grep -Fq 'release edit' "$gh_calls"; then fail 'candidate-draft published before digests were saved'; fi
-(cd "$assets" && sha256sum -c "$tmp/digests/SHA256SUMS") || fail 'recorded digests do not match the uploads'
+(cd "$assets" && if command -v sha256sum >/dev/null; then sha256sum -c "$tmp/digests/SHA256SUMS"; else shasum -a 256 -c "$tmp/digests/SHA256SUMS"; fi) || fail 'recorded digests do not match the uploads'
 [ "$(wc -l < "$tmp/digests/SHA256SUMS")" -eq 3 ] || fail 'digests did not list exactly the uploaded files'
 grep -Fq 'release upload candidate-1.4.0 install.sh fiber-docs.tar.gz fiber-docs.tar.gz.sha256' "$gh_calls" || fail 'uploads and digests differ'
 candidate_pack candidate-publish || fail 'candidate was not published'
