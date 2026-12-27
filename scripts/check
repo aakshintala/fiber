@@ -35,7 +35,56 @@ scan_leaks=0
 # processes owned by the user with ppid 1 that started after this time.
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
-trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
+# Each phase prints its seconds when the next begins, and the EXIT trap
+# prints them all again, so a failed run says where its time went too.
+phase_name=
+phase_start=0
+phase_times=
+phase_end() {
+  [ -n "$phase_name" ] || return 0
+  local seconds=$((SECONDS - phase_start))
+  echo "== time: $phase_name ${seconds}s"
+  phase_times="$phase_times  $phase_name ${seconds}s"$'\n'
+  phase_name=
+}
+phase() {
+  phase_end
+  phase_name=$1
+  phase_start=$SECONDS
+}
+on_exit() {
+  if [ $rc -eq 0 ]; then rm -f "$log"; fi
+  phase_end
+  if [ "$scan_leaks" = 1 ]; then
+    phase "leak scan"
+    echo "== leak scan"
+    if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then
+      :
+    else
+      leak_rc=$?
+      echo "scripts/check: leaked processes (exit $leak_rc)" >&2
+      if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi
+    fi
+    phase_end
+  fi
+  if [ -n "$phase_times" ]; then
+    echo "== phase times (total ${SECONDS}s)"
+    printf '%s' "$phase_times"
+  fi
+  if [ $rc -eq 0 ]; then
+    echo "scripts/check: PASS"
+  else
+    [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"
+    if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi
+    if [ -n "$resource_cause" ]; then
+      echo "scripts/check: FAIL (exit $rc): $resource_cause"
+    else
+      echo "scripts/check: FAIL (exit $rc)"
+    fi
+  fi
+  exit $rc
+}
+trap 'rc=$?; on_exit' EXIT
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
@@ -330,6 +379,7 @@ step_failed() {
 }
 
 if [ "$scans_only" = 1 ]; then
+  phase "rules checks"
   run_scans
   exit $?
 fi
@@ -337,6 +387,7 @@ fi
 # The preflight runs before any build step and before the log exists: a
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence
 # becomes the FAIL line's cause; any other preflight failure keeps its code.
+phase selection
 if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
 if [ -d "$repo_root/.github/workflows" ]; then
   echo "== release publish reachability"
@@ -366,6 +417,7 @@ echo "== extension cases: ${extension_packages:-none}"
 
 if [ "$rules" = 1 ]; then
   # rules-by-path: start
+  phase "rules checks"
   if [ "$mode" = docs ]; then
     run_scans docs
   else
@@ -394,6 +446,7 @@ if [ "$rules" = 1 ]; then
     scripts_touched=1
   fi
   if [ -n "$packages" ]; then
+    phase lint
     for spec in $package_specs; do
       crate=${spec%%@*}
       echo "== $crate: cargo fmt --check"
@@ -407,6 +460,7 @@ if [ "$rules" = 1 ]; then
       fi
     done
 
+    phase "test selection"
     echo "== select changed-module and changed-test cases"
     if test_selection=$(cargo xtask rules-tests --base "$base" 2>"$log"); then
       step_rc=0
@@ -427,6 +481,7 @@ if [ "$rules" = 1 ]; then
         extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
       esac
     done <<<"$test_selection"
+    phase "example build"
     if [ "$process_fixture_tests" = 1 ]; then
       # ProcessFixture tests require the process-extension example.
       echo "== build fakes process-extension example"
@@ -444,6 +499,13 @@ if [ "$rules" = 1 ]; then
         *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
       esac
     done <<<"$test_selection"
+    phase "test build"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run --no-run"
+      build_step cargo nextest run --no-run -p "$spec"
+    done <<<"$test_selection"
+    phase "test run"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       echo "== $spec: cargo nextest run (selected tests)"
@@ -481,6 +543,7 @@ if [ "$rules" = 1 ]; then
     done <<<"$test_selection"
   fi
   if [ "$scripts_touched" = 1 ]; then
+    phase self-tests
     /bin/bash scripts/test-script-selftests || exit $?
   fi
   # rules-by-path: end
@@ -508,6 +571,7 @@ count() {
 }
 
 if [ "$scope" != platform ]; then
+  phase "rules checks"
   if [ "$mode" = docs ]; then
     if [ "$scope" = all ]; then run_scans docs-full; else run_scans docs; fi
   else
@@ -570,7 +634,9 @@ if [ "$scope" != platform ]; then
 fi
 
 if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
+  phase self-tests
   /bin/bash scripts/test-script-selftests || exit $?
+  phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   # A per-run nonce in the environment: every descendant inherits it, so
@@ -586,6 +652,7 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   # nextest builds the fakes library as a dev dependency but not its
   # example; ProcessFixture::example_path starts that example, so build
   # it for every selection, since any crate's tests may use ProcessFixture.
+  phase "example build"
   echo "== build the process-extension example"
   build_step cargo build -q -p fakes --example process-extension
   # One thread per CPU the host has free, from the load when the run
@@ -605,6 +672,10 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
     threads=$(cargo xtask threads "$cpus" "$load")
     echo "== nextest threads: $threads ($cpus cpus, load $load)"
   fi
+  phase "test build"
+  echo "== cargo nextest run --no-run"
+  build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
+  phase "test run"
   echo "== cargo nextest run"
   # One timing flake must not hide the other tests' results: a failed run
   # reports every failure, so a rerun is not needed to see them.
@@ -617,26 +688,36 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   : > "$log"
   case " $packages " in
     *" main "*)
+      phase "leak probe"
       echo "== leak probe"
-      scripts/test-leak-probe
+      scripts/test-leak-probe "${package_spec_args[@]}"
       ;;
   esac
   if [ -n "$extension_packages" ]; then
-    # The binary builds once here, wrapped so a killed link fails 75; the
-    # loop below only runs it.
-    echo "== fiber extension build"
-    build_step cargo build -q -p main --bin fiber
+    phase "extension build and tests"
+    # A selection with main has built the binary with its tests, and a
+    # `--bin` build would compile it again without their features. Otherwise
+    # it builds here, wrapped so a killed link fails 75.
+    case " $packages " in
+      *" main "*) ;;
+      *)
+        echo "== fiber extension build"
+        build_step cargo build -q -p main --bin fiber
+        ;;
+    esac
+    target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+    # Cargo puts a build for a named target under that target's directory.
+    fiber_bin=$target_dir${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber
     echo "== fiber extension test"
-    # cargo run builds the binary and runs it from Cargo's own target
-    # directory, so no path is read back from cargo metadata.
     for package in $extension_packages; do
       echo "== fiber extension test $package"
-      cargo run -q -p main --bin fiber -- extension test "$package"
+      "$fiber_bin" extension test "$package"
     done
   fi
   # A crate with no library has no doc-tests, and cargo refuses to look.
   doctests=0
   if [ -n "$library_specs" ]; then
+    phase "doc tests"
     library_spec_args=()
     for p in $library_specs; do library_spec_args+=(-p "$p"); done
     echo "== cargo test --doc"
