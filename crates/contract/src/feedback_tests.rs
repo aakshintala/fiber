@@ -239,6 +239,7 @@ fn doctor_report_is_a_value_the_reader_returns_unchanged() {
             readiness: DoctorReadiness::Missing,
             credentials: Vec::new(),
             is_default: true,
+            models_dev_warning: None,
         }],
         extensions: Vec::new(),
         hub: DoctorHub {
