@@ -17,6 +17,7 @@ use std::fs;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use support::{HubProc, Setup};
 
@@ -31,7 +32,10 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
 
 #[test]
 fn a_child_outliving_its_home_fails_naming_the_test_and_the_process() {
-    let setup = Setup::new();
+    let mut setup = Setup::new();
+    // The hub outlives the drop by design, so the drop's wait for it is
+    // short.
+    setup.root.set_holders_within(Duration::from_secs(2));
     let root = setup.root.path().to_path_buf();
     let test_name = thread::current().name().unwrap().to_owned();
     // The readiness wait is armed before the spawn, so a hub that listens

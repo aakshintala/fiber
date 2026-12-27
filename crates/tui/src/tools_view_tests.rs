@@ -107,7 +107,7 @@ fn ctx(fake: &Fake, usage: Option<u64>) -> Ctx<'_> {
 fn opened(fake: &Fake, infos: &[ToolInfo], usage: Option<u64>) -> Tools {
     let context = ctx(fake, usage);
     let mut tools = Tools::open(ID.to_owned(), &context);
-    tools.answered(ID, infos, &context);
+    tools.answered(ID, infos, false, &context);
     tools
 }
 
@@ -710,7 +710,7 @@ fn the_last_row_depends_on_whether_a_switch_can_change() {
         Some(BUILT_IN_NOTE)
     );
 
-    tools.answered(ID, &[mcp("mcp__gh__t", "gh", "t")], &context);
+    tools.answered(ID, &[mcp("mcp__gh__t", "gh", "t")], false, &context);
     let with_switch = tools.frame(80, None);
     assert_eq!(
         with_switch.footer,
@@ -885,9 +885,9 @@ fn only_the_answer_to_its_id_is_read() {
     let fake = Fake::new(Vec::new());
     let context = ctx(&fake, None);
     let mut tools = Tools::open(ID.to_owned(), &context);
-    tools.answered("c_2", &[builtin("read")], &context);
+    tools.answered("c_2", &[builtin("read")], false, &context);
     assert!(frame(&tools).rows.is_empty());
-    tools.answered(ID, &[builtin("read")], &context);
+    tools.answered(ID, &[builtin("read")], false, &context);
     assert_eq!(tool_names(&tools), vec!["read"]);
 }
 
@@ -1059,4 +1059,18 @@ fn wheel_move_clears_and_clamp_preserves_what_was_said() {
         ["held"],
         "a clamped wheel preserves the message"
     );
+}
+
+#[test]
+fn with_a_built_in_off_the_view_does_not_say_built_ins_are_always_on() {
+    let fake = Fake::new(Vec::new());
+    let context = ctx(&fake, None);
+    let mut tools = Tools::open(ID.to_owned(), &context);
+    tools.answered(ID, &[builtin("read")], true, &context);
+    let below = frame(&tools).below.join("\n");
+    assert!(
+        below.contains("Tools from MCP servers and extensions get switches here."),
+        "{below}"
+    );
+    assert!(!below.contains("always on"), "{below}");
 }

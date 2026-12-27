@@ -135,10 +135,36 @@ fn drive_tools_answers_with_its_result() {
                 .recv(&outcome)
                 .expect("the drive is answered")
             {
-                Ok(Some(CommandResult::Tools { tools })) => {
+                Ok(Some(CommandResult::Tools {
+                    tools,
+                    built_in_off,
+                })) => {
                     assert_eq!(tools.len(), 1);
                     assert_eq!(tools[0].name, "read");
+                    assert!(!built_in_off);
                 }
+                other => panic!("tools answers with its result: {other:?}"),
+            }
+            Ok(())
+        })
+        .unwrap();
+    close_within(opened.session, opened.log);
+}
+
+#[test]
+fn drive_tools_says_a_built_in_is_off_once_set() {
+    let opened = Opened::open(vec![tool()]);
+    opened.session.built_in_off_setter()(true);
+    let driver = opened.session.driver();
+    opened
+        .session
+        .run(Vec::new(), Arc::new(|| false), move |_inbox| {
+            let outcome = drive(&driver, "tools", Value::Object(Map::new()));
+            match Deadline::after(DEADLINE)
+                .recv(&outcome)
+                .expect("the drive is answered")
+            {
+                Ok(Some(CommandResult::Tools { built_in_off, .. })) => assert!(built_in_off),
                 other => panic!("tools answers with its result: {other:?}"),
             }
             Ok(())
