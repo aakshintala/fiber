@@ -98,7 +98,7 @@ jobs:
       - &cache-restore
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
 
       - name: Select
@@ -364,7 +364,7 @@ jobs:
       - *toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: ${{ github.event_name == 'push' }}
       # The cache can hold target/nextest/ci/junit.xml from an earlier run.
       # Remove it before any step can fail, so the if: always() upload below
