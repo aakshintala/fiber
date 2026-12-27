@@ -304,6 +304,17 @@ fn a_debug_hub_writes_resources_just_before_it_stops() {
     let hub = HubProc::spawn(&setup);
     assert_eq!(hub.wait().code(), Some(0));
     let lines = hub_log(&setup);
+    let process = lines
+        .iter()
+        .find(|line| line["code"] == "hub_process")
+        .unwrap_or_else(|| panic!("no hub_process line: {lines:?}"));
+    assert_eq!(process["level"], "debug");
+    assert!(process["data"]["pid"].as_u64().unwrap() > 0, "{process}");
+    assert_eq!(
+        process["data"]["parent_pid"].as_u64(),
+        Some(u64::from(std::process::id())),
+        "{process}"
+    );
     let [.., peak, stopped] = lines.as_slice() else {
         panic!("fewer than two lines: {lines:?}");
     };
