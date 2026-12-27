@@ -978,7 +978,7 @@ promotion_cleanup() {
 }
 
 publish_release() {
-  local prerelease_flag= tree= handoff= temp= owned= owned_tag= root= notes
+  local prerelease_flag='' tree='' handoff='' temp='' owned='' owned_tag='' root='' notes
   if [ "${1:-}" = --candidate ]; then
     [ "$#" -eq 4 ] || fail "usage: release-pack publish-release --candidate <tree> <handoff> <notes-file>." 2
     tree=$(absolute "$2")
@@ -997,6 +997,7 @@ publish_release() {
     temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-promotion.XXXXXX")
     root="https://api.github.com/repos/$GH_REPO"
     # owned changes only after this invocation creates and identifies its draft.
+    # shellcheck disable=SC2064 # Capture cleanup paths and draft ownership before these locals leave scope.
     trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
     git -C "$tree" merge-base --is-ancestor "$RELEASE_COMMIT" HEAD || fail "release commit is not an ancestor of the release merge."
     git -C "$tree" diff --quiet "$RELEASE_COMMIT" HEAD -- .github/workflows/ || fail "release workflows changed since the candidate."
@@ -1007,6 +1008,7 @@ publish_release() {
   if [ -n "$handoff" ]; then
     api_read_json "$root/releases/tags/v$VERSION" 'type == "object" and .draft == true and (.id | type == "number")' "$temp/own.json" || fail "could not identify this invocation's draft."
     owned=$(jq -r .id "$temp/own.json")
+    # shellcheck disable=SC2064 # Capture the identified draft and cleanup paths before these locals leave scope.
     trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
     owned_tag=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not read this draft's tag state."
   fi
@@ -1014,8 +1016,8 @@ publish_release() {
     echo "created=true" >> "$GITHUB_OUTPUT"
   fi
   if [ -n "$handoff" ]; then
-    local files=() digest name
-    while read -r digest name; do files+=("${name#\*}"); done < "$handoff/evidence/SHA256SUMS"
+    local files=() _digest name
+    while read -r _digest name; do files+=("${name#\*}"); done < "$handoff/evidence/SHA256SUMS"
     draft_upload "$VERSION" "${files[@]}"
     promotion_check "$tree" "$handoff" "$temp/late" "$owned" "$owned_tag"
     api_read_json "$root/releases/tags/v$VERSION" 'type == "object" and (.id | type == "number") and (.draft | type == "boolean")' "$temp/current-draft.json" || fail "could not recheck this invocation's draft."

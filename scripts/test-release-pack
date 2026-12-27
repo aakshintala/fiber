@@ -477,7 +477,7 @@ cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 
 - Equal-version release fixture.
 CHANGELOG
-equal_merge=$(commit_release_tree 1.2.2 "$selected" 'equal-version release merge')
+commit_release_tree 1.2.2 "$selected" 'equal-version release merge' > /dev/null
 cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 # Changelog
 
