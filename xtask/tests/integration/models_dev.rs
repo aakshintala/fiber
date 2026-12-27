@@ -453,7 +453,7 @@ fn codex_is_generated_from_the_snapshot() {
 }
 
 fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
-    assert_opencode_go_thinking_levels_from(include_bytes!("models-dev.json"), id, levels);
+    assert_opencode_go_thinking_levels_from(include_bytes!("../models-dev.json"), id, levels);
 }
 
 fn assert_opencode_go_thinking_levels_from(snapshot: &[u8], id: &str, levels: &[&str]) {
@@ -516,7 +516,7 @@ fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
 #[test]
 fn opencode_go_thinking_levels_work_when_snapshot_lacks_the_model() {
     let mut catalog: serde_json::Value =
-        serde_json::from_slice(include_bytes!("models-dev.json")).unwrap();
+        serde_json::from_slice(include_bytes!("../models-dev.json")).unwrap();
     catalog["opencode-go"]["models"]
         .as_object_mut()
         .unwrap()

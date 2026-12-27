@@ -406,7 +406,7 @@ fn plan_selects_lint_for_a_self_test_input_in_a_docs_diff() {
     git(&dir, &["checkout", "-q", "-b", "pr"]);
     dir.write(
         "scripts/script-selftest-inputs",
-        include_str!("../../scripts/script-selftest-inputs"),
+        include_str!("../../../scripts/script-selftest-inputs"),
     );
     git(&dir, &["add", "scripts"]);
     git(&dir, &["commit", "-qm", "list"]);

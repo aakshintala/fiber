@@ -56,7 +56,7 @@ pub use export::export;
 pub use history::{Segment, history, history_to, last_line, last_seq};
 pub use media::read_media;
 pub use name::session_parent;
-pub use name::{session_display_name, session_name};
+pub use name::{clean_name, session_display_name, session_name};
 pub use read::find_session_dir;
 #[cfg(debug_assertions)]
 pub use read::lookup_work;

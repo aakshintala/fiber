@@ -16,7 +16,7 @@ bash research/harness-bench/run.sh --models codex/gpt-6-luna,openai/gpt-6-sol \
   --tasks install-token,ticket-refactor,fold-search,review-docs --runs 3 --out eval-results
 ```
 
-The kit has not been run live; the earlier results above are not results from this kit. Its tests use fakes and hand-written logs, and need no Docker, Harbor or pi: `python3 research/harness-bench/test_eval_kit.py`, `python3 research/harness-bench/test_eval_harnesses.py` and `python3 research/harness-bench/test_eval_tasks.py`. Container start-up, login inside a container and the network limit have not been run.
+The kit has been run live once, on one task; see [First live run](#first-live-run) for what it showed and what it did not test. The earlier results above are not results from this kit. Its tests use fakes and hand-written logs, and need no Docker, Harbor or pi: `python3 research/harness-bench/test_eval_kit.py`, `python3 research/harness-bench/test_eval_harnesses.py` and `python3 research/harness-bench/test_eval_tasks.py`.
 
 The two variables of interest are **model** and **tool setup**; compare setups within a harness and task, across repeated runs. The four small task snapshots come from Fiber tickets: `install-token` (#6084, bug fix), `ticket-refactor` (#6382, refactor), `fold-search` (#6504, search-heavy documentation correction), and `review-docs` (#6485, multi-file edit). They contain the relevant files at the ticket's starting revision rather than a full Fiber checkout. Each visible check is separate from its hidden verifier; a visible pass stops follow-ups but does not guarantee a hidden pass.
 
@@ -56,7 +56,26 @@ Add one `Provider` row to `PROVIDERS` in `eval_kit.py`: the environment variable
 
 ### Cost per cell
 
-Unknown until the first live run. A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together.
+A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together. The first live run measured requests, input, cached and output tokens, tool calls, agent time and whether the agent ended done for five cells on one task, one run each, shown below. Its weekly OpenAI allowance reading, shown in whole percents, did not move across the first four cells or the rerun, so that run gives no allowance cost per cell.
+
+### First live run
+
+Task `install-token`, model `codex/gpt-6-luna`, one run per cell, kit at `dfadbbeb9898`, Linux with Docker and Harbor, pi 1.11.0, one Codex sign-in per harness kept only for evals. The Fiber cell was then rerun once at `1dce16a3191c` (Fiber 1.1.1), same task, model and setup. All five cells passed the hidden tests.
+
+| Harness, setup | Input | Cached | Output | Requests | Tool calls | Agent time | Ended done |
+|---|---|---|---|---|---|---|---|
+| Fiber, all-tools (before t-2191) | 8,637 | 67,952 | 1,547 | 10 | 6 | 47 s | no, 3 keep-going turns |
+| Fiber, all-tools (rerun, after t-2191) | 12,515 | 18,986 | 632 | 6 | 3 | 23.6 s | yes |
+| pi, all-tools | 5,451 | 15,222 | 434 | 5 | 4 | 18.2 s | yes |
+| pi, bash-only | 6,155 | 4,179 | 516 | 4 | 3 | 19.9 s | yes |
+| pi, code-mode-only | 6,309 | 14,034 | 397 | 4 | 3 | 17.2 s | yes |
+
+- The first Fiber cell is not comparable with pi's: no permission reviewer was selected, so the visible check was refused and the extra turns inflated its figures. t-2191 fixed this after the run. In the rerun the reviewer was asked once, about the visible check, and allowed it; there were no keep-going turns. Use the rerun as Fiber's figures and keep the first as the pre-fix run.
+- Fiber's requests and tokens include its reviewer's model calls; pi has no reviewer. One run per cell is too few to compare the harnesses or setups.
+- Neither the first four cells nor the rerun moved the weekly OpenAI allowance reading, which is shown in whole percents.
+- The two Fiber setups `bash-only` and `code-mode-only` are unsupported (see the table above), so they are not in this table.
+- Container start-up and sign-in inside a container worked. The network limit was not itself tested, and neither was a token refresh inside a container.
+- The earlier results above are not results from this kit.
 
 ### Reading the results
 
