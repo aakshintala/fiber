@@ -76,7 +76,8 @@ binary-level rule below.
 
 A higher-level test is warranted when it catches a fault, such as broken
 wiring, that no present test catches. When a change makes an older test
-redundant, delete it in the same pull request.
+redundant, leave it in place and say so in the pull request: deleting existing
+tests waits until start-to-finish tests have caught past bugs put back.
 
 CI wiring has no Rust test of its own: a workflow step, or a script only CI
 runs, is proven by the pull request's own CI run exercising it, and the pull
@@ -114,8 +115,8 @@ a file an extension writes, is tested at binary level in `crates/main/tests`.
 A test asserts the behaviour under test as a consumer can observe it, as
 `docs/events.md` rules: "the lines and the file left behind".
 
-Every promise a `docs/<area>.md` page makes gets a test, at the level
-"Levels" names for it, under "What a test is for". A security boundary, such
+Each promise a `docs/<area>.md` page makes gets a test where "What a test is
+for" calls for one, at the level "Levels" names for it. A security boundary, such
 as the credential deny or a permission denial, is tested at binary level: the
 call is refused, it never starts, and no protected bytes reach the output or
 an artifact.

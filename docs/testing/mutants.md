@@ -1,6 +1,7 @@
 # Proving a test bites
 
 How a test is shown to fail when the behaviour it guards breaks. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Proving a test bites
 
