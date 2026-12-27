@@ -19,17 +19,14 @@ use crate::release::{
     DOCS, EXTENSIONS, Release, fetch_tag_commit_observed, fetch_verified_observed, layout,
     stage_docs_from, swap_docs_in, unpack_release_archive,
 };
-use crate::resolve::{candidate_parts, nightly_parts};
+use crate::resolve::nightly_parts;
 use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
 /// The version a release's own archives are checked against: a nightly
-/// or candidate stands in for its base triple, anything else is itself,
-/// so either satisfies the same-base stable minimums its own archives
-/// state.
+/// stands in for its base triple, anything else is itself, so it satisfies
+/// the same-base stable minimums its own archives state.
 pub(crate) fn compat(version: &str) -> String {
-    let base = candidate_parts(version)
-        .map(|(base, _)| base)
-        .or_else(|| nightly_parts(version).ok().map(|(base, _)| base));
+    let base = nightly_parts(version).ok().map(|(base, _)| base);
     match base {
         Some([major, minor, patch]) => format!("{major}.{minor}.{patch}"),
         None => version.to_owned(),
