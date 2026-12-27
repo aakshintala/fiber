@@ -141,6 +141,18 @@ fn started_with_image(app: &mut App, path: &str) {
 
 /// Folds a turn on `session` whose prompt carried an image at `path`.
 fn started_with_image_in(app: &mut App, session: &str, path: &str) {
+    started_with_images_in(app, session, &[path.to_owned()]);
+}
+
+/// Folds one turn on `session` whose prompt carried an image at each of
+/// `paths`.
+fn started_with_images_in(app: &mut App, session: &str, paths: &[String]) {
+    let mut content = vec![json!({"type": "text", "text": "look"})];
+    content.extend(paths.iter().map(|path| {
+        json!({"type": "image", "path": path,
+            "mime_type": "image/png",
+            "width": 1280, "height": 800})
+    }));
     app.on_line(Line::Session({
         crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
@@ -149,18 +161,10 @@ fn started_with_image_in(app: &mut App, session: &str, path: &str) {
             None,
             None,
             None,
-            json!({"input": [{
-                "type": "message", "source": "driver",
-                "content": [
-                    {"type": "text", "text": "look"},
-                    {"type": "image", "path": path,
-                        "mime_type": "image/png",
-                        "width": 1280, "height": 800},
-                ],
-            }]})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+            json!({"input": [{"type": "message", "source": "driver", "content": content}]})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
         )
     }));
 }
@@ -673,9 +677,12 @@ fn a_draw_past_the_placeholder_range_queues_no_display_fetch() {
     // 255 distinct images fill the placeholder colours, so the last
     // keeps a unique viewer-only id past the range.
     let mut app = inline_app();
-    for n in 0..255 {
-        started_with_image(&mut app, &format!("artifacts/pic-{n:03}.png"));
-    }
+    // One prompt carries them all: the ids count distinct images, and a
+    // turn for each would lay the growing log out 255 times.
+    let paths: Vec<String> = (0..255)
+        .map(|n| format!("artifacts/pic-{n:03}.png"))
+        .collect();
+    started_with_images_in(&mut app, SESSION, &paths);
     let id = (1..=300)
         .find(|id| {
             app.screen
@@ -701,9 +708,12 @@ fn a_click_past_the_placeholder_range_opens_its_viewer() {
     // 255 distinct images fill the placeholder colours, so the last
     // keeps a unique viewer-only id past the range.
     let mut app = inline_app();
-    for n in 0..255 {
-        started_with_image(&mut app, &format!("artifacts/pic-{n:03}.png"));
-    }
+    // One prompt carries them all: the ids count distinct images, and a
+    // turn for each would lay the growing log out 255 times.
+    let paths: Vec<String> = (0..255)
+        .map(|n| format!("artifacts/pic-{n:03}.png"))
+        .collect();
+    started_with_images_in(&mut app, SESSION, &paths);
     let id = (1..=300)
         .find(|id| {
             app.screen
