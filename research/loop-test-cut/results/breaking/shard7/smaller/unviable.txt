@@ -1,0 +1,3 @@
+crates/loop/src/jobs.rs:155:9: replace Loop::jobs -> Self with Default::default()
+crates/loop/src/reload.rs:198:9: replace Loop::reconnector -> Self with Default::default()
+crates/loop/src/resume.rs:267:5: replace suspended -> Result<Option<Suspended>, Error> with Ok(Some(Default::default()))

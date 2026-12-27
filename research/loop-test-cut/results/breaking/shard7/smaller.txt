@@ -1,0 +1,13 @@
+edit 8 smaller: missed (build 20.5s, test 2.5s): crates/loop/src/skills.rs:312:18: replace == with != in read_place
+edit 24 smaller: caught (build 20.7s, test 0.5s): crates/loop/src/deliveries.rs:523:5: replace bound_notice -> String with String::new()
+edit 40 smaller: caught (build 20.4s, test 1.3s): crates/loop/src/resume.rs:316:33: replace == with != in suspended
+edit 56 smaller: missed (build 20.4s, test 3.2s): crates/loop/src/status.rs:417:33: replace == with != in Fold::apply
+edit 72 smaller: missed (build 20.4s, test 2.5s): crates/loop/src/hooks.rs:678:5: replace without_matches -> Option<Value> with Some(Default::default())
+edit 88 smaller: missed (build 20.4s, test 2.4s): crates/loop/src/resume.rs:835:13: delete match arm Ok(Some(Event::SessionStarted(started))) in Loop::settle_worktree
+edit 104 smaller: caught (build 20.5s, test 1.0s): crates/loop/src/prompt.rs:144:5: replace section -> String with String::new()
+edit 120 smaller: does not build (build 2.7s): crates/loop/src/resume.rs:267:5: replace suspended -> Result<Option<Suspended>, Error> with Ok(Some(Default::default()))
+edit 136 smaller: caught (build 20.7s, test 0.6s): crates/loop/src/reviewer.rs:158:48: delete ! in read_second
+edit 152 smaller: does not build (build 2.7s): crates/loop/src/jobs.rs:155:9: replace Loop::jobs -> Self with Default::default()
+edit 168 smaller: missed (build 20.5s, test 3.5s): crates/loop/src/skills.rs:680:36: replace += with -= in size_notice
+edit 184 smaller: does not build (build 2.7s): crates/loop/src/reload.rs:198:9: replace Loop::reconnector -> Self with Default::default()
+edit 200 smaller: missed (build 20.5s, test 2.4s): crates/loop/src/usage.rs:490:9: replace Tripwire::apply -> bool with true

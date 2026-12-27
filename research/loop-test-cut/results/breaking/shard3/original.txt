@@ -1,0 +1,13 @@
+edit 4 original: does not build (build 9.4s): crates/loop/src/before_message.rs:219:21: replace && with || in Loop::take_prompt
+edit 20 original: caught (build 39.1s, test 6.2s): crates/loop/src/resume.rs:329:55: replace == with != in suspended
+edit 36 original: caught (build 38.8s, test 5.6s): crates/loop/src/reviewer/answer.rs:89:5: replace tools -> Vec<ToolDefinition> with vec![]
+edit 52 original: caught (build 39.0s, test 4.6s): crates/loop/src/skill_set.rs:518:9: replace SkillSet::read_disabled -> Option<Result<Vec<String>, Notice>> with None
+edit 68 original: caught (build 38.8s, test 3.7s): crates/loop/src/reviewer/answer.rs:215:5: replace shown -> String with String::new()
+edit 84 original: does not build (build 9.4s): crates/loop/src/kept.rs:18:13: replace && with || in collect
+edit 100 original: caught (build 39.1s, test 1.0s): crates/loop/src/usage.rs:52:9: replace / with % in price
+edit 116 original: caught (build 39.0s, test 4.3s): crates/loop/src/turn.rs:606:39: replace != with == in Loop::invalidate_sandbox
+edit 132 original: does not build (build 9.4s): crates/loop/src/inner_calls.rs:102:9: replace InnerSlot::take_raised -> Vec<Raised> with vec![Default::default()]
+edit 148 original: caught (build 39.1s, test 7.7s): crates/loop/src/retry.rs:166:36: delete ! in crate::Loop::attempt
+edit 164 original: timeout (build 39.2s, test 120.0s): crates/loop/src/reviewer.rs:285:5: replace clean -> String with "xyzzy".into()
+edit 180 original: caught (build 39.2s, test 1.1s): crates/loop/src/conversation.rs:260:24: delete ! in Rendered::push
+edit 196 original: does not build (build 21.9s): crates/loop/src/lib.rs:684:9: replace Loop::fork_with_added -> Result<Self, Error> with Ok(Default::default())

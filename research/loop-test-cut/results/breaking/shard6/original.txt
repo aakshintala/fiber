@@ -1,0 +1,13 @@
+edit 7 original: caught (build 43.6s, test 8.1s): crates/loop/src/compaction.rs:637:59: replace && with || in Loop::run_person_compaction
+edit 23 original: caught (build 43.6s, test 5.0s): crates/loop/src/jobs.rs:213:9: replace Loop::notify_pending -> bool with true
+edit 39 original: does not build (build 10.3s): crates/loop/src/rewind/command.rs:336:13: replace && with || in end_point
+edit 55 original: caught (build 43.8s, test 1.6s): crates/loop/src/history.rs:138:34: replace == with != in fold
+edit 71 original: caught (build 43.8s, test 8.7s): crates/loop/src/calls.rs:1320:21: replace < with > in Loop::write_back
+edit 87 original: caught (build 43.5s, test 1.2s): crates/loop/src/compaction/carry.rs:374:12: delete ! in Carry::restart_from
+edit 103 original: caught (build 43.4s, test 1.2s): crates/loop/src/compaction/carry.rs:482:60: replace == with != in Carry::loaded
+edit 119 original: caught (build 43.6s, test 4.5s): crates/loop/src/quota_notice.rs:117:67: replace / with * in Fired::judge
+edit 135 original: caught (build 43.7s, test 1.1s): crates/loop/src/compaction.rs:508:9: replace Loop::invalidate_background_note with ()
+edit 151 original: caught (build 43.5s, test 8.6s): crates/loop/src/inbox.rs:770:9: replace Loop::record_extension_exec -> Result<(), Error> with Ok(())
+edit 167 original: caught (build 43.8s, test 10.5s): crates/loop/src/asking.rs:260:9: replace Release::add_cancel with ()
+edit 183 original: caught (build 43.8s, test 1.9s): crates/loop/src/history.rs:359:37: replace += with *= in fold_line
+edit 199 original: caught (build 43.6s, test 2.4s): crates/loop/src/rewind/workspace.rs:182:12: replace == with != in is_same_folder

@@ -1,0 +1,27 @@
+crates/loop/src/lib.rs:713:17: delete field supervised from struct SessionStarted expression in Loop::open
+crates/loop/src/calls.rs:121:13: delete field grant from struct PermissionResolved expression in Answered::allow
+crates/loop/src/calls.rs:1787:17: delete field status from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1792:17: delete field control from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1793:17: delete field artifact from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1795:17: delete field content from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1797:17: delete field hosts_surfaced from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/cancel.rs:286:9: delete field status from struct ToolCallCompleted expression in never_ran
+crates/loop/src/compaction.rs:365:9: replace Loop::context_size -> Option<u64> with None
+crates/loop/src/completion.rs:50:9: delete field status from struct ToolCallCompleted expression in denied
+crates/loop/src/completion.rs:51:9: delete field reason from struct ToolCallCompleted expression in denied
+crates/loop/src/completion.rs:59:9: delete field status from struct ToolCallCompleted expression in failed
+crates/loop/src/conversation.rs:134:9: delete field carry from struct Rendered expression in rebuild_with_cut
+crates/loop/src/deliveries.rs:54:20: replace match guard started.kind != Some(contract::events::JobKind::Detached) with false in Starts::fold
+crates/loop/src/history.rs:631:17: delete field jobs from struct Carry expression in fold_line
+crates/loop/src/history.rs:633:17: delete field session_log from struct Carry expression in fold_line
+crates/loop/src/history.rs:636:17: delete field reviewed from struct Carry expression in fold_line
+crates/loop/src/offer.rs:121:13: delete field folded from struct Self expression in State::resumed
+crates/loop/src/opening.rs:263:5: replace render_section -> String with String::new()
+crates/loop/src/permission.rs:161:5: replace known_network -> bool with false
+crates/loop/src/retry.rs:351:5: replace delay_ms -> u64 with 0
+crates/loop/src/rewind.rs:202:17: delete field parent from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:203:17: delete field forked_from from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:204:17: delete field rewind from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:205:17: delete field worktree from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/schema.rs:65:16: delete ! in check_list
+crates/loop/src/usage.rs:442:9: replace Tripwire::billed_cost -> f64 with -1.0

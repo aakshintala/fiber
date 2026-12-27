@@ -1,0 +1,25 @@
+crates/loop/src/lib.rs:713:17: delete field supervised from struct SessionStarted expression in Loop::open
+crates/loop/src/calls.rs:121:13: delete field grant from struct PermissionResolved expression in Answered::allow
+crates/loop/src/calls.rs:1787:17: delete field status from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1792:17: delete field control from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1793:17: delete field artifact from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1795:17: delete field content from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/calls.rs:1797:17: delete field hosts_surfaced from struct ToolCallCompleted expression in Loop::finish
+crates/loop/src/cancel.rs:286:9: delete field status from struct ToolCallCompleted expression in never_ran
+crates/loop/src/completion.rs:50:9: delete field status from struct ToolCallCompleted expression in denied
+crates/loop/src/completion.rs:51:9: delete field reason from struct ToolCallCompleted expression in denied
+crates/loop/src/completion.rs:59:9: delete field status from struct ToolCallCompleted expression in failed
+crates/loop/src/conversation.rs:134:9: delete field carry from struct Rendered expression in rebuild_with_cut
+crates/loop/src/history.rs:417:13: replace == with != in fold_line
+crates/loop/src/history.rs:631:17: delete field jobs from struct Carry expression in fold_line
+crates/loop/src/history.rs:633:17: delete field session_log from struct Carry expression in fold_line
+crates/loop/src/history.rs:636:17: delete field reviewed from struct Carry expression in fold_line
+crates/loop/src/offer.rs:121:13: delete field folded from struct Self expression in State::resumed
+crates/loop/src/resume.rs:878:34: replace == with != in settle_completed
+crates/loop/src/rewind.rs:202:17: delete field parent from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:203:17: delete field forked_from from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:204:17: delete field rewind from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/rewind.rs:205:17: delete field worktree from struct SessionStarted expression in Loop::rewound_with_worktree
+crates/loop/src/status.rs:1193:46: replace == with != in Observer::line
+crates/loop/src/step.rs:67:9: replace Loop::over_budget -> Option<TurnCompleted> with None
+crates/loop/src/usage.rs:49:9: replace + with * in price

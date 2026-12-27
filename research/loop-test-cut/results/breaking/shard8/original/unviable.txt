@@ -1,0 +1,4 @@
+crates/loop/src/before_tool.rs:417:5: replace classify -> Result<Effects, ClassifyFailure> with Ok(Default::default())
+crates/loop/src/calls.rs:163:5: replace job_event -> Event with Default::default()
+crates/loop/src/jobs.rs:290:9: replace Loop::idle_until -> Option<Instant> with Some(Default::default())
+crates/loop/src/inbox/queue.rs:68:9: replace Queue::recv_timeout -> Result<Delivery, RecvTimeoutError> with Ok(Default::default())

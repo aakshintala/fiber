@@ -1,0 +1,4 @@
+crates/loop/src/kept.rs:22:13: replace && with || in collect
+crates/loop/src/quota_notice.rs:157:9: replace Loop::quota -> Self with Default::default()
+crates/loop/src/reviewer.rs:484:9: replace Loop::ask_stage -> Result<StageReply<T>, Error> with Ok(StageReply::from_iter([Default::default()]))
+crates/loop/src/reviewer/request.rs:38:5: replace second_stage -> Option<ThinkingLevel> with Some(Default::default())

@@ -1,0 +1,12 @@
+edit 11 smaller: caught (build 14.7s, test 1.1s): crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with None
+edit 27 smaller: does not build (build 2.1s): crates/loop/src/reviewer.rs:484:9: replace Loop::ask_stage -> Result<StageReply<T>, Error> with Ok(StageReply::from_iter([Default::default()]))
+edit 43 smaller: missed (build 14.8s, test 1.7s): crates/loop/src/deliveries.rs:154:22: replace && with || in changed_by_of
+edit 59 smaller: does not build (build 2.1s): crates/loop/src/kept.rs:22:13: replace && with || in collect
+edit 75 smaller: caught (build 14.6s, test 0.4s): crates/loop/src/history.rs:712:18: replace < with > in read_window
+edit 91 smaller: missed (build 14.7s, test 2.6s): crates/loop/src/rewind/command.rs:385:49: replace > with == in boundary
+edit 107 smaller: does not build (build 2.1s): crates/loop/src/quota_notice.rs:157:9: replace Loop::quota -> Self with Default::default()
+edit 123 smaller: caught (build 14.8s, test 0.8s): crates/loop/src/cancel.rs:61:16: replace == with != in decode_shutdown
+edit 139 smaller: does not build (build 2.1s): crates/loop/src/reviewer/request.rs:38:5: replace second_stage -> Option<ThinkingLevel> with Some(Default::default())
+edit 155 smaller: missed (build 14.6s, test 1.4s): crates/loop/src/schema.rs:463:42: replace != with == in single_type
+edit 171 smaller: missed (build 14.6s, test 1.4s): crates/loop/src/inbox.rs:1166:13: replace && with || in drop_piece
+edit 187 smaller: caught (build 14.8s, test 0.5s): crates/loop/src/skill_header.rs:132:37: replace == with != in parse

@@ -1,0 +1,2 @@
+crates/loop/src/inner_calls.rs:122:9: replace <impl InnerCalls for InnerSlot>::run -> Result<Box<ToolCallCompleted>, String> with Ok(Box::new(Default::default()))
+crates/loop/src/slash.rs:50:9: replace Loop::skills_disabled -> Self with Default::default()

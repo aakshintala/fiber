@@ -1,0 +1,13 @@
+edit 1 original: caught (build 39.9s, test 8.7s): crates/loop/src/status.rs:606:31: replace && with || in Fold::apply
+edit 17 original: caught (build 39.1s, test 1.4s): crates/loop/src/compaction.rs:464:9: replace Loop::poll_background -> Result<(), Error> with Ok(())
+edit 33 original: does not build (build 8.5s): crates/loop/src/prompt.rs:447:5: replace build -> Built with Default::default()
+edit 49 original: caught (build 37.3s, test 1.1s): crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with false in render
+edit 65 original: caught (build 37.8s, test 6.0s): crates/loop/src/skill_header.rs:353:42: replace == with != in without_comment
+edit 81 original: caught (build 38.0s, test 4.5s): crates/loop/src/naming.rs:118:9: replace Loop::take_name -> Result<(), Error> with Ok(())
+edit 97 original: caught (build 38.1s, test 18.3s): crates/loop/src/rewind.rs:261:40: replace || with && in Loop::rewound_with_worktree
+edit 113 original: caught (build 39.8s, test 3.7s): crates/loop/src/rewind/workspace.rs:181:5: replace is_same_folder -> bool with false
+edit 129 original: caught (build 40.2s, test 7.2s): crates/loop/src/rewind/workspace.rs:156:37: replace || with && in resolve
+edit 145 original: caught (build 37.3s, test 6.0s): crates/loop/src/skill_header.rs:303:62: replace || with && in plain
+edit 161 original: caught (build 37.0s, test 1.8s): crates/loop/src/history.rs:242:5: replace file_seen -> Option<(PathBuf, u64)> with Some((Default::default(), 0))
+edit 177 original: caught (build 39.2s, test 8.3s): crates/loop/src/skills.rs:419:5: replace ignored_entry_names -> Vec<std::ffi::OsString> with vec![]
+edit 193 original: does not build (build 9.1s): crates/loop/src/inbox/session_message.rs:160:9: replace Loop::last_idle_check -> Result<Delivery, TryRecvError> with Ok(Default::default())

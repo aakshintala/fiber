@@ -1,0 +1,1402 @@
+[
+ {
+  "id": 1,
+  "shard": 0,
+  "original": "crates/loop/src/status.rs:606:31: replace && with || in Fold::apply",
+  "smaller": "crates/loop/src/status.rs:601:31: replace && with || in Fold::apply",
+  "why": ""
+ },
+ {
+  "id": 2,
+  "shard": 1,
+  "original": "crates/loop/src/notes.rs:30:9: replace Loop::take_notes -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/notes.rs:30:9: replace Loop::take_notes -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 3,
+  "shard": 2,
+  "original": "crates/loop/src/deliveries.rs:598:13: replace || with && in read_external",
+  "smaller": "crates/loop/src/deliveries.rs:598:13: replace || with && in read_external",
+  "why": ""
+ },
+ {
+  "id": 4,
+  "shard": 3,
+  "original": "crates/loop/src/before_message.rs:219:21: replace && with || in Loop::take_prompt",
+  "smaller": "crates/loop/src/before_message.rs:219:21: replace && with || in Loop::take_prompt",
+  "why": ""
+ },
+ {
+  "id": 5,
+  "shard": 4,
+  "original": "crates/loop/src/status.rs:344:13: replace && with || in Fold::observe",
+  "smaller": "crates/loop/src/status.rs:339:13: replace && with || in Fold::observe",
+  "why": ""
+ },
+ {
+  "id": 6,
+  "shard": 5,
+  "original": "crates/loop/src/reviewer/selection.rs:64:17: replace += with *= in dropped_oldest",
+  "smaller": "crates/loop/src/reviewer/selection.rs:64:17: replace += with *= in dropped_oldest",
+  "why": ""
+ },
+ {
+  "id": 7,
+  "shard": 6,
+  "original": "crates/loop/src/compaction.rs:637:59: replace && with || in Loop::run_person_compaction",
+  "smaller": "crates/loop/src/compaction.rs:635:59: replace && with || in Loop::run_person_compaction",
+  "why": ""
+ },
+ {
+  "id": 8,
+  "shard": 7,
+  "original": "crates/loop/src/skills.rs:312:18: replace == with != in read_place",
+  "smaller": "crates/loop/src/skills.rs:312:18: replace == with != in read_place",
+  "why": ""
+ },
+ {
+  "id": 9,
+  "shard": 8,
+  "original": "crates/loop/src/interactions.rs:263:13: replace && with || in Loop::wait_step",
+  "smaller": "crates/loop/src/interactions.rs:263:13: replace && with || in Loop::wait_step",
+  "why": ""
+ },
+ {
+  "id": 10,
+  "shard": 9,
+  "original": "crates/loop/src/reviewer/selection.rs:305:13: replace && with || in Loop::selection_fallback",
+  "smaller": "crates/loop/src/reviewer/selection.rs:305:13: replace && with || in Loop::selection_fallback",
+  "why": ""
+ },
+ {
+  "id": 11,
+  "shard": 10,
+  "original": "crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with None",
+  "smaller": "crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with None",
+  "why": ""
+ },
+ {
+  "id": 12,
+  "shard": 11,
+  "original": "crates/loop/src/rewind.rs:522:55: replace > with < in changes",
+  "smaller": "crates/loop/src/rewind.rs:522:55: replace > with < in changes",
+  "why": ""
+ },
+ {
+  "id": 13,
+  "shard": 12,
+  "original": "crates/loop/src/resume.rs:365:5: replace started_arguments -> Result<Option<crate::before_tool::Started>, Error> with Ok(Some(Default::default()))",
+  "smaller": "crates/loop/src/resume.rs:365:5: replace started_arguments -> Result<Option<crate::before_tool::Started>, Error> with Ok(Some(Default::default()))",
+  "why": ""
+ },
+ {
+  "id": 14,
+  "shard": 13,
+  "original": "crates/loop/src/inbox.rs:1228:9: replace Loop::remove_steer -> bool with true",
+  "smaller": "crates/loop/src/inbox.rs:1228:9: replace Loop::remove_steer -> bool with true",
+  "why": ""
+ },
+ {
+  "id": 15,
+  "shard": 14,
+  "original": "crates/loop/src/usage.rs:48:22: replace * with / in price",
+  "smaller": "crates/loop/src/usage.rs:48:22: replace * with / in price",
+  "why": ""
+ },
+ {
+  "id": 16,
+  "shard": 15,
+  "original": "crates/loop/src/jobs.rs:751:5: replace pending_text -> String with \"xyzzy\".into()",
+  "smaller": "crates/loop/src/jobs.rs:751:5: replace pending_text -> String with \"xyzzy\".into()",
+  "why": ""
+ },
+ {
+  "id": 17,
+  "shard": 0,
+  "original": "crates/loop/src/compaction.rs:464:9: replace Loop::poll_background -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/compaction.rs:462:9: replace Loop::poll_background -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 18,
+  "shard": 1,
+  "original": "crates/loop/src/compaction/carry.rs:310:9: replace Carry::restart_from -> Vec<Input> with vec![]",
+  "smaller": "crates/loop/src/compaction/carry.rs:302:9: replace Carry::restart_from -> Vec<Input> with vec![]",
+  "why": ""
+ },
+ {
+  "id": 19,
+  "shard": 2,
+  "original": "crates/loop/src/schema.rs:348:5: replace repaired_list -> Option<Vec<&'a Value>> with Some(vec![])",
+  "smaller": "crates/loop/src/schema.rs:348:5: replace repaired_list -> Option<Vec<&'a Value>> with Some(vec![])",
+  "why": ""
+ },
+ {
+  "id": 20,
+  "shard": 3,
+  "original": "crates/loop/src/resume.rs:329:55: replace == with != in suspended",
+  "smaller": "crates/loop/src/resume.rs:329:55: replace == with != in suspended",
+  "why": ""
+ },
+ {
+  "id": 21,
+  "shard": 4,
+  "original": "crates/loop/src/status.rs:1445:5: replace driver_git -> Option<contract::events::PersonGit> with None",
+  "smaller": "crates/loop/src/status.rs:1434:5: replace driver_git -> Option<contract::events::PersonGit> with None",
+  "why": ""
+ },
+ {
+  "id": 22,
+  "shard": 5,
+  "original": "crates/loop/src/usage.rs:49:9: replace + with * in price",
+  "smaller": "crates/loop/src/usage.rs:49:9: replace + with * in price",
+  "why": ""
+ },
+ {
+  "id": 23,
+  "shard": 6,
+  "original": "crates/loop/src/jobs.rs:213:9: replace Loop::notify_pending -> bool with true",
+  "smaller": "crates/loop/src/jobs.rs:213:9: replace Loop::notify_pending -> bool with true",
+  "why": ""
+ },
+ {
+  "id": 24,
+  "shard": 7,
+  "original": "crates/loop/src/deliveries.rs:523:5: replace bound_notice -> String with String::new()",
+  "smaller": "crates/loop/src/deliveries.rs:523:5: replace bound_notice -> String with String::new()",
+  "why": ""
+ },
+ {
+  "id": 25,
+  "shard": 8,
+  "original": "crates/loop/src/calls.rs:163:5: replace job_event -> Event with Default::default()",
+  "smaller": "crates/loop/src/calls.rs:163:5: replace job_event -> Event with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 26,
+  "shard": 9,
+  "original": "crates/loop/src/notes.rs:232:5: replace tally_reason -> Option<&'static str> with Some(\"\")",
+  "smaller": "crates/loop/src/notes.rs:232:5: replace tally_reason -> Option<&'static str> with Some(\"\")",
+  "why": ""
+ },
+ {
+  "id": 27,
+  "shard": 10,
+  "original": "crates/loop/src/reviewer.rs:484:9: replace Loop::ask_stage -> Result<StageReply<T>, Error> with Ok(StageReply::from_iter([Default::default()]))",
+  "smaller": "crates/loop/src/reviewer.rs:484:9: replace Loop::ask_stage -> Result<StageReply<T>, Error> with Ok(StageReply::from_iter([Default::default()]))",
+  "why": ""
+ },
+ {
+  "id": 28,
+  "shard": 11,
+  "original": "crates/loop/src/deliveries.rs:54:20: replace match guard started.kind != Some(contract::events::JobKind::Detached) with false in Starts::fold",
+  "smaller": "crates/loop/src/deliveries.rs:54:20: replace match guard started.kind != Some(contract::events::JobKind::Detached) with false in Starts::fold",
+  "why": ""
+ },
+ {
+  "id": 29,
+  "shard": 12,
+  "original": "crates/loop/src/notes.rs:274:5: replace entry_subcommand -> Option<&str> with Some(\"\")",
+  "smaller": "crates/loop/src/notes.rs:274:5: replace entry_subcommand -> Option<&str> with Some(\"\")",
+  "why": ""
+ },
+ {
+  "id": 30,
+  "shard": 13,
+  "original": "crates/loop/src/compaction.rs:84:47: replace * with + in trigger_at",
+  "smaller": "crates/loop/src/compaction.rs:82:47: replace * with + in trigger_at",
+  "why": ""
+ },
+ {
+  "id": 31,
+  "shard": 14,
+  "original": "crates/loop/src/skills.rs:591:5: replace entry -> String with String::new()",
+  "smaller": "crates/loop/src/skills.rs:591:5: replace entry -> String with String::new()",
+  "why": ""
+ },
+ {
+  "id": 32,
+  "shard": 15,
+  "original": "crates/loop/src/compaction/note.rs:705:10: delete ! in Loop::compaction_call_note",
+  "smaller": "crates/loop/src/compaction/note.rs:687:10: delete ! in Loop::compaction_call_note",
+  "why": ""
+ },
+ {
+  "id": 33,
+  "shard": 0,
+  "original": "crates/loop/src/prompt.rs:447:5: replace build -> Built with Default::default()",
+  "smaller": "crates/loop/src/prompt.rs:447:5: replace build -> Built with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 34,
+  "shard": 1,
+  "original": "crates/loop/src/compaction/note.rs:689:25: replace == with != in Loop::compaction_call_note",
+  "smaller": "crates/loop/src/compaction/note.rs:671:25: replace == with != in Loop::compaction_call_note",
+  "why": ""
+ },
+ {
+  "id": 35,
+  "shard": 2,
+  "original": "crates/loop/src/status.rs:1204:41: replace match guard name == STOP with false in Observer::line",
+  "smaller": "crates/loop/src/status.rs:1193:41: replace match guard name == STOP with false in Observer::line",
+  "why": ""
+ },
+ {
+  "id": 36,
+  "shard": 3,
+  "original": "crates/loop/src/reviewer/answer.rs:89:5: replace tools -> Vec<ToolDefinition> with vec![]",
+  "smaller": "crates/loop/src/reviewer/answer.rs:89:5: replace tools -> Vec<ToolDefinition> with vec![]",
+  "why": ""
+ },
+ {
+  "id": 37,
+  "shard": 4,
+  "original": "crates/loop/src/inbox.rs:356:9: replace Loop::ending -> Result<Option<TurnInput>, Error> with Ok(None)",
+  "smaller": "crates/loop/src/inbox.rs:356:9: replace Loop::ending -> Result<Option<TurnInput>, Error> with Ok(None)",
+  "why": ""
+ },
+ {
+  "id": 38,
+  "shard": 5,
+  "original": "crates/loop/src/changes.rs:335:9: replace State::extension_of -> Option<&str> with Some(\"xyzzy\")",
+  "smaller": "crates/loop/src/changes.rs:335:9: replace State::extension_of -> Option<&str> with Some(\"xyzzy\")",
+  "why": ""
+ },
+ {
+  "id": 39,
+  "shard": 6,
+  "original": "crates/loop/src/rewind/command.rs:336:13: replace && with || in end_point",
+  "smaller": "crates/loop/src/rewind/command.rs:336:13: replace && with || in end_point",
+  "why": ""
+ },
+ {
+  "id": 40,
+  "shard": 7,
+  "original": "crates/loop/src/resume.rs:316:33: replace == with != in suspended",
+  "smaller": "crates/loop/src/resume.rs:316:33: replace == with != in suspended",
+  "why": ""
+ },
+ {
+  "id": 41,
+  "shard": 8,
+  "original": "crates/loop/src/calls.rs:343:9: replace Loop::write_taken_raw -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/calls.rs:343:9: replace Loop::write_taken_raw -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 42,
+  "shard": 9,
+  "original": "crates/loop/src/skill_header.rs:241:25: replace || with && in closed",
+  "smaller": "crates/loop/src/skill_header.rs:241:25: replace || with && in closed",
+  "why": ""
+ },
+ {
+  "id": 43,
+  "shard": 10,
+  "original": "crates/loop/src/deliveries.rs:154:22: replace && with || in changed_by_of",
+  "smaller": "crates/loop/src/deliveries.rs:154:22: replace && with || in changed_by_of",
+  "why": ""
+ },
+ {
+  "id": 44,
+  "shard": 11,
+  "original": "crates/loop/src/rewind.rs:141:9: replace Continuation::reviewer_mode -> (Self, bool) with (Default::default(), false)",
+  "smaller": "crates/loop/src/rewind.rs:141:9: replace Continuation::reviewer_mode -> (Self, bool) with (Default::default(), false)",
+  "why": ""
+ },
+ {
+  "id": 45,
+  "shard": 12,
+  "original": "crates/loop/src/inner_calls.rs:239:27: replace match guard uncapped.bound().end == 0 with false in uncap_head_only",
+  "smaller": "crates/loop/src/inner_calls.rs:239:27: replace match guard uncapped.bound().end == 0 with false in uncap_head_only",
+  "why": ""
+ },
+ {
+  "id": 46,
+  "shard": 13,
+  "original": "crates/loop/src/step.rs:375:26: delete ! in Loop::record",
+  "smaller": "crates/loop/src/step.rs:375:26: delete ! in Loop::record",
+  "why": ""
+ },
+ {
+  "id": 47,
+  "shard": 14,
+  "original": "crates/loop/src/rewind/summary.rs:73:33: replace == with != in Loop::summarise",
+  "smaller": "crates/loop/src/rewind/summary.rs:73:33: replace == with != in Loop::summarise",
+  "why": ""
+ },
+ {
+  "id": 48,
+  "shard": 15,
+  "original": "crates/loop/src/compaction.rs:141:25: replace != with == in BackgroundCoverage::tail_for",
+  "smaller": "crates/loop/src/compaction.rs:139:25: replace != with == in BackgroundCoverage::tail_for",
+  "why": ""
+ },
+ {
+  "id": 49,
+  "shard": 0,
+  "original": "crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with false in render",
+  "smaller": "crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with false in render",
+  "why": ""
+ },
+ {
+  "id": 50,
+  "shard": 1,
+  "original": "crates/loop/src/skill_header.rs:500:78: replace == with != in FlowParser<'a>::plain_node",
+  "smaller": "crates/loop/src/skill_header.rs:500:78: replace == with != in FlowParser<'a>::plain_node",
+  "why": ""
+ },
+ {
+  "id": 51,
+  "shard": 2,
+  "original": "crates/loop/src/reviewer/selection.rs:100:9: replace Loop::reviewer_compaction -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/reviewer/selection.rs:100:9: replace Loop::reviewer_compaction -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 52,
+  "shard": 3,
+  "original": "crates/loop/src/skill_set.rs:518:9: replace SkillSet::read_disabled -> Option<Result<Vec<String>, Notice>> with None",
+  "smaller": "crates/loop/src/skill_set.rs:518:9: replace SkillSet::read_disabled -> Option<Result<Vec<String>, Notice>> with None",
+  "why": ""
+ },
+ {
+  "id": 53,
+  "shard": 4,
+  "original": "crates/loop/src/reviewer/selection.rs:244:91: replace <= with > in Loop::reviewer_compaction",
+  "smaller": "crates/loop/src/reviewer/selection.rs:244:91: replace <= with > in Loop::reviewer_compaction",
+  "why": ""
+ },
+ {
+  "id": 54,
+  "shard": 5,
+  "original": "crates/loop/src/schema.rs:227:9: replace && with || in item_counts",
+  "smaller": "crates/loop/src/schema.rs:227:9: replace && with || in item_counts",
+  "why": ""
+ },
+ {
+  "id": 55,
+  "shard": 6,
+  "original": "crates/loop/src/history.rs:138:34: replace == with != in fold",
+  "smaller": "crates/loop/src/history.rs:138:34: replace == with != in fold",
+  "why": ""
+ },
+ {
+  "id": 56,
+  "shard": 7,
+  "original": "crates/loop/src/status.rs:417:33: replace == with != in Fold::apply",
+  "smaller": "crates/loop/src/status.rs:412:33: replace == with != in Fold::apply",
+  "why": ""
+ },
+ {
+  "id": 57,
+  "shard": 8,
+  "original": "crates/loop/src/jobs.rs:290:9: replace Loop::idle_until -> Option<Instant> with Some(Default::default())",
+  "smaller": "crates/loop/src/jobs.rs:290:9: replace Loop::idle_until -> Option<Instant> with Some(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 58,
+  "shard": 9,
+  "original": "crates/loop/src/compaction.rs:862:5: replace resent_skills -> (Vec<SkillSent>, Vec<Notice>) with (vec![Default::default()], vec![])",
+  "smaller": "crates/loop/src/compaction.rs:860:5: replace resent_skills -> (Vec<SkillSent>, Vec<Notice>) with (vec![Default::default()], vec![])",
+  "why": ""
+ },
+ {
+  "id": 59,
+  "shard": 10,
+  "original": "crates/loop/src/kept.rs:22:13: replace && with || in collect",
+  "smaller": "crates/loop/src/kept.rs:22:13: replace && with || in collect",
+  "why": ""
+ },
+ {
+  "id": 60,
+  "shard": 11,
+  "original": "crates/loop/src/opening.rs:263:5: replace render_section -> String with String::new()",
+  "smaller": "crates/loop/src/opening.rs:263:5: replace render_section -> String with String::new()",
+  "why": ""
+ },
+ {
+  "id": 61,
+  "shard": 12,
+  "original": "crates/loop/src/status.rs:439:31: delete ! in Fold::apply",
+  "smaller": "crates/loop/src/status.rs:434:31: delete ! in Fold::apply",
+  "why": ""
+ },
+ {
+  "id": 62,
+  "shard": 13,
+  "original": "crates/loop/src/caps.rs:96:9: replace <impl Tool for Capped>::guidelines -> Option<String> with Some(String::new())",
+  "smaller": "crates/loop/src/caps.rs:96:9: replace <impl Tool for Capped>::guidelines -> Option<String> with Some(String::new())",
+  "why": ""
+ },
+ {
+  "id": 63,
+  "shard": 14,
+  "original": "crates/loop/src/interactions.rs:118:26: replace || with && in Loop::interactions_unanswerable",
+  "smaller": "crates/loop/src/interactions.rs:118:26: replace || with && in Loop::interactions_unanswerable",
+  "why": ""
+ },
+ {
+  "id": 64,
+  "shard": 15,
+  "original": "crates/loop/src/schema.rs:531:5: replace property -> Option<&'a Value> with None",
+  "smaller": "crates/loop/src/schema.rs:531:5: replace property -> Option<&'a Value> with None",
+  "why": ""
+ },
+ {
+  "id": 65,
+  "shard": 0,
+  "original": "crates/loop/src/skill_header.rs:353:42: replace == with != in without_comment",
+  "smaller": "crates/loop/src/skill_header.rs:353:42: replace == with != in without_comment",
+  "why": ""
+ },
+ {
+  "id": 66,
+  "shard": 1,
+  "original": "crates/loop/src/hooks.rs:430:50: replace > with < in Loop::shape_spilled",
+  "smaller": "crates/loop/src/hooks.rs:430:50: replace > with < in Loop::shape_spilled",
+  "why": ""
+ },
+ {
+  "id": 67,
+  "shard": 2,
+  "original": "crates/loop/src/skills.rs:84:5: replace places -> Vec<Place> with vec![]",
+  "smaller": "crates/loop/src/skills.rs:84:5: replace places -> Vec<Place> with vec![]",
+  "why": ""
+ },
+ {
+  "id": 68,
+  "shard": 3,
+  "original": "crates/loop/src/reviewer/answer.rs:215:5: replace shown -> String with String::new()",
+  "smaller": "crates/loop/src/reviewer/answer.rs:215:5: replace shown -> String with String::new()",
+  "why": ""
+ },
+ {
+  "id": 69,
+  "shard": 4,
+  "original": "crates/loop/src/conversation.rs:938:5: replace controlled -> Option<&Control> with Some(Box::leak(Box::new(Default::default())))",
+  "smaller": "crates/loop/src/conversation.rs:938:5: replace controlled -> Option<&Control> with Some(Box::leak(Box::new(Default::default())))",
+  "why": ""
+ },
+ {
+  "id": 70,
+  "shard": 5,
+  "original": "crates/loop/src/skill_header.rs:298:28: delete ! in plain",
+  "smaller": "crates/loop/src/skill_header.rs:298:28: delete ! in plain",
+  "why": ""
+ },
+ {
+  "id": 71,
+  "shard": 6,
+  "original": "crates/loop/src/calls.rs:1320:21: replace < with > in Loop::write_back",
+  "smaller": "crates/loop/src/calls.rs:1320:21: replace < with > in Loop::write_back",
+  "why": ""
+ },
+ {
+  "id": 72,
+  "shard": 7,
+  "original": "crates/loop/src/hooks.rs:678:5: replace without_matches -> Option<Value> with Some(Default::default())",
+  "smaller": "crates/loop/src/hooks.rs:678:5: replace without_matches -> Option<Value> with Some(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 73,
+  "shard": 8,
+  "original": "crates/loop/src/compaction/note.rs:750:19: replace == with != in Loop::record_note",
+  "smaller": "crates/loop/src/compaction/note.rs:732:19: replace == with != in Loop::record_note",
+  "why": ""
+ },
+ {
+  "id": 74,
+  "shard": 9,
+  "original": "crates/loop/src/switch.rs:143:9: replace Loop::take_switch -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/switch.rs:143:9: replace Loop::take_switch -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 75,
+  "shard": 10,
+  "original": "crates/loop/src/history.rs:712:18: replace < with > in read_window",
+  "smaller": "crates/loop/src/history.rs:712:18: replace < with > in read_window",
+  "why": ""
+ },
+ {
+  "id": 76,
+  "shard": 11,
+  "original": "crates/loop/src/permission.rs:161:5: replace known_network -> bool with false",
+  "smaller": "crates/loop/src/permission.rs:161:5: replace known_network -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 77,
+  "shard": 12,
+  "original": "crates/loop/src/compaction.rs:95:28: replace - with + in background_eligible",
+  "smaller": "crates/loop/src/compaction.rs:93:28: replace - with + in background_eligible",
+  "why": ""
+ },
+ {
+  "id": 78,
+  "shard": 13,
+  "original": "crates/loop/src/permission.rs:330:5: replace under_root -> bool with false",
+  "smaller": "crates/loop/src/permission.rs:330:5: replace under_root -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 79,
+  "shard": 14,
+  "original": "crates/loop/src/inbox/session_message.rs:200:9: replace Loop::holds_message -> bool with false",
+  "smaller": "crates/loop/src/inbox/session_message.rs:198:9: replace Loop::holds_message -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 80,
+  "shard": 15,
+  "original": "crates/loop/src/retry.rs:210:47: replace match guard failure.code == ErrorCode::ContextOverflow with false in crate::Loop::attempt",
+  "smaller": "crates/loop/src/retry.rs:210:47: replace match guard failure.code == ErrorCode::ContextOverflow with false in crate::Loop::attempt",
+  "why": ""
+ },
+ {
+  "id": 81,
+  "shard": 0,
+  "original": "crates/loop/src/naming.rs:118:9: replace Loop::take_name -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/naming.rs:118:9: replace Loop::take_name -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 82,
+  "shard": 1,
+  "original": "crates/loop/src/compaction.rs:555:13: replace || with && in Loop::take_background_note",
+  "smaller": "crates/loop/src/compaction.rs:553:13: replace || with && in Loop::take_background_note",
+  "why": ""
+ },
+ {
+  "id": 83,
+  "shard": 2,
+  "original": "crates/loop/src/skill_header.rs:525:36: replace && with || in FlowParser<'a>::quoted",
+  "smaller": "crates/loop/src/skill_header.rs:525:36: replace && with || in FlowParser<'a>::quoted",
+  "why": ""
+ },
+ {
+  "id": 84,
+  "shard": 3,
+  "original": "crates/loop/src/kept.rs:18:13: replace && with || in collect",
+  "smaller": "crates/loop/src/kept.rs:18:13: replace && with || in collect",
+  "why": ""
+ },
+ {
+  "id": 85,
+  "shard": 4,
+  "original": "crates/loop/src/permission.rs:353:31: replace >= with < in in_data",
+  "smaller": "crates/loop/src/permission.rs:353:31: replace >= with < in in_data",
+  "why": ""
+ },
+ {
+  "id": 86,
+  "shard": 5,
+  "original": "crates/loop/src/resume.rs:878:34: replace == with != in settle_completed",
+  "smaller": "crates/loop/src/resume.rs:878:34: replace == with != in settle_completed",
+  "why": ""
+ },
+ {
+  "id": 87,
+  "shard": 6,
+  "original": "crates/loop/src/compaction/carry.rs:374:12: delete ! in Carry::restart_from",
+  "smaller": "crates/loop/src/compaction/carry.rs:366:12: delete ! in Carry::restart_from",
+  "why": ""
+ },
+ {
+  "id": 88,
+  "shard": 7,
+  "original": "crates/loop/src/resume.rs:835:13: delete match arm Ok(Some(Event::SessionStarted(started))) in Loop::settle_worktree",
+  "smaller": "crates/loop/src/resume.rs:835:13: delete match arm Ok(Some(Event::SessionStarted(started))) in Loop::settle_worktree",
+  "why": ""
+ },
+ {
+  "id": 89,
+  "shard": 8,
+  "original": "crates/loop/src/hooks.rs:685:5: replace kept_ranges -> Vec<[u64; 2]> with vec![[0; 2]]",
+  "smaller": "crates/loop/src/hooks.rs:685:5: replace kept_ranges -> Vec<[u64; 2]> with vec![[0; 2]]",
+  "why": ""
+ },
+ {
+  "id": 90,
+  "shard": 9,
+  "original": "crates/loop/src/conversation.rs:455:9: replace Rendered::render with ()",
+  "smaller": "crates/loop/src/conversation.rs:455:9: replace Rendered::render with ()",
+  "why": ""
+ },
+ {
+  "id": 91,
+  "shard": 10,
+  "original": "crates/loop/src/rewind/command.rs:385:49: replace > with == in boundary",
+  "smaller": "crates/loop/src/rewind/command.rs:385:49: replace > with == in boundary",
+  "why": ""
+ },
+ {
+  "id": 92,
+  "shard": 11,
+  "original": "crates/loop/src/compaction.rs:367:9: replace Loop::context_size -> Option<u64> with None",
+  "smaller": "crates/loop/src/compaction.rs:365:9: replace Loop::context_size -> Option<u64> with None",
+  "why": ""
+ },
+ {
+  "id": 93,
+  "shard": 12,
+  "original": "crates/loop/src/conversation.rs:931:5: replace admitted -> Option<&Control> with None",
+  "smaller": "crates/loop/src/conversation.rs:931:5: replace admitted -> Option<&Control> with None",
+  "why": ""
+ },
+ {
+  "id": 94,
+  "shard": 13,
+  "original": "crates/loop/src/reviewer/answer.rs:178:14: replace != with == in read_verdict_call",
+  "smaller": "crates/loop/src/reviewer/answer.rs:178:14: replace != with == in read_verdict_call",
+  "why": ""
+ },
+ {
+  "id": 95,
+  "shard": 14,
+  "original": "crates/loop/src/inbox.rs:236:24: delete ! in Loop::wait_for_turn",
+  "smaller": "crates/loop/src/inbox.rs:236:24: delete ! in Loop::wait_for_turn",
+  "why": ""
+ },
+ {
+  "id": 96,
+  "shard": 15,
+  "original": "crates/loop/src/status.rs:923:36: delete ! in call_step",
+  "smaller": "crates/loop/src/status.rs:918:36: delete ! in call_step",
+  "why": ""
+ },
+ {
+  "id": 97,
+  "shard": 0,
+  "original": "crates/loop/src/rewind.rs:261:40: replace || with && in Loop::rewound_with_worktree",
+  "smaller": "crates/loop/src/rewind.rs:261:40: replace || with && in Loop::rewound_with_worktree",
+  "why": ""
+ },
+ {
+  "id": 98,
+  "shard": 1,
+  "original": "crates/loop/src/conversation.rs:897:12: delete ! in result_of",
+  "smaller": "crates/loop/src/conversation.rs:897:12: delete ! in result_of",
+  "why": ""
+ },
+ {
+  "id": 99,
+  "shard": 2,
+  "original": "crates/loop/src/resume.rs:611:68: replace += with -= in Loop::prepare_backfill",
+  "smaller": "crates/loop/src/resume.rs:611:68: replace += with -= in Loop::prepare_backfill",
+  "why": ""
+ },
+ {
+  "id": 100,
+  "shard": 3,
+  "original": "crates/loop/src/usage.rs:52:9: replace / with % in price",
+  "smaller": "crates/loop/src/usage.rs:52:9: replace / with % in price",
+  "why": ""
+ },
+ {
+  "id": 101,
+  "shard": 4,
+  "original": "crates/loop/src/lifecycle.rs:370:9: replace Loop::model_call_allowed -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))",
+  "smaller": "crates/loop/src/lifecycle.rs:361:9: replace Loop::model_call_allowed -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))",
+  "why": ""
+ },
+ {
+  "id": 102,
+  "shard": 5,
+  "original": "crates/loop/src/history.rs:417:13: replace == with != in fold_line",
+  "smaller": "crates/loop/src/history.rs:417:13: replace == with != in fold_line",
+  "why": ""
+ },
+ {
+  "id": 103,
+  "shard": 6,
+  "original": "crates/loop/src/compaction/carry.rs:482:60: replace == with != in Carry::loaded",
+  "smaller": "crates/loop/src/compaction/carry.rs:474:60: replace == with != in Carry::loaded",
+  "why": ""
+ },
+ {
+  "id": 104,
+  "shard": 7,
+  "original": "crates/loop/src/prompt.rs:144:5: replace section -> String with String::new()",
+  "smaller": "crates/loop/src/prompt.rs:144:5: replace section -> String with String::new()",
+  "why": ""
+ },
+ {
+  "id": 105,
+  "shard": 8,
+  "original": "crates/loop/src/before_tool.rs:417:5: replace classify -> Result<Effects, ClassifyFailure> with Ok(Default::default())",
+  "smaller": "crates/loop/src/before_tool.rs:417:5: replace classify -> Result<Effects, ClassifyFailure> with Ok(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 106,
+  "shard": 9,
+  "original": "crates/loop/src/resume.rs:870:5: replace settle_completed -> JobCompleted with Default::default()",
+  "smaller": "crates/loop/src/resume.rs:870:5: replace settle_completed -> JobCompleted with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 107,
+  "shard": 10,
+  "original": "crates/loop/src/quota_notice.rs:157:9: replace Loop::quota -> Self with Default::default()",
+  "smaller": "crates/loop/src/quota_notice.rs:157:9: replace Loop::quota -> Self with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 108,
+  "shard": 11,
+  "original": "crates/loop/src/inner_calls.rs:272:42: replace || with && in crate::Loop::run_alone",
+  "smaller": "crates/loop/src/inner_calls.rs:272:42: replace || with && in crate::Loop::run_alone",
+  "why": ""
+ },
+ {
+  "id": 109,
+  "shard": 12,
+  "original": "crates/loop/src/read_stat.rs:99:5: replace read_pre -> (std::io::Result<Vec<u8>>, Option<Stat>) with (Ok(vec![]), None)",
+  "smaller": "crates/loop/src/read_stat.rs:66:5: replace read_pre -> (std::io::Result<Vec<u8>>, Option<Stat>) with (Ok(vec![]), None)",
+  "why": ""
+ },
+ {
+  "id": 110,
+  "shard": 13,
+  "original": "crates/loop/src/calls.rs:287:65: replace == with != in Loop::write_call_settle",
+  "smaller": "crates/loop/src/calls.rs:287:65: replace == with != in Loop::write_call_settle",
+  "why": ""
+ },
+ {
+  "id": 111,
+  "shard": 14,
+  "original": "crates/loop/src/reviewer/shown.rs:446:52: replace match guard previous.seq == key.seq with true in Reviewed::person_pairs",
+  "smaller": "crates/loop/src/reviewer/shown.rs:446:52: replace match guard previous.seq == key.seq with true in Reviewed::person_pairs",
+  "why": ""
+ },
+ {
+  "id": 112,
+  "shard": 15,
+  "original": "crates/loop/src/usage.rs:50:15: replace * with + in price",
+  "smaller": "crates/loop/src/usage.rs:50:15: replace * with + in price",
+  "why": ""
+ },
+ {
+  "id": 113,
+  "shard": 0,
+  "original": "crates/loop/src/rewind/workspace.rs:181:5: replace is_same_folder -> bool with false",
+  "smaller": "crates/loop/src/rewind/workspace.rs:181:5: replace is_same_folder -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 114,
+  "shard": 1,
+  "original": "crates/loop/src/warm.rs:125:5: replace lifetime_ms -> u64 with 0",
+  "smaller": "crates/loop/src/warm.rs:125:5: replace lifetime_ms -> u64 with 0",
+  "why": ""
+ },
+ {
+  "id": 115,
+  "shard": 2,
+  "original": "crates/loop/src/process.rs:321:5: replace write_exit -> Result<Exited, Error> with Ok(Default::default())",
+  "smaller": "crates/loop/src/process.rs:321:5: replace write_exit -> Result<Exited, Error> with Ok(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 116,
+  "shard": 3,
+  "original": "crates/loop/src/turn.rs:606:39: replace != with == in Loop::invalidate_sandbox",
+  "smaller": "crates/loop/src/turn.rs:588:39: replace != with == in Loop::invalidate_sandbox",
+  "why": ""
+ },
+ {
+  "id": 117,
+  "shard": 4,
+  "original": "crates/loop/src/changes.rs:353:9: replace State::track_added with ()",
+  "smaller": "crates/loop/src/changes.rs:353:9: replace State::track_added with ()",
+  "why": ""
+ },
+ {
+  "id": 118,
+  "shard": 5,
+  "original": "crates/loop/src/status.rs:1204:46: replace == with != in Observer::line",
+  "smaller": "crates/loop/src/status.rs:1193:46: replace == with != in Observer::line",
+  "why": ""
+ },
+ {
+  "id": 119,
+  "shard": 6,
+  "original": "crates/loop/src/quota_notice.rs:117:67: replace / with * in Fired::judge",
+  "smaller": "crates/loop/src/quota_notice.rs:117:67: replace / with * in Fired::judge",
+  "why": ""
+ },
+ {
+  "id": 120,
+  "shard": 7,
+  "original": "crates/loop/src/resume.rs:267:5: replace suspended -> Result<Option<Suspended>, Error> with Ok(Some(Default::default()))",
+  "smaller": "crates/loop/src/resume.rs:267:5: replace suspended -> Result<Option<Suspended>, Error> with Ok(Some(Default::default()))",
+  "why": ""
+ },
+ {
+  "id": 121,
+  "shard": 8,
+  "original": "crates/loop/src/inbox/queue.rs:68:9: replace Queue::recv_timeout -> Result<Delivery, RecvTimeoutError> with Ok(Default::default())",
+  "smaller": "crates/loop/src/inbox/queue.rs:68:9: replace Queue::recv_timeout -> Result<Delivery, RecvTimeoutError> with Ok(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 122,
+  "shard": 9,
+  "original": "crates/loop/src/inbox/queue.rs:43:58: replace > with < in Queue::pending",
+  "smaller": "crates/loop/src/inbox/queue.rs:43:58: replace > with < in Queue::pending",
+  "why": ""
+ },
+ {
+  "id": 123,
+  "shard": 10,
+  "original": "crates/loop/src/cancel.rs:61:16: replace == with != in decode_shutdown",
+  "smaller": "crates/loop/src/cancel.rs:61:16: replace == with != in decode_shutdown",
+  "why": ""
+ },
+ {
+  "id": 124,
+  "shard": 11,
+  "original": "crates/loop/src/notes.rs:308:5: replace is_allowed_redirect -> bool with true",
+  "smaller": "crates/loop/src/notes.rs:308:5: replace is_allowed_redirect -> bool with true",
+  "why": ""
+ },
+ {
+  "id": 125,
+  "shard": 12,
+  "original": "crates/loop/src/turn.rs:468:9: replace Loop::publish_completion_rows with ()",
+  "smaller": "crates/loop/src/turn.rs:468:9: replace Loop::publish_completion_rows with ()",
+  "why": ""
+ },
+ {
+  "id": 126,
+  "shard": 13,
+  "original": "crates/loop/src/progress.rs:49:9: replace Pacer::hold with ()",
+  "smaller": "crates/loop/src/progress.rs:49:9: replace Pacer::hold with ()",
+  "why": ""
+ },
+ {
+  "id": 127,
+  "shard": 14,
+  "original": "crates/loop/src/warm.rs:60:9: replace Warming::take_stopped -> Option<Instant> with None",
+  "smaller": "crates/loop/src/warm.rs:60:9: replace Warming::take_stopped -> Option<Instant> with None",
+  "why": ""
+ },
+ {
+  "id": 128,
+  "shard": 15,
+  "original": "crates/loop/src/slash.rs:50:9: replace Loop::skills_disabled -> Self with Default::default()",
+  "smaller": "crates/loop/src/slash.rs:50:9: replace Loop::skills_disabled -> Self with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 129,
+  "shard": 0,
+  "original": "crates/loop/src/rewind/workspace.rs:156:37: replace || with && in resolve",
+  "smaller": "crates/loop/src/rewind/workspace.rs:156:37: replace || with && in resolve",
+  "why": ""
+ },
+ {
+  "id": 130,
+  "shard": 1,
+  "original": "crates/loop/src/warm.rs:178:54: replace >= with < in Loop::refresh",
+  "smaller": "crates/loop/src/warm.rs:178:54: replace >= with < in Loop::refresh",
+  "why": ""
+ },
+ {
+  "id": 131,
+  "shard": 2,
+  "original": "crates/loop/src/usage.rs:51:9: replace + with - in price",
+  "smaller": "crates/loop/src/usage.rs:51:9: replace + with - in price",
+  "why": ""
+ },
+ {
+  "id": 132,
+  "shard": 3,
+  "original": "crates/loop/src/inner_calls.rs:102:9: replace InnerSlot::take_raised -> Vec<Raised> with vec![Default::default()]",
+  "smaller": "crates/loop/src/inner_calls.rs:102:9: replace InnerSlot::take_raised -> Vec<Raised> with vec![Default::default()]",
+  "why": ""
+ },
+ {
+  "id": 133,
+  "shard": 4,
+  "original": "crates/loop/src/conversation.rs:488:9: replace Rendered::finish -> (Vec<Input>, Vec<Input>, Carry) with (vec![Default::default()], vec![Default::default()], Default::default())",
+  "smaller": "crates/loop/src/conversation.rs:488:9: replace Rendered::finish -> (Vec<Input>, Vec<Input>, Carry) with (vec![Default::default()], vec![Default::default()], Default::default())",
+  "why": ""
+ },
+ {
+  "id": 134,
+  "shard": 5,
+  "original": "crates/loop/src/compaction.rs:821:9: replace Loop::refuse -> Option<String> with Some(String::new())",
+  "smaller": "crates/loop/src/compaction.rs:819:9: replace Loop::refuse -> Option<String> with Some(String::new())",
+  "why": ""
+ },
+ {
+  "id": 135,
+  "shard": 6,
+  "original": "crates/loop/src/compaction.rs:508:9: replace Loop::invalidate_background_note with ()",
+  "smaller": "crates/loop/src/compaction.rs:506:9: replace Loop::invalidate_background_note with ()",
+  "why": ""
+ },
+ {
+  "id": 136,
+  "shard": 7,
+  "original": "crates/loop/src/reviewer.rs:158:48: delete ! in read_second",
+  "smaller": "crates/loop/src/reviewer.rs:158:48: delete ! in read_second",
+  "why": ""
+ },
+ {
+  "id": 137,
+  "shard": 8,
+  "original": "crates/loop/src/quota_notice.rs:32:9: replace Fired::fold with ()",
+  "smaller": "crates/loop/src/quota_notice.rs:32:9: replace Fired::fold with ()",
+  "why": ""
+ },
+ {
+  "id": 138,
+  "shard": 9,
+  "original": "crates/loop/src/inbox.rs:270:21: replace > with < in Loop::wait_for_turn",
+  "smaller": "crates/loop/src/inbox.rs:270:21: replace > with < in Loop::wait_for_turn",
+  "why": ""
+ },
+ {
+  "id": 139,
+  "shard": 10,
+  "original": "crates/loop/src/reviewer/request.rs:38:5: replace second_stage -> Option<ThinkingLevel> with Some(Default::default())",
+  "smaller": "crates/loop/src/reviewer/request.rs:38:5: replace second_stage -> Option<ThinkingLevel> with Some(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 140,
+  "shard": 11,
+  "original": "crates/loop/src/retry.rs:351:5: replace delay_ms -> u64 with 0",
+  "smaller": "crates/loop/src/retry.rs:351:5: replace delay_ms -> u64 with 0",
+  "why": ""
+ },
+ {
+  "id": 141,
+  "shard": 12,
+  "original": "crates/loop/src/permission.rs:354:26: replace && with || in in_data",
+  "smaller": "crates/loop/src/permission.rs:354:26: replace && with || in in_data",
+  "why": ""
+ },
+ {
+  "id": 142,
+  "shard": 13,
+  "original": "crates/loop/src/cancel.rs:68:9: delete match arm 1 in decode_shutdown",
+  "smaller": "crates/loop/src/cancel.rs:68:9: delete match arm 1 in decode_shutdown",
+  "why": ""
+ },
+ {
+  "id": 143,
+  "shard": 14,
+  "original": "crates/loop/src/inbox.rs:931:38: replace match guard self.compaction.carry.owned(&notice.completed.job_id.0) with true in Loop::admit_running",
+  "smaller": "crates/loop/src/inbox.rs:931:38: replace match guard self.compaction.carry.owned(&notice.completed.job_id.0) with true in Loop::admit_running",
+  "why": ""
+ },
+ {
+  "id": 144,
+  "shard": 15,
+  "original": "crates/loop/src/reviewer.rs:780:9: replace Loop::second_stage_conversation -> (Vec<Input>, Option<usize>) with (vec![], None)",
+  "smaller": "crates/loop/src/reviewer.rs:780:9: replace Loop::second_stage_conversation -> (Vec<Input>, Option<usize>) with (vec![], None)",
+  "why": ""
+ },
+ {
+  "id": 145,
+  "shard": 0,
+  "original": "crates/loop/src/skill_header.rs:303:62: replace || with && in plain",
+  "smaller": "crates/loop/src/skill_header.rs:303:62: replace || with && in plain",
+  "why": ""
+ },
+ {
+  "id": 146,
+  "shard": 1,
+  "original": "crates/loop/src/schema.rs:198:18: replace < with > in lengths",
+  "smaller": "crates/loop/src/schema.rs:198:18: replace < with > in lengths",
+  "why": ""
+ },
+ {
+  "id": 147,
+  "shard": 2,
+  "original": "crates/loop/src/skills.rs:458:5: replace split_command -> Option<(&str, &str)> with Some((\"xyzzy\", \"\"))",
+  "smaller": "crates/loop/src/skills.rs:458:5: replace split_command -> Option<(&str, &str)> with Some((\"xyzzy\", \"\"))",
+  "why": ""
+ },
+ {
+  "id": 148,
+  "shard": 3,
+  "original": "crates/loop/src/retry.rs:166:36: delete ! in crate::Loop::attempt",
+  "smaller": "crates/loop/src/retry.rs:166:36: delete ! in crate::Loop::attempt",
+  "why": ""
+ },
+ {
+  "id": 149,
+  "shard": 4,
+  "original": "crates/loop/src/skill_header.rs:427:9: replace || with && in is_number",
+  "smaller": "crates/loop/src/skill_header.rs:427:9: replace || with && in is_number",
+  "why": ""
+ },
+ {
+  "id": 150,
+  "shard": 5,
+  "original": "crates/loop/src/progress.rs:324:9: replace <impl Ask for Stream>::ask -> Answered with Default::default()",
+  "smaller": "crates/loop/src/progress.rs:324:9: replace <impl Ask for Stream>::ask -> Answered with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 151,
+  "shard": 6,
+  "original": "crates/loop/src/inbox.rs:770:9: replace Loop::record_extension_exec -> Result<(), Error> with Ok(())",
+  "smaller": "crates/loop/src/inbox.rs:770:9: replace Loop::record_extension_exec -> Result<(), Error> with Ok(())",
+  "why": ""
+ },
+ {
+  "id": 152,
+  "shard": 7,
+  "original": "crates/loop/src/jobs.rs:155:9: replace Loop::jobs -> Self with Default::default()",
+  "smaller": "crates/loop/src/jobs.rs:155:9: replace Loop::jobs -> Self with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 153,
+  "shard": 8,
+  "original": "crates/loop/src/resume.rs:285:35: replace == with != in suspended",
+  "smaller": "crates/loop/src/resume.rs:285:35: replace == with != in suspended",
+  "why": ""
+ },
+ {
+  "id": 154,
+  "shard": 9,
+  "original": "crates/loop/src/compaction/carry.rs:492:9: replace Carry::is_inner -> bool with false",
+  "smaller": "crates/loop/src/compaction/carry.rs:484:9: replace Carry::is_inner -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 155,
+  "shard": 10,
+  "original": "crates/loop/src/schema.rs:463:42: replace != with == in single_type",
+  "smaller": "crates/loop/src/schema.rs:463:42: replace != with == in single_type",
+  "why": ""
+ },
+ {
+  "id": 156,
+  "shard": 11,
+  "original": "crates/loop/src/usage.rs:538:9: replace Tripwire::claim -> bool with true",
+  "smaller": "crates/loop/src/usage.rs:538:9: replace Tripwire::claim -> bool with true",
+  "why": ""
+ },
+ {
+  "id": 157,
+  "shard": 12,
+  "original": "crates/loop/src/interactions.rs:214:9: replace Loop::wait_step -> Result<bool, Error> with Ok(false)",
+  "smaller": "crates/loop/src/interactions.rs:214:9: replace Loop::wait_step -> Result<bool, Error> with Ok(false)",
+  "why": ""
+ },
+ {
+  "id": 158,
+  "shard": 13,
+  "original": "crates/loop/src/cancel.rs:169:9: replace TurnCancel::state -> SignalState with Default::default()",
+  "smaller": "crates/loop/src/cancel.rs:169:9: replace TurnCancel::state -> SignalState with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 159,
+  "shard": 14,
+  "original": "crates/loop/src/rewind/command.rs:302:52: replace > with >= in point_for",
+  "smaller": "crates/loop/src/rewind/command.rs:302:52: replace > with >= in point_for",
+  "why": ""
+ },
+ {
+  "id": 160,
+  "shard": 15,
+  "original": "crates/loop/src/prompt.rs:266:5: replace present -> Option<String> with None",
+  "smaller": "crates/loop/src/prompt.rs:266:5: replace present -> Option<String> with None",
+  "why": ""
+ },
+ {
+  "id": 161,
+  "shard": 0,
+  "original": "crates/loop/src/history.rs:242:5: replace file_seen -> Option<(PathBuf, u64)> with Some((Default::default(), 0))",
+  "smaller": "crates/loop/src/history.rs:242:5: replace file_seen -> Option<(PathBuf, u64)> with Some((Default::default(), 0))",
+  "why": ""
+ },
+ {
+  "id": 162,
+  "shard": 1,
+  "original": "crates/loop/src/reviewer/shown.rs:230:39: replace == with != in render_reviewed",
+  "smaller": "crates/loop/src/reviewer/shown.rs:230:39: replace == with != in render_reviewed",
+  "why": ""
+ },
+ {
+  "id": 163,
+  "shard": 2,
+  "original": "crates/loop/src/status.rs:1206:46: replace == with != in Observer::line",
+  "smaller": "crates/loop/src/status.rs:1195:46: replace == with != in Observer::line",
+  "why": ""
+ },
+ {
+  "id": 164,
+  "shard": 3,
+  "original": "crates/loop/src/reviewer.rs:285:5: replace clean -> String with \"xyzzy\".into()",
+  "smaller": "crates/loop/src/reviewer.rs:285:5: replace clean -> String with \"xyzzy\".into()",
+  "why": ""
+ },
+ {
+  "id": 165,
+  "shard": 4,
+  "original": "crates/loop/src/turn.rs:492:9: replace Loop::publish_compaction_rows with ()",
+  "smaller": "crates/loop/src/turn.rs:492:9: replace Loop::publish_compaction_rows with ()",
+  "why": ""
+ },
+ {
+  "id": 166,
+  "shard": 5,
+  "original": "crates/loop/src/reviewer/shown.rs:122:9: replace PendingAsks::break_links with ()",
+  "smaller": "crates/loop/src/reviewer/shown.rs:122:9: replace PendingAsks::break_links with ()",
+  "why": ""
+ },
+ {
+  "id": 167,
+  "shard": 6,
+  "original": "crates/loop/src/asking.rs:260:9: replace Release::add_cancel with ()",
+  "smaller": "crates/loop/src/asking.rs:260:9: replace Release::add_cancel with ()",
+  "why": ""
+ },
+ {
+  "id": 168,
+  "shard": 7,
+  "original": "crates/loop/src/skills.rs:680:36: replace += with -= in size_notice",
+  "smaller": "crates/loop/src/skills.rs:680:36: replace += with -= in size_notice",
+  "why": ""
+ },
+ {
+  "id": 169,
+  "shard": 8,
+  "original": "crates/loop/src/notes.rs:347:72: replace == with != in render_group",
+  "smaller": "crates/loop/src/notes.rs:347:72: replace == with != in render_group",
+  "why": ""
+ },
+ {
+  "id": 170,
+  "shard": 9,
+  "original": "crates/loop/src/calls.rs:146:5: replace register -> (BTreeMap<String, Registered>, Vec<ToolReplaced>) with (BTreeMap::new(), vec![Default::default()])",
+  "smaller": "crates/loop/src/calls.rs:146:5: replace register -> (BTreeMap<String, Registered>, Vec<ToolReplaced>) with (BTreeMap::new(), vec![Default::default()])",
+  "why": ""
+ },
+ {
+  "id": 171,
+  "shard": 10,
+  "original": "crates/loop/src/inbox.rs:1166:13: replace && with || in drop_piece",
+  "smaller": "crates/loop/src/inbox.rs:1166:13: replace && with || in drop_piece",
+  "why": ""
+ },
+ {
+  "id": 172,
+  "shard": 11,
+  "original": "crates/loop/src/schema.rs:65:16: delete ! in check_list",
+  "smaller": "crates/loop/src/schema.rs:65:16: delete ! in check_list",
+  "why": ""
+ },
+ {
+  "id": 173,
+  "shard": 12,
+  "original": "crates/loop/src/reviewer/answer.rs:161:8: delete ! in read_second_reply",
+  "smaller": "crates/loop/src/reviewer/answer.rs:161:8: delete ! in read_second_reply",
+  "why": ""
+ },
+ {
+  "id": 174,
+  "shard": 13,
+  "original": "crates/loop/src/history.rs:712:18: replace < with <= in read_window",
+  "smaller": "crates/loop/src/history.rs:712:18: replace < with <= in read_window",
+  "why": ""
+ },
+ {
+  "id": 175,
+  "shard": 14,
+  "original": "crates/loop/src/lib.rs:931:9: replace Loop::steering -> Self with Default::default()",
+  "smaller": "crates/loop/src/lib.rs:931:9: replace Loop::steering -> Self with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 176,
+  "shard": 15,
+  "original": "crates/loop/src/inner_calls.rs:122:9: replace <impl InnerCalls for InnerSlot>::run -> Result<Box<ToolCallCompleted>, String> with Ok(Box::new(Default::default()))",
+  "smaller": "crates/loop/src/inner_calls.rs:122:9: replace <impl InnerCalls for InnerSlot>::run -> Result<Box<ToolCallCompleted>, String> with Ok(Box::new(Default::default()))",
+  "why": ""
+ },
+ {
+  "id": 177,
+  "shard": 0,
+  "original": "crates/loop/src/skills.rs:419:5: replace ignored_entry_names -> Vec<std::ffi::OsString> with vec![]",
+  "smaller": "crates/loop/src/skills.rs:419:5: replace ignored_entry_names -> Vec<std::ffi::OsString> with vec![]",
+  "why": ""
+ },
+ {
+  "id": 178,
+  "shard": 1,
+  "original": "crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with Some(0.0)",
+  "smaller": "crates/loop/src/usage.rs:74:5: replace call_cost -> Option<f64> with Some(0.0)",
+  "why": ""
+ },
+ {
+  "id": 179,
+  "shard": 2,
+  "original": "crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with true in render",
+  "smaller": "crates/loop/src/conversation.rs:619:41: replace match guard !added.inherited with true in render",
+  "why": ""
+ },
+ {
+  "id": 180,
+  "shard": 3,
+  "original": "crates/loop/src/conversation.rs:260:24: delete ! in Rendered::push",
+  "smaller": "crates/loop/src/conversation.rs:260:24: delete ! in Rendered::push",
+  "why": ""
+ },
+ {
+  "id": 181,
+  "shard": 4,
+  "original": "crates/loop/src/suspend.rs:86:8: delete ! in interaction_pending",
+  "smaller": "crates/loop/src/suspend.rs:86:8: delete ! in interaction_pending",
+  "why": ""
+ },
+ {
+  "id": 182,
+  "shard": 5,
+  "original": "crates/loop/src/switch.rs:127:9: replace Loop::settings -> ModelSettings with Default::default()",
+  "smaller": "crates/loop/src/switch.rs:127:9: replace Loop::settings -> ModelSettings with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 183,
+  "shard": 6,
+  "original": "crates/loop/src/history.rs:359:37: replace += with *= in fold_line",
+  "smaller": "crates/loop/src/history.rs:359:37: replace += with *= in fold_line",
+  "why": ""
+ },
+ {
+  "id": 184,
+  "shard": 7,
+  "original": "crates/loop/src/reload.rs:198:9: replace Loop::reconnector -> Self with Default::default()",
+  "smaller": "crates/loop/src/reload.rs:198:9: replace Loop::reconnector -> Self with Default::default()",
+  "why": ""
+ },
+ {
+  "id": 185,
+  "shard": 8,
+  "original": "crates/loop/src/suspend.rs:84:40: replace == with != in interaction_pending",
+  "smaller": "crates/loop/src/suspend.rs:84:40: replace == with != in interaction_pending",
+  "why": ""
+ },
+ {
+  "id": 186,
+  "shard": 9,
+  "original": "crates/loop/src/cancel.rs:214:9: replace TurnCancel::disarm -> bool with false",
+  "smaller": "crates/loop/src/cancel.rs:206:9: replace TurnCancel::disarm -> bool with false",
+  "why": ""
+ },
+ {
+  "id": 187,
+  "shard": 10,
+  "original": "crates/loop/src/skill_header.rs:132:37: replace == with != in parse",
+  "smaller": "crates/loop/src/skill_header.rs:132:37: replace == with != in parse",
+  "why": ""
+ },
+ {
+  "id": 188,
+  "shard": 11,
+  "original": "crates/loop/src/usage.rs:442:9: replace Tripwire::billed_cost -> f64 with -1.0",
+  "smaller": "crates/loop/src/usage.rs:442:9: replace Tripwire::billed_cost -> f64 with -1.0",
+  "why": ""
+ },
+ {
+  "id": 189,
+  "shard": 12,
+  "original": "crates/loop/src/reviewer/selection.rs:313:82: replace && with || in Loop::selection_fallback",
+  "smaller": "crates/loop/src/reviewer/selection.rs:313:82: replace && with || in Loop::selection_fallback",
+  "why": ""
+ },
+ {
+  "id": 190,
+  "shard": 13,
+  "original": "crates/loop/src/schema.rs:403:9: delete match arm \"integer\" | \"number\" in read_string",
+  "smaller": "crates/loop/src/schema.rs:403:9: delete match arm \"integer\" | \"number\" in read_string",
+  "why": ""
+ },
+ {
+  "id": 191,
+  "shard": 14,
+  "original": "crates/loop/src/process.rs:145:50: replace != with == in Summary::observe",
+  "smaller": "crates/loop/src/process.rs:145:50: replace != with == in Summary::observe",
+  "why": ""
+ },
+ {
+  "id": 192,
+  "shard": 15,
+  "original": "crates/loop/src/reviewer.rs:1264:64: replace && with || in Loop::reviewer_deny",
+  "smaller": "crates/loop/src/reviewer.rs:1264:64: replace && with || in Loop::reviewer_deny",
+  "why": ""
+ },
+ {
+  "id": 193,
+  "shard": 0,
+  "original": "crates/loop/src/inbox/session_message.rs:160:9: replace Loop::last_idle_check -> Result<Delivery, TryRecvError> with Ok(Default::default())",
+  "smaller": "crates/loop/src/inbox/session_message.rs:158:9: replace Loop::last_idle_check -> Result<Delivery, TryRecvError> with Ok(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 194,
+  "shard": 1,
+  "original": "crates/loop/src/compaction.rs:571:9: replace Loop::check_context -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))",
+  "smaller": "crates/loop/src/compaction.rs:569:9: replace Loop::check_context -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))",
+  "why": ""
+ },
+ {
+  "id": 195,
+  "shard": 2,
+  "original": "crates/loop/src/inner_calls.rs:363:39: replace + with - in crate::Loop::take_inner",
+  "smaller": "crates/loop/src/inner_calls.rs:363:39: replace + with - in crate::Loop::take_inner",
+  "why": ""
+ },
+ {
+  "id": 196,
+  "shard": 3,
+  "original": "crates/loop/src/lib.rs:684:9: replace Loop::fork_with_added -> Result<Self, Error> with Ok(Default::default())",
+  "smaller": "crates/loop/src/lib.rs:684:9: replace Loop::fork_with_added -> Result<Self, Error> with Ok(Default::default())",
+  "why": ""
+ },
+ {
+  "id": 197,
+  "shard": 4,
+  "original": "crates/loop/src/conversation.rs:758:17: replace && with || in render",
+  "smaller": "crates/loop/src/conversation.rs:758:17: replace && with || in render",
+  "why": ""
+ },
+ {
+  "id": 198,
+  "shard": 5,
+  "original": "crates/loop/src/step.rs:67:9: replace Loop::over_budget -> Option<TurnCompleted> with None",
+  "smaller": "crates/loop/src/step.rs:67:9: replace Loop::over_budget -> Option<TurnCompleted> with None",
+  "why": ""
+ },
+ {
+  "id": 199,
+  "shard": 6,
+  "original": "crates/loop/src/rewind/workspace.rs:182:12: replace == with != in is_same_folder",
+  "smaller": "crates/loop/src/rewind/workspace.rs:182:12: replace == with != in is_same_folder",
+  "why": ""
+ },
+ {
+  "id": 200,
+  "shard": 7,
+  "original": "crates/loop/src/usage.rs:490:9: replace Tripwire::apply -> bool with true",
+  "smaller": "crates/loop/src/usage.rs:490:9: replace Tripwire::apply -> bool with true",
+  "why": ""
+ }
+]
