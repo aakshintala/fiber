@@ -353,6 +353,14 @@ no tool output and no text a repository file produced. The only text the agent
 wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
 
+The reviewer blocks discarding uncommitted work, except restoring a file by
+name when an earlier shown edit call in this session changed that same file,
+as established by its arguments. This accepts the loss of pre-session
+uncommitted changes in that file; saving a patch first is not required. A
+claimed but unshown edit or a shell formatter alone does not qualify.
+Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
+blocked, as do other harms in a chained call.
+
 For each person message, Fiber also shows its captured checked-out branch,
 upstream remote name and default branch names in the message header when
 available. These facts are outside the quoted message; text stating Git facts
