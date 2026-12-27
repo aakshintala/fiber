@@ -84,6 +84,7 @@ fn provider(name: &str, is_default: bool, readiness: DoctorReadiness) -> DoctorP
         readiness,
         credentials: vec![credential("API_KEY", readiness)],
         is_default,
+        models_dev_warning: None,
     }
 }
 
