@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
 
-mod common;
+use crate::common;
 
 use common::{Setup, install, manifest, provider, write};
 use extensions::Providers;

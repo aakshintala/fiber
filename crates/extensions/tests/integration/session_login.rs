@@ -6,7 +6,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-mod common;
+use crate::common;
 
 use contract::emit::Emit;
 use contract::events::Event;

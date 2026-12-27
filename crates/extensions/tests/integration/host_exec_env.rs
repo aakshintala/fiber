@@ -1,6 +1,6 @@
 //! `host.exec` `env` reaches the program (`docs/extensions.md`, "Host calls").
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, mpsc};

@@ -10,7 +10,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::sync::Arc;

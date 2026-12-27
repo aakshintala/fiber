@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
 #![allow(clippy::panic, reason = "test helpers; a hang is the test's failure")]
 
-mod common;
+use crate::common;
 use common::set_source_mtime;
 
 use common::write_record;
@@ -586,10 +586,10 @@ fn codex_large_vendor_reply_fits_manifest_cap() {
     let package = setup.root().join("codex-large-listing");
     write(
         &package.join("providers/codex.lua"),
-        include_str!("../../../providers/codex/providers/codex.lua"),
+        include_str!("../../../../providers/codex/providers/codex.lua"),
     );
     let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../providers/codex/extension.json")).unwrap();
     let cap = usize::try_from(manifest["memory_mib"].as_u64().unwrap_or(1))
         .expect("manifest memory limit fits usize")
         * 1024
@@ -653,7 +653,7 @@ fn codex_large_vendor_reply_reports_memory_error() {
     let package = setup.root().join("codex-memory");
     write(
         &package.join("providers/codex.lua"),
-        include_str!("../../../providers/codex/providers/codex.lua"),
+        include_str!("../../../../providers/codex/providers/codex.lua"),
     );
     let models: Vec<_> = (0..13)
         .map(|i| json!({"slug": format!("vendor-{i}"), "display_name": "Vendor", "visibility": "list", "description": "x".repeat(70_000)}))
@@ -708,7 +708,7 @@ fn codex_large_vendor_reply_reports_memory_error() {
 fn codex_cached_vendor_only_window_without_catalog() {
     let setup = Setup::new();
     let data: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/codex/providers/codex.json"
+        "../../../../providers/codex/providers/codex.json"
     ))
     .unwrap();
     installed(&setup, &[("codex", data)]);
@@ -783,10 +783,10 @@ fn codex_recorded_list_filters_non_chat_models() {
     let package = setup.root().join("codex-listing");
     write(
         &package.join("providers/codex.lua"),
-        include_str!("../../../providers/codex/providers/codex.lua"),
+        include_str!("../../../../providers/codex/providers/codex.lua"),
     );
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/codex/tests/models-listed.json"
+        "../../../../providers/codex/tests/models-listed.json"
     ))
     .unwrap();
     let http = &fixture["host"]["http"][0];
@@ -919,7 +919,7 @@ fn codex_empty_list_raises_and_keeps_generated_models() {
         .unwrap();
 
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/codex/tests/models-empty-list-raises.json"
+        "../../../../providers/codex/tests/models-empty-list-raises.json"
     ))
     .unwrap();
     let empty_http = &fixture["host"]["http"][0];
@@ -959,7 +959,7 @@ fn codex_empty_list_raises_and_keeps_generated_models() {
     let extension_dir = setup.home().join("ext");
     write(
         &extension_dir.join("providers/codex.lua"),
-        include_str!("../../../providers/codex/providers/codex.lua"),
+        include_str!("../../../../providers/codex/providers/codex.lua"),
     );
     let extension = std::sync::Arc::new(
         extensions::LuaExtension::new(
@@ -1008,10 +1008,10 @@ fn openai_recorded_list_filters_non_chat_models() {
     let lua_path = package.join("providers/openai.lua");
     write(
         &lua_path,
-        include_str!("../../../providers/openai/providers/openai.lua"),
+        include_str!("../../../../providers/openai/providers/openai.lua"),
     );
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/openai/tests/models-listed.json"
+        "../../../../providers/openai/tests/models-listed.json"
     ))
     .unwrap();
     let http = &fixture["host"]["http"][0];
@@ -1075,10 +1075,10 @@ fn muse_non_chat_models_are_filtered_by_shared_admission() {
     let lua_path = package.join("providers/muse.lua");
     write(
         &lua_path,
-        include_str!("../../../providers/muse/providers/muse.lua"),
+        include_str!("../../../../providers/muse/providers/muse.lua"),
     );
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/muse/tests/models-listed.json"
+        "../../../../providers/muse/tests/models-listed.json"
     ))
     .unwrap();
     let http = &fixture["host"]["http"][0];
@@ -1477,7 +1477,7 @@ fn models_dev_pins_keep_generated_values_while_unpinned_fields_are_fetched() {
 #[test]
 fn models_dev_provider_metadata_blocks_match_the_committed_provider_files() {
     let table: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/anthropic/providers/anthropic.json"
+        "../../../../providers/anthropic/providers/anthropic.json"
     ))
     .unwrap();
     let table = extensions::models_dev::meta_of(&table).unwrap();
@@ -1485,11 +1485,11 @@ fn models_dev_provider_metadata_blocks_match_the_committed_provider_files() {
     assert!(table.pins.contains_key("claude-fable-5"));
 
     let openrouter: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/openrouter/providers/openrouter.json"
+        "../../../../providers/openrouter/providers/openrouter.json"
     ))
     .unwrap();
     let databricks: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/databricks/providers/databricks.json"
+        "../../../../providers/databricks/providers/databricks.json"
     ))
     .unwrap();
 
@@ -7069,11 +7069,11 @@ fn anthropic_and_bedrock_adaptive_rows_opt_into_summarized_thinking() {
     for (provider, source) in [
         (
             "anthropic",
-            include_str!("../../../providers/anthropic/providers/anthropic.json"),
+            include_str!("../../../../providers/anthropic/providers/anthropic.json"),
         ),
         (
             "bedrock",
-            include_str!("../../../providers/bedrock/providers/bedrock.json"),
+            include_str!("../../../../providers/bedrock/providers/bedrock.json"),
         ),
     ] {
         let data: serde_json::Value = serde_json::from_str(source).unwrap();
@@ -7115,10 +7115,10 @@ fn anthropic_api_models_opt_into_thinking_display() {
     let lua_path = package.join("providers/anthropic.lua");
     write(
         &lua_path,
-        include_str!("../../../providers/anthropic/providers/anthropic.lua"),
+        include_str!("../../../../providers/anthropic/providers/anthropic.lua"),
     );
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/anthropic/tests/models-pages-follow-after-id.json"
+        "../../../../providers/anthropic/tests/models-pages-follow-after-id.json"
     ))
     .unwrap();
     let entries = fixture["host"]["http"]
@@ -7169,7 +7169,7 @@ fn anthropic_api_models_opt_into_thinking_display() {
     );
 
     let table: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../providers/anthropic/providers/anthropic.json"
+        "../../../../providers/anthropic/providers/anthropic.json"
     ))
     .unwrap();
     for id in [

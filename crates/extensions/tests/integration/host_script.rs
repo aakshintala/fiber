@@ -1,6 +1,6 @@
 //! Scripted host calls cross the Lua host boundary (`docs/testing.md`, "Testing an extension").
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::fs;

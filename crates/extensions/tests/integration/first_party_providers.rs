@@ -15,52 +15,52 @@ const PROVIDER_FILES: &[(&str, &str, &str)] = &[
     (
         "anthropic",
         "anthropic",
-        include_str!("../../../providers/anthropic/providers/anthropic.json"),
+        include_str!("../../../../providers/anthropic/providers/anthropic.json"),
     ),
     (
         "bedrock",
         "bedrock",
-        include_str!("../../../providers/bedrock/providers/bedrock.json"),
+        include_str!("../../../../providers/bedrock/providers/bedrock.json"),
     ),
     (
         "codex",
         "codex",
-        include_str!("../../../providers/codex/providers/codex.json"),
+        include_str!("../../../../providers/codex/providers/codex.json"),
     ),
     (
         "gemini",
         "gemini",
-        include_str!("../../../providers/gemini/providers/gemini.json"),
+        include_str!("../../../../providers/gemini/providers/gemini.json"),
     ),
     (
         "muse",
         "muse",
-        include_str!("../../../providers/muse/providers/muse.json"),
+        include_str!("../../../../providers/muse/providers/muse.json"),
     ),
     (
         "openai",
         "openai",
-        include_str!("../../../providers/openai/providers/openai.json"),
+        include_str!("../../../../providers/openai/providers/openai.json"),
     ),
     (
         "opencode",
         "opencode-go",
-        include_str!("../../../providers/opencode/providers/opencode-go.json"),
+        include_str!("../../../../providers/opencode/providers/opencode-go.json"),
     ),
     (
         "opencode",
         "opencode-zen",
-        include_str!("../../../providers/opencode/providers/opencode-zen.json"),
+        include_str!("../../../../providers/opencode/providers/opencode-zen.json"),
     ),
     (
         "openrouter",
         "openrouter",
-        include_str!("../../../providers/openrouter/providers/openrouter.json"),
+        include_str!("../../../../providers/openrouter/providers/openrouter.json"),
     ),
     (
         "vertex",
         "vertex",
-        include_str!("../../../providers/vertex/providers/vertex.json"),
+        include_str!("../../../../providers/vertex/providers/vertex.json"),
     ),
 ];
 
