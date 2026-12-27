@@ -215,9 +215,11 @@ fn process_row(pid: u32) -> String {
         .args(["-o", "pid=,ppid=,etime=,command=", "-p", &pid.to_string()])
         .stdin(Stdio::null())
         .stderr(Stdio::null());
-    match fakes::within("ps for one process", Deadline::after(LISTING), move || {
-        command.output()
-    }) {
+    match fakes::within(
+        "ps for one process",
+        Deadline::after(Duration::from_secs(10)),
+        move || command.output(),
+    ) {
         Ok(output) if output.status.success() => {
             String::from_utf8_lossy(&output.stdout).trim().to_owned()
         }
