@@ -744,7 +744,9 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             let pause = Duration::from_millis(50);
             let answer = (0..200)
                 .find_map(|_| {
-                    let answer = Deadline::after(pause).recv(&result).ok();
+                    let answer = Deadline::after(Duration::from_millis(50))
+                        .recv(&result)
+                        .ok();
                     if answer.is_none()
                         && let Err(_not_parked) =
                             router_clock.try_advance_when_parked(until, None, bound, pause)
