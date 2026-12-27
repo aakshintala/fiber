@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# Self-test for when and how `scripts/test-script-selftests` runs the script
+# self-tests (`docs/ci.md`, "Script self-tests").
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-script-selftest-selection: $1" >&2; exit 1; }
+# The backstop on main sets this, and it alone makes every case run them.
+unset GITHUB_REF GITHUB_ACTIONS
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+repo=$work/repo
+mkdir -p "$work/tmp" "$work/bin" "$repo/scripts"
+export TMPDIR="$work/tmp"
+
+# A fixture repository holding the real runner, its input list and scripts/check.
+# Every self-test is a stub that records its own name.
+cp "$top/scripts/check" "$top/scripts/test-script-selftests" \
+  "$top/scripts/script-selftest-inputs" "$repo/scripts/"
+for file in "$top"/scripts/test-*; do
+  name=${file##*/}
+  [ "$name" != test-script-selftests ] || continue
+  case $name in
+    *.py) printf 'open("%s/ran", "a").write("%s\\n")\n' "$work" "$name" >"$repo/scripts/$name" ;;
+    *) printf '#!/bin/bash\necho "%s out"\necho "%s" >>"%s/ran"\n' "$name" "$name" "$work" >"$repo/scripts/$name" ;;
+  esac
+done
+cat >"$repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "$1" != preflight ] || echo ready
+SH
+printf '#!/bin/bash\necho drift >>"%s/ran"\n' "$work" >"$repo/scripts/check-reviewer-eval"
+printf '#!/bin/bash\n' >"$repo/scripts/leak-scan"
+chmod +x "$repo"/scripts/*
+: >"$repo/.gitattributes"
+git() { command git -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"; }
+git init -q -b main
+git add .
+git commit -qm fixture
+git checkout -q -b topic
+
+run() {
+  : >"$work/ran"
+  code=0
+  (cd "$repo" && bash scripts/test-script-selftests "$@") >"$work/out" 2>&1 || code=$?
+}
+expect_all() {
+  run "${@:2}"
+  [ "$code" -eq 0 ] || { cat "$work/out" >&2; fail "$1: exited $code"; }
+  grep -qx test-leak-scan "$work/ran" || fail "$1: did not run them"
+  grep -qx test-reviewer-eval-drift "$work/ran" || fail "$1: did not run them all"
+}
+# expect_skip NAME [RAN]: RAN is all that still runs.
+expect_skip() {
+  run --base main
+  [ "$code" -eq 0 ] || { cat "$work/out" >&2; fail "$1: exited $code"; }
+  [ "$(cat "$work/ran")" = "${2-}" ] || fail "$1: ran $(cat "$work/ran")"
+  grep -q '^== script self-tests: skipped' "$work/out" || fail "$1: did not say it skipped"
+}
+# change PATH [LINE]: an uncommitted new file.
+change() {
+  mkdir -p "$repo/$(dirname "$1")"
+  printf '%s\n' "${2-x}" >"$repo/$1"
+}
+reset() { git reset -q --hard main; git clean -qfd; }
+
+expect_skip "empty diff"
+change crates/tui/src/view.rs 'fn main() {}'
+expect_skip "Rust-only diff, uncommitted" drift
+git add .
+git commit -qm rust
+expect_skip "Rust-only diff, committed" drift
+reset
+
+for path in scripts/new-script .github/workflows/ci.yml .gitattributes \
+  .config/nextest.toml .cargo/config.toml rust-toolchain.toml Cargo.toml \
+  crates/main/Cargo.toml Cargo.lock xtask/src/main.rs \
+  research/session-search/Cargo.lock docs/performance.md providers/a/b.toml \
+  extensions/a/init.lua crates/loop/examples/review.rs \
+  crates/loop/tests/support/review.rs \
+  crates/loop/tests/fixtures/reviewer_eval/calls.jsonl; do
+  change "$path"
+  expect_all "$path" --base main
+  reset
+done
+
+for path in crates/new/tests/a.rs crates/new/src/a_tests.rs crates/new/src/tests.rs; do
+  change "$path" 'fn nothing() {}'
+  expect_skip "$path without the process fixture" drift
+  change "$path" 'use fakes::ProcessFixture;'
+  expect_all "$path, untracked" --base main
+  git add .
+  git commit -qm fixture-use
+  expect_all "$path, committed" --base main
+  reset
+done
+
+# Moving a file away from an input still counts.
+git checkout -q main
+change xtask/src/old.rs
+git add .
+git commit -qm old
+git checkout -q -B topic
+mkdir -p "$repo/crates/a"
+git mv xtask/src/old.rs crates/a/old.rs
+git commit -qm move
+expect_all "a file moved out of an input" --base main
+reset
+
+expect_all "no diff base"
+expect_all "an unknown base" --base no-such-rev
+GITHUB_REF=refs/heads/main expect_all "the run on main in CI" --base main
+git checkout -q main
+expect_all "the branch main" --base main
+git checkout -q topic
+
+# Self-tests run at once, at most --jobs of them. The runner polls with `sleep`
+# after starting all it will, so a `sleep` of our own counts its children then.
+# Each pool stub stays until a poll has seen it.
+cat >"$work/bin/sleep" <<SH
+#!/bin/bash
+/bin/ps -A -o ppid= | awk -v p="\$PPID" '\$1 == p { n++ } END { print n - 1 }' >>"$work/active"
+echo >>"$work/polls"
+exec /bin/sleep "\$@"
+SH
+chmod +x "$work/bin/sleep"
+# held NAME BODY: a stub that runs BODY once a poll has seen it. The waits'
+# deadlines are hang guards.
+cat >"$work/held.sh" <<SH
+await() { n=0; until "\$@"; do n=\$((n + 1)); [ \$n -lt 3000 ] || exit 9; /bin/sleep 0.01; done; }
+polls() { wc -l 2>/dev/null <"$work/polls" || echo 0; }
+polled() { [ "\$(polls)" -gt "\$seen" ]; }
+seen=\$(polls)
+await polled
+SH
+held() { printf '#!/bin/bash\nsource "%s/held.sh"\n%s\n' "$work" "$2" >"$repo/scripts/test-$1"; }
+for file in "$repo"/scripts/test-*; do
+  name=${file##*/test-}
+  case $name in
+    script-selftests | *.py) ;;
+    *) held "$name" "echo $name >>'$work/ran'" ;;
+  esac
+done
+# These two only pass if both run at once, and both print before either ends.
+held look-diff "echo first; : >'$work/a'; await test -e '$work/b'; echo last; exit 3"
+held flaky-tests "await test -e '$work/a'; echo other; : >'$work/b'"
+
+# A failure fails the run, the others still run, and each one's output stays
+# together.
+PATH="$work/bin:$PATH" run --jobs 2
+[ "$code" -eq 1 ] || { cat "$work/out" >&2; fail "a failing self-test exited $code, not 1"; }
+grep -qx 'test-script-selftests: failed: look-diff' "$work/out" || { cat "$work/out" >&2; fail "the failure was not named alone"; }
+grep -qx reviewer-eval-drift "$work/ran" || fail "a failure stopped the rest"
+block=$(grep -A3 -x '== look-diff self-test' "$work/out")
+[ "$block" = "$(printf '== look-diff self-test\nfirst\nlast\n== look-diff self-test failed')" ] ||
+  { cat "$work/out" >&2; fail "one self-test's output was split"; }
+most=$(sort -n "$work/active" | tail -1)
+[ "$most" -eq 2 ] || fail "ran $most at once with --jobs 2"
+
+# Through scripts/check, with a cargo whose select and nextest succeed.
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+if [ "${1-}" = xtask ] && [ "${2-}" = select ]; then
+  [ -z "${SELECT_FAILS-}" ] || exit 1
+  printf '%s\n' "mode=${MODE:-crates}" "packages=${PACKAGES-log}" "package_specs=${PACKAGES-log}" library_specs= extension_packages=
+elif [ "${1-}" = nextest ]; then
+  echo 'Summary: 1 test run: 1 passed'
+fi
+SH
+chmod +x "$work/bin/cargo"
+rm "$work/bin/sleep"
+git checkout -q -- scripts
+check() {
+  : >"$work/ran"
+  code=0
+  (cd "$repo" && PATH="$work/bin:$PATH" bash scripts/check "$@") >"$work/check.out" 2>&1 || code=$?
+}
+expect_check() {
+  [ "$code" -eq "$2" ] || { cat "$work/check.out" >&2; fail "$1: check exited $code, not $2"; }
+}
+change scripts/new-script
+check --platform-only --base main
+expect_check "passing self-tests" 0
+grep -qx test-look-diff "$work/ran" || fail "check did not run the self-tests"
+printf '#!/bin/bash\nexit 3\n' >"$repo/scripts/test-look-diff"
+check --platform-only --base main
+expect_check "a failing self-test" 1
+grep -qx 'test-script-selftests: failed: look-diff' "$work/check.out" || fail "check did not name the failing self-test"
+grep -q '^scripts/check: FAIL (exit 1)' "$work/check.out" || fail "check did not report the failure"
+reset
+
+for scope in --platform-only --shared-only; do
+  SELECT_FAILS=1 check "$scope" --base no-such-rev
+  expect_check "no usable base, $scope" 1
+  grep -qx test-look-diff "$work/ran" || { cat "$work/check.out" >&2; fail "check $scope with no base did not run the self-tests"; }
+done
+
+# `--shared-only` runs them only for a docs diff with no crate to test.
+change research/session-search/notes.md
+printf '#!/bin/bash\n' >"$repo/scripts/check-docs"
+chmod +x "$repo/scripts/check-docs"
+git add scripts
+git commit -qm check-docs
+MODE=docs PACKAGES='' check --shared-only --base HEAD
+expect_check "shared-only on a docs diff" 0
+grep -qx test-look-diff "$work/ran" || { cat "$work/check.out" >&2; fail "shared-only on a docs diff did not run them"; }
+MODE=docs PACKAGES=xtask check --shared-only --base HEAD
+expect_check "shared-only beside a tested crate" 0
+[ ! -s "$work/ran" ] || fail "shared-only ran them beside a tested crate"
+
+echo "test-script-selftest-selection: ok"
