@@ -129,7 +129,7 @@ fn pull_request_shards_keep_their_partition_and_reduce_build_cost() {
     assert!(workflow.contains(
         "diff -u \"$RUNNER_TEMP/mutants-full-sorted.txt\" \"$RUNNER_TEMP/mutants-union-sorted.txt\""
     ));
-    assert!(workflow.contains("for ((shard=1; shard<=shard_total; shard++))"));
+    assert!(workflow.contains("for ((shard=0; shard<shard_total; shard++))"));
     assert!(job.contains("max-parallel: 8"));
     assert!(job.contains("CARGO_PROFILE_DEV_DEBUG: \"0\""));
     assert_eq!(job.matches("--shard \"$SHARD/$SHARD_TOTAL\"").count(), 2);
