@@ -29,7 +29,13 @@ cat >"$tmp/bin/cargo" <<'SH'
 #!/usr/bin/env bash
 for ((i = 0; i < EDITS; i++)); do echo "crates/log/src/a.rs:$i:1: replace a"; done
 SH
-chmod +x "$tmp/bin/gh" "$tmp/bin/cargo"
+cat >"$tmp/bin/date" <<'SH'
+#!/usr/bin/env bash
+# Both fixture commits and the planner see the same fixed clock.
+[ "$#" = 1 ] && [ "$1" = +%s ] || exit 1
+echo 1800000000
+SH
+chmod +x "$tmp/bin/gh" "$tmp/bin/cargo" "$tmp/bin/date"
 export PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 RUNNER_TEMP="$tmp/run"
 export GITHUB_STEP_SUMMARY="$tmp/summary" EDITS=3
 
@@ -39,6 +45,7 @@ commit() { # <file> <age in seconds>
   mkdir -p "$(dirname "$1")"
   echo "$1" >>"$1"
   git add -A
+  GIT_AUTHOR_DATE="@$(($(date +%s) - $2)) +0000" \
   GIT_COMMITTER_DATE="@$(($(date +%s) - $2)) +0000" \
     git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"
   git rev-parse HEAD
@@ -66,6 +73,31 @@ STATE="{\"base\":\"$recent\"}" plan
 GH_FAILS=1 plan
 [ "$(range .base)" = "$recent" ] || fail "a failed lookup does not take the last 48 hours"
 grep -q 'lookup.*failed.*48 hours' "$GITHUB_STEP_SUMMARY" || fail "the fallback is not in the summary"
+
+# A failed lookup must not advance past older, unfinished edits, even when
+# every shard in the fallback range succeeds.
+"$script" report "$tmp/none" "$(range tojson)" success
+grep -q '^### New code:' "$GITHUB_STEP_SUMMARY" || fail "a failed lookup has no report summary"
+[ ! -e new-code-state/state.json ] || fail "a failed lookup with successful shards saved state: $(cat new-code-state/state.json)"
+
+# An invalid saved range must recover by saving the successful fallback.
+STATE="{\"base\":\"$tonight\",\"head\":\"$old\"}" plan
+[ "$(range .base)" = "$recent" ] || fail "invalid history does not take the last 48 hours"
+grep -q 'commits are not in.*history' "$GITHUB_STEP_SUMMARY" || fail "invalid history did not trigger the fallback"
+"$script" report "$tmp/none" "$(range tojson)" success
+[ "$(cat new-code-state/state.json)" = "{\"base\":\"$tonight\"}" ] || fail "invalid history did not save the recovered starting point"
+rm -rf new-code-state
+
+# A history without the list must also save state, or every night falls back.
+git checkout -q --detach "$before_list"
+without_list=$(commit no-list 60)
+STATE='' plan
+[ "$(range .base)" = "$before_list" ] || fail "missing list does not take the last 48 hours"
+grep -q 'not in the history' "$GITHUB_STEP_SUMMARY" || fail "missing list did not trigger the fallback"
+"$script" report "$tmp/none" "$(range tojson)" success
+[ "$(cat new-code-state/state.json)" = "{\"base\":\"$without_list\"}" ] || fail "missing list did not save the recovered starting point"
+rm -rf new-code-state
+git checkout -q --detach "$tonight"
 
 # 1600 edits are 10 shards of 160: 8 tonight, 320 left.
 EDITS=1600 STATE="{\"base\":\"$old\"}" plan

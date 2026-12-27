@@ -411,7 +411,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -549,7 +549,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -835,7 +835,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -1184,7 +1184,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - name: Install the toolchain
         run: rustup toolchain install

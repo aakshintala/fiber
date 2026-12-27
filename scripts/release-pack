@@ -300,15 +300,17 @@ version_not_decreased() {
 # With "raw" as $2, the heading must be exactly "## $1" and a section ends at
 # the next "## " line: the form /release-notes reads in the running binary
 # (crates/tui/src/release_notes.rs, section).
+# The input is read to its end and never cut short: an early exit closes the
+# pipe while a writer such as cat or git show still has output, which fails the
+# pipeline under pipefail and discards the count. Only the first match counts.
 changelog_notes() {
   awk -v wanted="$1" -v mode="${2:-}" '
     mode == "raw" && /^## / {
-      if (found) exit
-      if ($0 == "## " wanted) found = 1
+      if (found) { found = 0; done = 1 }
+      else if (!done && $0 == "## " wanted) found = 1
       next
     }
     mode != "raw" && /^##[[:space:]]/ {
-      if (found) exit
       header = substr($0, 4)
       sub(/^[[:space:]]+/, "", header)
       if (substr(header, 1, 1) == "[") {
@@ -319,11 +321,12 @@ changelog_notes() {
         header = parts[1]
       }
       sub(/^v/, "", header)
-      if (header == wanted) found = 1
+      if (found) { found = 0; done = 1 }
+      else if (!done && header == wanted) found = 1
       next
     }
     found && /[^[:space:]]/ && !/^#/ { notes++ }
-    END { if (found) print notes + 0 }
+    END { if (found || done) print notes + 0 }
   '
 }
 

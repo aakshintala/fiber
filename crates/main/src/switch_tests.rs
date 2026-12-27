@@ -2700,3 +2700,20 @@ fn host_model_still_reaches_the_first_model_after_a_model_switch() {
     assert_eq!(failure.code, ErrorCode::ModelUnconfigured);
     assert_eq!(failure.message, "the connector failed");
 }
+
+/// An idle switch publishes the `/tools` row at once, so a `web_search` whose
+/// mode is off is not listed.
+#[test]
+fn an_idle_switch_does_not_list_a_web_search_that_is_off() {
+    let fixture = fixture("fiber-switch-hosted-off");
+    let switching = switching(&fixture, &["tools.web_search.mode=off"]);
+    let (door, declared) = recording(false);
+    let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
+        panic!("the switch rejected");
+    };
+    (made.applied.expect("applying publishes"))();
+    assert_eq!(
+        *declared.lock().unwrap(),
+        vec![("web_search".to_owned(), None)]
+    );
+}
