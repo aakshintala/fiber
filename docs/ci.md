@@ -233,9 +233,15 @@ The selector has its own tests.
 A pull request's mutation testing blocks a merge only for the files where a
 fault is dangerous: permissions and the command reviewer, saved sessions,
 crashes, cancelling and processes, and secrets. `xtask/mutants-paths.txt` lists
-them as `cargo mutants --file` globs, and `scripts/mutants-file-args` hands the
-same list to Selection and to every mutants shard. In a listed file a missed or
-timed-out mutant fails `CI`. A diff that touches none of them starts no shard.
+them as `cargo mutants --file` globs, with `!` introducing an `--exclude`
+glob, and `scripts/mutants-file-args` hands the same list to Selection and to
+every mutants shard. `crates/tools/src/shell/guard.rs` is excluded: it only
+adds a reviewer note, and its small plain and `sudo` note tests remain in the
+suite, including when the test cut reaches them. The rest of the shell tree,
+including new files, remains listed. In a listed file a missed mutant fails
+`CI`; a timed-out mutant is named in the job summary but does not fail it,
+even when another mutant is missed (which still fails). Other failures, such
+as out of memory or disk, still fail. A diff that touches none of them starts no shard.
 The scheduled run still mutates all code over its rotation and reports
 survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
@@ -343,6 +349,49 @@ base that does not build, or whose test list fails, proves nothing old, so
 every head failure fails the pull request. Both files travel to the verdict
 as an artifact; a missing file fails closed there too.
 
+### Test partitions
+
+`scripts/check` can run the selected tests as several partitions, on several
+machines, from one build. No workflow uses these modes yet, and
+`scripts/check` with none of them still runs everything in one command.
+
+- `scripts/check --archive FILE [--base REV]` builds the selected crates'
+  tests and writes them to a nextest archive (`FILE` ends in `.tar.zst`),
+  with the examples the tests start. It runs no test. A selection with no
+  crate writes no archive and passes.
+- `scripts/check --partition N/M --archive-file FILE --results DIR` runs part
+  N of M from the archive and compiles no test. The archive unpacks into the
+  checkout's `target`, and a test starts `fiber` by the path it was built at,
+  so the checkout is the commit the archive was built from, at the same path
+  as on the building machine. `NEXTEST_PROFILE` applies as in a whole run, so
+  under `ci` a failed binary-level test retries once. The leak scan runs
+  after the tests, and a leak fails the partition. `DIR/partition-N` then
+  holds the partition's `junit.xml` and a `result.txt` with the partition, the
+  number of tests the whole selection has, the leak scan's exit code and the
+  run's exit code. nextest keeps its own thread count.
+- `scripts/check --merge DIR` finds every `result.txt` under `DIR` and joins
+  them (`scripts/partition-results`). It fails, naming each reason, when a
+  partition is missing, unfinished or failed, when a test ran in two
+  partitions, when the partitions disagree about the selected total, or when
+  the tests they ran do not add up to it. It prints how many tests ran.
+
+The merge writes to `DIR` what the steps after a whole run read:
+
+| File | Holds | Read by |
+|---|---|---|
+| `junit.xml` | every partition's test cases | the `junit` artifact |
+| `flaky-tests.txt` | the tests that passed on retry | `flake_decide`, `cargo xtask touched-retries` |
+| `collection-complete.txt` | `true` when the partitions add up, else `false` | `flake_decide`, the `touched_retries` step |
+| `head-failures.txt` | the failed tests' nextest ids | the comparison with the base, `mutants_eligible` |
+
+`head-failures.txt` can excuse a failed run, because a test that also fails at
+the base does not block. The merge leaves it out when the partitions do not
+add up, when a partition's leak scan failed, even beside a failed test, and
+when a partition failed with no failed test, so none of these can be excused.
+
+These modes run only the tests: the leak probe, the script self-tests, clippy,
+the extension cases and the doc-tests are not in them.
+
 ### The one-week trial
 
 For one week after this gate lands, count pull-request CI failures where
@@ -362,7 +411,9 @@ issue for the test's file, or comments on the open one
 is keyed by its first test-module segment, the file the test lives in, as in
 `Flaky tests: main::reviewer_setup` for
 `main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`, while a unit-test
+an area binary falls back to `Flaky tests: main::<area>`.
+`extensions::integration` is keyed per module, so
+`extensions::integration lua::case` gives `Flaky tests: extensions::lua`. A unit-test
 binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
 single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The

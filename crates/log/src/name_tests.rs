@@ -13,7 +13,7 @@ use std::fs;
 use contract::SessionId;
 use serde_json::json;
 
-use super::{session_name, session_parent};
+use super::{clean_name, session_name, session_parent};
 
 const SENDER: &str = "s_sender00000001";
 
@@ -375,4 +375,53 @@ fn a_symlinked_session_directory_is_no_session() {
     )
     .unwrap();
     assert_eq!(session_name(home.path(), &id(SENDER)), None);
+}
+
+#[test]
+fn cleaning_removes_controls_and_formatting_marks_and_keeps_adjacent_text() {
+    for (raw, expected) in [
+        (" \t\n one\n\ttwo\u{0007}end", "one  twoend"),
+        (
+            "\u{200a}a\u{200b}b\u{200f}\u{2010}c\u{2029}d\u{202a}e\u{202e}\u{202f}f\u{205f}g\u{2060}h\u{206f}\u{2070}",
+            "ab\u{2010}c\u{2029}de\u{202f}f\u{205f}gh\u{2070}",
+        ),
+    ] {
+        assert_eq!(clean_name(raw), expected);
+    }
+}
+
+#[test]
+fn cleaning_removes_whole_csi_sequences_and_nothing_else_after_an_escape() {
+    for (raw, expected) in [
+        ("before\u{001b}[@after[ci]", "beforeafter[ci]"),
+        ("before\u{001b}[~after[ci]", "beforeafter[ci]"),
+        ("before\u{001b}[31mafter", "beforeafter"),
+        ("before\u{001b}[?mafter[ci]", "beforeafter[ci]"),
+        ("before\u{001b}[\u{007f}mafter[ci]", "beforeafter[ci]"),
+        ("before\u{001b}Xafter", "beforeXafter"),
+        ("fix [ci] flake", "fix [ci] flake"),
+    ] {
+        assert_eq!(clean_name(raw), expected);
+    }
+}
+
+#[test]
+fn a_name_over_80_scalars_is_cut_at_a_word_boundary_within_the_limit() {
+    let first_word = "é".repeat(74);
+    let name_79 = format!("{first_word} aaaa");
+    let name_80 = format!("{first_word} aaaaa");
+    assert_eq!(clean_name(&name_79), name_79);
+    assert_eq!(clean_name(&name_80), name_80);
+    // The last word does not fit whole, so it is dropped.
+    assert_eq!(
+        clean_name(&format!("{first_word} aaaaaa")),
+        format!("{first_word}…")
+    );
+    // The last word ends exactly at 79, so it stays.
+    assert_eq!(
+        clean_name(&format!("{first_word} aaaa tail")),
+        format!("{first_word} aaaa…")
+    );
+    // One long word is cut to fit.
+    assert_eq!(clean_name(&"x".repeat(81)), format!("{}…", "x".repeat(79)));
 }

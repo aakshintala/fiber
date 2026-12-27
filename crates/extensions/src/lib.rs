@@ -148,8 +148,7 @@ pub use tui_vm::{
 pub use update::release_triple;
 pub use update::{
     BinaryDestinations, StagedExtensionsUpdate, StagedUpdate, Target,
-    stage_extensions_update_observed, stage_extensions_update_observed_with_commit, stage_update,
-    stage_update_observed, stage_update_observed_with_commit,
+    stage_extensions_update_observed_with_commit, stage_update_observed_with_commit,
 };
 
 /// The extension API's major version this Fiber speaks

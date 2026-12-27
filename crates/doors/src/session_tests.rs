@@ -1607,6 +1607,7 @@ fn status(name: &str) -> Event {
         output_at: None,
         tool_output_at: None,
         started: 0,
+        process_started: None,
         calls: 0,
         repeats: None,
         turns: Some(0),

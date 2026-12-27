@@ -823,20 +823,19 @@ fn sigterm_while_an_mcp_server_starts_sends_it_sigterm() {
         |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
     // Never answers `initialize`. The trap is set before the pid line,
     // so the ready wait proves SIGTERM will be caught. The `read` runs
-    // in the background and the shell parks in `wait`. The vulnerable
-    // window is after the FIFO open returns and before `read(2)` blocks,
-    // where a foreground `read` left TERM pending until the write end
-    // dropped; `wait` is interruptible there, so a TERM that lands while
-    // the `read` is starting still runs the trap, which kills the `read`
-    // (no child outlives the group) and writes the marker. The parked
-    // server burns no CPU, and no `exec sleep` drops the trap. Dropping
-    // the write end at the test's end (even on panic) releases the read
-    // if still parked.
+    // in the background and the shell parks in `wait`, which a trapped
+    // signal interrupts. Fiber signals the whole process group, so the
+    // `read`'s subshell ignores SIGTERM: if it died before the shell had
+    // its own SIGTERM, `wait` would return and the shell would exit
+    // without running its trap. The trap writes the marker, then kills
+    // the `read` with SIGKILL. The hold FIFO opens after `trap ''`, so
+    // the wait for its write end proves the `read` ignores SIGTERM. The
+    // parked server burns no CPU. Dropping the write end at the test's
+    // end (even on panic) releases the read if still parked.
     // The counts below cite their promises: exit 143 (`docs/invocation.md`, "Shutdown"); no event lines (a signal before
     // `fiber_started` writes no durable event: `docs/invocation.md`, "Shutdown"); no session log or directory (`docs/errors.md`, "Before
     // a session exists"); no provider request (`docs/invocation.md`, "Shutdown": "No model request is made").
-    // On the base commit the server gets only the bound's SIGKILL, so
-    // the marker is never written and this fails there.
+    // A server that got only SIGKILL writes no marker.
     let hold = setup.root.path().join("hold.fifo");
     fakes::fifo(&hold);
     // The server's `read` opens the FIFO, and this write-end open
@@ -855,7 +854,7 @@ fn sigterm_while_an_mcp_server_starts_sends_it_sigterm() {
         }
     });
     let script = format!(
-        "trap 'kill \"$child\"; echo term > {}; exit 0' TERM\nread -r _ < {} & child=$!\necho $$ > {}\nwait\n",
+        "trap 'echo term > {}; kill -KILL \"$child\"; exit 0' TERM\n(trap '' TERM; read -r _ < {}) & child=$!\necho $$ > {}\nwait\n",
         quote(&marker),
         quote(&hold),
         quote(ready.path()),
@@ -879,7 +878,6 @@ fn sigterm_while_an_mcp_server_starts_sends_it_sigterm() {
         .recv(&writing)
         .expect("the hold FIFO opened for writing");
     fiber.signal("TERM");
-    // The group check inside fails first when a server is left alive.
     let ended = fiber.end();
 
     assert_eq!(ended.code, Some(143), "stderr: {}", ended.stderr);
@@ -899,10 +897,12 @@ fn sigterm_while_an_mcp_server_starts_sends_it_sigterm() {
         "a session directory was created"
     );
     assert!(server.requests().is_empty());
+    let seen = fs::read_to_string(&marker)
+        .expect("the starting server saw SIGTERM: the marker is missing or unreadable");
     assert_eq!(
-        fs::read_to_string(&marker).unwrap_or_default().trim(),
+        seen.trim(),
         "term",
-        "the starting server saw SIGTERM"
+        "the starting server saw SIGTERM: the marker reads {seen:?}"
     );
 }
 
