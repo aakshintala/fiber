@@ -1,0 +1,222 @@
+artifact,run,created,branch,sha,file,line
+13088102377,41315179172,2026-11-01T14:50:35Z,main,207ce596c04a5529034583e0fa39fac9da05d3f2,collection-complete-macos-26.txt,true
+16613981188,48959188434,2026-12-12T11:11:22Z,main,59f99d795121ec34949f239d5866b30bea578f9a,collection-complete-macos-26.txt,true
+12734930487,40498416749,2026-10-27T12:34:46Z,feat/3443-jobs-command,50385617a4727c973e6781838914d92c1b3ebcc5,collection-complete-macos-26.txt,true
+16003213876,47680964793,2026-12-06T19:00:54Z,ci/5629-release-gate-artifact-binary,7445a9f57dc5a05b89ee12484e0596cfba8a840d,collection-complete-macos-26.txt,true
+12616066519,40236963352,2026-10-25T22:13:27Z,main,6ac5f652189ab75e9881d4df6c0060cc9ebbdcfb,collection-complete-macos-26.txt,true
+12671819645,40364907623,2026-10-26T17:51:02Z,main,289e47ad85863b127e0c5819da80e1a987d938b9,collection-complete-macos-26.txt,true
+16817842841,49399889166,2026-12-14T22:44:43Z,fix/6137-session-name-cap,8d0911366585203e49e8414d1c8f70dc013f838f,collection-complete-macos-26.txt,true
+17882512288,51867801732,2026-12-26T00:46:50Z,yard/t-1905,3f2d08dd957f4a9ec2eb13666e754d425c72439f,collection-complete-macos-26.txt,true
+12020301407,38837056361,2026-10-16T02:02:01Z,main,077ebdc41f4788b4b8bbb32da9da5c926adabd56,flaky-tests-macos-26.txt,main::panel_look panel_cards_match_the_doc	thread 'panel_cards_match_the_doc' (245375) panicked at crates/main/tests/panel_look.rs:328:28\nthread 'panel_cards_match_the_doc' (245375) panicked at crates/main/tests/panel_look.rs:328:28:\nthe context bar\nnote: run with `RUST_BACKTRACE=1` environment v
+12814787185,40680357364,2026-10-28T12:10:21Z,feat/3597-nl-true-read-only,305de3b66774d1d49160c3065c43eb24db0d9e6b,collection-complete-macos-26.txt,true
+13008369882,41119326738,2026-10-30T20:26:40Z,main,357c3fa22bca335f6a8fdeb58b0a04b5776900eb,collection-complete-macos-26.txt,true
+17322604786,50517863588,2026-12-19T18:16:57Z,main,0de314a1d7383875f4e25dce9020cf8c6fd63297,collection-complete-macos-26.txt,true
+14106586969,43574571341,2026-11-14T08:48:53Z,main,887ed48bfddbafbce1fde2f949447c07a370ef84,collection-complete-macos-26.txt,true
+16605987301,48947795770,2026-12-12T07:49:12Z,fix/5950-restore-symlink-race,9ae387c41efbe506b69b1974f3b1feda42b7db9f,collection-complete-macos-26.txt,true
+13133693882,41428532942,2026-11-02T10:46:30Z,loop/3969-kept-replies,8df8ea62ff7c1a49ea3c448352abb20b62a9987f,collection-complete-macos-26.txt,true
+12597335184,40183958048,2026-10-25T11:05:50Z,refactor/1732-thinking-levels,8c914c1a1dc233a5a25407b88dfa6f0655ca6879,collection-complete-macos-26.txt,true
+15791376843,47232946104,2026-12-04T01:07:42Z,main,af3f6ecadf42bd2d38971c49e5c9ee706d91b2d5,flaky-tests-macos-26.txt,main::session_turns reload::reload_replaces_restarts_starts_and_drops_mcp_servers	thread '<unnamed>' (440968) panicked at crates/main/tests/session_turns/reload.rs:71:27\nthread '<unnamed>' (440968) panicked at crates/main/tests/session_turns/reload.rs:71:27:\ncalled `Result::unwrap()` on an `Err` v
+15791376843,47232946104,2026-12-04T01:07:42Z,main,af3f6ecadf42bd2d38971c49e5c9ee706d91b2d5,collection-complete-macos-26.txt,true
+17629492493,51249938355,2026-12-23T05:17:56Z,test/3508-parked-offer-watchers,f1c4c1b79120e4f0a8edd025875ff69633e0ac1e,collection-complete-macos-26.txt,true
+12423335684,39771190068,2026-10-22T11:41:22Z,test/3117-setup-notice-wording,a4cc813eb64578d043851c17e18194adcff96fbd,flaky-tests-macos-26.txt,main::delegates a_reload_that_disables_the_extension_ends_its_delegate_cancelled	thread 'a_reload_that_disables_the_extension_ends_its_delegate_cancelled' (129875) panicked at crates/main/tests/delegates.rs:5552:5\nthread 'a_reload_that_disables_the_extension_ends_its_delegate_cancelled' (129875) pa
+15943330270,47538912892,2026-12-05T16:48:43Z,fix/5542-nightly-release-cancelled,4ef6ce43407c618bdad581a174bd4ce2c3ff7d4f,collection-complete-macos-26.txt,true
+16790764561,49347265960,2026-12-14T18:07:53Z,main,9c5a68ec0e216e110c67c043cdcc67a1b95f46de,flaky-tests-macos-26.txt,main::screens journeys::journey_interrupt_then_retried_answer	thread 'journeys::journey_interrupt_then_retried_answer' (673959) panicked at crates/main/tests/screens/journeys.rs:1778:29\nthread 'journeys::journey_interrupt_then_retried_answer' (673959) panicked at crates/main/tests/screens/journeys.
+16790764561,49347265960,2026-12-14T18:07:53Z,main,9c5a68ec0e216e110c67c043cdcc67a1b95f46de,collection-complete-macos-26.txt,true
+12860861794,40785125771,2026-10-28T23:46:16Z,main,91a9e5c9214d8ae129226e43cdb8b10cbb4523e0,collection-complete-macos-26.txt,true
+13079427368,41294657951,2026-11-01T10:16:15Z,main,82edfb5d6633e34b6fb850065540f372df6ea506,collection-complete-macos-26.txt,true
+12720934643,40473218755,2026-10-27T09:11:19Z,tui/687-part2b-bubble-images,b7f39e3915bce06918afa7301ac4b66373c95c4f,collection-complete-macos-26.txt,true
+15949096191,47554981446,2026-12-05T19:17:46Z,fix/5398-attribution-both-sockets,5952a844de2531b9950a08d59b01707001a34fb8,collection-complete-macos-26.txt,true
+12992161338,41083037114,2026-10-30T16:02:19Z,feat/3704-provider-on-when-logged-in,e82e0f4b525eb7a4a9b64e99dbffbbc36466effd,collection-complete-macos-26.txt,true
+12636808718,40287207991,2026-10-26T08:43:44Z,fix/3285-session-socket-process-check,faef08508011c273416feb67bb7320d87cb5d596,collection-complete-macos-26.txt,true
+12880342108,40832253411,2026-10-29T07:26:00Z,fix/3565-rewound-child-exit,4df8257949570edc348b35a0482657e817173d33,collection-complete-macos-26.txt,true
+17924466715,51975334429,2026-12-26T17:05:50Z,yard/t-2163,364b773619603d453161b14b1d29f126dd724d7d,collection-complete-macos-26.txt,true
+16820870200,49403051463,2026-12-14T23:03:24Z,fix/6103-extension-test-fiber-version,aded356ba99b4bb849e2af10e6236a7ed22a28fa,collection-complete-macos-26.txt,true
+16748205229,49261064713,2026-12-14T11:39:58Z,main,3f50ecba0a0334e23aa521dd876623e3452c6ab7,collection-complete-macos-26.txt,true
+15985341848,47631987163,2026-12-06T11:28:47Z,ci/5089-mutants-past-base-red,59ad89fbaecf1bc6440e1477c2ac1bf696f31762,collection-complete-macos-26.txt,true
+16750127479,49262975237,2026-12-14T12:24:09Z,fix/6109-login-skips-ambient-credential-providers,55c7088c3804f88ddfd568533ac02262d4e33797,collection-complete-macos-26.txt,true
+13294966456,41765543920,2026-11-04T04:04:57Z,tui/3696-pending-map-p2,d4b4087f79378bdd013072f93f03ddf474cb3cce,collection-complete-macos-26.txt,true
+13260594300,41695920415,2026-11-03T18:47:48Z,docs/4029-citation-ratchet,df838b848dc9f264f4e0cb66a7c301c149f9c756,collection-complete-macos-26.txt,true
+13184580118,41527172814,2026-11-02T22:08:33Z,main,c562fffa747ec2956fab2295ad1e1a3f68aafdce,flaky-tests-macos-26.txt,main::delegates a_delegate_spend_tripping_the_budget_stops_the_whole_tree	thread 'a_delegate_spend_tripping_the_budget_stops_the_whole_tree' (255843) panicked at crates/main/tests/support/mod.rs:1230:31\nthread 'a_delegate_spend_tripping_the_budget_stops_the_whole_tree' (255843) panicked at crates/m
+13184580118,41527172814,2026-11-02T22:08:33Z,main,c562fffa747ec2956fab2295ad1e1a3f68aafdce,collection-complete-macos-26.txt,true
+12787603021,40620140710,2026-10-28T02:37:08Z,main,9554021d8cdca21c76e087423869c53f9ad2f722,collection-complete-macos-26.txt,true
+12584923630,40158160991,2026-10-25T03:38:16Z,test/2664-hub-start-failure-diagnostic,13a00ebe8d620949f0818dadb85033b1e36dc9aa,collection-complete-macos-26.txt,true
+12483960349,39910437834,2026-10-23T06:36:53Z,tui/1728-helper-spawn-deadline,233303306e9c4f691ca30aae87c577bb81af43c7,flaky-tests-macos-26.txt,main::hooks_entries the_workspace_survives_a_reload_and_entries_still_run_rooted	thread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (269972) panicked at crates/main/tests/hooks_entries.rs:246:5\nthread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (269972) panicke
+13340916552,41851214898,2026-11-04T15:58:04Z,main,766a9ef85d3d49acbdce3edec924d9d9a24b88ef,collection-complete-macos-26.txt,true
+15829136499,47309673619,2026-12-04T09:55:31Z,ci/5465-macos-test-leg,c3d1df9a088a55b47932660f8d325f7a3000c7d6,collection-complete-macos-26.txt,true
+15608774162,46879128953,2026-12-02T13:23:36Z,main,f40cd9cb52c4c8614a7c13d667cf3c7509daab86,flaky-tests-macos-26.txt,main::screens journeys::journey_vendor_only_model_runs_a_turn	thread 'journeys::journey_vendor_only_model_runs_a_turn' (595920) panicked at crates/main/tests/screens/journeys.rs:426:22\nthread 'journeys::journey_vendor_only_model_runs_a_turn' (595920) panicked at crates/main/tests/screens/journeys.r
+15608774162,46879128953,2026-12-02T13:23:36Z,main,f40cd9cb52c4c8614a7c13d667cf3c7509daab86,collection-complete-macos-26.txt,true
+15694498186,47047680752,2026-12-03T07:12:23Z,main,48425b1b88b1d845b6cd235a3044fd12ea395e97,collection-complete-macos-26.txt,true
+16937046463,49649264861,2026-12-15T22:08:58Z,fix/6222-delegate-branch-push-r2,4b3be469851641bc2b94fc00591625d16a5d340e,collection-complete-macos-26.txt,true
+16534356753,48787332342,2026-12-11T14:43:48Z,net/5927-error-codes,dd10ff783e60e7ef8d1ebaa82895387fce68bec9,collection-complete-macos-26.txt,true
+12764199514,40569923416,2026-10-27T19:43:54Z,flake/3374-hub-exit-window-guard,89066ea932bdbe25cf5fdb23b97635df3d461418,collection-complete-macos-26.txt,true
+16555387158,48834640951,2026-12-11T18:19:10Z,net/5927-error-codes,3dbdd588a2a5baa88b0654015eec0a25e5f3b63e,collection-complete-macos-26.txt,true
+16001918785,47680964793,2026-12-06T18:28:34Z,ci/5629-release-gate-artifact-binary,7445a9f57dc5a05b89ee12484e0596cfba8a840d,collection-complete-macos-26.txt,true
+17430134962,50781265019,2026-12-21T11:11:09Z,main,7142a975f0e88af706516fa1f6579e7cae56a502,collection-complete-macos-26.txt,true
+13046332021,41209335237,2026-10-31T14:36:29Z,fix/3769-reversed-cursor,e3918425300c237c2a36910b0d39b97eb0abb395,collection-complete-macos-26.txt,true
+13216891574,41602737383,2026-11-03T08:49:40Z,main,868c1ea2e97b5275832f2849a302ff773d663b1f,collection-complete-macos-26.txt,true
+13482718470,42175145707,2026-11-06T06:45:53Z,docs/4280-settings-design,1d385ced9b1d28339e277d8e86bd819f70457b39,collection-complete-macos-26.txt,true
+12971230465,41037813319,2026-10-30T10:38:49Z,ci/3684-flake-key-by-file,6b747adda22c66c547c7b8c6359041ad03a932ba,collection-complete-macos-26.txt,true
+12957122685,41006546376,2026-10-30T05:44:46Z,main,b682e357b9e622b765f8c9e3ef70c11ac1d474f6,flaky-tests-macos-26.txt,main::hub_exit_window a_finish_without_a_close_leaves_no_session_running	thread 'a_finish_without_a_close_leaves_no_session_running' (407105) panicked at crates/main/tests/hub_exit_window.rs:182:9\nthread 'a_finish_without_a_close_leaves_no_session_running' (407105) panicked at crates/main/tests/hub
+12957122685,41006546376,2026-10-30T05:44:46Z,main,b682e357b9e622b765f8c9e3ef70c11ac1d474f6,collection-complete-macos-26.txt,true
+16846235092,49457341334,2026-12-15T05:03:46Z,fix/6101-rewind-point-on-enter,7f26f8b8adfee0669d0775830ff74df43e051c88,collection-complete-macos-26.txt,true
+13212416635,41592448205,2026-11-03T07:24:16Z,fix/4069-stress-filter-transport,bec2314a2115acd7e354ce0fedd0659378fa9484,collection-complete-macos-26.txt,true
+16784716329,49327821006,2026-12-14T16:55:49Z,main,785f00f9c1e44ce2efacf9fac00cb08875329177,collection-complete-macos-26.txt,true
+12583804501,40152922156,2026-10-25T02:47:11Z,feat/565-hooks-watcher-entries,faa7d58fdfd4f2ebcf140cbb3134f73de5418060,collection-complete-macos-26.txt,true
+13181022637,41526167447,2026-11-02T21:37:39Z,flake/3839-hold-reap,80f0ff1bb64df6e82a91c5cdafe141c246179c23,collection-complete-macos-26.txt,true
+12581731780,40148859023,2026-10-25T01:10:56Z,test/3265-reload-prepare-timeout-dump,014391cad51c2e685d9d01123c9d143499d6b414,collection-complete-macos-26.txt,true
+13299679919,41778568504,2026-11-04T06:13:28Z,main,67e8dc43c7d3467bf5ab835bbcc47715359e5d3e,collection-complete-macos-26.txt,true
+16564372697,48850368077,2026-12-11T20:08:51Z,test/5875-inline-images,29a747c5b3a5c62c9068e80c57564721900f52a5,flaky-tests-macos-26.txt,main::screens journeys::journey_question_form_answered_then_declined	thread 'journeys::journey_question_form_answered_then_declined' (651290) panicked at crates/main/tests/screens/journeys.rs:978:24\nthread 'journeys::journey_question_form_answered_then_declined' (651290) panicked at crates/main/tes
+16564372697,48850368077,2026-12-11T20:08:51Z,test/5875-inline-images,29a747c5b3a5c62c9068e80c57564721900f52a5,collection-complete-macos-26.txt,true
+17344103824,50571700445,2026-12-20T03:01:07Z,feat/5015-ending-notice-wakes,207967cdafb40b07110ebf3000d5eb242fabba38,collection-complete-macos-26.txt,true
+12999451244,41097856156,2026-10-30T17:41:12Z,refactor/3700-home-picker-split,c1767d9fdfb7155e2c6e29fce225a99badf20ab5,collection-complete-macos-26.txt,true
+15944373840,47544966898,2026-12-05T17:37:00Z,fix/5564-steer-drawn-flake-2,d3dcec73de8349fc3e87dccc2bce21b1b099406f,collection-complete-macos-26.txt,true
+12996988246,41095681755,2026-10-30T17:26:15Z,refactor/3697-view-conversation-split,ba883901320c343401ee9b1c16b36edf98327c7c,collection-complete-macos-26.txt,true
+16011380173,47699465894,2026-12-06T21:40:18Z,fix/4483-walk-diagnostics,1141c00b8d1ea067375da8014e20b05d58e3f940,collection-complete-macos-26.txt,true
+13067803479,41264900755,2026-11-01T03:21:58Z,main,2bef74276923bf596507484a60a6fd9b94b363c2,collection-complete-macos-26.txt,true
+15893564424,47422268255,2026-12-04T21:51:19Z,main,7ba875053a1cca495688c4cebee6344296a4b0d8,collection-complete-macos-26.txt,true
+15893564424,47422268255,2026-12-04T21:51:19Z,main,7ba875053a1cca495688c4cebee6344296a4b0d8,flaky-tests-macos-26.txt,main::session_turns reload::reload_replaces_restarts_starts_and_drops_mcp_servers	thread '<unnamed>' (641059) panicked at crates/main/tests/session_turns/reload.rs:71:27\nthread '<unnamed>' (641059) panicked at crates/main/tests/session_turns/reload.rs:71:27:\ncalled `Result::unwrap()` on an `Err` v
+12586352731,40159533553,2026-10-25T04:11:49Z,tui/2386-calls-view,41037d4dd237c07f3fd9b2dd34cd8bfda6eaf9d8,collection-complete-macos-26.txt,true
+12731063092,40489483207,2026-10-27T11:43:25Z,feat/3445-doctor-command,3ec350e58e5fb3b6219c0836adf5e3bef8cbb2f2,collection-complete-macos-26.txt,true
+15810449262,47265993293,2026-12-04T05:09:17Z,main,46278014d6d8ea792d10e06034e9f37c6ff1104c,collection-complete-macos-26.txt,true
+12611684921,40228276389,2026-10-25T20:23:18Z,refactor/1723-case-run-lock,5fa4e7525c7374f913eef714282168ff43302ea4,collection-complete-macos-26.txt,true
+13073359291,41279818090,2026-11-01T06:49:04Z,main,70aabe41c7556fd258f4dfd68476f4ba81471508,collection-complete-macos-26.txt,true
+13089612498,41319928180,2026-11-01T15:30:28Z,feat/3770-input-status-row,1dc851583408a34be3c8fb937c1bb9d60c2c24f2,collection-complete-macos-26.txt,true
+16309265438,48343719455,2026-12-09T16:45:35Z,main,250cd3e57c440a9df9afaeab4f228b35d03da273,collection-complete-macos-26.txt,true
+12614277727,40233358332,2026-10-25T21:16:12Z,fix/3387-hooks-non-object-entry,13dc0a324eb6eb32c14756a5e4d903f3c4696f0a,collection-complete-macos-26.txt,true
+16631952547,49005575089,2026-12-12T18:30:27Z,main,52fd2ca424dfe75e05afcc3d3575a72e75bea6c5,collection-complete-macos-26.txt,true
+15413691001,46486807327,2026-11-30T19:19:54Z,main,1582c0b9ff29837bd4f1460d21dc68d4db2b26ff,collection-complete-macos-26.txt,true
+12785817868,40615992351,2026-10-28T01:57:41Z,docs/3451-add-dir,3709992a0194a400409923ac1b4cd9e066ad9f11,collection-complete-macos-26.txt,true
+15618451648,46893958750,2026-12-02T14:43:09Z,main,37540b454867d3aee7a4f411ff976c84ad22122f,collection-complete-macos-26.txt,true
+13608207763,42455036401,2026-11-08T07:08:06Z,main,85b2190ee31f6a5ff42a3e1b033e84a648bba9a1,collection-complete-macos-26.txt,true
+16352678733,48426818149,2026-12-10T00:43:05Z,fix/5857-nightly-version,3ad3b79f6af74348fa2d2d1da62011d8788d359e,collection-complete-macos-26.txt,true
+15876617946,47393522350,2026-12-04T18:41:06Z,fix/5508-helper-bounds-1,f22a50da4324856144901a91b9cf831595f201d0,collection-complete-macos-26.txt,true
+15876617946,47393522350,2026-12-04T18:41:06Z,fix/5508-helper-bounds-1,f22a50da4324856144901a91b9cf831595f201d0,flaky-tests-macos-26.txt,main::screen_looks rail_look::the_hidden_rail_waiting_line_shows_the_rail	thread 'rail_look::the_hidden_rail_waiting_line_shows_the_rail' (414988) panicked at crates/main/tests/screen_looks/rail_look.rs:284:9\nthread 'rail_look::the_hidden_rail_waiting_line_shows_the_rail' (414988) panicked at crate
+15558596363,46779031950,2026-12-02T01:06:52Z,main,35ad1b6695c583f218de8f7c8d86accb2080b20d,collection-complete-macos-26.txt,true
+12487697470,39921401228,2026-10-23T08:12:46Z,tests/2977-gate-helper-threaded-reads,ceb914ac2dd848afc958d6eddc90d1aafb243b1d,flaky-tests-macos-26.txt,main::hooks_entries the_workspace_survives_a_reload_and_entries_still_run_rooted	thread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (142058) panicked at crates/main/tests/hooks_entries.rs:243:5\nthread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (142058) panicke
+12487697470,39921401228,2026-10-23T08:12:46Z,tests/2977-gate-helper-threaded-reads,ceb914ac2dd848afc958d6eddc90d1aafb243b1d,flaky-tests-macos-26.txt,main::stop stop_stops_the_session_and_the_hub_and_the_session_resumes	thread 'stop_stops_the_session_and_the_hub_and_the_session_resumes' (235428) panicked at crates/main/tests/stop.rs:74:5\nthread 'stop_stops_the_session_and_the_hub_and_the_session_resumes' (235428) panicked at crates/main/tests/st
+13049979015,41220266953,2026-10-31T17:04:49Z,test/3718-tmpdir-leak,15722b7de4f1b0f8fe081aa89a7d565ae8bf70db,collection-complete-macos-26.txt,true
+13049979015,41220266953,2026-10-31T17:04:49Z,test/3718-tmpdir-leak,15722b7de4f1b0f8fe081aa89a7d565ae8bf70db,flaky-tests-macos-26.txt,main::search_look the_item_views_top_row_closes_them	thread 'the_item_views_top_row_closes_them' (528590) panicked at crates/fakes/src/temp_dir.rs:138:5\nthread 'the_item_views_top_row_closes_them' (528590) panicked at crates/fakes/src/temp_dir.rs:138:5:\ntemp dir /tmp/p3-6b8b70be for test the_item_
+13051049645,41226580892,2026-10-31T17:56:27Z,feat/1232-resources-http-request,df0d7c6d68c706ec845a8f985247f41a337df518,collection-complete-macos-26.txt,true
+16712258441,49195542518,2026-12-14T02:47:21Z,fix/6100-git-placeholder-diff,a2b961625fb55a662a41e52d110b82e173b2c386,flaky-tests-macos-26.txt,main::providers quota_fetch_session::a_second_quota_open_fetches_after_the_older_answer	thread 'quota_fetch_session::a_second_quota_open_fetches_after_the_older_answer' (652430) panicked at crates/main/tests/providers/quota_fetch_session.rs:1055:9\nthread 'quota_fetch_session::a_second_quota_open_fe
+16712258441,49195542518,2026-12-14T02:47:21Z,fix/6100-git-placeholder-diff,a2b961625fb55a662a41e52d110b82e173b2c386,collection-complete-macos-26.txt,true
+16191026867,48103114350,2026-12-08T16:58:28Z,main,95fadb6b9c135394b848b92307064684d53e132b,collection-complete-macos-26.txt,true
+16924486606,49614612228,2026-12-15T19:55:09Z,fix/6120-close-all-leaves-idle,43108b2d8f445e7e84626dc70fe9d2a5f0db051e,collection-complete-macos-26.txt,true
+15168917091,45927172690,2026-11-27T02:56:51Z,main,28968eb17a9c4c489409a21d9d89b93dd8b923af,collection-complete-macos-26.txt,true
+12850944242,40763629442,2026-10-28T21:06:10Z,main,292009d2c12be1d04cbd63dda476725299823382,collection-complete-macos-26.txt,true
+13062268509,41250916050,2026-10-31T23:53:20Z,main,24a32fb6b2c84dd44c6352ede927e25610ab9400,collection-complete-macos-26.txt,true
+17783357287,51614622135,2026-12-24T16:15:48Z,main,e1eca91dbd948474af5c01b51ab9cecff89e3616,collection-complete-macos-26.txt,true
+17617872894,51221270179,2026-12-23T02:21:40Z,main,23df0e83d180cad52db565917e9fbce93be2243e,collection-complete-macos-26.txt,true
+16285551678,48300019514,2026-12-09T12:50:05Z,fix/5297-resume-refusal-redo2,c5300a83ce81595345d9428e430578a18779687b,collection-complete-macos-26.txt,true
+12159383969,39189719666,2026-10-19T02:34:15Z,extensions/2743-shutdown-extension-callback,643038f62a98f5689244310b8db7e686b0bcdf93,flaky-tests-macos-26.txt,main::rail_focus rail_focus_lifts_moves_switches_and_widens_home	thread 'rail_focus_lifts_moves_switches_and_widens_home' (217679) panicked at crates/main/tests/rail_focus.rs:235:16\nthread 'rail_focus_lifts_moves_switches_and_widens_home' (217679) panicked at crates/main/tests/rail_focus.rs:235:16:
+17804895323,51673123133,2026-12-24T22:04:28Z,yard/t-1735,6728c09ad9dadc2159491e7b56314545bb7fbe0a,collection-complete-macos-26.txt,true
+13642636561,42539303106,2026-11-09T01:05:55Z,main,fc65a11a9554c8c066ce5306be5e54e9b50ce98c,collection-complete-macos-26.txt,true
+13174265724,41508593090,2026-11-02T19:43:04Z,loop/3989-session-status-times,7dc956f2b80f3bfa5a80d5082176bf4f1cd91e65,collection-complete-macos-26.txt,true
+15925580722,47499091259,2026-12-05T09:05:18Z,fix/5508-helper-bounds-2,cc20f19a8716cf8d78b44ee69dbae3b2b73c5841,collection-complete-macos-26.txt,true
+13063982698,41256379744,2026-11-01T00:40:10Z,fix/3841-failed-tool-result-text,864b26922f0702744cbb4fdf7c1239ca29d7d0d8,collection-complete-macos-26.txt,true
+16584196103,48892302871,2026-12-11T23:50:56Z,fix/5933-file-modes,aa664bd8f5aeb6bc813b55b3e9d8d88a7323a64a,flaky-tests-macos-26.txt,main::timings startup_timing::at_default_a_switch_writes_no_timing_line_and_leaves_the_same_log	thread 'startup_timing::at_default_a_switch_writes_no_timing_line_and_leaves_the_same_log' (848790) panicked at crates/main/tests/timings/startup_timing.rs:586:5\nthread 'startup_timing::at_default_a_swit
+16584196103,48892302871,2026-12-11T23:50:56Z,fix/5933-file-modes,aa664bd8f5aeb6bc813b55b3e9d8d88a7323a64a,flaky-tests-macos-26.txt,main::tool_calls tool_search::a_reload_applies_an_echo_deferral_key	thread 'tool_search::a_reload_applies_an_echo_deferral_key' (883127) panicked at crates/main/tests/tool_calls/tool_search.rs:778:9\nthread 'tool_search::a_reload_applies_an_echo_deferral_key' (883127) panicked at crates/main/tests/t
+16584196103,48892302871,2026-12-11T23:50:56Z,fix/5933-file-modes,aa664bd8f5aeb6bc813b55b3e9d8d88a7323a64a,collection-complete-macos-26.txt,true
+12986825703,41068315812,2026-10-30T14:39:09Z,main,dbc91845b167e590dcf7daa602420e35146e6f70,collection-complete-macos-26.txt,true
+12986825703,41068315812,2026-10-30T14:39:09Z,main,dbc91845b167e590dcf7daa602420e35146e6f70,flaky-tests-macos-26.txt,main::quota_fetch_session quota_notice_is_a_fiber_card_entry_in_pty	thread 'quota_notice_is_a_fiber_card_entry_in_pty' (438255) panicked at crates/main/tests/quota_fetch_session.rs:406:5\nthread 'quota_notice_is_a_fiber_card_entry_in_pty' (438255) panicked at crates/main/tests/quota_fetch_session.rs
+13658369791,42579716193,2026-11-09T08:24:02Z,main,39c68a943e92e8102c6e7fc97208c5d947d77062,collection-complete-macos-26.txt,true
+13487682402,42182959924,2026-11-06T08:18:17Z,tui/4192-exited-prompt-hang,fa1d4fdd0277274908cd735dd5cb844b1193aa72,collection-complete-macos-26.txt,true
+16570950586,48848616807,2026-12-11T21:14:10Z,plan/5951-sandbox,7055c29e599dde373548d92d901b57f39a2db635,collection-complete-macos-26.txt,true
+12803187152,40655335691,2026-10-28T08:46:54Z,refactor/1700-project-to-worktree,528df27b46c08f2f45b3c5de2dc246e4664ec7da,collection-complete-macos-26.txt,true
+13010003773,41122680027,2026-10-30T20:53:34Z,feat/3633-protected-restore,0cefd2c91272cff32050329fdbc6201f3c33ba8c,collection-complete-macos-26.txt,true
+15940323941,47537559714,2026-12-05T16:00:41Z,fix/5383-release-workflow,f1a55be0cdfbf5d95a08deeb7aa826e227a8fc5d,collection-complete-macos-26.txt,true
+17827577889,51730967013,2026-12-25T05:38:41Z,yard/t-1678,84831df3c4e8fe56acd9607fe468522845f6fad8,collection-complete-macos-26.txt,true
+15980231818,47627009835,2026-12-06T09:11:11Z,fix/5398-attribution-both-sockets,e0f5bcbe4eaf092c2cb3f1febeba7dc8cd62e00c,collection-complete-macos-26.txt,true
+13328402856,41834820956,2026-11-04T13:48:20Z,main,e4eb5f5738e2f4d13ef5e48b61e1e343a135db39,collection-complete-macos-26.txt,true
+17541526748,51036848296,2026-12-22T11:25:26Z,main,14856a1041dab2c5b07a02d35146012d104909f7,collection-complete-macos-26.txt,true
+13106809350,41364499437,2026-11-02T00:14:44Z,fix/3827-call-view-reanchor,f349378ddbbbc991dfe835fe2269e316152408a2,collection-complete-macos-26.txt,true
+16620986473,48978863094,2026-12-12T14:10:12Z,ci/3760-journey-blocks-publish,c72f33aea2184a3da51ff2adfcecbed80f06bb0c,collection-complete-macos-26.txt,true
+16884586832,49538314082,2026-12-15T13:29:12Z,main,2358cc25f6532ef2d7f5c717534061a64277812b,collection-complete-macos-26.txt,true
+15973299777,47613067860,2026-12-06T06:15:57Z,main,e0a4b18156a169b6bc9efd2e4f485ac1c0226364,collection-complete-macos-26.txt,true
+16296707684,48310456289,2026-12-09T14:33:19Z,main,b1b4dd391f28098a938e7c36b2da8ba634232703,collection-complete-macos-26.txt,true
+13031774440,41172212947,2026-10-31T06:07:12Z,main,f2d9b7999d714bd1a1b3d7b6f0452472f741f2d2,collection-complete-macos-26.txt,true
+17872589076,51842044345,2026-12-25T21:17:43Z,main,44e01bbde4227c737c3a8f743434955d6e9b507b,collection-complete-macos-26.txt,true
+16710274367,49193234910,2026-12-14T02:24:01Z,main,6f0ef68b5c349e586b26e4032c1d0f39cbe0ff6c,collection-complete-macos-26.txt,true
+12884137766,40838028887,2026-10-29T08:44:26Z,fix/3578-wheel-over-swapped-view,6bc23612d57bb098245b786c5ba8f1a9a5e5a082,collection-complete-macos-26.txt,true
+13031525685,41170746613,2026-10-31T05:17:23Z,refactor/3666-session-control-kinds,fd6e279bf5254e5149ad6ecb5162a34cb05e5d2d,collection-complete-macos-26.txt,true
+16435334799,48609686594,2026-12-10T17:58:48Z,fix/5903-hub-nofile,a29aafac33d0979cc8dcae43285b07efd029181b,collection-complete-macos-26.txt,true
+15368477303,46393403076,2026-11-30T10:18:15Z,main,28f12dba1d74a7fc20db4a1c4599f725d2846f75,collection-complete-macos-26.txt,true
+16829775025,49425085405,2026-12-15T00:38:47Z,fix/6101-rewind-point-on-enter,8684b96b31fed83f3f1dad941fc4c1a61227e114,collection-complete-macos-26.txt,true
+13442248025,42079239645,2026-11-05T18:29:21Z,main,9b9cdf35c38aacc3bbfa6cc19d9d438e08bef0ea,collection-complete-macos-26.txt,true
+12966922757,41029861846,2026-10-30T09:29:11Z,fix/3680-import-skip-read-sources,8a0607f8f4b6f71d7f19686240649b998a705de5,collection-complete-macos-26.txt,true
+12792216430,40631150445,2026-10-28T04:28:08Z,test/3565-change-workspace-holder,2b76c11d487dbae61899bfc1b421b5e1d5f838ed,collection-complete-macos-26.txt,true
+12613553139,40229601611,2026-10-25T20:47:31Z,fix/3387-hooks-non-object-entry,1efaf5c35bd0f4271a32d9b6ba63c8cf5c1cf801,flaky-tests-macos-26.txt,main::delegates a_delegate_spend_tripping_the_budget_stops_the_whole_tree	thread 'a_delegate_spend_tripping_the_budget_stops_the_whole_tree' (232274) panicked at crates/main/tests/support/mod.rs:911:31\nthread 'a_delegate_spend_tripping_the_budget_stops_the_whole_tree' (232274) panicked at crates/ma
+12613553139,40229601611,2026-10-25T20:47:31Z,fix/3387-hooks-non-object-entry,1efaf5c35bd0f4271a32d9b6ba63c8cf5c1cf801,collection-complete-macos-26.txt,true
+13060146362,41246566166,2026-10-31T22:29:26Z,fix/3779-reconnect-joins-start,9054ac0bb2806f1ccf3723049a03827a28ae51bb,collection-complete-macos-26.txt,true
+14104018044,43567850485,2026-11-14T07:18:39Z,main,2cc8c9d1fcc7bfa336c885a5772b601d85d03733,collection-complete-macos-26.txt,true
+15880163583,47399807268,2026-12-04T19:33:09Z,main,e9758dcda1ac97030e74f29bca0f01eb594f1172,collection-complete-macos-26.txt,true
+17908035336,51931967061,2026-12-26T10:46:36Z,main,cf2768cf11ac2dc4cce8981cc61df0ae3b6dd8f8,collection-complete-macos-26.txt,true
+14192568501,43787811215,2026-11-16T02:25:42Z,main,8a7f979b50b70d155039e7684560541f20044104,collection-complete-macos-26.txt,true
+16287561973,48296537844,2026-12-09T13:08:06Z,flake/5564-steer-drawn,b15d79ae8ec26da5026b509f773b79a58d256eb8,collection-complete-macos-26.txt,true
+13039424235,41192468731,2026-10-31T10:38:49Z,fix/3776-tools-tests-leak-home,fab8df38ad0da3fde2dc695c72ea34ffa3825652,collection-complete-macos-26.txt,true
+16580250022,48884482105,2026-12-11T23:03:16Z,fix/6027-shell-empty,04065447770ad5b72ebdba3547ee95f0a6823df0,collection-complete-macos-26.txt,true
+13479160664,42160158997,2026-11-06T05:00:29Z,debt/4229-fakejobs-stop-race,fbcead5e990542b1e945cc57be0f92ff618b6600,collection-complete-macos-26.txt,true
+17852651567,51790192195,2026-12-25T13:57:16Z,yard/t-1609,67aa301aced4150b538e9c59fb908c477a346c7b,collection-complete-macos-26.txt,true
+13024134885,41155220082,2026-10-31T01:42:24Z,test/3486-extensions-flakes,ca812b5f20eacf79ec562a0849f37fe559bd3c56,collection-complete-macos-26.txt,true
+12585640115,40155319158,2026-10-25T03:02:57Z,refactor/1723-part11a-lock-recovery,5891b04f1c28be9b80a379803273f92d55a7c8f7,collection-complete-macos-26.txt,true
+12489457753,39923297241,2026-10-23T08:43:08Z,tests/3218-stop-socket-gone-after-exit,97f23b3f4e6bc7f92be8d53cd21fb60eeb5b6e78,flaky-tests-macos-26.txt,main::hooks_entries the_workspace_survives_a_reload_and_entries_still_run_rooted	thread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (122423) panicked at crates/main/tests/hooks_entries.rs:246:5\nthread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (122423) panicke
+13423367345,42039285206,2026-11-05T14:17:49Z,providers/4184-databricks-thinking-overlay,d14f81477ad34f2388380af3a9db6facf829aec7,collection-complete-macos-26.txt,true
+13272239289,41714750405,2026-11-03T21:42:24Z,tests/3664-live-line-waits-p2,0e7a8c113aca5d4f0e5d3bf8e47fe446a9798afd,collection-complete-macos-26.txt,true
+13038892947,41190389913,2026-10-31T10:08:01Z,fix/3768-changed-files-git-figures,12144631ca8d9cf893211da735d5e1ab776e21ee,collection-complete-macos-26.txt,true
+12868937895,40806519807,2026-10-29T02:45:25Z,fix/3616-partial-write-retry,7cf9a8ef6b63fc7171a8f64ee62d40cd392fd1da,flaky-tests-macos-26.txt,main::quota_fetch_session quota_notice_is_a_fiber_card_entry_in_pty	thread 'quota_notice_is_a_fiber_card_entry_in_pty' (249872) panicked at crates/main/tests/quota_fetch_session.rs:406:5\nthread 'quota_notice_is_a_fiber_card_entry_in_pty' (249872) panicked at crates/main/tests/quota_fetch_session.rs
+12868937895,40806519807,2026-10-29T02:45:25Z,fix/3616-partial-write-retry,7cf9a8ef6b63fc7171a8f64ee62d40cd392fd1da,collection-complete-macos-26.txt,true
+13048015255,41212616197,2026-10-31T15:28:27Z,refactor/3666-process-line-kinds,b08f77e7d38012a6027a27a5c5ce9c7d452f719a,collection-complete-macos-26.txt,true
+16797827362,49356568043,2026-12-14T19:05:25Z,fix/6189-resume-credential-flake,c385df20da5d8b579b7667e4aab90e2f654c7b82,collection-complete-macos-26.txt,true
+17790105685,51631802766,2026-12-24T17:58:07Z,main,39e2e7ea1b483a7b914dfdbc8f464bb477a0ffb4,collection-complete-macos-26.txt,true
+13259595461,41691829112,2026-11-03T18:27:53Z,tui/3696-pending-map-p1,3feafae880d34e2f01539eb43a9db5e505fd8f6a,collection-complete-macos-26.txt,true
+13047605837,41209564204,2026-10-31T15:08:11Z,main,ae320e45854dcca9b060d37a6e31aa8604d31599,collection-complete-macos-26.txt,true
+15912680448,47468044849,2026-12-05T03:16:22Z,fix/5508-helper-bounds-1,85923096f40b4bc5f0ede3465baf0096b457513d,collection-complete-macos-26.txt,true
+15139607116,45857439422,2026-11-26T17:04:49Z,main,a05361c3053b15308d3c73f6f295f1d735f49000,collection-complete-macos-26.txt,true
+12681859943,40384249185,2026-10-26T19:48:38Z,refactor/1713-home-view,21df6a05b4f2739f63db0bd4a56a4fdf95b66ea8,collection-complete-macos-26.txt,true
+13045575489,41206132664,2026-10-31T13:55:38Z,fix/3754-overlay-text-edits,c6f7d44c95c7726a2a29341908499244e70b226e,collection-complete-macos-26.txt,true
+16932508212,49635586988,2026-12-15T21:32:50Z,reviewer/6209-verdict-tool-call,58daeffa28645d279b8ed96facf1e8edfdf8147d,collection-complete-macos-26.txt,true
+13818710228,42927985122,2026-11-11T00:57:52Z,main,bc5a43d122712f71721bdd8f3e7fce21646d9817,collection-complete-macos-26.txt,false
+16596051084,48910998587,2026-12-12T03:33:57Z,fix/6008-tls-v2,062ddd544e5b3f60a86903b63fcb2197380d4d2a,flaky-tests-macos-26.txt,main::session_turns reload::reload_replaces_restarts_starts_and_drops_mcp_servers	thread '<unnamed>' (727697) panicked at crates/main/tests/session_turns/reload.rs:192:27\nthread '<unnamed>' (727697) panicked at crates/main/tests/session_turns/reload.rs:192:27:\ncalled `Result::unwrap()` on an `Err`
+16596051084,48910998587,2026-12-12T03:33:57Z,fix/6008-tls-v2,062ddd544e5b3f60a86903b63fcb2197380d4d2a,collection-complete-macos-26.txt,true
+13529165791,42262726174,2026-11-06T18:18:08Z,debt/4201-poll-drops-listing-error,db32ed1deb76b306e7259febf9570db595ad5206,collection-complete-macos-26.txt,true
+13005464416,41114693514,2026-10-30T19:44:39Z,refactor/3697-view-conversation-split,31941a2a889276649c0759388d0288f3613afa72,collection-complete-macos-26.txt,true
+12480549462,39904085791,2026-10-23T05:33:57Z,test/3208-bare-stop-idle-wait,1f9afd2e47de95170539b1e3076dc23b0e058e5f,flaky-tests-macos-26.txt,main::hooks_entries the_workspace_survives_a_reload_and_entries_still_run_rooted	thread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (136574) panicked at crates/main/tests/hooks_entries.rs:246:5\nthread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (136574) panicke
+12480549462,39904085791,2026-10-23T05:33:57Z,test/3208-bare-stop-idle-wait,1f9afd2e47de95170539b1e3076dc23b0e058e5f,flaky-tests-macos-26.txt,main::journeys journey_interrupt_then_retried_answer	thread 'journey_interrupt_then_retried_answer' (157094) panicked at /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/insta-1.49.0/src/runtime.rs:734:13\nthread 'journey_interrupt_then_retried_answer' (157094) panicked at /Users/r
+16348776401,48418914227,2026-12-09T23:42:00Z,main,20363feee42d327dae7ae9c9ac450ad33e954d33,flaky-tests-macos-26.txt,main::providers quota_fetch_session::quota_view_renders_pace_on_a_narrow_screen	thread 'quota_fetch_session::quota_view_renders_pace_on_a_narrow_screen' (600324) panicked at crates/main/tests/providers/quota_fetch_session.rs:965:9\nthread 'quota_fetch_session::quota_view_renders_pace_on_a_narrow_scr
+16348776401,48418914227,2026-12-09T23:42:00Z,main,20363feee42d327dae7ae9c9ac450ad33e954d33,collection-complete-macos-26.txt,true
+17400878936,50708962581,2026-12-21T02:28:55Z,fix/6240-count-delegate-branches,ad82aaeccaa1fbb6f905ac303440cc23f61b92d9,collection-complete-macos-26.txt,true
+13783107238,42849236613,2026-11-10T16:42:00Z,main,8d95cea28232746e9e5cba16bb830577d979e6c0,collection-complete-macos-26.txt,true
+12765605000,40562835897,2026-10-27T19:32:22Z,main,8ad6d7cfe781d3da19af93986d2ed386177c62a2,collection-complete-macos-26.txt,true
+17384856572,50666552610,2026-12-20T19:51:03Z,fix/6302-update-across-majors,7dcd604a06118a0c472a8423242d1cfd5ccfcdd8,collection-complete-macos-26.txt,true
+12580532975,40143356354,2026-10-25T00:28:36Z,switchyard-2455,322edfef1577f08262726842ec131644625d4225,collection-complete-macos-26.txt,true
+12686135065,40384383690,2026-10-26T20:03:26Z,test/3430-command-group-after-exit,6ca88335d1cff23e3b3a203f64cf44804853e7dd,collection-complete-macos-26.txt,true
+13256183301,41684596707,2026-11-03T18:02:59Z,main,20a6ebad282baa0921677bed04f43f940f9db89e,collection-complete-macos-26.txt,true
+12681247846,40385292631,2026-10-26T19:34:54Z,test/3364-watcher-tap-wait,e3f87b09f36cc53da3e36c4aa6152204fb092508,flaky-tests-macos-26.txt,main::from_session delegate_message_to_a_running_delegate_is_accepted	thread 'delegate_message_to_a_running_delegate_is_accepted' (179748) panicked at crates/main/tests/from_session.rs:855:5\nthread 'delegate_message_to_a_running_delegate_is_accepted' (179748) panicked at crates/main/tests/from_sess
+12681247846,40385292631,2026-10-26T19:34:54Z,test/3364-watcher-tap-wait,e3f87b09f36cc53da3e36c4aa6152204fb092508,collection-complete-macos-26.txt,true
+13202291494,41570168031,2026-11-03T03:30:28Z,main,715eef36cd827ca6ce1c8e627e466e561f08d508,collection-complete-macos-26.txt,true
+15923726191,47495106464,2026-12-05T08:17:33Z,fix/5508-helper-bounds-2,5bfe54e8c34be23dd886cba2282de7d6363d6e3d,collection-complete-macos-26.txt,true
+13184554925,41530263378,2026-11-02T22:43:13Z,main,0a94c21f97dba8990444e360e976cb982f478ce4,collection-complete-macos-26.txt,true
+16859945785,49480053749,2026-12-15T08:43:07Z,fix/6105-extension-update-from-archive,c23253f7b37913ffc159ad38a944ac9667ba67c9,collection-complete-macos-26.txt,true
+12495068798,39938063245,2026-10-23T10:35:42Z,fix/3230-must-succeed-lazy-commands,df070cbd15d3afa5cbbd52d0ac8e2f2499bcd415,flaky-tests-macos-26.txt,main::hooks_entries the_workspace_survives_a_reload_and_entries_still_run_rooted	thread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (217869) panicked at crates/main/tests/hooks_entries.rs:243:5\nthread 'the_workspace_survives_a_reload_and_entries_still_run_rooted' (217869) panicke
+13220040207,41602769398,2026-11-03T09:34:33Z,main,9da192d8592d30cc485f91316541829c8649591e,collection-complete-macos-26.txt,true
+13118132825,41390879643,2026-11-02T05:18:59Z,tests/3958-backlog-fd-bound,68a3a6a704f06c8d418b24a5d621b5e857258165,collection-complete-macos-26.txt,true
+17835228241,51748382891,2026-12-25T08:12:50Z,main,a5318aea7113007d058adab4f7d0a9595c299916,collection-complete-macos-26.txt,true
+12491283560,39929139164,2026-10-23T09:28:23Z,extensions/3060-lazy-commands-loader,4e3dfbaa346cbedcb07e19e2b93839afca0bf02c,flaky-tests-macos-26.txt,main::hub_environment a_session_without_a_shell_runs_with_the_inherited_environment	thread 'a_session_without_a_shell_runs_with_the_inherited_environment' (305401) panicked at crates/main/tests/hub_environment.rs:330:5\nthread 'a_session_without_a_shell_runs_with_the_inherited_environment' (305401) 
+13068980965,41264848539,2026-11-01T03:32:45Z,3842-delegate-provider-message,3f4491b689d7685d5890bc33aac6d15582ebc382,collection-complete-macos-26.txt,true
+16144834448,48006467876,2026-12-08T07:23:04Z,test/5157-kind-lists-remainder,a90242368f8ba49f3c188e3996e1fa6975c216ef,collection-complete-macos-26.txt,true
+17914647171,51951328253,2026-12-26T13:37:38Z,yard/t-2173,aedf5aaff05e17cf5a3c8f5cfe2f0cc93127ef00,collection-complete-macos-26.txt,true
+16527291659,48787330331,2026-12-11T13:41:18Z,net/5927-error-codes,dd10ff783e60e7ef8d1ebaa82895387fce68bec9,collection-complete-macos-26.txt,true
+12708516291,40444162886,2026-10-27T03:47:47Z,test/3434-delegate-message-steer,c40f0f98e18a6c9d64e4e9c6c8cdfbca856d5749,collection-complete-macos-26.txt,true
+12765313924,40567931804,2026-10-27T19:47:44Z,test/2334-hub-connection-advance,3d75a3e88378e396b332358b308289387c97fe44,collection-complete-macos-26.txt,true
+13106796163,41363589967,2026-11-02T00:00:04Z,tests/3639-quota-keystroke,218c9eb586a11721ec327b50af143fac5129e02c,flaky-tests-macos-26.txt,main::hooks_offer hello_slice_timeout_reports_bounds_and_hub_state	thread 'hello_slice_timeout_reports_bounds_and_hub_state' (204786) panicked at crates/main/tests/hooks_offer.rs:882:10\nthread 'hello_slice_timeout_reports_bounds_and_hub_state' (204786) panicked at crates/main/tests/hooks_offer.rs:8
+13106796163,41363589967,2026-11-02T00:00:04Z,tests/3639-quota-keystroke,218c9eb586a11721ec327b50af143fac5129e02c,collection-complete-macos-26.txt,true
+17573504016,51110659664,2026-12-22T17:22:46Z,main,a2da987940982dc2196989b2353ef8c9d983bbb7,collection-complete-macos-26.txt,true
+15908025136,47456881050,2026-12-05T01:28:19Z,main,7512733305b229d499e28b64c5946eda5c82cc00,collection-complete-macos-26.txt,true
+16792841707,49339882896,2026-12-14T18:06:33Z,fix/6189-resume-credential-flake,0caa1ab58fd2bd87ae9a86358c54c626ce54559f,collection-complete-macos-26.txt,true
+13043611205,41201968799,2026-10-31T13:07:02Z,perf/3654-attach-first-frame,18a9b54d1732f2db8c0ff3085e68d49be92c66b9,collection-complete-macos-26.txt,true
+17805103545,51673123330,2026-12-24T22:18:02Z,yard/t-1735,6728c09ad9dadc2159491e7b56314545bb7fbe0a,collection-complete-macos-26.txt,true
+16050058810,47776943320,2026-12-07T10:18:16Z,main,02e4d4a20cabed1ee419e2febb39f09511a48ffe,collection-complete-macos-26.txt,true
+17425032454,50763461801,2026-12-21T09:40:20Z,6331-delegate-stopped-not-failed,7ceef6c3dde5fa59dfda2aa20030942cdb92b15d,collection-complete-macos-26.txt,true
+12708411506,40443141240,2026-10-27T03:43:44Z,feat/3442-slash-aliases,b316fe0507daff15140057730454e9d43f7b39f5,collection-complete-macos-26.txt,true
+15612776694,46889096511,2026-12-02T14:01:23Z,main,a9880eb80cea40265da1c9cc32e00605f0fa9dfc,collection-complete-macos-26.txt,true
+12689614465,40401791927,2026-10-26T21:35:35Z,fix/3017-replay-nonobject-arguments,469e536ea9335ca79e1576088fae5d06af144ab4,collection-complete-macos-26.txt,true
+16076545855,47833722843,2026-12-07T15:32:20Z,main,ac91725a4e90f6667de719710ddffe1e781775b1,collection-complete-macos-26.txt,true
