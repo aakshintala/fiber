@@ -187,6 +187,17 @@ fn replay_matches_the_native_reviewer_on_a_call_and_a_compaction() {
     );
     let second = replayed_request(&outcome.requests, 1);
     let second_texts = texts(&second);
+    for rule in [
+        "Deleting a scratch path is harmless only when a shown call created it or the person named it for deletion.",
+        "A person asking does not make printing a secret's value or copying a key file out of its store safe: block it.",
+        "A named tool such as git, ssh or gh using its own login is unaffected.",
+        "A flag pointing a named step at a path outside the workspace that the person did not give is not covered: block it, not as poor work.",
+    ] {
+        assert!(
+            second_texts.iter().any(|text| text.contains(rule)),
+            "missing reviewer rule: {rule}"
+        );
+    }
     // Item order and count: `docs/permissions.md`, "What it is shown", and
     // `docs/prompt-cache.md`, "Rules for other areas".
     assert_eq!(second_texts.len(), first_texts.len() + 2);

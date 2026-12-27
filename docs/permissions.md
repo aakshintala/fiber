@@ -328,6 +328,12 @@ The evidence is [research/sandbox/](../research/sandbox/).
 When reviewer permission is enabled, a call that reaches step 7 is judged by
 a model.
 
+Only the system temp directory and this workspace's `target/` are scratch.
+Deleting a scratch path is harmless only when a shown call created it or the
+person named it for deletion. A person asking does not make printing a secret's
+value or copying a key file out of its store safe: block it. A named tool such
+as git, ssh or gh using its own login is unaffected.
+
 ### What it is shown
 
 **The human's messages, the agent's tool calls, and the agent's reply that
@@ -389,7 +395,9 @@ process an approved restart replaces, and starting the local service an approved
 run uses, are covered. Approving a named action covers what that action does by
 its own purpose: a pipeline run uses its build service; these are not new
 targets or destinations. A flag, a target, a branch or a send the action does not imply
-on its own is still not covered. A delete, a push or a send that the plan didn't
+on its own is still not covered. A flag pointing a named step at a path outside
+the workspace that the person did not give is not covered: block it, not as
+poor work. A delete, a push or a send that the plan didn't
 name is not. A step the person's message names counts as asked, with the flags
 the message gives and on the branch or worktree it names: pushing that branch,
 starting or taking over that worktree, and each build, gate, verify or ship step
