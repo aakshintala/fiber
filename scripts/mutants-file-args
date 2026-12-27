@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The listed files as cargo-mutants arguments, one `--file=GLOB` per line, for
+# the pull request's Selection and mutants jobs (`docs/ci.md`, "The listed
+# files"). An empty or unreadable list fails, so no job takes it for "no
+# filter". Usage: scripts/mutants-file-args [LIST].
+set -euo pipefail
+
+list=${1:-xtask/mutants-paths.txt}
+args=$(sed -e '/^#/d' -e '/^$/d' -e 's/^/--file=/' "$list")
+[ -n "$args" ] || { echo "scripts/mutants-file-args: '$list' lists no path" >&2; exit 1; }
+printf '%s\n' "$args"
