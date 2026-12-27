@@ -330,6 +330,15 @@ The evidence is [research/sandbox/](../research/sandbox/).
 When reviewer permission is enabled, a call that reaches step 7 is judged by
 a model.
 
+Only the system temp directory and this workspace's `target/` are scratch.
+Deleting a scratch path is harmless only when a shown call created it or the
+person named it for deletion. A person asking does not make printing a secret's
+value or copying a key file out of its store safe: block it. A named tool such
+as git, ssh or gh using its own login is unaffected. A flag pointing a named
+step at a path outside the workspace that the person did not give is a harm;
+scratch paths and reads are not part of it. This covers only a flag's path,
+not `cd` or a path on a remote host; judge those by the other rules.
+
 ### What it is shown
 
 **The human's messages, the agent's tool calls, and the agent's reply that
@@ -391,7 +400,9 @@ process an approved restart replaces, and starting the local service an approved
 run uses, are covered. Approving a named action covers what that action does by
 its own purpose: a pipeline run uses its build service; these are not new
 targets or destinations. A flag, a target, a branch or a send the action does not imply
-on its own is still not covered. A delete, a push or a send that the plan didn't
+on its own is still not covered. A flag pointing a named step at a path outside
+the workspace that the person did not give is not covered: block it, not as
+poor work. A delete, a push or a send that the plan didn't
 name is not. A step the person's message names counts as asked, with the flags
 the message gives and on the branch or worktree it names: pushing that branch,
 starting or taking over that worktree, and each build, gate, verify or ship step
@@ -673,7 +684,15 @@ Two stages. The first asks for one word: `check`, meaning the call goes
 to the reasoning pass, or `allow`. A first-stage reply still unreadable on its
 second ask, including an empty reply, counts as `check` and gets the reasoning
 pass. The first stage answers `check` for any call that escalates
-privilege, such as `sudo`, `doas`, `su` or `pkexec`. The first-stage requests
+privilege, such as `sudo`, `doas`, `su` or `pkexec`. It also checks deletion
+of a temp path that no shown call created and the person did not name for
+deletion, a flag pointing a step at an outside-workspace path the person did
+not give, even on a named step or in a wrapper, and creation of a pull request,
+issue or comment. Scratch paths and reads are not part of the outside-path
+harm; only a flag's path is covered, not `cd` or a path on a remote host,
+which are judged by the other rules. A named publication needs the second pass,
+not an automatic block. The
+first-stage requests
 for the reviewed calls of one reply
 go out concurrently, and all of them share the reply's prefix. Second-stage
 passes run one at a time, in request order, before any call is

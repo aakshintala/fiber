@@ -225,6 +225,7 @@ fn a_lowering_drains_a_lagged_writer_through_the_cutoff() {
             output_at: None,
             tool_output_at: None,
             started: 0,
+            process_started: None,
             calls: 0,
             repeats: None,
             turns: Some(0),

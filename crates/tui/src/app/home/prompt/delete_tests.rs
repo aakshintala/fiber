@@ -477,6 +477,26 @@ fn home_row_delete_confirm_preserves_draft() {
 }
 
 #[test]
+fn home_row_delete_ignores_a_second_enter_while_waiting() {
+    let mut app = home_with_unfinished_draft_and_first_row();
+    let command = row_discovery(&mut app, A);
+    assert!(answer_discovery(&mut app, &command, &[A], &[]).is_empty());
+    let first = confirm(&mut app);
+    assert_eq!(first.len(), 1);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    assert_eq!(app.draft(), UNFINISHED);
+    app.on_line(accepted(
+        serde_json::from_str::<Value>(&first[0]).unwrap()["id"]
+            .as_str()
+            .unwrap(),
+        json!({}),
+    ));
+    assert!(app.notice().is_none());
+    assert!(app.home.sessions.row(&SessionId(A.to_owned())).is_none());
+}
+
+#[test]
 fn slash_delete_clears_its_own_command_from_the_box() {
     let mut app = attached();
     let _command = discovery(&mut app);

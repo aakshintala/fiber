@@ -17,3 +17,7 @@ Small and concrete wins the first time: ask for a summary of the repository, or 
 ## What 1.0.0 does not do
 
 Fiber has no plan mode, todo list or file undo. To undo a file change, use git: commit before the session, then keep or revert the diff.
+
+## Long commands
+
+A shell command still running after 30 seconds moves to the background as a job. It is not killed, and Fiber carries on while it runs. A command that was not started in the background still stops at its timeout, 10 minutes unless the model sets another. See [Moving to the background](../tools.md#moving-to-the-background) and [Timeout](../tools.md#timeout).
