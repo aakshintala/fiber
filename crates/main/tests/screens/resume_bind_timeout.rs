@@ -108,7 +108,7 @@ fn configure_held_mcp(setup: &support::Setup, held: &HeldMcp) {
         &json!({
             "model": "fake/m",
             "model_lists": {"models_dev": false},
-            "hub": {"idle_exit_ms": 60000},
+            "hub": {"idle_exit_ms": 200},
             "mcp": {"servers": {
                 "held": {
                     "command": held.command.clone(),
@@ -152,7 +152,7 @@ fn bind_timeout_refusal_is_shown_on_screen() {
         &json!({
             "model": "fake/m",
             "model_lists": {"models_dev": false},
-            "hub": {"idle_exit_ms": 60000}
+            "hub": {"idle_exit_ms": 200}
         }),
     );
 
@@ -169,7 +169,11 @@ fn bind_timeout_refusal_is_shown_on_screen() {
         120,
         32,
         &["resume", &id],
-        &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+        // The hub inherits it: the held session is refused after 5 s, not 30.
+        &[
+            ("FIBER_TEST_FAKE_KEY", "sk-test"),
+            ("FIBER_BIND_BOUND_MS", "5000"),
+        ],
     );
     let after = run.ready();
     held.wait_held(setup.deadline);

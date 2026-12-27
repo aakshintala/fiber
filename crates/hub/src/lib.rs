@@ -44,6 +44,7 @@ mod prompt_history;
 mod prune;
 mod read_file;
 mod recent;
+mod recent_worker;
 mod rejoin;
 mod relay;
 mod resume;

@@ -186,7 +186,7 @@ pub(crate) struct Feed {
     /// left transition. Never held across rewind notification, connection
     /// shutdown or a thread join, and never into listing or answer writes.
     recent_mutation: Mutex<()>,
-    /// `recent.jsonl`, as `recent` reads it.
+    /// `recent.jsonl` as read so far, for every listing and archive.
     pub(crate) index: recent::RecentIndex,
     tick: Arc<Tick>,
     /// `tick` as the clock's subscriber: kept alive so advances wake the
