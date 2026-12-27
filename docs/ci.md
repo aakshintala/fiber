@@ -136,7 +136,8 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 without building workspace crates other than xtask and its dependencies. It
 accepts `--base REV` and optional `scan:<name>` arguments to run only named
 scans. It runs all selected scans even after a failure and reports their names
-on one `scripts/check: failed:` line. The full check uses the same list for
+on one `scripts/check: failed:` line. Each selected scan prints its elapsed
+whole seconds, including when it fails. The full check uses the same list for
 code changes, as does `--rules-by-path`. The shared-only check skips
 `unsafe-table` and `dependency-list`, which CI's selection job runs instead.
 ShellCheck and cargo-about remain in the full check because they require

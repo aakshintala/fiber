@@ -93,7 +93,7 @@ fi
 # One list drives full, rules-by-path and scan-only runs. ShellCheck and
 # cargo-about remain in the full check: they require separately installed tools.
 run_scans() {
-  local name requested selected scan_rc
+  local name requested selected scan_rc scan_start
   for name in "${scan_names[@]}"; do
     if [ "${1-}" = docs ] && [ "$name" != docs ]; then continue; fi
     if [ "${1-}" = docs-full ] && [ "$name" != docs ] && [ "$name" != unsafe-table ] && [ "$name" != dependency-list ]; then continue; fi
@@ -106,6 +106,7 @@ run_scans() {
     [ "$selected" = 1 ] || continue
     echo "== scan:$name"
     scan_rc=0
+    scan_start=$SECONDS
     case "$name" in
       docs) scripts/check-docs || scan_rc=$? ;;
       budget-bounds|narrating-comments) cargo xtask "$name" --base "$base" || scan_rc=$? ;;
@@ -293,6 +294,7 @@ EOF
         ;;
       *) cargo xtask "$name" || scan_rc=$? ;;
     esac
+    echo "== scan:$name: $((SECONDS - scan_start))s"
     if [ "$scan_rc" -ne 0 ]; then
       echo "scripts/check: scan:$name failed (exit $scan_rc)" >&2
       failed_scans+=("scan:$name")
