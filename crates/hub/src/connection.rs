@@ -2150,10 +2150,11 @@ impl Drop for Answering<'_> {
 }
 
 /// Writes one stop answer on a websocket behind the drain barrier: a
-/// `hub-stop-out` thread writes under the connection writer lock and
-/// shuts the bridge write side, so the pump forwards the answer, then
-/// its close, then drains; the serving thread parks on the tick until
-/// written and `web.drained()`, or `STOP_CLOSE_WAIT`.
+/// `hub-stop-out` thread writes the answer and the pump's end marker under
+/// the connection writer lock and shuts the bridge write side, so later
+/// writes fail and the pump forwards the answer, then its close, then
+/// drains; the serving thread parks on the tick until written and
+/// `web.drained()`, or `STOP_CLOSE_WAIT`.
 fn drain_web(
     hub: &Hub,
     writer: &Arc<Mutex<UnixStream>>,
@@ -2162,7 +2163,11 @@ fn drain_web(
     payload: Map<String, Value>,
 ) {
     let written = Arc::new(AtomicBool::new(false));
-    let line = Arc::new(line(hub, kind, payload));
+    // The answer line, then the marker line, in one write.
+    let mut answer = line(hub, kind, payload);
+    answer.push(b'\n');
+    answer.extend_from_slice(crate::port::END_MARKER);
+    let line = Arc::new(answer);
     let wrote = spawn(hub, "hub-stop-out", {
         let writer = Arc::clone(writer);
         let written = Arc::clone(&written);

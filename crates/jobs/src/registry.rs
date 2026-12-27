@@ -1214,8 +1214,12 @@ fn final_text(
     );
     // Second, ahead of any error of unbounded length, so the 16 KiB a
     // result keeps always holds it.
-    if let Some(file) = finished.and_then(|finished| finished.artifact_absolute.as_deref()) {
-        text.push_str(&format!("Full final message: {file}\n"));
+    if let Some(finished) = finished {
+        if finished.text.is_empty() {
+            text.push_str("No final message.\n");
+        } else if let Some(file) = finished.artifact_absolute.as_deref() {
+            text.push_str(&format!("Full final message: {file}\n"));
+        }
     }
     if let Some(code) = completed
         .process
@@ -1251,10 +1255,12 @@ fn final_text(
     if let Some(finished) = finished {
         // A delegate's final message rides its `wait` answer, as it rides
         // its wake.
-        text.push_str("Final message:\n");
-        text.push_str(&finished.text);
-        if !finished.text.ends_with('\n') {
-            text.push('\n');
+        if !finished.text.is_empty() {
+            text.push_str("Final message:\n");
+            text.push_str(&finished.text);
+            if !finished.text.ends_with('\n') {
+                text.push('\n');
+            }
         }
     }
     text.push_str(&format!("Output: {}\n", path.display()));

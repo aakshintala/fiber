@@ -30,161 +30,11 @@ fn home_input_is_forwarded_as_its_exact_projected_table() {
 #[test]
 fn view_slot_input_is_forwarded_as_its_exact_projected_table() {
     let expected = json!({
-        "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
-        "turns": ["t_1"],
-        "delegates": [],
-        "jobs": [],
+        "value": {"title": "Inspector", "items": ["build", "test"]},
         "flat": true,
     });
     let input = Input::View(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
-}
-
-#[test]
-fn view_slot_usage_reads_source_fields_and_can_call_builtin() {
-    let (_dir, loader) = fixture();
-    package(
-        &loader,
-        "view",
-        None,
-        Some(concat!(
-            "fiber.slot('view:usage',{timeout=100,render=function(input,width)\n",
-            " assert(input.flat and input.turns[1] == 't_1')\n",
-            " assert(input.spend[1].line.model == 'm')\n",
-            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
-            " local lines = builtin(input,width)\n",
-            " lines[1][1].text = lines[1][1].text .. '|' .. input.spend[1].line.model\n",
-            " return lines\n",
-            "end})",
-        )),
-    );
-    let (renderer, notices) = loader.load();
-    assert!(notices.is_empty());
-    let input = Input::View(ValueInput::new(
-        json!({
-            "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
-            "turns": ["t_1"],
-            "delegates": [],
-            "jobs": [],
-            "flat": true,
-        }),
-        true,
-    ));
-    let Decision::Draw { lines, .. } =
-        renderer.render(&ctx(None), "view:usage", &input, 20, &|input, width| {
-            assert_eq!(width, 20);
-            assert!(matches!(input, Input::View(_)));
-            vec![vec![RawSpan {
-                text: "built in".to_owned(),
-                ..RawSpan::default()
-            }]]
-        })
-    else {
-        panic!("the view slot returns its decorated built-in row")
-    };
-    assert_eq!(lines[0][0].text, "built in|m");
-}
-
-#[test]
-fn view_slot_settings_reads_its_documented_fields_and_can_call_builtin() {
-    let (_dir, loader) = fixture();
-    package(
-        &loader,
-        "view",
-        None,
-        Some(concat!(
-            "fiber.slot('view:settings',{timeout=100,render=function(input,width)\n",
-            " assert(input.flat == false)\n",
-            " assert(input.rows[1].kind == 'setting' and input.rows[1].key == 'tui.theme')\n",
-            " assert(input.rows[1].value.kind == 'value' and input.rows[1].value.value == 'dark')\n",
-            " assert(input.view.kind == 'choices' and input.view.key == 'tui.theme')\n",
-            " assert(input.view.names[1] == 'auto' and input.view.current == 'dark')\n",
-            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
-            " local lines = builtin(input,width)\n",
-            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].key\n",
-            " return lines\n",
-            "end})",
-        )),
-    );
-    let (renderer, notices) = loader.load();
-    assert!(notices.is_empty());
-    let input = Input::View(ValueInput::new(
-        json!({
-            "rows": [{
-                "kind": "setting",
-                "key": "tui.theme",
-                "value": {"kind": "value", "value": "dark"},
-                "layer": "global",
-                "tab": "appearance",
-                "label": "Theme",
-                "description": "Color theme",
-                "control": {"kind": "theme"},
-                "scope": "any_without_repository",
-            }],
-            "view": {
-                "kind": "choices",
-                "key": "tui.theme",
-                "layer": "global",
-                "names": ["auto", "dark", "light"],
-                "current": "dark",
-            },
-            "flat": false,
-        }),
-        false,
-    ));
-    let Decision::Draw { lines, .. } =
-        renderer.render(&ctx(None), "view:settings", &input, 40, &|input, width| {
-            assert_eq!(width, 40);
-            assert!(matches!(input, Input::View(_)));
-            vec![vec![RawSpan {
-                text: "Settings".to_owned(),
-                ..RawSpan::default()
-            }]]
-        })
-    else {
-        panic!("the settings view slot draws its decorated built-in row")
-    };
-    assert_eq!(lines[0][0].text, "Settings|tui.theme");
-}
-
-#[test]
-fn view_slot_quota_decorates_its_builtin_first_row() {
-    let (_dir, loader) = fixture();
-    package(
-        &loader,
-        "view",
-        None,
-        Some(concat!(
-            "fiber.slot('view:quota',{timeout=100,render=function(input,width)\n",
-            " assert(input.rows[1].provider == 'example')\n",
-            " local lines = builtin(input,width)\n",
-            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].provider\n",
-            " return lines\n",
-            "end})",
-        )),
-    );
-    let (renderer, notices) = loader.load();
-    assert!(notices.is_empty());
-    let input = Input::View(ValueInput::new(
-        json!({
-            "rows": [{"provider": "example", "credential": "work", "windows": []}],
-            "notice_at": 80.0,
-            "fetching": false,
-            "flat": false,
-        }),
-        false,
-    ));
-    let Decision::Draw { lines, .. } =
-        renderer.render(&ctx(None), "view:quota", &input, 20, &|_, _| {
-            vec![vec![RawSpan {
-                text: "Quota".to_owned(),
-                ..RawSpan::default()
-            }]]
-        })
-    else {
-        panic!("the quota slot draws its decorated built-in row")
-    };
-    assert_eq!(lines[0][0].text, "Quota|example");
 }
 
 #[test]
@@ -2363,9 +2213,9 @@ fn malformed_key_registrations_become_extension_failed_load_notices() {
 }
 
 #[test]
-fn a_builtin_view_on_key_is_one_named_notice_and_keeps_the_slot() {
+fn a_builtin_view_registration_is_refused_with_one_named_notice() {
     let (_dir, loader) = fixture();
-    package(
+    let dir = package(
         &loader,
         "a",
         None,
@@ -2375,19 +2225,31 @@ fn a_builtin_view_on_key_is_one_named_notice_and_keeps_the_slot() {
              on_key = { timeout = 100, run = function() return true end } })",
         ),
     );
+    std::fs::write(
+        dir.join("init.lua"),
+        "fiber.command('probe', {description='Session probe', timeout=100, run=function() return 'session works' end})",
+    ).unwrap();
 
     let (renderer, notices) = loader.load();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
-    assert!(notices[0].1.contains("extension a"), "{notices:?}");
-    assert!(notices[0].1.contains("view:settings"), "{notices:?}");
-    assert!(notices[0].1.contains("on_key"), "{notices:?}");
+    assert_eq!(
+        notices[0].1,
+        format!(
+            "{}: fiber.slot: `view:settings` is not a slot name",
+            dir.display()
+        )
+    );
     assert_eq!(
         renderer.fills_for(&ctx(None), "view:settings"),
-        SlotSelection::Draw {
-            extension: "a".into()
-        }
+        SlotSelection::Absent
     );
+    let session = extensions::LuaExtension::new("a", &dir, &dir, FakeClock::new());
+    assert_eq!(
+        session.commands().unwrap(),
+        vec![("probe".to_owned(), "Session probe".to_owned())]
+    );
+    assert_eq!(session.command("probe", "").unwrap(), "session works");
 }
 
 #[test]

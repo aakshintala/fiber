@@ -1,7 +1,7 @@
 //! A Fiber delegate's final message is written whole to its own
 //! `artifacts/final.md`, whatever its length, and the wake, the
-//! `jobs wait` result and the stop result name that path
-//! (`docs/delegates.md`, "Results").
+//! `jobs wait` result and the stop result name that path, unless the
+//! message is empty (`docs/delegates.md`, "Results").
 
 #![allow(
     clippy::unwrap_used,
@@ -538,6 +538,7 @@ fn a_stopped_delegate_final_message_is_written_before_the_stop_returns() {
         payload["text"].as_str().unwrap().as_bytes(),
         "the file holds the logged text"
     );
+    assert_eq!(payload["text"], "", "a stalled reply leaves no message");
     assert_eq!(payload["artifact"], "artifacts/final.md");
     assert_names(payload["artifact_absolute"].as_str().unwrap(), &file);
 
@@ -547,12 +548,8 @@ fn a_stopped_delegate_final_message_is_written_before_the_stop_returns() {
         result_lines.next(),
         Some(format!("Job {job} cancelled.").as_str())
     );
-    let named = result_lines
-        .next()
-        .unwrap()
-        .strip_prefix(NAMES_FILE)
-        .unwrap();
-    assert_names(named, &file);
+    assert_eq!(result_lines.next(), Some("No final message."));
+    assert!(!result.contains("final.md"), "{result}");
     // The notice's claim was refused: no wake reached the parent.
     assert!(
         parent

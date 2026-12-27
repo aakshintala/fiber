@@ -105,11 +105,6 @@ impl Cursor {
         self.point.clone()
     }
 
-    /// The turn open into its step boundaries, if any.
-    pub(super) fn expanded(&self) -> Option<(SessionId, u64)> {
-        self.expanded.clone()
-    }
-
     /// Focuses a turn's row without changing the chosen point.
     pub(super) fn select_turn(&mut self, key: Option<(SessionId, u64)>) {
         self.selected = match key {

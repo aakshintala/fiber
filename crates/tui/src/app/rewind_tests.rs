@@ -4605,21 +4605,20 @@ fn attached_child_at_end_ignores_larger_parent_sequences() {
         Some(contract::Seq(23))
     );
     let app = qa_view_with_segments(&clock, child, parent, 23);
-    let slot = app.rewind.slot_value(&[], false);
-    let child_turn = slot["turns"]
-        .as_array()
-        .expect("folded turns")
+    let child_turn = app
+        .rewind
+        .fold
+        .turns()
         .iter()
-        .find(|turn| turn["session"] == QA_CHILD)
+        .find(|turn| turn.session.0 == QA_CHILD)
         .expect("the attached child turn is folded");
-    let at_end = child_turn["bounds"]
-        .as_array()
-        .expect("child boundaries")
+    let at_end = child_turn
+        .bounds
         .last()
         .expect("the attached end-of-log point");
-    assert_eq!(at_end["kind"], json!({"kind": "at_end"}));
-    assert_eq!(at_end["seq"], 4);
-    assert_eq!(at_end["session"], QA_CHILD);
+    assert_eq!(at_end.kind, super::fold::BoundKind::AtEnd);
+    assert_eq!(at_end.seq, 4);
+    assert_eq!(at_end.session.0, QA_CHILD);
 }
 
 #[test]
@@ -4681,17 +4680,14 @@ fn ancestor_process_tail_does_not_become_attached_at_end() {
         ["session_started", "fiber_started"]
     );
     let app = qa_view_with_segments(&clock, child, parent, 25);
-    let slot = app.rewind.slot_value(&[], false);
     assert_eq!(
         app.rewind.turn_bounds(1),
         vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)]
     );
-    assert!(slot["turns"].as_array().unwrap().iter().all(|turn| {
-        turn["bounds"]
-            .as_array()
-            .unwrap()
+    assert!(app.rewind.fold.turns().iter().all(|turn| {
+        turn.bounds
             .iter()
-            .all(|bound| bound["kind"]["kind"] != "at_end")
+            .all(|bound| bound.kind != super::fold::BoundKind::AtEnd)
     }));
 }
 
@@ -4796,21 +4792,20 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
 
         let end_row = rendered_row(&app, "end of log");
         goto(&mut app, &clock, end_row);
-        let slot = app.rewind.slot_value(&[], false);
-        let child_turn = slot["turns"]
-            .as_array()
-            .expect("folded turns")
+        let child_turn = app
+            .rewind
+            .fold
+            .turns()
             .iter()
-            .find(|turn| turn["session"] == QA_CHILD)
+            .find(|turn| turn.session.0 == QA_CHILD)
             .expect("the attached child turn is folded");
-        let at_end = child_turn["bounds"]
-            .as_array()
-            .expect("child boundaries")
+        let at_end = child_turn
+            .bounds
             .iter()
-            .find(|bound| bound["kind"]["kind"] == "at_end")
-            .expect("the attached end-of-log boundary is exposed through the test slot");
+            .find(|bound| bound.kind == super::fold::BoundKind::AtEnd)
+            .expect("the attached end-of-log boundary is folded");
         let at_end_seq = if process_tail { 29 } else { 28 };
-        assert_eq!(at_end["seq"], at_end_seq);
+        assert_eq!(at_end.seq, at_end_seq);
         // Choosing an end boundary sends immediately. Set the point through
         // the cursor seam so this mounted-view regression can inspect the
         // disabled checkbox before sending.

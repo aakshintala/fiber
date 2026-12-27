@@ -55,7 +55,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   other deadline: its shell commands carry their own `timeout_ms`.
 - The output path is the delegate's own `events.jsonl`.
 - A delegate's final message is in its own session's `artifacts/final.md`,
-  and the wake and `jobs wait` name that path.
+  and the wake and `jobs wait` name that path when the message is not empty.
 - If a delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
 - Every tool is declared from the first request of a session and never removed.
   A tool that cannot be used, such as a delegate tool at the depth cap, fails
@@ -74,7 +74,9 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   on one line, up to 3 closest references nearest-first with ties in sorted
   order, and names `delegate_models` for the rest.
 - A thinking level the model does not take fails the same way, and its reason
-  names the levels that model takes before the roles line.
+  names the levels that model takes before the roles line. A suffix that is
+  not a level name is refused the same way when its prefix names a model on a
+  switched-on provider.
 - A model refusal names at most 3 suggested references and one model's
   thinking levels. Apart from the names it echoes, such as roles, the model
   asked for and suggested model ids, which print in full, it stays within 2 KB.
@@ -143,6 +145,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   delegate the parent settles from its own log after a resume carries the
   same bounded final message, and its file is written then. The parent, or
   another delegate, reads the rest with the ordinary `read` tool on that path.
+  If the delegate wrote no final message, the wake and `jobs wait` say so
+  instead and do not name the final-message file.
 - `jobs wait` returns the final message as the delegate wrote it; the file holds it after the session's hooks, so the two can differ when a hook changed it.
 - A delegate that asks with `ask_user` ends its turn, and the wake carries its
   questions from `delegate_finished`. The parent answers with

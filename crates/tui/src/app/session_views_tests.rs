@@ -23,6 +23,57 @@ use serde_json::{Value, json};
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
+/// A context Tool results page holding compressed results.
+fn tool_results_app(count: usize) -> App {
+    let mut app = attached(80, 24);
+    for at in 0..count {
+        let action = format!("a{at}");
+        app.on_line(session_line_in_turn(
+            SESSION,
+            "tool_call_requested",
+            "t_slot",
+            json!({"name": "read", "arguments": {"path": format!("file{at}")}}),
+            Some(&action),
+        ));
+        let text = format!("result {at}\n{}", "x".repeat(1_400));
+        app.on_line(session_line_in_turn(
+            SESSION,
+            "tool_call_completed",
+            "t_slot",
+            json!({"status": "completed", "content": [{"type": "text", "text": text}]}),
+            Some(&action),
+        ));
+    }
+    let _ = app.open_session_view(SessionView::Context);
+    app.session_views.context.page = crate::context_view::Page::ToolResults;
+    app
+}
+
+fn drawn_tool_results(app: &App) -> Buffer {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::draw(app, area, &mut buffer, &mut targets);
+    buffer
+}
+
+#[test]
+fn a_redraw_of_tool_results_decodes_only_the_results_on_screen() {
+    let app = tool_results_app(40);
+    crate::context_view::reset_stored_content_decodes();
+    let first = drawn_tool_results(&app);
+    let counted = crate::context_view::stored_content_decodes();
+    assert!(counted > 40, "{counted}");
+
+    crate::context_view::reset_stored_content_decodes();
+    let second = drawn_tool_results(&app);
+    let shown = crate::context_view::stored_content_decodes();
+    assert_eq!(first, second);
+    assert!((1..=2).contains(&shown), "{shown}");
+    let text: String = second.content.iter().map(|cell| cell.symbol()).collect();
+    assert!(text.contains("result 10"));
+}
+
 fn assert_git_needed(shown: &str) {
     assert_eq!(shown.matches(NEEDS_GIT).count(), 1, "{shown}");
 }

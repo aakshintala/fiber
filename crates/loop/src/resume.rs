@@ -129,6 +129,7 @@ pub struct Resumed {
     pub(crate) known_hosts: crate::known_hosts::KnownHosts,
     /// The reviewer's blocks this session.
     pub(crate) session_blocks: u64,
+    pub(crate) no_reviewer_blocks: bool,
     /// The own session's consecutive reviewer-block run.
     pub(crate) consecutive: u64,
     /// What the reviewer is shown: the latest `reviewer_kept`'s messages,
@@ -403,6 +404,7 @@ impl Loop {
             grants,
             known_hosts,
             session_blocks,
+            no_reviewer_blocks,
             consecutive,
             reviewed,
             orphans,
@@ -519,6 +521,7 @@ impl Loop {
                 known_hosts,
                 reviewed,
                 session_blocks,
+                no_reviewer_blocks,
                 consecutive,
                 repository: crate::offer::State::resumed(offers),
                 naming,

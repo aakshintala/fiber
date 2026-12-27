@@ -2153,13 +2153,16 @@ fn a_dropped_delegate_end_is_indeterminate_with_an_empty_finish() {
         panic!("a dropped delegate end still records both: {records:?}");
     };
     assert_eq!(finished.text, "");
-    // An empty message still ends its line: without the guard the next
-    // line starts immediately after the header.
+    assert!(answer.text.contains("No final message."), "{}", answer.text);
     assert!(
-        answer.text.contains("Final message:\n\nOutput: "),
+        !answer.text.contains("Full final message:"),
         "{}",
         answer.text
     );
+    assert!(!answer.text.contains("Final message:"), "{}", answer.text);
+    let reason = &completed.error.as_ref().unwrap().message;
+    assert!(answer.text.contains(reason.as_str()), "{}", answer.text);
+    assert!(answer.text.contains("\nOutput: "), "{}", answer.text);
     assert_eq!(completed.status, Outcome::Failed);
     assert_eq!(
         completed.error.as_ref().map(|error| error.code.clone()),
@@ -2481,7 +2484,7 @@ fn a_failed_delegate_with_an_error_over_16_kib_names_the_file_inside_the_first_1
     let mut end = failure();
     end.job_id = JobId("j_one".into());
     end.error.as_mut().unwrap().message = "e".repeat(20_000);
-    let (session, text) = answer_for_end(end, "");
+    let (session, text) = answer_for_end(end, "Done.");
     let line = format!(
         "Full final message: {}/artifacts/final.md\n",
         session.path().display()

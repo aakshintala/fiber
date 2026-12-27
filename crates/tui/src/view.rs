@@ -37,6 +37,7 @@ mod completions;
 mod conversation;
 pub(crate) mod cursor;
 mod drag;
+pub(crate) mod extension_view;
 mod history;
 pub(crate) mod home;
 pub(crate) mod hooks_offer;
@@ -57,7 +58,6 @@ mod results;
 pub(crate) mod scroll_bar;
 pub(crate) mod status_rows;
 pub(crate) mod steering_queue;
-pub(crate) mod view_slot;
 pub(crate) mod working_line;
 
 pub(crate) use home::list_window;
@@ -403,7 +403,7 @@ fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Ve
         crate::ext::SlotDraw::Paint,
         &slot,
         &input,
-        view_slot::body_width(&frame, area),
+        extension_view::body_width(&frame, area),
         &builtin,
     );
     if let Some(lines) = &fitted {

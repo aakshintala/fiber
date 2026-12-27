@@ -610,6 +610,10 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
         .find(|l| l.kind() == EventKind::TurnCompleted)
         .unwrap();
     assert_eq!(completed.payload["error"]["code"], "blocked");
+    assert_eq!(
+        completed.payload["error"]["message"],
+        "The reviewer blocked 21 calls and no person can answer."
+    );
 }
 
 #[track_caller]
@@ -788,6 +792,10 @@ fn no_reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
         .find(|l| l.kind() == EventKind::TurnCompleted)
         .unwrap();
     assert_eq!(completed.payload["error"]["code"], "blocked");
+    assert_eq!(
+        completed.payload["error"]["message"],
+        "20 calls were blocked and no person can answer."
+    );
 }
 
 #[test]

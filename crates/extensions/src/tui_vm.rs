@@ -42,7 +42,7 @@ pub(crate) const SLOT_NAMES: [&str; 17] = [
 pub(crate) const SLOT_PREFIXES: [&str; 4] = ["ledger_row:", "card:", "view:", "overlay:"];
 
 /// Built-in swapped views whose input and key handling belong to the terminal.
-const BUILT_IN_VIEW_SLOTS: &[&str] = &[
+pub(crate) const BUILT_IN_VIEW_SLOTS: &[&str] = &[
     "view:settings",
     "view:theme",
     "view:tools",
@@ -71,11 +71,12 @@ const BUILT_IN_VIEW_SLOTS: &[&str] = &[
 
 /// Whether `name` is a slot name (`docs/tui.md`, "The slots").
 fn slot_name_ok(name: &str) -> bool {
-    SLOT_NAMES.contains(&name)
-        || SLOT_PREFIXES.iter().any(|prefix| {
-            name.strip_prefix(prefix)
-                .is_some_and(|rest| !rest.is_empty())
-        })
+    !BUILT_IN_VIEW_SLOTS.contains(&name)
+        && (SLOT_NAMES.contains(&name)
+            || SLOT_PREFIXES.iter().any(|prefix| {
+                name.strip_prefix(prefix)
+                    .is_some_and(|rest| !rest.is_empty())
+            }))
 }
 
 /// One run of text in a line a renderer returns (`docs/tui.md`, "What a
@@ -112,7 +113,7 @@ pub struct Span {
 // `{ interval_ms }` table: the adapter normalizes it to the tick floor
 // at registration, while the VM stores the validated raw value.
 const PRELUDE: &str = r#"
-local create, loading, valid, builtin_view = ...
+local create, loading, valid = ...
 local slots, violations, key_bindings, key_rejections, commands, command_rejections, focus, focus_rejections = {}, {}, {}, {}, {}, {}, {}, {}
 local seen_keys = {}
 local resume, pack, unpack = coroutine.resume, table.pack, table.unpack
@@ -162,12 +163,6 @@ fiber = {
       refuse("fiber.slot: `" .. shown .. "`: slots take no `key` field")
     end
     local on_key = spec.on_key
-    if on_key ~= nil and builtin_view(name) then
-      key_rejections[#key_rejections + 1] = {
-        reason = "fiber.slot: `" .. shown .. "`: `on_key` is not registered on a built-in view; the view keeps its terminal key handling",
-      }
-      on_key = nil
-    end
     if spec.animate ~= nil then
       if type(spec.animate) ~= "table" then
         refuse("fiber.slot: `" .. shown .. "`: `animate` must be a table with `interval_ms`")
@@ -682,9 +677,6 @@ impl TuiVm {
         let valid = lua
             .create_function(|_, name: String| Ok(slot_name_ok(&name)))
             .map_err(lua_error)?;
-        let builtin_view = lua
-            .create_function(|_, name: String| Ok(BUILT_IN_VIEW_SLOTS.contains(&name.as_str())))
-            .map_err(lua_error)?;
         let (
             registered,
             violations,
@@ -697,7 +689,7 @@ impl TuiVm {
         ): (Table, Table, Table, Table, Table, Table, Table, Table) = lua
             .load(PRELUDE)
             .set_name("=prelude")
-            .call((create, is_loading, valid, builtin_view))
+            .call((create, is_loading, valid))
             .map_err(lua_error)?;
 
         let script = lua

@@ -785,14 +785,25 @@ pub(crate) fn line_text(line: &JobLine) -> String {
 /// one, then its questions when it ended asking.
 /// Read from the line alone, so a resume renders the same bytes.
 pub(crate) fn delegate_text(finished: &DelegateFinished) -> String {
-    let mut text = fill(
-        message("delegate-finished").trim_end(),
-        &[
-            ("job_id", finished.job_id.0.as_str()),
-            ("text", finished.text.as_str()),
-        ],
-    );
-    if let Some(file) = &finished.artifact_absolute {
+    let mut text = if finished.text.is_empty() {
+        fill(
+            message("delegate-finished-empty").trim_end(),
+            &[("job_id", finished.job_id.0.as_str())],
+        )
+    } else {
+        fill(
+            message("delegate-finished").trim_end(),
+            &[
+                ("job_id", finished.job_id.0.as_str()),
+                ("text", finished.text.as_str()),
+            ],
+        )
+    };
+    if let Some(file) = finished
+        .artifact_absolute
+        .as_ref()
+        .filter(|_| !finished.text.is_empty())
+    {
         text.push_str("\nFull final message: ");
         text.push_str(file);
     }
