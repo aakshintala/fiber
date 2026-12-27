@@ -1989,22 +1989,17 @@ tag meets. A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 
-A candidate version, such as `v1.2.0-rc.1`, is the exception. It sorts above
-the nightlies and below the stable release on its base, and its number compares
-as a number, so `rc.10` is above `rc.9`. No search over tags picks a candidate,
-even when a minimum is a nightly. A candidate is no valid minimum: it is refused
-as the `fiber` version or a dependency's minimum in a manifest, as either bound
-of `tui.session_versions`, and as a record's floor. The exact match stays: a
-first-party short name on a candidate binary selects the candidate's own tag.
-An update leaves an installed candidate as it is when no tag it allows is newer,
-and updating everything keeps the floor the extension had instead of recording a
-candidate.
+A candidate reports the final version it is for, such as `1.2.0`. Its tag,
+`candidate-1.2.0`, is no version tag, so no search picks it; nor does a search
+pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
+released. Until `v1.2.0` exists, a first-party short name on that binary
+installs from the newest stable tag.
 
-A release's own archives are checked against the base version of a nightly or
-candidate, on a fresh install and on an update, so a bundled extension that
-needs `1.2.0` installs with `1.2.0-rc.1`. The record keeps the version that was
-installed. An extension a person installs, or one a repository declares, is
-checked against the running version as it is.
+A release's own archives are checked against the base version of a nightly,
+on a fresh install and on an update, so a bundled extension that needs
+`1.2.0` installs with `1.2.0-nightly.20261226`. The record keeps the version
+that was installed. An extension a person installs, or one a repository
+declares, is checked against the running version as it is.
 
 Fiber records the exact commit it installed and loads only that. Nothing is
 signed. The fetch runs over TLS or SSH, and a binary is checked against the

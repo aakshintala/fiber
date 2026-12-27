@@ -293,17 +293,6 @@ fn update_from_channel(
         &observe,
     ) {
         Ok((selected, _)) => selected,
-        Err(CliError::Extensions(extensions::Error::StableNoRelease))
-            if matches!(
-                extensions::version_key(fiber_version),
-                Ok((_, extensions::VersionStage::Candidate(_)))
-            ) =>
-        {
-            crate::update::SelectedRelease {
-                version: fiber_version.trim_start_matches('v').to_owned(),
-                commit: running_commit.map(str::to_owned),
-            }
-        }
         Err(error) => return Err(error),
     };
     let crate::update::SelectedRelease { version, commit } = selected;
@@ -777,8 +766,7 @@ fn commit_plan(
     err: &mut dyn Write,
 ) -> Result<Option<Vec<String>>, CliError> {
     let summaries = summaries(&plan);
-    // A plan with nothing in it, an update that leaves a candidate as it
-    // is, has nothing to approve.
+    // An empty plan has nothing to approve.
     if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         return Ok(None);
     }
