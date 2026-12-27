@@ -187,9 +187,12 @@ fn replacing_an_ending_preserves_a_refusal_without_a_trailing_newline() {
     }];
     replace_ending(&mut output, " Read it first.", "");
     assert_eq!(output.error.as_ref().unwrap().message, "Refused.");
-    assert_eq!(output.content, vec![ContentPart::Text {
-        text: "Refused.".into(),
-    }]);
+    assert_eq!(
+        output.content,
+        vec![ContentPart::Text {
+            text: "Refused.".into(),
+        }]
+    );
 }
 
 #[test]

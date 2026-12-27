@@ -674,13 +674,14 @@ pub(crate) fn build(
 /// A definition's size is its serialized bytes at four bytes a token, and
 /// its source is the `registered_by` the event records.
 /// Exactly 10% is not over, so `>` compares the
-/// unrounded cross products. `deferring` is true exactly when the loop
-/// holds a search factory and the provider defers; when false the message
-/// ends with the sentence the doc's "Size warning" gives for a model
-/// without deferral. It never changes whether the notice exists.
+/// unrounded cross products. `supported` is true exactly when the loop
+/// holds a search factory and the provider defers, and `search_on` when
+/// `tool_search` is on. They choose the message's advice and last sentence
+/// as the doc's "Size warning" says, never whether the notice exists.
 pub(crate) fn definitions_notice(
     event: &contract::events::PreambleBuilt,
-    deferring: bool,
+    supported: bool,
+    search_on: bool,
 ) -> Option<contract::events::Notice> {
     let window = event.context_window;
     let mut sources: std::collections::BTreeMap<&str, u128> = std::collections::BTreeMap::new();
@@ -691,11 +692,20 @@ pub(crate) fn definitions_notice(
     let total: u128 = sources.values().sum();
     let largest = oversize(total, window, sources.into_iter().collect())?;
     let mut message = format!(
-        "Tool definitions declared in full are about {} tokens, over 10% of the {window}-token context window. Largest: {largest}. Leave tools out with `tools.disabled` in an MCP server's or extension's configuration, or defer one with `tools.\"<name>\".deferred`.",
+        "Tool definitions declared in full are about {} tokens, over 10% of the {window}-token context window. Largest: {largest}. Leave tools out with `tools.disabled` in an MCP server's or extension's configuration",
         total / 4,
     );
-    if !deferring {
+    message.push_str(if search_on {
+        ", or defer one with `tools.\"<name>\".deferred`."
+    } else {
+        "."
+    });
+    if !supported {
         message.push_str(" Deferral is off for this model, so every tool is declared in full.");
+    } else if !search_on {
+        message.push_str(
+            " Deferral is off because `tool_search` is off, so every tool is declared in full.",
+        );
     }
     Some(contract::events::Notice {
         code: contract::ErrorCode::ToolDefinitionsLarge,
