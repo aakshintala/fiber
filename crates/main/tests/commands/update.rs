@@ -275,6 +275,17 @@ fn serve_versions(
     nightlies: &[&str],
     release_commit: &str,
 ) -> fakes::ProviderServer {
+    serve_binary(MARKER, versions, latest, nightlies, release_commit)
+}
+
+/// [`serve_versions`] with `fiber` as the binary every release holds.
+fn serve_binary(
+    fiber: &[u8],
+    versions: &[&str],
+    latest: &str,
+    nightlies: &[&str],
+    release_commit: &str,
+) -> fakes::ProviderServer {
     let manifest = |version: &str| {
         json!({
             "name": "github.com/aakshintala/fiber/providers/anthropic",
@@ -287,7 +298,10 @@ fn serve_versions(
     let file = |name: &str, body: &[u8]| header(name, b'0', body.len() as u64, 0o644, "");
     let mut routes: Vec<(String, fakes::Response)> = Vec::new();
     for version in versions {
-        let binary = gzip(&archive(&[(file("fiber", MARKER), MARKER)]));
+        let binary = gzip(&archive(&[(
+            header("fiber", b'0', fiber.len() as u64, 0o755, ""),
+            fiber,
+        )]));
         let docs = gzip(&archive(&[(file("README.md", b"docs"), b"docs")]));
         let anthropic = manifest(version);
         let extensions = gzip(&archive(&[(
@@ -758,4 +772,52 @@ fn a_restarted_hub_keeps_its_sessions() {
     drop(direct);
     drop(fresh);
     guard.wait_gone();
+}
+
+/// The release's binary is a launcher for the built `fiber`: other bytes
+/// than the copy it replaces, and it still runs.
+#[test]
+fn a_session_made_before_an_update_reopens_after_it() {
+    let setup = Setup::new();
+    let model = fakes::ProviderServer::start([support::hello(), support::hello()]).unwrap();
+    setup.provider(&model);
+    let github = Github::new(&setup);
+    let built = crate::support::fiber_release_binary();
+    let next = format!("#!/bin/sh\nexec '{}' \"$@\"\n", built.display()).into_bytes();
+    let server = serve_binary(&next, &[VERSION], VERSION, &[], &github.commit);
+    let copy = copy_binary(&setup);
+    // A session runs its commands through the keeper beside its binary.
+    fs::copy(
+        built.with_file_name("fiber-keeper"),
+        copy.with_file_name("fiber-keeper"),
+    )
+    .unwrap();
+    let ask = |args: &[&str]| {
+        let command = setup.fiber_at(&copy, args);
+        let output = support::run_to_exit(setup.deadline, "fiber ask", command);
+        Output::from(output)
+    };
+
+    let before = ask(&["ask", "remember heliotrope"]);
+    assert_eq!(before.code, Some(0), "{}", before.stderr);
+    let session = before
+        .stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|line| line["kind"] == "session_started")
+        .and_then(|line| line["session_id"].as_str().map(str::to_owned))
+        .expect("the first ask names its session");
+
+    let run = setup.run_update(&copy, &server, &github, &["update"], None);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(fs::read(&copy).unwrap(), next);
+
+    let after = ask(&["ask", "--resume", &session, "and now?"]);
+    assert_eq!(after.code, Some(0), "{}", after.stderr);
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    let sent = String::from_utf8_lossy(&requests[1].body);
+    for text in ["remember heliotrope", "Hello.", "and now?"] {
+        assert!(sent.contains(text), "{text} is missing from {sent}");
+    }
 }
