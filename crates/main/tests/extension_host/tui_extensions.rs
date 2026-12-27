@@ -319,8 +319,12 @@ fn abandoned_session_command_notice_is_visible() {
     let __pty_mark_4 = run.write(b"run the tool\r");
     let __pty_mark_5 = run.turn_finished(__pty_mark_4);
     let __pty_mark_6 = run.write(b"/spin");
-    run.wait_screen(__pty_mark_6, "the extension command draft", |grid| {
-        grid.rows.iter().any(|row| row.contains("/spin"))
+    // The draft alone draws before the `commands` answer lists `spin`, and
+    // Enter would then refuse it as unknown: wait for its row.
+    run.wait_screen(__pty_mark_6, "the extension command's row", |grid| {
+        grid.rows
+            .iter()
+            .any(|row| row.contains("spin") && row.contains("spinner"))
     });
     let __pty_mark_7 = run.write(b"\r");
     run.wait_screen(__pty_mark_7, "abandoned session extension notice", |grid| {
