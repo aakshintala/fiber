@@ -268,7 +268,9 @@ fn a_drop_released_while_the_push_is_held_still_lands_empty_last() {
         // inside the bound and this assertion fails.
         let _sent = free_tx.send(());
         assert!(
-            Deadline::after(BOUND).recv(&entered_rx).is_err(),
+            Deadline::after(Duration::from_millis(200))
+                .recv(&entered_rx)
+                .is_err(),
             "the drop's append stays blocked while the push holds the lock"
         );
         // Only then is the push released: it emits `[A]`, the drop takes

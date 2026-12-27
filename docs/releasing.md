@@ -181,11 +181,10 @@ needed. It leaves the nightlies alone. Start one from `main`:
 gh workflow run release.yml --ref main -f candidate_commit=<full commit id> -f candidate_version=1.2.0
 ```
 
-The run publishes a GitHub pre-release tagged `v1.2.0-rc.<n>`, built from that
-commit. `<n>` is one more than the highest number any candidate tag or Release
-of that version holds, drafts included where the workflow token lists them.
-`fiber --version` prints the candidate version and the commit, and the run's
-summary names the full commit.
+The run publishes a GitHub pre-release tagged `candidate-1.2.0` at that
+commit. Every stamped file, bundled extension and signed binary carries the
+final version `1.2.0`, never the candidate tag. `fiber --version` prints that
+version and the commit, and the run's summary names the tag and full commit.
 
 The run refuses, before anything builds, when:
 
@@ -193,16 +192,23 @@ The run refuses, before anything builds, when:
 - it was not dispatched from `main`
 - the commit is not a full 40-character id, is absent, or is not on `main`
 - the commit's `.github/workflows/` tree differs from `main`'s
-- the version is not three dot-separated numbers, or is already released
+- the version is not three dot-separated numbers without leading zeros
+- its stable release or candidate tag or Release already exists, including a
+  candidate draft visible to the workflow token
+- it is not above the newest stable release and every earlier candidate
+- the tag or release listing fails
 
 A candidate goes through the same build, release gate, signing and install
 smoke as a nightly (`docs/ci.md`, "Candidate runs"). It is published draft
 first, and publishing refuses a tag or Release of its name that already exists,
 so no published nightly, candidate or tag is ever deleted or replaced. A run
-that fails before it publishes leaves no tag and no Release. A published
-candidate whose smoke fails stays published, and stable preflight does not
-accept it. Its release page links the run that built it. Old candidates are
-kept.
+that fails before it publishes leaves no tag, so its number can be reused.
+The publish job saves SHA-256 digests of every uploaded file in a workflow
+artifact named `candidate-1.2.0`, retained for 90 days, before publishing.
+A published number is never built again. A published candidate whose smoke
+fails stays published, and stable preflight does not accept it. Before building
+a fixed candidate, rename its changelog section to the next version number.
+Its release page links the run that built it. Old candidates are kept.
 
 The stable channel, the nightly channel and the nightly's skip check ignore
 candidates. A tester installs one with `scripts/install-candidate`

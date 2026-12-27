@@ -7,6 +7,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -56,6 +57,8 @@ pub struct Log {
     /// changes it: whoever wants the rate after that folds the events it
     /// is offered through [`Log::subscribe`].
     replayed_rate: RateFold,
+    /// The `read` tool is off, so a cut notice does not name it.
+    read_off: AtomicBool,
 }
 
 /// A subscription: dropping it unregisters the
@@ -447,6 +450,23 @@ impl Log {
         Watcher::starting(armed.queue, armed.offsets, first, end)
     }
 
+    /// Sets whether the `read` tool is off, which [`Log::cut_notice`]
+    /// follows (`docs/tools.md`, "Which tools the model sees"). The loop
+    /// sets it from its preamble.
+    pub fn set_read_off(&self, off: bool) {
+        self.read_off.store(off, Ordering::Release);
+    }
+
+    /// Whether [`Log::set_read_off`] last said `read` is off.
+    pub fn read_off(&self) -> bool {
+        self.read_off.load(Ordering::Acquire)
+    }
+
+    /// [`cut_notice`] for this session's `read` setting.
+    pub fn cut_notice(&self, removed: u64, saved: Result<&Path, &str>) -> String {
+        cut_notice(removed, saved, self.read_off())
+    }
+
     /// `full` cut to `bound`, with a notice of how many bytes were cut and
     /// where the whole text is, and the artifact's path relative to the
     /// session directory. `name` is the artifact's file name. Doors cuts a
@@ -457,8 +477,8 @@ impl Log {
         let removed = tail.saturating_sub(head);
         let removed = u64::try_from(removed).unwrap_or(u64::MAX);
         let (notice, artifact) = match self.write_artifact(name, full.as_bytes()) {
-            Ok((relative, path)) => (cut_notice(removed, Ok(&path)), Some(relative)),
-            Err(e) => (cut_notice(removed, Err(&e.to_string())), None),
+            Ok((relative, path)) => (self.cut_notice(removed, Ok(&path)), Some(relative)),
+            Err(e) => (self.cut_notice(removed, Err(&e.to_string())), None),
         };
         let kept = cut_joined(
             full.get(..head).unwrap_or_default(),
@@ -555,6 +575,7 @@ impl Log {
 impl Log {
     fn from_parts(inner: Inner, clock: Arc<dyn Clock>) -> Self {
         Self {
+            read_off: AtomicBool::new(false),
             dir: inner.dir.clone(),
             offsets: Arc::clone(&inner.offsets),
             inner: Mutex::new(inner),
@@ -589,13 +610,21 @@ impl Emit for Log {
 
 /// A cut's notice: how many bytes were cut and where the whole text is.
 /// `Ok(path)` is the saved file's path, shown as given; `Err(message)`
-/// is why it could not be saved.
-pub fn cut_notice(removed: u64, saved: Result<&Path, &str>) -> String {
+/// is why it could not be saved. With `read_off`, the model is not told to
+/// call `read`.
+pub fn cut_notice(removed: u64, saved: Result<&Path, &str>, read_off: bool) -> String {
     match saved {
-        Ok(path) => format!(
-            "[{removed} bytes cut. The full output is in {}; read it with `read`.]",
-            path.display()
-        ),
+        Ok(path) => {
+            let read = if read_off {
+                ""
+            } else {
+                "; read it with `read`"
+            };
+            format!(
+                "[{removed} bytes cut. The full output is in {}{read}.]",
+                path.display()
+            )
+        }
         Err(message) => {
             format!("[{removed} bytes cut. The full output could not be saved: {message}.]")
         }

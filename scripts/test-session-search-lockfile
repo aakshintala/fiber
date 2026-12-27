@@ -32,6 +32,7 @@ git -C "$top" checkout-index -a --prefix="$copy/"
 
 # A commit of the copy as it stands, so any later change shows in git status.
 git -C "$copy" init -q
+git -C "$copy" config maintenance.auto false
 git -C "$copy" add -A
 # The copy below must not race detached auto-maintenance repacking this
 # temporary repository's loose objects.
