@@ -126,7 +126,21 @@ fn login_and_last_label_logout_switch_only_that_providers_models() {
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fl_root() -> Self;
+    fn install_provider(&self, name: &str, credential_name: Option<&str>, source: Option<Value>);
+    fn declare(&self, extension: &str, secrets: &[&str]);
+    fn login_command(&self, args: &[&str]) -> Command;
+    fn login_run_with_input(&self, args: &[&str], input: &str) -> Output;
+    fn run_with_terminal_stdin(&self, args: &[&str], input: &str) -> Output;
+    fn run_piped(&self, command: &mut Command, args: &[&str], input: &str) -> Output;
+    fn on_terminal(&self, args: &[&str]) -> OnTerminal;
+    fn on_terminal_all_output(&self, args: &[&str]) -> OnTerminal;
+    fn stderr_on_terminal(&self, args: &[&str], input: &str) -> OnTerminal;
+    fn files_holding(&self, needle: &str) -> Vec<PathBuf>;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_fl_root() -> Self {
         let deadline = Deadline::start();

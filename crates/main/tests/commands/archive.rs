@@ -842,12 +842,12 @@ fn sessions_all_lists_every_project_through_the_wrapper() {
 #[test]
 fn slash_archive_before_the_first_scan_sees_the_session_finishes() {
     let setup = Setup::new();
-    let (mut run, guard, id, feed_watch, held) = crate::delete::launch_unscanned(&setup);
+    let (mut run, guard, id, feed_watch, held) = crate::commands::delete::launch_unscanned(&setup);
     let entered = run.write(b"/archive\r");
-    crate::delete::left_then(&feed_watch, &id, "session_archived");
+    crate::commands::delete::left_then(&feed_watch, &id, "session_archived");
     run.wait_screen(entered, "home after archive", |grid| {
         grid.contents.contains("no live sessions") && grid.contents.contains("archived · 1")
     });
     drop(held);
-    crate::delete::quit_pty(run, guard);
+    crate::commands::delete::quit_pty(run, guard);
 }

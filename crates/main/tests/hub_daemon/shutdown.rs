@@ -30,7 +30,14 @@ const IGNORE_JOB_DELTA_DOC: &str = r#"docs/testing.md, Event streams: A document
 /// A shutdown stops each started job; a stopped job ends as cancelled.
 const SHUTDOWN_JOB_ORDER_DOC: &str = r#"`docs/tools.md`, "Background jobs": A shutdown stops every job.; `docs/tools.md`, "Background jobs": A stopped job ends `cancelled`."#;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fs_root() -> Self;
+    fn start(&self, args: &[&str], stdin: Stdio) -> Fiber;
+    fn session_dirs(&self) -> Vec<PathBuf>;
+    fn logs(&self) -> Vec<PathBuf>;
+}
+
+impl SetupExt for Setup {
     fn new_with_fs_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fs");

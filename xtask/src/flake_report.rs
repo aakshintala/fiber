@@ -606,9 +606,8 @@ impl Classified {
     }
 }
 
-/// The `crates/main/tests/<area>/` binaries, each `main::<area>` in the
-/// test list. A test in one is keyed by the file it lives in. The set equals
-/// the directories there that hold a `main.rs`, which a test pins.
+/// Legacy area names, also retained as modules in `main::integration`.
+/// Keeping these names lets old and new flake ids share an issue title.
 const MAIN_TEST_AREAS: &[&str] = &[
     "commands",
     "delegation",
@@ -631,6 +630,11 @@ const MAIN_TEST_AREAS: &[&str] = &[
 /// `tests` module, appended to the binary id; root-level tests use the binary
 /// id alone.
 fn flake_title(binary: &str, test: &str) -> String {
+    if binary == "main::integration"
+        && let Some((module, rest)) = test.split_once("::")
+    {
+        return flake_title(&format!("main::{module}"), rest);
+    }
     if let Some(area) = binary.strip_prefix("main::")
         && MAIN_TEST_AREAS.contains(&area)
         && let Some((first, _)) = test.split_once("::")

@@ -68,7 +68,29 @@ const LINUX_X86_64: Host = Host {
     arm64: "0",
 };
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_stub_version(version: &str) -> Self;
+    fn path(&self, rel: &str) -> PathBuf;
+    fn dest(&self) -> PathBuf;
+    fn base(&self) -> String;
+    fn publish(&self, dir: &str, targets: &[&str]);
+    fn publish_nightly(&self, tag: &str, targets: &[&str]);
+    fn write_list(&self, entries: &[(&str, bool, bool)]);
+    fn calls(&self) -> Option<String>;
+    fn setup_calls(&self) -> Option<String>;
+    fn install(&self, host: &Host, env: &[(&str, &str)]) -> Output;
+    fn install_args(&self, host: &Host, args: &[&str], env: &[(&str, &str)]) -> Output;
+    fn assert_installed(&self, dest: &Path);
+    fn install_on_tty(
+        &self,
+        host: &Host,
+        args: &[&str],
+        env: &[(&str, &str)],
+        answers: &[&str],
+    ) -> (Option<i32>, String);
+}
+
+impl SetupExt for Setup {
     /// A root whose stub binary reports `version`.
     fn new_with_stub_version(version: &str) -> Self {
         let deadline = Deadline::start();
@@ -229,6 +251,110 @@ impl Setup {
             .filter(|n| n != "fiber" && n != "fiber-keeper")
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Runs install.sh with stdio on a new pseudo-terminal the child
+    /// controls, answering each question once its prompt arrives:
+    /// `/dev/tty` opens, so the directory and `PATH` questions are
+    /// asked. Returns the exit and everything the run printed.
+    #[track_caller]
+    fn install_on_tty(
+        &self,
+        host: &Host,
+        args: &[&str],
+        env: &[(&str, &str)],
+        answers: &[&str],
+    ) -> (Option<i32>, String) {
+        const PROMPTS: [&str; 2] = ["install to [", "to PATH in"];
+        assert_eq!(
+            answers.len(),
+            PROMPTS.len(),
+            "one answer per question install.sh asks on a terminal"
+        );
+        let terminal = support::pty::open(120, 32);
+        let slave = terminal.terminal;
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh");
+        let path = format!("{}:/usr/bin:/bin", fixture().join("bin").display());
+        let mut command = Command::new("/bin/dash");
+        command
+            .arg(script)
+            .args(["--base-url", &self.base()])
+            .args(args)
+            .current_dir(self.root.path())
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", path)
+            .env("HOME", self.path("home"))
+            .env("TMPDIR", self.path("tmp"))
+            .env("FIBER_HOME", self.path("stub"))
+            .env("FIBER_INSTALL_DIR", self.dest())
+            .env("FIBER_TEST_UNAME_S", host.os)
+            .env("FIBER_TEST_UNAME_M", host.cpu)
+            .env("FIBER_TEST_ARM64", host.arm64)
+            .envs(env.iter().copied())
+            .stdin(Stdio::from(slave.try_clone().unwrap()))
+            .stdout(Stdio::from(slave.try_clone().unwrap()))
+            .stderr(Stdio::from(slave.try_clone().unwrap()));
+        // A new session with the secondary as its controlling terminal:
+        // `/dev/tty` is this terminal.
+        group::detach(&mut command, true);
+        let mut child = command.spawn().unwrap();
+        // The command holds the secondary ends: dropping it and the
+        // original lets the master read end once the child is gone.
+        drop(command);
+        drop(slave);
+        let group = child.id();
+        let watchdog = Watchdog::group(group);
+        // The master drains on a thread from the spawn to end of file,
+        // publishing each chunk over `chunks`: the run's output never
+        // waits for the test to read it (`docs/testing/screens.md`).
+        let (send, chunks) = mpsc::channel();
+        let mut writer = fs::File::from(terminal.main.try_clone().unwrap());
+        fakes::pty::read_to_eof(fs::File::from(terminal.main), move |bytes| {
+            send.send(bytes.to_vec()).unwrap_or(());
+        });
+        let mut seen = Vec::new();
+        // Each answer is typed only after its prompt arrives: pasted
+        // input must not precede the read.
+        for (prompt, answer) in PROMPTS.iter().zip(answers.iter()) {
+            loop {
+                if contains(&seen, prompt) {
+                    break;
+                }
+                match self.deadline.recv(&chunks) {
+                    Ok(chunk) => seen.extend_from_slice(&chunk),
+                    Err(_) => panic!("waited until the deadline for the {prompt} prompt"),
+                }
+            }
+            let line = format!("{answer}\n");
+            writer = support::bounded(
+                self.deadline,
+                "typing the answer on the terminal",
+                move || {
+                    writer.write_all(line.as_bytes()).unwrap();
+                    writer
+                },
+            );
+        }
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait()).unwrap());
+        let status = match self.deadline.recv(&finished) {
+            Ok(status) => status.unwrap(),
+            Err(_) => support::expired(self.deadline, group, &finished, "install.sh to exit"),
+        };
+        watchdog.stand_down(self.deadline.cleanup_phase());
+        // The reader ends at end of file once the child is gone: the
+        // channel's disconnect is the whole output.
+        while let Ok(chunk) = self.deadline.cleanup_phase().recv(&chunks) {
+            seen.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8_lossy(&seen).into_owned();
+        assert_eq!(
+            fs::read_dir(self.path("tmp")).unwrap().count(),
+            0,
+            "install.sh left its temporary directory"
+        );
+        (status.code(), text)
     }
 }
 
@@ -895,112 +1021,6 @@ fn a_nightly_fiber_version_is_refused() {
         format!("fiber: FIBER_VERSION={asked} is not a version such as 0.3.0.\n")
     );
     assert!(!setup.dest().exists());
-}
-
-impl Setup {
-    /// Runs install.sh with stdio on a new pseudo-terminal the child
-    /// controls, answering each question once its prompt arrives:
-    /// `/dev/tty` opens, so the directory and `PATH` questions are
-    /// asked. Returns the exit and everything the run printed.
-    #[track_caller]
-    fn install_on_tty(
-        &self,
-        host: &Host,
-        args: &[&str],
-        env: &[(&str, &str)],
-        answers: &[&str],
-    ) -> (Option<i32>, String) {
-        const PROMPTS: [&str; 2] = ["install to [", "to PATH in"];
-        assert_eq!(
-            answers.len(),
-            PROMPTS.len(),
-            "one answer per question install.sh asks on a terminal"
-        );
-        let terminal = support::pty::open(120, 32);
-        let slave = terminal.terminal;
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh");
-        let path = format!("{}:/usr/bin:/bin", fixture().join("bin").display());
-        let mut command = Command::new("/bin/dash");
-        command
-            .arg(script)
-            .args(["--base-url", &self.base()])
-            .args(args)
-            .current_dir(self.root.path())
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", path)
-            .env("HOME", self.path("home"))
-            .env("TMPDIR", self.path("tmp"))
-            .env("FIBER_HOME", self.path("stub"))
-            .env("FIBER_INSTALL_DIR", self.dest())
-            .env("FIBER_TEST_UNAME_S", host.os)
-            .env("FIBER_TEST_UNAME_M", host.cpu)
-            .env("FIBER_TEST_ARM64", host.arm64)
-            .envs(env.iter().copied())
-            .stdin(Stdio::from(slave.try_clone().unwrap()))
-            .stdout(Stdio::from(slave.try_clone().unwrap()))
-            .stderr(Stdio::from(slave.try_clone().unwrap()));
-        // A new session with the secondary as its controlling terminal:
-        // `/dev/tty` is this terminal.
-        group::detach(&mut command, true);
-        let mut child = command.spawn().unwrap();
-        // The command holds the secondary ends: dropping it and the
-        // original lets the master read end once the child is gone.
-        drop(command);
-        drop(slave);
-        let group = child.id();
-        let watchdog = Watchdog::group(group);
-        // The master drains on a thread from the spawn to end of file,
-        // publishing each chunk over `chunks`: the run's output never
-        // waits for the test to read it (`docs/testing/screens.md`).
-        let (send, chunks) = mpsc::channel();
-        let mut writer = fs::File::from(terminal.main.try_clone().unwrap());
-        fakes::pty::read_to_eof(fs::File::from(terminal.main), move |bytes| {
-            send.send(bytes.to_vec()).unwrap_or(());
-        });
-        let mut seen = Vec::new();
-        // Each answer is typed only after its prompt arrives: pasted
-        // input must not precede the read.
-        for (prompt, answer) in PROMPTS.iter().zip(answers.iter()) {
-            loop {
-                if contains(&seen, prompt) {
-                    break;
-                }
-                match self.deadline.recv(&chunks) {
-                    Ok(chunk) => seen.extend_from_slice(&chunk),
-                    Err(_) => panic!("waited until the deadline for the {prompt} prompt"),
-                }
-            }
-            let line = format!("{answer}\n");
-            writer = support::bounded(
-                self.deadline,
-                "typing the answer on the terminal",
-                move || {
-                    writer.write_all(line.as_bytes()).unwrap();
-                    writer
-                },
-            );
-        }
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait()).unwrap());
-        let status = match self.deadline.recv(&finished) {
-            Ok(status) => status.unwrap(),
-            Err(_) => support::expired(self.deadline, group, &finished, "install.sh to exit"),
-        };
-        watchdog.stand_down(self.deadline.cleanup_phase());
-        // The reader ends at end of file once the child is gone: the
-        // channel's disconnect is the whole output.
-        while let Ok(chunk) = self.deadline.cleanup_phase().recv(&chunks) {
-            seen.extend_from_slice(&chunk);
-        }
-        let text = String::from_utf8_lossy(&seen).into_owned();
-        assert_eq!(
-            fs::read_dir(self.path("tmp")).unwrap().count(),
-            0,
-            "install.sh left its temporary directory"
-        );
-        (status.code(), text)
-    }
 }
 
 #[test]

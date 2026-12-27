@@ -40,7 +40,14 @@ fn run_from(output: Output) -> Run {
     }
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn payload(&self, kind: &str) -> &Value;
+    fn sent_tool(&self, name: &str) -> &Value;
+    fn notices(&self) -> Vec<(String, String)>;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+}
+
+impl RunExt for Run {
     fn payload(&self, kind: &str) -> &Value {
         &self
             .lines

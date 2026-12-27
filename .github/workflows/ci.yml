@@ -509,7 +509,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # The hub's login service against systemd's user instance
-      # (crates/main/tests/hub_service.rs). The runner has no user instance
+      # (crates/main/tests/integration/hub_service.rs). The runner has no user instance
       # until lingering is enabled for its user.
       - name: The hub's login service under systemd
         if: matrix.runner == 'ubuntu-24.04'
@@ -535,7 +535,7 @@ jobs:
             echo "systemd's user instance is not running after 30 s: '$state'"
             exit 1
           fi
-          cargo nextest run -p main --test hub_service --run-ignored only
+          cargo nextest run -p main --test integration -E 'test(/^hub_service::/)' --run-ignored only
       # The hub_service run's tests that passed on retry, appended to
       # the same list for the flake_report job. Linux x86_64 only, like the
       # step above.
@@ -578,7 +578,7 @@ jobs:
           NEXTEST_PROFILE: ci
         run: |
           rm -f target/nextest/ci/junit.xml
-          cargo nextest run -p main --test timings --features alloc-stats -E 'test(=alloc_stats::a_debug_tool_run_line_carries_alloc_fields)'
+          cargo nextest run -p main --test integration --features alloc-stats -E 'test(=timings::alloc_stats::a_debug_tool_run_line_carries_alloc_fields)'
       # The alloc-stats run's tests that passed on retry, appended to the
       # same list. Runs only when its execution ran: a skipped run must
       # not parse stale XML from an earlier invocation.
@@ -605,7 +605,7 @@ jobs:
           NEXTEST_PROFILE: ci
         run: |
           rm -f target/nextest/ci/junit.xml
-          cargo nextest run -p main --test timings --features dhat-heap -E 'test(=dhat_heap::ask_writes_dhat_heap_json_at_exit)'
+          cargo nextest run -p main --test integration --features dhat-heap -E 'test(=timings::dhat_heap::ask_writes_dhat_heap_json_at_exit)'
       # The dhat-heap run's tests that passed on retry, appended to the
       # same list, under the same skipped-run rule as the alloc-stats one.
       - name: Record dhat-heap tests that passed on retry

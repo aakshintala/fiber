@@ -83,7 +83,7 @@ trap cleanup EXIT
 # The default profile: the ci profile's retry and JUnit file belong to the
 # test run before it (docs/ci.md), and this run would overwrite the file.
 env -u NEXTEST_PROFILE FIBER_CHECK_RUN="$nonce" FIBER_LEAK_PROBE_DIR="$probe_dir" \
-  cargo nextest run -p main --test leak_probe --run-ignored only
+  cargo nextest run -p main --test integration -E 'test(/^leak_probe::/)' --run-ignored only
 
 # The shell command backgrounds the leaker, so the PID file lands after
 # `fiber ask` exits: poll read-only for up to 10 s.
@@ -114,13 +114,13 @@ if ! grep -Fq "leaked process $pid:" "$scan_err"; then
   cat "$scan_err" >&2
   exit 1
 fi
-if ! grep -Fq "test: main::leak_probe::the_shell_tool_leak_is_named_by_pid" "$scan_err"; then
+if ! grep -Fq "test: main::integration::leak_probe::the_shell_tool_leak_is_named_by_pid" "$scan_err"; then
   echo "scripts/test-leak-probe: leak-scan did not attribute leaked process $pid:" >&2
   cat "$scan_err" >&2
   exit 1
 fi
 grep -F "leaked process $pid:" "$scan_err"
-grep -F "test: main::leak_probe::the_shell_tool_leak_is_named_by_pid" "$scan_err"
+grep -F "test: main::integration::leak_probe::the_shell_tool_leak_is_named_by_pid" "$scan_err"
 
 touch "$probe_dir/stop"
 if require_gone "$pid" 10; then

@@ -28,7 +28,14 @@ use support::{
     read_kinds, run_to_exit, spawn_watched, stream, until, until_close, write_json,
 };
 
-impl Setup {
+trait SetupExt: Sized {
+    fn guard(&self) -> Watchdog;
+    fn configure_with(&self, servers: &Value, tools: &Value);
+    fn tool_search_fixture(&self, tools: &Value, calls: &[(&str, &str)]) -> PathBuf;
+    fn tool_search_run(&self, args: &[&str]) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     /// Arms the watchdog killing every process whose command line names
     /// the test's root, and their groups: every fixture server runs with
     /// its directory under the root as its argument, so a hang or a

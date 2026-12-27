@@ -41,7 +41,16 @@ fn first(id: &str, workspace: &Path) -> String {
 const SECOND: &str = "{\"seq\":1,\"kind\":\"b\"}\n";
 const TORN: &str = "{\"seq\":2,\"kin";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fiber_export_root() -> Self;
+    fn sessions_sessions(&self) -> PathBuf;
+    fn session(&self, id: &str);
+    fn first_line(&self, id: &str) -> String;
+    fn export(&self, args: &[&str]) -> Output;
+    fn sessions_run_in_workspace(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_fiber_export_root() -> Self {
         let deadline = Deadline::start();
         let setup = Self {

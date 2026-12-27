@@ -25,7 +25,11 @@ use support::{
     run_to_exit, subscribe, until, until_after, write_json,
 };
 
-impl Run {
+trait RunExt: Sized {
+    fn text_completed(&self) -> &str;
+}
+
+impl RunExt for Run {
     fn text_completed(&self) -> &str {
         self.lines
             .iter()

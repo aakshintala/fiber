@@ -312,7 +312,14 @@ fn assert_hook_kinds(lines: &[Value], expected: &[&str]) {
     }
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn install(&self, source: PathBuf);
+    fn hooks_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn hooks_run(&self, args: &[&str]) -> Run;
+    fn read_note(&self, text: &str, config: &Value) -> (Run, ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Installs the extension in `source`.
     fn install(&self, source: PathBuf) {
         let request = extensions::Request::Path(source);
@@ -418,7 +425,12 @@ fn write(file: &Path, text: &str) {
     fs::write(file, text).unwrap();
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn completed(&self) -> &Value;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+}
+
+impl RunExt for Run {
     fn completed(&self) -> &Value {
         &self.first("tool_call_completed")["payload"]
     }

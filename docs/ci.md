@@ -316,13 +316,15 @@ installs `gdb` when the runner image lacks it.
 A failed binary-level test retries once. A pass on retry does not fail the
 run, except for a test the pull request touched (below): CI opens a flake
 issue for the test's file, or comments on the open one
-(`docs/testing.md`, "Flaky tests"). An area binary in `crates/main/tests/<area>/`
-is keyed by its first test-module segment, the file the test lives in, as in
-`Flaky tests: main::reviewer_setup` for
-`main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`, while a unit-test
-binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
-single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
+(`docs/testing.md`, "Flaky tests"). The consolidated `main::integration`
+program retains area and file modules: for
+`main::integration extension_host::reviewer_setup::the_setup_saves`, the title
+stays `Flaky tests: main::reviewer_setup`. A root-level area test keeps
+`Flaky tests: main::<area>`, and a formerly single-file integration test keeps
+`Flaky tests: main::<file>`. Old area-binary ids are still recognized so
+existing reports find the same issues. A unit-test binary is keyed per file,
+as in `Flaky tests: extensions::host::exec`, and other single-file integration
+binaries keep `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The
 read-only `flake_decide` job holds only `contents: read` and `issues: read`:
 it downloads each selected test leg's exact `flaky-tests-<runner>.txt`

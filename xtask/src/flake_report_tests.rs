@@ -1171,6 +1171,21 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
     // `crates/main/tests/<area>/` is keyed by its first test-module segment".
     for (binary, test, title) in [
         (
+            "main::integration",
+            "extension_host::reviewer_setup::the_setup_saves",
+            "Flaky tests: main::reviewer_setup",
+        ),
+        (
+            "main::integration",
+            "session_turns::reload::case",
+            "Flaky tests: main::reload",
+        ),
+        (
+            "main::integration",
+            "hub_service::helper_tests::case",
+            "Flaky tests: main::hub_service",
+        ),
+        (
             "main::extension_host",
             "reviewer_setup::the_setup_saves",
             "Flaky tests: main::reviewer_setup",
@@ -1196,14 +1211,19 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
 }
 
 #[test]
-fn main_test_areas_are_the_directories_with_a_main_rs() {
-    // A new area binary joins `MAIN_TEST_AREAS`, or its flakes would file
-    // under the binary title instead of the file.
+fn main_test_areas_are_the_directories_with_a_mod_rs() {
+    // The consolidated binary retains the area modules and their flake titles.
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/main/tests");
     let mut on_disk: Vec<String> = std::fs::read_dir(&tests)
         .expect("crates/main/tests reads")
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("main.rs").is_file())
+        .filter(|entry| entry.path().join("mod.rs").is_file())
+        .filter(|entry| {
+            !matches!(
+                entry.file_name().to_str(),
+                Some("support" | "extension_harness")
+            )
+        })
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     on_disk.sort();
