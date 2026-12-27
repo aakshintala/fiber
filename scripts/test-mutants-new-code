@@ -67,6 +67,12 @@ GH_FAILS=1 plan
 [ "$(range .base)" = "$recent" ] || fail "a failed lookup does not take the last 48 hours"
 grep -q 'lookup.*failed.*48 hours' "$GITHUB_STEP_SUMMARY" || fail "the fallback is not in the summary"
 
+# A failed lookup must not advance past older, unfinished edits, even when
+# every shard in the fallback range succeeds.
+"$script" report "$tmp/none" "$(range tojson)" success
+grep -q '^### New code:' "$GITHUB_STEP_SUMMARY" || fail "a failed lookup has no report summary"
+[ ! -e new-code-state/state.json ] || fail "a failed lookup with successful shards saved state: $(cat new-code-state/state.json)"
+
 # 1600 edits are 10 shards of 160: 8 tonight, 320 left.
 EDITS=1600 STATE="{\"base\":\"$old\"}" plan
 [ "$(shards)" = '[0,1,2,3,4,5,6,7]' ] || fail "cap: shards $(shards)"
