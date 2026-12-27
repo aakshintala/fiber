@@ -420,6 +420,10 @@ pub enum CommandResult {
     Tools {
         /// One per declared tool.
         tools: Vec<ToolInfo>,
+        /// A built-in tool is switched off, so the list leaves it out;
+        /// absent when every built-in is on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        built_in_off: bool,
     },
     /// For `mcp_servers`.
     McpServers {
