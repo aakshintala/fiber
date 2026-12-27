@@ -69,7 +69,9 @@ sets it and `[profile.release]` does not, so the released binary never
 compiles a hook. Test builds are therefore dev-profile only:
 `cargo test --release` does not compile for a crate whose tests use a hook,
 such as `config`, which reaches the shared atomic write's failure-injection
-hooks in `support`, and no workflow or script runs one.
+hooks in `support`, and no workflow or script runs one. Pull-request mutant
+shards disable dev-profile debug information for their repeated builds, without
+disabling debug assertions or changing the tests (`docs/ci.md`).
 
 cargo-mutants stops each mutant's test run after 120 s, set with `--timeout 120`
 in `.github/workflows/ci.yml` (`mutants`). A mutant stopped there fails CI as a

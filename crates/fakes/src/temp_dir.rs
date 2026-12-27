@@ -48,6 +48,7 @@ static STATE: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 pub struct TempDir {
     path: PathBuf,
     owner: Option<String>,
+    holders_within: Duration,
 }
 
 /// The name of the thread creating the directory, best-effort: the test's
@@ -86,6 +87,7 @@ impl TempDir {
         Self {
             path,
             owner: creating_thread_name(),
+            holders_within: MUST_SUCCEED_WITHIN,
         }
     }
 
@@ -116,6 +118,7 @@ impl TempDir {
         Self {
             path,
             owner: creating_thread_name(),
+            holders_within: MUST_SUCCEED_WITHIN,
         }
     }
 
@@ -137,6 +140,13 @@ impl TempDir {
         fs::write(path, content).unwrap();
     }
 
+    /// Sets how long the drop waits for the directory's holders, for a test
+    /// whose holder outlives it on purpose. The default is
+    /// [`MUST_SUCCEED_WITHIN`].
+    pub fn set_holders_within(&mut self, within: Duration) {
+        self.holders_within = within;
+    }
+
     /// The directory's path.
     pub fn path(&self) -> &Path {
         &self.path
@@ -152,7 +162,7 @@ impl Drop for TempDir {
             return;
         }
         let clock = SystemClock;
-        let holders = wait_for_holders(&self.path, &clock, clock.now(), MUST_SUCCEED_WITHIN);
+        let holders = wait_for_holders(&self.path, &clock, clock.now(), self.holders_within);
         if !holders.is_empty() {
             fail_on_holders(&self.path, self.owner.as_deref(), &holders);
         }

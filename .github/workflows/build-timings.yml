@@ -49,7 +49,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
 
       - name: Full workspace build with timings

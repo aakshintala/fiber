@@ -147,7 +147,8 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the
   whole run. A file under `research/tui-prototype/` is an exception: it
-  selects `lint`, which checks the prototype, and no tests. A file a crate
+  selects `lint`, which checks the prototype, and no tests. A script
+  self-test's input selects `lint` too ("Script self-tests"). A file a crate
   compiles in is another exception, below. A file
   under `providers/` or `extensions/` is the last exception: it runs the
   package readers, below, even when it is Markdown.
@@ -240,6 +241,27 @@ survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
 second role's agreement.
 
+## Script self-tests
+
+`scripts/check` runs the self-tests of our own scripts through
+`scripts/test-script-selftests --base REV`, except in `--scans` and, unless
+the diff is docs only and selects no crate, `--shared-only`. They all run when the change from the merge base with REV touches
+`scripts/` or a file a self-test reads outside it, and otherwise none does.
+`scripts/script-selftest-inputs` lists those files; a self-test that starts
+reading another file adds it there, and one whose inputs cannot be listed runs
+on every change. The reviewer-eval drift check runs code compiled from more
+crates than can usefully be listed, so it also runs, alone, on any change under
+`crates/`. On a pull request that runs no `test_linux`, a changed file in the
+list selects `lint`, which runs them. They all run on `main`, so a missing entry shows there, and whenever
+there is no base to compare with; `scripts/check` then runs them before
+selection, which fails.
+
+The self-tests run at the same time, at most as many as the check's thread
+count, or one per CPU where the check keeps the runner's own count. Each one's
+output is printed whole when it finishes, and any failure fails the run.
+`leak-scan` and `measure-process-tree` read the machine's process table, so
+each runs alone, before the rest.
+
 ## On every pull request that changes code
 
 On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
@@ -274,6 +296,11 @@ Each job:
 - scans for processes the tests leaked, failing with their PIDs and commands
   (`docs/testing.md`, "Running tests")
 - reports how many tests ran
+- prints each phase's seconds as `== time: <phase> <n>s`, and all of them
+  again before the pass or fail line, on success and on failure; the test
+  build and the test run are separate phases
+- runs the extension tests with the `fiber` the test build made when the
+  selection includes `main`
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -287,7 +314,8 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. Before it, the job runs
+arm64 with the runner's system `/bin/bash`, all of them ("Script
+self-tests"). Before it, the job runs
 `cargo fetch --locked` for `research/session-search`, so the offline clean in
 the session-search lockfile self-test finds its registry index; the job restores
 no Cargo cache. This is the same entry point that
@@ -532,15 +560,25 @@ On Linux x86_64 alone:
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
   counts those mutants and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants, such as one that touches no listed file,
+  most 16; Selection also lists every planned round-robin shard and compares
+  their sorted concatenation with the full list, including duplicates, failing
+  if they differ. A diff with no mutants, such as one that touches no listed file,
   starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
   round-robin, so every shard holds the same mix of crates and
-  the count alone sets its size. Past 240 mutants the cap makes shards larger,
-  and their time limit grows with them ("Job time limits"). Two pull requests at the cap
-  leave 8 of the 40 jobs for everything else.
+  the count alone sets its size. At most 8 shards of one pull request run at
+  once, leaving 32 of the account's 40 job slots for other work. A pull request
+  with 9 to 16 shards runs in two waves: ignoring queueing, the added delay is
+  the time until a first-wave shard finishes (about one shard duration if they
+  finish together), instead of all shards starting at once. Past 240 mutants
+  the cap makes shards larger, and their time limit grows with them ("Job time
+  limits"). The mutation step sets `CARGO_PROFILE_DEV_DEBUG=0` to reduce
+  repeated builds and linking while retaining dev-profile debug assertions and
+  the same tests. This differs from the shared build cache's debug information,
+  so the first build may rebuild cached artifacts. The 15-minute target is not
+  yet measured with this setting.
   Mutants run under nextest's `mutants` profile (`.cargo/mutants.toml`),
   which stops every running test at the first failure. A mutant that makes
   one test hang until its deadline is then caught by a faster test, not
@@ -569,7 +607,9 @@ On Linux x86_64 alone:
   dropped: the state keeps the same two commits, and the following nights run
   the next shards of that range, at its own head commit, until none are left;
   only then does a night take newer merges. A night on which a new-code shard
-  fails saves no state, so the next starts from the same place. With no saved
+  fails saves no state, so the next starts from the same place. A night whose
+  lookup of the last finished run failed saves no state either: the state from
+  that run stays, so the next night goes on from where it stopped. With no saved
   state, the first run starts from the commit before the one that added
   `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
   needs, the run takes the last 48 hours of merges and its summary says so.
@@ -822,7 +862,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
@@ -907,7 +947,8 @@ clears an earlier failed attempt. The check adds no workflow permissions.
 
 The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
 release version, headed exactly `## <version>` (the form `/release-notes`
-reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
+reads; a bracketed heading fails). Preflight checks it after the tag match and
+before it reads the smoke evidence above. The version's section reaches `main`
 in its own pull request before the nightly is chosen, so a release in the
 documented order meets this check (`docs/releasing.md`, "Cutting a release").
 The binaries report the notes from the selected source, while the publish step
@@ -918,7 +959,7 @@ file from the commit with no API request.
 A failed tag listing, malformed or pre-release version, a version decrease,
 or a missing `CHANGELOG.md` section in the release merge also fails before a
 release builds, as does a missing or empty section in the selected commit (see
-below). If the
+above). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:
@@ -980,13 +1021,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the inputs and picks the number.
+job runs. `candidate-preflight` validates the final version and refuses reused
+or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
-commit, stamp the candidate version and run what the nightly's build, assets
+commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release, uploads and publishes; only it holds
-`contents: write`. A failed or cancelled publish deletes only the draft whose
-page links that run attempt.
+creates the draft pre-release under `candidate-<version>` and uploads the
+files. Before publishing, it saves SHA-256 digests of every uploaded file in a
+workflow artifact named for the candidate tag, retained for 90 days. Only
+publish holds `contents: write`. A failed or cancelled publish deletes only
+the draft whose page links that run attempt.
 
 `Candidate install smoke` then installs the published candidate with
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
@@ -995,6 +1039,13 @@ nightly smoke's four checks ("The nightly install smoke"), after one that
 characters. Its last step writes the candidate, its full commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
+
+`candidate-hooks-version` runs `cargo xtask newest-stable` against origin's
+tags before the smoke. The extension check expects `hooks` at that stable
+version, because the candidate has no `v<version>` tag yet; every other row
+must stay at the candidate's final version. A failed lookup fails the run and
+skips the smoke. If a stable release arrives between lookup and smoke, rerun
+the lookup and smoke jobs.
 
 A candidate runs no journey suite, update check, benchmarks or site deploy,
 and files no issue: a candidate failure is not a red nightly.
@@ -1039,6 +1090,7 @@ cannot dispatch it.
 
 The `nightly-install-smoke` job in `.github/workflows/release.yml` proves that
 what a nightly published installs and works for a person with nothing set up.
+Candidates reuse its checks with a stable `hooks` expectation ("Candidate runs").
 It runs only after a nightly publishes, under the same publish gate as the
 update check, on Linux x86_64; macOS can follow. The job runs in a clean
 `ubuntu:24.04` container, and its install step fails when `$HOME/.fiber`

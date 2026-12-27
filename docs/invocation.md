@@ -206,7 +206,10 @@ the default model, its provider, selected credential label and source.
 Providers report each credential label and source, never its value. The
 provider used by the default model appears first. Other providers are ordered
 by readiness: key found, not checked, then no key. Names are alphabetical
-within each readiness class. An environment variable counts as present only
+within each readiness class. When models.dev is enabled and its cached catalog
+lists a provider's source but matches none of its models, the provider warns
+`models.dev: 0 of N <provider> models matched`. This warning does not block
+startup. An environment variable counts as present only
 when it is set and non-empty.
 
 Hub reports whether the local hub is running. When available, it reports the

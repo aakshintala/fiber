@@ -1141,7 +1141,8 @@ fn samples() -> Vec<(&'static str, Value)> {
             "cache_lifetime": "1h", "credential": "work", "system_prompt": "s",
             "tools": [{"name": "read", "registered_by": "e", "deferred": false,
             "definition": {"type": "object"}}],
-            "replaced": [{"name": "read", "from": "builtin", "to": "e"}]}),
+            "replaced": [{"name": "read", "from": "builtin", "to": "e"}],
+            "built_in_off": true}),
         ),
         (
             "model_changed",
