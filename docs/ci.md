@@ -945,7 +945,8 @@ clears an earlier failed attempt. The check adds no workflow permissions.
 
 The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
 release version, headed exactly `## <version>` (the form `/release-notes`
-reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
+reads; a bracketed heading fails). Preflight checks it after the tag match and
+before it reads the smoke evidence above. The version's section reaches `main`
 in its own pull request before the nightly is chosen, so a release in the
 documented order meets this check (`docs/releasing.md`, "Cutting a release").
 The binaries report the notes from the selected source, while the publish step
@@ -956,7 +957,7 @@ file from the commit with no API request.
 A failed tag listing, malformed or pre-release version, a version decrease,
 or a missing `CHANGELOG.md` section in the release merge also fails before a
 release builds, as does a missing or empty section in the selected commit (see
-below). If the
+above). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:
