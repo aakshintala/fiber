@@ -779,6 +779,29 @@ fn a_failed_turn_exits_1_with_the_turns_error() {
     assert!(run.session_dir(&setup).join("events.jsonl").is_file());
 }
 
+#[test]
+fn a_payment_failure_prints_provider_advice_on_stderr() {
+    let setup = Setup::new_with_started_deadline();
+    let advice = "Add balance at https://example.test/billing";
+    let server = ProviderServer::start([Response::status(
+        402,
+        r#"{"error":{"message":"Add balance at https://example.test/billing"}}"#,
+    )])
+    .unwrap();
+    setup.provider(&server);
+    setup.no_retry();
+
+    let run = setup.run_with_stdin(&["ask", "hi"], None);
+
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert_eq!(run.last()["payload"]["error"]["provider"]["message"], advice);
+    assert!(
+        run.stderr.contains(advice),
+        "fiber ask must print the provider's actionable advice; stderr: {}",
+        run.stderr
+    );
+}
+
 /// The one line stdout holds when the process failed before any session.
 fn assert_pre_session(run: &TextRun, exit: i32, code: &str) {
     assert_eq!(run.code, Some(exit));
