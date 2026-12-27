@@ -8,6 +8,7 @@ for test_name in \
   check-rules-by-path \
   check-scans \
   check-keep-going \
+  check-phases \
   flake-report \
   retry-filter \
   release-publish-reachability \
