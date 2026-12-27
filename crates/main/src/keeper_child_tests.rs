@@ -1551,7 +1551,9 @@ fn group_report_shows_live_and_unreaped_members() {
     let live = test_group_report(pid);
     child.kill().expect("kill group member");
     rustix::process::waitid(
-        WaitId::Pid(Pid::from_raw(pid as i32).expect("child pid")),
+        WaitId::Pid(
+            Pid::from_raw(i32::try_from(pid).expect("child pid fits i32")).expect("child pid"),
+        ),
         WaitIdOptions::EXITED.union(WaitIdOptions::NOWAIT),
     )
     .expect("wait for exit without reaping");
