@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Offline candidate promotion contracts, with saved API replies and copied uploads.
+
+Prevents shipping an untested build, silently replacing tested bytes, or deleting
+another invocation's release. No GitHub requests or Fiber compilation are made.
+"""
+import copy
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.parse import urlsplit
+import zipfile
+
+TOP = Path(__file__).resolve().parents[1]
+REPO = "aakshintala/fiber"
+PAGE = "releases/tags/candidate-1.2.3"
+RUN = "actions/runs/77"
+PUBLISHER = RUN + "/attempts/1/jobs?per_page=100&page=1"
+JOBS = RUN + "/jobs?filter=latest&per_page=100&page=1"
+ARTIFACTS = RUN + "/artifacts?per_page=100&page=1"
+STABLES = "releases?per_page=100&page=1"
+ARCHIVES = ["fiber-" + name + ".tar.gz" for name in (
+    "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin", "docs", "extensions")]
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def save(path, value):
+    path.write_text(json.dumps(value))
+
+
+def fake():
+    root = Path(os.environ["PROMOTE_FIXTURE"])
+    args = sys.argv[1:]
+    state = load(root / "state.json")
+    with (root / "calls").open("a") as log:
+        log.write(json.dumps([Path(sys.argv[0]).name, args]) + "\n")
+    if Path(sys.argv[0]).name == "curl":
+        mode = "token" if "@-" in args else "public"
+        if mode == "token":
+            sys.stdin.readline()
+        url = next(arg for arg in args if arg.startswith("https://"))
+        parsed = urlsplit(url)
+        route = parsed.path.split("/repos/" + REPO + "/", 1)[1]
+        if parsed.query:
+            route += "?" + parsed.query
+        responses = load(root / "responses.json")
+        response = responses.get(mode + ":" + route, responses.get(route))
+        if response is None and route == "releases/tags/v1.2.3" and state.get("draft"):
+            response = [200, {"id": 900, "draft": True}]
+        code, body = response or [404, {"message": "Not Found"}]
+        print(json.dumps(body) if not isinstance(body, str) else body)
+        print(code)
+        return
+    config = load(root / "config.json")
+    if config.get("fail") == " ".join(args[:2]):
+        sys.exit(1)
+    if args[:1] == ["api"]:
+        assert args[1] == "repos/" + REPO + "/actions/artifacts/123/zip"
+        if config.get("corrupt_zip"):
+            sys.stdout.buffer.write(b"not a zip")
+            return
+        with io.BytesIO() as data:
+            with zipfile.ZipFile(data, "w") as archive:
+                for path in (root / "digests").iterdir():
+                    archive.writestr(config.get("zip_name", path.name), path.read_bytes())
+            sys.stdout.buffer.write(data.getvalue())
+    elif args[:2] == ["release", "download"]:
+        assert args[2] == "candidate-1.2.3"
+        destination = Path(args[args.index("--dir") + 1])
+        for path in (root / "assets").iterdir():
+            shutil.copy2(path, destination / path.name, follow_symlinks=False)
+    elif args[:2] == ["release", "view"]:
+        if not state.get("draft"):
+            sys.exit(1)
+        print("true")
+    elif args[:2] == ["release", "create"]:
+        assert args[2] == "v1.2.3" and "--draft" in args and "--prerelease" not in args
+        state["draft"] = True
+        state["target"] = args[args.index("--target") + 1]
+        state["notes"] = Path(args[args.index("--notes-file") + 1]).read_text()
+    elif args[:2] == ["release", "upload"]:
+        assert state.get("draft") and args[2] == "v1.2.3"
+        (root / "uploaded").mkdir(exist_ok=True)
+        for name in args[3:]:
+            if name == "--clobber":
+                continue
+            shutil.copy2(name, root / "uploaded" / Path(name).name)
+        responses = load(root / "responses.json")
+        responses.update(config.get("late_responses", {}))
+        save(root / "responses.json", responses)
+        if config.get("replace_assets"):
+            (root / "assets" / ARCHIVES[0]).write_bytes(b"replacement archive")
+            (root / "assets" / (ARCHIVES[0] + ".sha256")).write_bytes(b"replacement checksum")
+        if config.get("replace_stable_tag"):
+            subprocess.run(["git", "-C", str(root / "origin"), "update-ref",
+                            "refs/tags/v1.2.3", state["target"]], check=True)
+        if config.get("replace_tag"):
+            subprocess.run(["git", "-C", str(root / "origin"), "update-ref",
+                            "refs/tags/candidate-1.2.3", state["before"]], check=True)
+    elif args[:2] == ["release", "edit"]:
+        assert state.get("draft") and args[2:] == ["v1.2.3", "--draft=false"]
+        state["published"] = True
+        state["draft"] = False
+    elif args[:2] == ["release", "delete"]:
+        assert args[2] == "v1.2.3" and state.get("draft") and not state.get("published")
+        state["draft"] = False
+        state["deleted"] = True
+    else:
+        raise AssertionError(args)
+    save(root / "state.json", state)
+
+
+if Path(sys.argv[0]).name in ("curl", "gh"):
+    fake()
+    sys.exit(0)
+
+
+class Promotion(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="fiber-promote-", dir=os.environ.get("TMPDIR"))
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        self.tree = self.root / "tree"
+        self.tree.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.name", "Release Test")
+        self.git("config", "user.email", "release@example.invalid")
+        (self.tree / "crates/main").mkdir(parents=True)
+        (self.tree / ".github/workflows").mkdir(parents=True)
+        (self.tree / ".github/workflows/release.yml").write_text("name: fixture\n")
+        self.manifest("1.2.2")
+        (self.tree / "CHANGELOG.md").write_text("## 1.2.2\n\n- Previous.\n")
+        self.commit()
+        self.before = self.git("rev-parse", "HEAD")
+        (self.tree / "CHANGELOG.md").write_text("## 1.2.3\n\n- Tested candidate notes.\n")
+        self.commit()
+        self.selected = self.git("rev-parse", "HEAD")
+        self.manifest("1.2.3", self.selected)
+        (self.tree / "CHANGELOG.md").write_text("## [1.2.3]\n\n- Merge release notes.\n")
+        self.commit()
+        self.merge = self.git("rev-parse", "HEAD")
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.tree), str(self.root / "origin")], check=True)
+        self.git("remote", "add", "origin", str(self.root / "origin"))
+        self.tag(self.selected)
+        for directory in ("bin", "assets", "digests"):
+            (self.root / directory).mkdir()
+        for name in ("curl", "gh"):
+            (self.root / "bin" / name).symlink_to(Path(__file__).resolve())
+        for index, name in enumerate(["install.sh"] + ARCHIVES + [name + ".sha256" for name in ARCHIVES]):
+            # Distinctive bytes include a signed-macOS stand-in and sidecars;
+            # no archive is repacked or sidecar regenerated by promotion.
+            (self.root / "assets" / name).write_bytes((name + "\x00signed candidate " + str(index)).encode())
+        self.manifest_bytes = "".join(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n"
+                                      for path in sorted((self.root / "assets").iterdir()))
+        (self.root / "digests/SHA256SUMS").write_text(self.manifest_bytes)
+        self.responses = {
+            PAGE: [200, {"id": 42, "tag_name": "candidate-1.2.3", "draft": False, "prerelease": True,
+                         "target_commitish": "main", "body": "Run: https://github.com/" + REPO + "/actions/runs/77/attempts/1",
+                         "assets": [{"id": index + 1, "name": path.name} for index, path in enumerate(sorted((self.root / "assets").iterdir()))]}],
+            RUN: [200, {"id": 77, "path": ".github/workflows/release.yml", "event": "workflow_dispatch",
+                        "head_branch": "main", "repository": {"full_name": REPO}, "run_attempt": 2}],
+            PUBLISHER: [200, {"jobs": [{"name": "Candidate publish", "status": "completed", "conclusion": "success"}]}],
+            # Smoke-only rerun: the latest listing need not contain a publisher.
+            JOBS: [200, {"jobs": [{"name": "Candidate install smoke", "status": "completed",
+                                  "conclusion": "success", "started_at": "2026-12-23T07:00:00Z"}]}],
+            ARTIFACTS: [200, {"artifacts": [{"id": 123, "name": "candidate-1.2.3", "expired": False,
+                                            "expires_at": "2099-01-01T00:00:00Z", "workflow_run": {"id": 77}}]}],
+            STABLES: [200, [{"tag_name": "v1.2.2", "draft": False, "prerelease": False}]],
+        }
+        self.original = copy.deepcopy(self.responses)
+        self.config = {}
+        save(self.root / "state.json", {"before": self.before})
+        self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                        GH_TOKEN="fixture-token", GITHUB_REPOSITORY=REPO, PROMOTE_FIXTURE=str(self.root),
+                        VERSION="1.2.3", RELEASE_COMMIT=self.selected)
+        self.notes = self.root / "notes"
+        self.notes.write_text("Merge release notes, not candidate run notes.\n")
+        self.handoff = self.root / "handoff"
+
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.tree), *args], text=True).strip()
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "fixture")
+
+    def manifest(self, version, selected=None):
+        text = '[package]\nname = "fiber"\nversion = "' + version + '"\n'
+        if selected:
+            text += '\n[package.metadata.release]\ncommit = "' + selected + '"\n'
+        (self.tree / "crates/main/Cargo.toml").write_text(text)
+
+    def tag(self, target, annotated=False):
+        self.git("tag", "-f", *( ["-a", "-m", "candidate"] if annotated else []), "candidate-1.2.3", target)
+        self.git("push", "-q", "--force", "origin", "refs/tags/candidate-1.2.3")
+
+    def run_pack(self, *args, reason=None):
+        save(self.root / "responses.json", self.responses)
+        save(self.root / "config.json", self.config)
+        result = subprocess.run(["bash", str(TOP / "scripts/release-pack"), *map(str, args)],
+                                env=self.env, text=True, capture_output=True)
+        if reason:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(reason, result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def preflight(self, reason=None):
+        return self.run_pack("stable-preflight", self.tree, self.before, self.merge, reason=reason)
+
+    def acquire(self, reason=None):
+        shutil.rmtree(self.handoff, ignore_errors=True)
+        return self.run_pack("candidate-files", self.tree, "1.2.3", self.selected, self.handoff, reason=reason)
+
+    def publish(self, reason=None):
+        return self.run_pack("publish-release", "--candidate", self.tree, self.handoff, self.notes, reason=reason)
+
+    def test_pass_annotated_tag_and_smoke_only_rerun(self):
+        self.tag(self.selected, annotated=True)
+        self.assertIn("version-changed=true", self.preflight().stdout)
+        self.acquire()
+        self.publish()
+        state = load(self.root / "state.json")
+        self.assertTrue(state["published"])
+        self.assertEqual(state["target"], self.selected)
+        self.assertEqual(state["notes"], self.notes.read_text())
+        candidate = self.root / "assets"
+        uploaded = self.root / "uploaded"
+        self.assertEqual(sorted(path.name for path in candidate.iterdir()), sorted(path.name for path in uploaded.iterdir()))
+        for path in candidate.iterdir():
+            self.assertEqual(path.read_bytes(), (uploaded / path.name).read_bytes(), path.name)
+        calls = [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
+        writes = [args for tool, args in calls if tool == "gh" and args[:2] in (
+            ["release", "create"], ["release", "upload"], ["release", "edit"], ["release", "delete"])]
+        self.assertEqual([args[1] for args in writes], ["create", "upload", "edit"])
+        self.assertTrue(all(args[2] == "v1.2.3" for args in writes))
+
+    def test_candidate_page_and_run_refusals(self):
+        cases = [(PAGE, 404, {}, "missing or unreadable"), (PAGE, 200, {"draft": True}, "published pre-release"),
+                 (PAGE, 200, {"prerelease": False}, "published pre-release"),
+                 (PAGE, 200, {"tag_name": "candidate-1.2.4"}, "published pre-release")]
+        for body in ("", "Run: broken", "Run: https://github.com/foreign/repo/actions/runs/77/attempts/1",
+                     self.original[PAGE][1]["body"] + "\n" + self.original[PAGE][1]["body"]):
+            cases.append((PAGE, 200, {"body": body}, "run link"))
+        for change in ({"id": 78}, {"path": ".github/workflows/ci.yml"}, {"event": "push"},
+                       {"head_branch": "topic"}, {"repository": {"full_name": "foreign/repo"}}):
+            cases.append((RUN, 200, change, "not a release dispatch"))
+        for route, code, change, reason in cases:
+            with self.subTest(route=route, change=change):
+                self.responses = copy.deepcopy(self.original)
+                self.responses[route] = [code, dict(self.responses[route][1], **change)]
+                self.preflight(reason)
+        for jobs in ([], [{"name": "Candidate publish", "status": "completed", "conclusion": "failure"}],
+                     self.original[PUBLISHER][1]["jobs"] * 2):
+            self.responses = copy.deepcopy(self.original)
+            self.responses[PUBLISHER][1]["jobs"] = jobs
+            self.preflight("no unique successful publish")
+        self.responses = copy.deepcopy(self.original)
+        self.responses[JOBS][1]["jobs"].append({"name": "Candidate publish", "status": "completed", "conclusion": "failure"})
+        self.preflight("unsuccessful or ambiguous latest publish")
+
+    def test_exact_tag_and_smoke_refusals(self):
+        self.git("push", "-q", "origin", ":refs/tags/candidate-1.2.3")
+        self.preflight("candidate tag candidate-1.2.3 is missing")
+        self.tag(self.before)
+        self.preflight("does not point at")
+        self.tag(self.selected)
+        for change, reason in [({"status": "in_progress"}, "still running"),
+                               ({"conclusion": "failure"}, "failed"), ({"conclusion": "cancelled"}, "cancelled"),
+                               ({"conclusion": "skipped"}, "skipped"), ({"conclusion": "unknown"}, "missing"),
+                               ({"started_at": None}, "no readable start time")]:
+            self.responses = copy.deepcopy(self.original)
+            self.responses[JOBS][1]["jobs"][0].update(change)
+            self.preflight(reason)
+        for jobs in ([], self.original[JOBS][1]["jobs"] * 2):
+            self.responses = copy.deepcopy(self.original)
+            self.responses[JOBS][1]["jobs"] = jobs
+            self.preflight("install smoke is missing")
+
+    def test_stable_order_pagination_and_api_fallback(self):
+        self.responses["releases/tags/v1.2.3"] = [200, {"draft": False, "prerelease": True}]
+        self.preflight("v1.2.3 is already published")
+        self.responses["releases/tags/v1.2.3"] = [200, {"draft": True}]
+        self.preflight()
+        for tag in ("v1.2.3", "v1.2.4", "v1.10.0"):
+            self.responses = copy.deepcopy(self.original)
+            self.responses[STABLES][1].append({"tag_name": tag, "draft": False, "prerelease": False})
+            self.preflight("equal to or higher")
+        self.responses = copy.deepcopy(self.original)
+        self.responses[STABLES][1] += [{"tag_name": "v99.0.0", "draft": True, "prerelease": False},
+                                      {"tag_name": "v99.0.0", "draft": False, "prerelease": True},
+                                      {"tag_name": "candidate-99.0.0", "draft": False, "prerelease": False},
+                                      {"tag_name": "v99.0.0-rc.1", "draft": False, "prerelease": False}]
+        self.preflight()
+        self.responses[STABLES] = [200, [{"tag_name": "v0.0.1", "draft": False, "prerelease": False}] * 100]
+        self.responses["releases?per_page=100&page=2"] = [200, [{"tag_name": "v1.10.0", "draft": False, "prerelease": False}]]
+        self.preflight("equal to or higher")
+        self.responses["releases?per_page=100&page=2"] = [200, {}]
+        self.preflight("could not list stable releases")
+        self.responses = copy.deepcopy(self.original)
+        # A paginated latest-attempt listing still locates its one smoke.
+        self.responses[JOBS][1]["jobs"] = [{"name": "Other", "status": "completed", "conclusion": "success"}] * 100
+        self.responses[RUN + "/jobs?filter=latest&per_page=100&page=2"] = self.original[JOBS]
+        self.preflight()
+        self.responses = copy.deepcopy(self.original)
+        self.responses["token:" + JOBS] = [403, {"message": "Forbidden"}]
+        self.preflight()
+        self.responses["public:" + JOBS] = [503, {"message": "unavailable"}]
+        self.preflight("could not read candidate install smoke")
+
+    def test_artifact_refusals_and_pagination(self):
+        original = self.original[ARTIFACTS][1]["artifacts"][0]
+        cases = [([], "missing or ambiguous"), ([original, original], "missing or ambiguous")]
+        for change in ({"expired": True}, {"expires_at": "2000-01-01T00:00:00Z"},
+                       {"expires_at": "bad"}, {"workflow_run": {"id": 78}}, {"id": None}):
+            cases.append(([dict(original, **change)], "expired or have invalid provenance"))
+        cases.append(([dict(original, name="candidate-1.2.4")], "missing or ambiguous"))
+        for artifacts, reason in cases:
+            with self.subTest(artifacts=artifacts):
+                self.responses = copy.deepcopy(self.original)
+                self.responses[ARTIFACTS][1]["artifacts"] = artifacts
+                self.acquire(reason)
+        self.responses = copy.deepcopy(self.original)
+        self.responses[ARTIFACTS] = [503, {}]
+        self.acquire("digests are unreadable")
+        self.responses = copy.deepcopy(self.original)
+        self.responses[ARTIFACTS][1]["artifacts"] = [dict(original, name="other")] * 100
+        self.responses[RUN + "/artifacts?per_page=100&page=2"] = [200, {"artifacts": [original]}]
+        self.acquire()
+        for failure in ("api repos/" + REPO + "/actions/artifacts/123/zip", "release download"):
+            self.responses = copy.deepcopy(self.original)
+            self.config = {"fail": failure}
+            self.acquire("could not download candidate")
+
+    def test_manifest_refusals(self):
+        assets = self.root / "assets"
+        manifest = self.root / "digests/SHA256SUMS"
+        def check(reason):
+            self.run_pack("verify-candidate-files", assets, manifest, reason=reason)
+        self.run_pack("verify-candidate-files", assets, manifest)
+        for text, reason in [("", "empty or incomplete"), ("bad", "malformed or unsafe"),
+                             (self.manifest_bytes + self.manifest_bytes.splitlines()[0] + "\n", "duplicate"),
+                             ("\n".join(self.manifest_bytes.splitlines()[1:]), "empty or incomplete"),
+                             ("0" * 64 + "  ../escape\n", "malformed or unsafe"),
+                             ("0" * 64 + "  /absolute\n", "malformed or unsafe")]:
+            manifest.write_text(text)
+            check(reason)
+        manifest.write_text(self.manifest_bytes)
+        for name in ("install.sh", ARCHIVES[0], ARCHIVES[0] + ".sha256"):
+            path = assets / name
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            check("changed: " + name)
+            path.unlink()
+            check("missing or extra")
+            path.symlink_to(self.notes)
+            check("nonregular")
+            path.unlink()
+            path.mkdir()
+            check("nonregular")
+            path.rmdir()
+            path.write_bytes(original)
+        (assets / "extra").write_text("extra")
+        check("missing or extra")
+        (assets / "extra").unlink()
+        (self.root / "digests/extra").write_text("extra")
+        self.acquire("unexpected contents")
+        (self.root / "digests/extra").unlink()
+        for name in ("../SHA256SUMS", "/SHA256SUMS", "nested/SHA256SUMS"):
+            self.config = {"zip_name": name}
+            self.acquire("unexpected contents")
+        self.config = {"corrupt_zip": True}
+        self.acquire("candidate digest artifact")
+
+    def test_late_refusal_removes_only_own_draft(self):
+        self.acquire()
+        cases = [({"replace_assets": True}, "changed:"), ({"replace_tag": True}, "does not point at"),
+                 ({"replace_stable_tag": True}, "stable tag appeared or changed"),
+                 ({"fail": "release upload"}, "could not upload release files"),
+                 ({"late_responses": {ARTIFACTS: [200, {"artifacts": [dict(self.original[ARTIFACTS][1]["artifacts"][0], expired=True)]}]}}, "expired or have invalid provenance"),
+                 ({"late_responses": {STABLES: [200, [{"tag_name": "v1.2.4", "draft": False, "prerelease": False}]]}}, "equal to or higher"),
+                 ({"late_responses": {JOBS: [200, {"jobs": [dict(self.original[JOBS][1]["jobs"][0], conclusion="failure")]}]}}, "smoke failed"),
+                 ({"late_responses": {"token:" + JOBS: [403, {}], "public:" + JOBS: [503, {}]}}, "could not read candidate install smoke")]
+        original_assets = {path.name: path.read_bytes() for path in (self.root / "assets").iterdir()}
+        for config, reason in cases:
+            with self.subTest(config=config):
+                self.responses = copy.deepcopy(self.original)
+                self.config = config
+                save(self.root / "state.json", {"before": self.before})
+                self.tag(self.selected)
+                subprocess.run(["git", "-C", str(self.root / "origin"), "update-ref", "-d", "refs/tags/v1.2.3"], check=True)
+                for name, data in original_assets.items():
+                    (self.root / "assets" / name).write_bytes(data)
+                result = self.publish(reason)
+                state = load(self.root / "state.json")
+                self.assertFalse(state.get("published", False))
+                self.assertTrue(state.get("deleted"), result.stderr + (self.root / "calls").read_text())
+        # Never clean up a published release or a draft with another identity.
+        for other in ({"id": 900, "draft": False}, {"id": 901, "draft": True}):
+            self.responses = copy.deepcopy(self.original)
+            self.config = {"late_responses": {"releases/tags/v1.2.3": [200, other]}}
+            save(self.root / "state.json", {"before": self.before})
+            self.publish("no longer owns")
+            state = load(self.root / "state.json")
+            self.assertFalse(state.get("deleted", False))
+            self.assertFalse(state.get("published", False))
+        # A token forbidden from reading actions still publishes through public
+        # fallback with publish's unchanged contents:write permission.
+        self.responses = copy.deepcopy(self.original)
+        self.config = {"late_responses": {"token:" + JOBS: [403, {}]}}
+        self.tag(self.selected)
+        self.publish()
+
+
+if __name__ == "__main__":
+    unittest.main()
