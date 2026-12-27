@@ -166,9 +166,13 @@ jobs:
           count=0
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$MODE" != docs ]; then
             git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
-            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
+            # Only the listed files' edits (docs/ci.md, "The listed files");
+            # the mutants job passes the same arguments.
+            files=$(scripts/mutants-file-args)
+            mapfile -t file_args <<<"$files"
+            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
             {
-              echo "### Mutants in the diff: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
+              echo "### Mutants in the diff's listed files: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
               echo '```'
               cat "$RUNNER_TEMP/mutants.txt"
               echo '```'
@@ -176,7 +180,7 @@ jobs:
             cat "$RUNNER_TEMP/mutants.txt"
             count=$(wc -l <"$RUNNER_TEMP/mutants.txt")
           fi
-          echo "mutants in the diff: $count"
+          echo "mutants in the diff's listed files: $count"
 
           lookup_ok=true
           args=(--base "$BASE" --mode "$MODE" --packages "$PACKAGES" --event "$GITHUB_EVENT_NAME"
@@ -345,14 +349,6 @@ jobs:
       mutants_eligible: ${{ steps.mutants_input.outputs.eligible }}
     steps: &test-steps
       - *checkout-full
-      - &reclaim-disk
-        name: Reclaim runner disk
-        if: runner.os == 'Linux'
-        run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /opt/az /usr/share/miniconda
-          df -Pk
-          df -h
       - *toolchain
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -680,6 +676,10 @@ jobs:
             echo "the retry collection is incomplete: no report"
             exit 1
           fi
+          if [ -f "$LIST" ] && [ ! -s "$LIST" ]; then
+            echo "no tests were retried"
+            exit 0
+          fi
           cargo xtask touched-retries --base "$BASE" --list "$LIST"
       # Every leg uploads its list plus its completion marker, including
       # an empty list which is a complete empty result, except the
@@ -862,8 +862,11 @@ jobs:
             ${{ runner.temp }}/new-breaks/mutants-nextest.toml
           if-no-files-found: error
           retention-days: 7
+      - name: Report free disk space
+        if: always()
+        run: df -h
 
-  # A target_os pull request runs only the macOS test leg (`docs/ci.md`, "Runners").
+  # A pull request that changes a target_os line or worktree code runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
     name: Tests (${{ matrix.runner }})
     needs: select
@@ -973,7 +976,6 @@ jobs:
       - name: Record the start time
         id: clock
         run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - *reclaim-disk
       - *toolchain
       - *cache-restore
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
@@ -1147,6 +1149,9 @@ jobs:
             echo "::error title=Stress step did not start::the runner failed before the run step's first line, most likely an environment or argument string over 128 KiB (MAX_ARG_STRLEN) at step start; no test ran"
           fi
           cargo xtask stress-cost --start "$START" --end "$(date +%s)" --count "$COUNT" --tests "$TESTS" --outcome "$OUTCOME" >>"$GITHUB_STEP_SUMMARY"
+      - name: Report free disk space
+        if: always()
+        run: df -h
 
   # Decides what the flake report writes (docs/testing.md, "Flaky tests").
   # It holds `contents: read` and `issues: read`, checks out the tested
@@ -1459,7 +1464,6 @@ jobs:
       SHARD_TOTAL: ${{ needs.select.outputs.shard_total }}
     steps:
       - *checkout-full
-      - *reclaim-disk
       - *toolchain
       - *cache-restore
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
@@ -1486,7 +1490,9 @@ jobs:
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
           mutant_list="$RUNNER_TEMP/mutants-$SHARD.txt"
-          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
+          files=$(scripts/mutants-file-args)
+          mapfile -t file_args <<<"$files"
+          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
           # A shard with no mutants of its own stops here.
           if [ ! -s "$mutant_list" ]; then
             echo "no mutants in shard $SHARD"
@@ -1514,6 +1520,7 @@ jobs:
           fi
           mutant_args=(
             --in-diff "$RUNNER_TEMP/diff.patch"
+            "${file_args[@]}"
             --in-place
             --test-tool nextest
             --baseline=skip
@@ -1555,6 +1562,9 @@ jobs:
           name: mutants-${{ matrix.shard }}
           path: mutants.out
           if-no-files-found: ignore
+      - name: Report free disk space
+        if: always()
+        run: df -h
 
   bug_red_linux:
     name: Bug red (Linux x86_64)
@@ -1593,7 +1603,7 @@ jobs:
   bug_red_macos:
     name: Bug red (macOS arm64)
     needs: select
-    if: fromJSON(needs.select.outputs.jobs).bug_red
+    if: fromJSON(needs.select.outputs.jobs).bug_red_macos
     runs-on: macos-26
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
@@ -1633,6 +1643,7 @@ jobs:
       MACOS_STATUS: ${{ needs.bug_red_macos.outputs.status }}
       LINUX_RESULT: ${{ needs.bug_red_linux.result }}
       MACOS_RESULT: ${{ needs.bug_red_macos.result }}
+      MACOS_SELECTED: ${{ fromJSON(needs.select.outputs.jobs).bug_red_macos }}
     steps:
       - *checkout-full
       - run: scripts/bug-red --collect "$LINUX_STATUS" "$MACOS_STATUS"

@@ -380,7 +380,7 @@ fn plan_prints_the_jobs_and_shards() {
     assert_eq!(code, 0);
     assert_eq!(
         out,
-        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\ntest_runners=[\"ubuntu-24.04-arm\",\"macos-26\"]\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
+        "jobs={\"arm64_static_pie\":false,\"bug_red\":true,\"bug_red_macos\":false,\"clippy_macos\":false,\"lint\":true,\"mutants\":true,\"release\":false,\"scripts_self_test_macos\":false,\"stress\":false,\"test\":false,\"test_linux\":true}\ntest_runners=[\"ubuntu-24.04-arm\",\"macos-26\"]\nshards=[0,1,2]\nmutants=true\nreuse=false\nshard_total=3\nshard_timeout=40\nten_turns=false\nbase_skip=\n"
     );
     let bad = [
         "plan",
@@ -612,6 +612,52 @@ fn plan_reports_budget_breach_exemption_and_preserves_mutant_selection() {
         "{push_out}"
     );
     assert_eq!(std::fs::read_to_string(&summary).unwrap(), "");
+}
+
+/// `docs/ci.md`, "Runners": the macOS test leg needs an added or removed
+/// `target_os` line, not a changed file that only holds one.
+#[test]
+fn plan_selects_the_macos_tests_by_changed_target_os_lines() {
+    let dir = workspace();
+    let gated = "#[cfg(target_os = \"macos\")]\nfn gated() {}\n";
+    dir.write("crates/a/src/lib.rs", &format!("//! a\n{gated}"));
+    git(&dir, &["commit", "-qam", "base gate"]);
+    let args = [
+        "plan",
+        "--base",
+        "main",
+        "--mode",
+        "docs",
+        "--packages",
+        "",
+        "--event",
+        "pull_request",
+        "--draft",
+        "false",
+        "--bug",
+        "false",
+        "--mutant-count",
+        "0",
+    ];
+    for (branch, contents, selected) in [
+        ("elsewhere", format!("//! b\n{gated}"), false),
+        (
+            "added",
+            format!("//! a\n{gated}#[cfg(target_os = \"linux\")]\nfn other() {{}}\n"),
+            true,
+        ),
+        ("removed", "//! a\n".to_owned(), true),
+    ] {
+        git(&dir, &["switch", "-qc", branch, "main"]);
+        dir.write("crates/a/src/lib.rs", &contents);
+        git(&dir, &["commit", "-qam", branch]);
+        let (code, out) = xtask(&dir, &args, &[], "");
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains(&format!("\"test\":{selected},")),
+            "{branch}: {out}"
+        );
+    }
 }
 
 #[test]
