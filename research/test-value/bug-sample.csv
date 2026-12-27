@@ -1,0 +1,61 @@
+number,title,harm,cheapest_test,reason
+6604,The import offer can take a digit you were typing on home,wrong but noticed at once,inside a crate,Typed digit answers an import instead of entering the prompt
+4963,"A thread exits during the idle-session benchmark's first run, failing the release job's self-check on main",wrong but noticed at once,none,Benchmark counts a due refresh as idle; workload/measurement check
+487,edit drops a byte order mark at the start of new_text,lost data,inside a crate,Replacement loses a requested byte order mark
+4234,"reviewer: blocks calls the person approved, because the prompt reads an answer as approving one step",wrong but noticed at once,across crates,Reviewer input must retain consent across several calls; model eval
+6340,Model catalog update failed,wrong but noticed at once,none,External catalog drift stops generation; validate catalog input
+4700,"tui: exits by itself with code 1 and nothing on stderr, at startup or resume under tmux",crash or hang,the binary,Terminal exits under tmux; exercise actual terminal lifecycle
+6436,After /rewind the terminal can miss the new session's opening lines and show the wrong mode,permission or secret exposed,across crates,Rewind drops opening events and falsely says commands are reviewed
+6303,A resumed yolo session shows auto in the status bar after a hub stop,permission or secret exposed,across crates,Restored mode and displayed mode disagree after hub stop
+6232,Reviewer refuses a backgrounded long command that the session waits on in the same turn,wrong but noticed at once,across crates,Review assembled brief plus background-and-wait call; model eval
+4152,scripts/check's disk preflight refuses runs the runner can actually complete,wrong but noticed at once,none,Resource preflight stops viable CI; script fixture rather than Rust test
+5953,Pairing codes have no attempt-rate or pending-code limit,crash or hang,inside a crate,Pairing listener has no bounded admission quota
+3759,Rebinding screen cuts long key lists instead of wrapping,wrong but noticed at once,inside a crate,Long key bindings cannot be read; render narrow rows and move focus
+4977,"delegates: a finish settled from the delegate's log on resume skips after_tool, and two related settle defects",permission or secret exposed,across crates,Resumed delegate output bypasses redaction hook
+884,doors: a hub client never checks `hub_hello`'s `schema_version`,wrong but noticed at once,inside a crate,Client accepts unsupported hub schema
+1403,"Three first-party providers name no reviewer model, so every reviewed call is denied headless",wrong but noticed at once,across crates,Provider declarations and reviewer selection deny headless work
+719,"Install steps run at the extension's final path, not in scratch",wrong but noticed at once,inside a crate,Installer operation must execute at final path and roll back on failure
+4686,"Release: the feedback report mislabels source builds, and the installer's PATH rule for other shells",wrong but noticed at once,the binary,Installation and build provenance require actual packaged invocation
+4576,"First run opens sign-in when any provider is logged out, not when all are",wrong but noticed at once,inside a crate,First-run gate mistakes one logged-out provider for no credentials
+5560,Model catalog update failed,wrong but noticed at once,none,External catalog introduces an unclassified row; generator input check
+4748,reviewer: send privilege escalation to stage 2 and block machine-wide changes beyond a named user-level route,permission or secret exposed,across crates,Reviewer permits escalation beyond consent; assembled-input model eval
+2614,config: no notice for an ignored repository-role credential,wrong but noticed at once,inside a crate,Config load silently ignores repository credential instead of notice
+2184,"cli: bare `fiber` takes no --model or -c, as docs/invocation.md says it does",wrong but noticed at once,the binary,Top-level argument parser refuses documented flags
+5950,Sandbox snapshot/restore follows pathnames; symlink race can redirect a restore write,permission or secret exposed,inside a crate,Restore filesystem operation must resist a path swap at its seam
+1416,cli: `fiber extension remove` reports success when nothing was installed under the name,wrong but noticed at once,inside a crate,Removal API reports success for an absent installed extension
+899,docs: four statements of fact that trail the code,wrong but noticed at once,none,Documentation drift needs review against code not executable tests
+3076,"tui: import answers settle through the outbox entry; a malformed session answer is one notice, a background accept opens the report",wrong but noticed at once,inside a crate,Import answer state and notice routing can be driven in app memory
+3017,"provider: a tool call whose arguments are not a JSON object is replayed as a string, and Bedrock refuses every later request in the session",crash or hang,inside a crate,Request encoder must replay malformed arguments as protocol-valid input
+6603,Message and settings docs don't say when the default reviewer is skipped,wrong but noticed at once,inside a crate,Reviewer selection reason should appear in both message variants
+887,http: no fallback to Mozilla's roots when the system store is empty,crash or hang,the binary,Empty platform trust store requires environment-isolated connection
+5541,Every session on a placeholder provider (Databricks) fails with no_model once a models.dev catalog is cached,wrong but noticed at once,inside a crate,Catalog apply must retain filled placeholder models
+6154,"Linux: the installed hub and its sessions stop at logout (no linger), and install doesn't say so",crash or hang,the binary,Installed user service lifecycle must survive logout as documented
+2286,tui: report an input or catalogue reader thread that failed to start instead of reading no keys,crash or hang,inside a crate,Reader-spawn failure must report and clear pending state
+4611,openai-completions: round-trip Gemini thought signatures on tool calls,crash or hang,inside a crate,Encoder/decoder round trip must retain tool-call thought signature
+5507,Image and PDF read joins its drains past cancel when a grandchild holds stdout (#5394 part 4),crash or hang,inside a crate,Image/PDF runner must bound drain joins after cancellation
+6114,"/thinking is refused on a default codex session: switch refuses the reviewer model, against permissions.md",wrong but noticed at once,across crates,Switch validation must agree with reviewer fallback selection
+867,"provider: on Responses, Fiber's output limit overwrites an `extra_body` one",wrong but noticed at once,inside a crate,Request encoding must keep smaller configured output cap
+3963,The stress planner guesses a unit-test file's module path and gets the common layout wrong,wrong but noticed at once,inside a crate,Stress planner must resolve the actual Rust module path
+4971,"Process extensions: tests drive a dispatch path the product never uses, and only that path joins hook state transactions",lost data,inside a crate,Installed process handlers must commit hook state not a test-only seam
+4589,Settings stays in its search layout after the query is deleted,wrong but noticed at once,inside a crate,Clearing search must restore tabs and focus
+1398,A scripted session records a credential label and accepts any label,wrong but noticed at once,across crates,Scripted model selection must not record a credential label
+861,shell: exported bash functions reach the command,wrong but noticed at once,inside a crate,Shell environment filter must remove inherited function entries
+4816,Main's release build doesn't compile since #4789: RestoredLivenessEvent is debug-only,crash or hang,none,Release-only compile failure needs a release build not a runtime test
+1077,provider: a 404 is model_not_found only when the body names the model,wrong but noticed at once,inside a crate,HTTP error mapping needs body evidence before blaming a model
+1230,usage: a call cancelled before the provider names a generation still writes its usage_recorded,wrong but noticed at once,across crates,Usage event creation and folding must count cancelled calls once
+5844,Paging RSS over budget since the /context detail pages (#5816),wrong but noticed at once,none,Resident-memory regression needs paging benchmark not functional test
+4190,Presence: one switched-on gate for every model list; delegate_models lists logged-out providers,wrong but noticed at once,across crates,Catalog presence filtering must reach all model-list consumers
+6304,/fork of a yolo session starts the child in auto,wrong but noticed at once,across crates,Fork startup must inherit parent review mode
+857,edit: the second matching pass also ignores trailing tabs,lost data,inside a crate,Fuzzy edit must not treat trailing tabs as spaces and alter wrong text
+4696,"Host calls refused for their origin answer not_available, not invalid_arguments",wrong but noticed at once,inside a crate,Host-call origin refusal must return the right public error code
+6046,Nightly gate red: update tests' fixture releases sit below the stamped 1.0.0-nightly version,wrong but noticed at once,none,Stamped version overtakes release fixtures; fixture maintenance check
+6617,A long path with a space hides the reason in a notice,wrong but noticed at once,inside a crate,Notice layout must retain reason and exclude decoration from copy
+5350,Reviewer refuses steps a supervisor's brief or steer names: 19 false blocks on gpt-6-luna,wrong but noticed at once,across crates,Reviewer ignores correctly assembled consent; live model eval
+4104,docs: performance.md states per-model stored-file counts that are already 4x stale,wrong but noticed at once,none,Historical measurement prose needs a dated source not a runtime test
+5387,configuration.md lists seven working tui keys as not built; bare fiber's synopsis lacks --hub,wrong but noticed at once,none,Working configuration keys need accurate reference documentation
+896,handoff: an automatic handoff and a tool handoff can both run in one step,wrong but noticed at once,inside a crate,Step must not execute automatic and tool handoff twice
+6324,A late startup catalogue read opens first-run login or picker off home,wrong but noticed at once,inside a crate,Late catalog result must not open a first-run overlay off home
+4177,"tui: `! bun ~/...` shows nothing: no output, no error, no running state",crash or hang,across crates,Command execution and terminal status/output must be connected
+6112,"Picker never marks [reviewer], and a bare model id counts a logged-out provider",wrong but noticed at once,across crates,Picker role display and routing presence must agree with configuration
+3961,The model picker can stay on 'Reading the model lists…' with no catalogue,crash or hang,across crates,Queued catalog read must complete and reach the picker
+2963,hub: resuming a session whose workspace is gone says so and adds no rail card,wrong but noticed at once,across crates,Hub resume failure must not leave an unusable terminal rail card
