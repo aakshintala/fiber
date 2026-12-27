@@ -93,6 +93,10 @@ impl Tool for LuaTool {
         self.declared.keep
     }
 
+    fn runs_scripts(&self) -> bool {
+        self.declared.runs_scripts
+    }
+
     /// The static effects, or what the effects function returns for these
     /// arguments. Its error, timeout or bad return fails the call before it
     /// runs (`docs/tools.md`, "Before a call runs"). An extension's tool
@@ -180,6 +184,10 @@ impl Tool for ProcessTool {
     /// How a long result is cut: the same `keep` a Lua tool declares.
     fn bound(&self) -> Bound {
         self.declared.keep
+    }
+
+    fn runs_scripts(&self) -> bool {
+        self.declared.runs_scripts
     }
 
     /// The static effects, or what the effects function behind the runtime

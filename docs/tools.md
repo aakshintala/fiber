@@ -1629,6 +1629,9 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
   Probed on `gemini-3-flash-preview`,
   October 9, 2026: `groundingMetadata` on a content or on a part is refused
   with 400 "Unknown name", and a follow-up turn without it searches again.
+- A script-only `web_search` never declares the hosted search, which a script
+  cannot call: `host.tool` uses an installed backend. With none, the tool does
+  not exist and a `notice` with code `web_search_unavailable` says so.
 - Whether a hosted search is declared is fixed when the preamble is built
   ("Which tools the model sees"). On Anthropic, turning it on or off changes
   the system prompt and so the cache.
@@ -2047,6 +2050,13 @@ Settled by
 [Which tools the model sees, and when](https://github.com/aakshintala/fiber/issues/51);
 that ticket's resolution holds the rationale and the rejected alternatives.
 
+`tools."<name>".mode` and `tools_default` give each tool one of three modes,
+read when the preamble is built (`docs/configuration.md`, "Keys"):
+
+- **On:** declared to the model.
+- **Script-only:** not declared, and a script can call it.
+- **Off:** not declared, and nothing can call it.
+
 Every tool that is on is declared on every request, in full or deferred. A deferred tool
 is declared with `defer_loading`. The model sees its name and description until
 it loads the tool. The model loads the full definition when it needs it, and the definition is appended to the conversation, so the cached prefix
@@ -2055,9 +2065,26 @@ its tools are deferred, change only when the preamble is built.
 
 A tool that is off has no definition or guidelines and is absent from tool
 search. Calls from the model or `host.tool` fail `unknown_tool` without starting.
-Configuration controls modes (`docs/configuration.md`, "Keys"). Definitions
-and guidelines that remain keep their bytes even when they name an off tool;
-receipts, refusals and reminders omit instructions to use an undeclared tool.
+
+A script-only tool has no definition or guidelines, is absent from tool search,
+and `deferred` has no effect on it. `host.tool` calls it, and `host.tool_info`
+returns its description, input schema and guidelines (`docs/extensions.md`,
+"Code mode"). A direct call from the model fails `unknown_tool` without
+starting, and the message says a script can call it. `tool_search`, and a tool
+that runs scripts such as `codemode`, cannot be script-only: `script_only` on
+either counts as off, with a `notice`. While a tool that runs scripts is
+declared, in full or deferred, the system prompt names the script-only tools
+(`docs/system-prompt.md`, "Script-only tools"). With none declared the model
+cannot reach them, one `notice` says so, and the session runs; extension
+commands and tools still call them.
+
+Definitions and guidelines that remain keep their bytes even when they name a
+tool that is off or script-only; receipts, refusals and reminders omit
+instructions to use an undeclared tool.
+
+A script-only tool counts as undeclared here: the same clauses are left out.
+The skills listing stays when `skill` is script-only and a tool that runs
+scripts is declared.
 
 With `jobs` off, shell background jobs, timeouts and wakeups still work, but
 instructions to use `jobs` are omitted. Automatic compaction, its nudge and

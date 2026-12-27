@@ -2728,6 +2728,7 @@ fn delegate_rig(
                             effects: None,
                             timeout,
                             keep: contract::tool::Bound::DEFAULT,
+                            runs_scripts: false,
                         },
                     );
                 }

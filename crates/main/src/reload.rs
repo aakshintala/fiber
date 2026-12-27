@@ -951,7 +951,14 @@ impl State {
                 support::lock(&self.kept_infos).clone(),
             ),
         };
+        let modes = crate::settings::tool_modes(&config);
+        notices.extend(crate::builtin::script_search_notice(
+            &modes,
+            extensions.search_backend().is_some(),
+            crate::switch::hosted_stands(&tools),
+        ));
         if let Some((tool, info)) = crate::builtin::web_search(
+            &modes,
             model.model.web_search.as_deref(),
             extensions.search_backend().as_ref(),
         )

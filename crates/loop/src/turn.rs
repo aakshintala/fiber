@@ -276,9 +276,18 @@ impl Loop {
         // the same value, so they cannot disagree.
         let supported = self.tool_search.is_some() && self.provider.defers();
         let deferring = supported && self.prompt.modes.on(contract::provider::TOOL_SEARCH);
-        let mut notices = self.prompt.modes.unknown_notices(&self.tools);
+        let undeclared = self.prompt.modes.undeclared(&self.tools);
+        let script_runner = event.tools.iter().any(|sent| {
+            self.tools
+                .get(&sent.name)
+                .is_some_and(|(_, tool, _)| tool.runs_scripts())
+        });
+        let mut notices = self.prompt.modes.notices(&self.tools);
+        notices.extend(prompt::unreachable_notice(
+            &event.script_only,
+            script_runner,
+        ));
         notices.extend(prompt::definitions_notice(&event, supported));
-        let off = self.prompt.modes.off(&self.tools);
         // The effective deferred set the requests render logged searches
         // against (`docs/tools.md`, "Tool search"): `None` is a model
         // without deferral, `Some(D)` the deferred names, empty or not.
@@ -309,7 +318,9 @@ impl Loop {
             cache_lifetime: event.cache_lifetime,
             thinking: self.prompt.thinking,
             deferred,
-            off,
+            off: undeclared.off,
+            script_only: undeclared.script_only,
+            script_runner,
         });
         self.sync_read();
         #[cfg(test)]
@@ -348,8 +359,7 @@ impl Loop {
         for event in out.files.into_iter().map(Event::InstructionFile) {
             self.append_early(&event)?;
         }
-        self.skills
-            .set_skill_on(!self.is_off(contract::tool::SKILL_LOADER));
+        self.skills.set_skill_on(self.lists_skills());
         let skills = self.skills.check();
         // One pass's notices, grouped by code: the instruction files',
         // the skills', and the refreshed commands', so one pass raises

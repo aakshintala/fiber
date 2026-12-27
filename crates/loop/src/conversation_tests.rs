@@ -2277,6 +2277,7 @@ mod window {
     fn preamble(system_prompt: &str, reason: PreambleReason) -> Event {
         Event::PreambleBuilt(PreambleBuilt {
             built_in_off: false,
+            script_only: Vec::new(),
             reason,
             model: MODEL.into(),
             context_window: 200_000,
@@ -3217,6 +3218,7 @@ mod from_log {
     fn built(reason: PreambleReason, system_prompt: &str, tools: Vec<SentTool>) -> Event {
         Event::PreambleBuilt(PreambleBuilt {
             built_in_off: false,
+            script_only: Vec::new(),
             reason,
             model: MODEL.into(),
             context_window: 200_000,

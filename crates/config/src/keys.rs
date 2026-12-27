@@ -390,7 +390,7 @@ const NO: bool = false;
 const LIFETIMES: &[&str] = &["5m", "1h"];
 /// What `tools_default` and `tools.*.mode` take (`docs/tools.md`,
 /// "Which tools the model sees").
-const TOOL_MODES: &[&str] = &["on", "off"];
+const TOOL_MODES: &[&str] = &["on", "script_only", "off"];
 const DIAGNOSTIC_LEVELS: &[&str] = &["info", "debug"];
 
 /// Every configuration key, in the order of "Keys".
@@ -766,7 +766,7 @@ pub const KEYS: &[Key] = &[
         tabbed(
             SettingsTab::Advanced,
             "Built-in tools",
-            "Whether built-in tools without a mode of their own are on or off.",
+            "Whether built-in tools without a mode of their own are on, script-only or off.",
         ),
     ),
     key(
@@ -774,7 +774,7 @@ pub const KEYS: &[Key] = &[
         OneOf(TOOL_MODES),
         NO,
         None,
-        untabbed("Tool mode", "Whether one tool is on or off."),
+        untabbed("Tool mode", "Whether one tool is on, script-only or off."),
     ),
     key(
         "tools.*.max_result_bytes",

@@ -195,7 +195,7 @@ pub(crate) fn check_tool(args: &[Value]) -> Result<ValidTool, String> {
     }
     let Some(Value::Object(spec)) = spec else {
         return Err(fail(
-            "it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep`",
+            "it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep` and `runs_scripts`",
         ));
     };
     let description = match spec.get("description") {
@@ -251,6 +251,11 @@ pub(crate) fn check_tool(args: &[Value]) -> Result<ValidTool, String> {
             return Err(fail("`keep` must be a table of `head` and `tail`"));
         }
     };
+    let runs_scripts = match spec.get("runs_scripts") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(runs)) => *runs,
+        _ => return Err(fail("`runs_scripts` must be a boolean")),
+    };
     Ok(ValidTool {
         tool: DeclaredTool {
             name: name.clone(),
@@ -259,6 +264,7 @@ pub(crate) fn check_tool(args: &[Value]) -> Result<ValidTool, String> {
             effects,
             timeout,
             keep,
+            runs_scripts,
         },
         effects_fn,
     })

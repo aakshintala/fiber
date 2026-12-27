@@ -421,6 +421,8 @@ pub(crate) enum Request {
     Ask(contract::events::Interaction),
     /// `host.tool`: run a tool as an inner call of the running tool call.
     Tool(tool::ToolRequest),
+    /// `host.tool_info`: what a script may read of the named tool.
+    ToolInfo(String),
     /// `host.drive`: send one driver command from inside the session.
     Drive(DriveRequest),
     /// `host.exec`: run a program in its own process group.
@@ -454,6 +456,7 @@ impl Request {
             Self::Http(_)
             | Self::Ask(_)
             | Self::Tool(_)
+            | Self::ToolInfo(_)
             | Self::Drive(_)
             | Self::Model(_)
             | Self::Delegate { .. }
@@ -533,6 +536,7 @@ pub(crate) fn request_from(
         ("http", Some(LuaValue::Table(opts))) => Request::Http(http_request(opts, timeout)?),
         ("ask", Some(LuaValue::Table(asked))) => Request::Ask(ask_request(asked)?),
         ("tool", Some(LuaValue::Table(spec))) => Request::Tool(tool::request(spec)?),
+        ("tool_info", Some(LuaValue::Table(spec))) => Request::ToolInfo(tool::info_request(spec)?),
         ("drive", Some(LuaValue::Table(spec))) => Request::Drive(drive_request(spec)?),
         ("exec", Some(LuaValue::Table(spec))) => Request::Exec(exec_request(spec, workspace, cap)?),
         ("model", Some(LuaValue::Table(spec))) => Request::Model(model::request(spec)?),

@@ -16,7 +16,7 @@ use fakes::{Scripted, ScriptedProvider, reply};
 use serde_json::{Map, Value, json};
 
 use crate::test_world::{Builder, Started};
-use crate::{ToolModes, ToolSearchFactory};
+use crate::{ToolMode, ToolModes, ToolSearchFactory};
 
 /// A tool under `name` that records its runs. `inner` makes a run call
 /// that tool through the script's runner.
@@ -25,6 +25,10 @@ struct Fake {
     deferred: bool,
     hosted: bool,
     inner: Option<&'static str>,
+    /// Whether it registers as a tool that runs scripts.
+    scripts: bool,
+    /// The tool a run looks up.
+    looks: Option<&'static str>,
     /// The deferred tools a run reports it loaded.
     loads: Option<&'static str>,
     ran: Arc<Mutex<Vec<&'static str>>>,
@@ -40,6 +44,8 @@ impl Fake {
             deferred: false,
             hosted: false,
             inner: None,
+            scripts: false,
+            looks: None,
             loads: None,
             ran: Arc::clone(ran),
             says: 0,
@@ -61,6 +67,10 @@ impl Tool for Fake {
 
     fn guidelines(&self) -> Option<String> {
         Some(format!("Guideline for {}.", self.name))
+    }
+
+    fn runs_scripts(&self) -> bool {
+        self.scripts
     }
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
@@ -98,6 +108,12 @@ impl Tool for Fake {
         ask: &dyn Ask,
     ) -> Output {
         let output = self.run(arguments, cancel, emit);
+        if let Some(looked) = self.looks
+            && let Some(runner) = ask.inner_calls()
+        {
+            let seen = format!("{:?}", runner.info(looked));
+            self.returned.lock().unwrap().push(seen);
+        }
         if let Some(inner) = self.inner
             && let Some(runner) = ask.inner_calls()
         {
@@ -132,10 +148,17 @@ impl Provider for Deferring {
     }
 }
 
+fn mode(on: bool) -> ToolMode {
+    if on { ToolMode::On } else { ToolMode::Off }
+}
+
 fn modes(default_off: bool, named: &[(&str, bool)]) -> ToolModes {
     ToolModes {
-        tools: named.iter().map(|(n, on)| ((*n).to_owned(), *on)).collect(),
-        default_off,
+        tools: named
+            .iter()
+            .map(|(n, on)| ((*n).to_owned(), mode(*on)))
+            .collect(),
+        default: mode(!default_off),
     }
 }
 
@@ -807,7 +830,7 @@ fn mcp_resources_is_a_built_in_for_tools_default() {
             .contains("Guideline for mcp_resources.")
     );
     assert!(modes(false, &[("mcp_resources", false)]).any_built_in_off());
-    let notices = modes(false, &[("mcp_resources", false)]).unknown_notices(&Default::default());
+    let notices = modes(false, &[("mcp_resources", false)]).notices(&Default::default());
     assert!(notices.is_empty(), "{notices:?}");
 }
 
@@ -882,4 +905,312 @@ fn a_fork_tells_the_model_of_skills_only_when_its_parent_had_skill_on() {
         let listed = Value::Object(opening.payload.clone()).to_string();
         assert_eq!(listed.contains("A demo."), parent_on, "{listed}");
     }
+}
+
+/// A `codemode`-like tool that calls `inner` and looks `looks` up.
+fn runner(
+    ran: &Arc<Mutex<Vec<&'static str>>>,
+    inner: Option<&'static str>,
+    looks: Option<&'static str>,
+) -> (Arc<dyn Tool>, Arc<Mutex<Vec<String>>>) {
+    let mut outer = Fake::new("codemode", ran);
+    outer.scripts = true;
+    outer.inner = inner;
+    outer.looks = looks;
+    let returned = Arc::clone(&outer.returned);
+    (Arc::new(outer), returned)
+}
+
+fn script_only(names: &[&str]) -> ToolModes {
+    ToolModes {
+        tools: names
+            .iter()
+            .map(|name| ((*name).to_owned(), ToolMode::ScriptOnly))
+            .collect(),
+        default: ToolMode::On,
+    }
+}
+
+fn notices(lines: &[Envelope]) -> Vec<&str> {
+    lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::Notice)
+        .filter_map(|line| line.payload["message"].as_str())
+        .collect()
+}
+
+#[test]
+fn a_script_only_tool_is_not_declared_and_a_script_calls_and_looks_it_up() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let (outer, returned) = runner(&ran, Some("read"), Some("read"));
+    let mut read = Fake::new("read", &ran);
+    read.deferred = true;
+    let seen = turn(
+        vec![calls("codemode"), Scripted::text("done")],
+        vec![outer, Arc::new(read), Arc::new(Fake::new("write", &ran))],
+        script_only(&["read", "write"]),
+    );
+    let request = &seen.requests[0];
+    let names: Vec<&str> = request.tools.iter().map(|t| &*t.name).collect();
+    assert_eq!(names, ["codemode"]);
+    let prompt = &request.system_prompt;
+    assert!(!prompt.contains("Guideline for read."), "{prompt}");
+    let guidelines = prompt.find("Guideline for codemode.").unwrap();
+    let section = prompt.find("# Script-only tools").unwrap();
+    assert!(guidelines < section && section < prompt.find("# Session").unwrap());
+    assert!(prompt.contains("\n\nread, write\n\n"), "{prompt}");
+    assert!(!prompt.contains("The read tool."), "{prompt}");
+    assert_eq!(*ran.lock().unwrap(), ["codemode", "read"]);
+    let returned = returned.lock().unwrap();
+    assert!(returned[0].contains("The read tool."), "{returned:?}");
+    assert!(returned[0].contains("Guideline for read."), "{returned:?}");
+    assert!(returned[0].contains("input_schema"), "{returned:?}");
+    assert!(returned[1].contains("completed"), "{returned:?}");
+    assert!(notices(&seen.lines).is_empty());
+}
+
+#[test]
+fn the_script_only_section_is_at_most_250_bytes_beside_the_names() {
+    let ran = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    let tools = vec![outer, Arc::new(Fake::new("read", &ran)) as Arc<dyn Tool>];
+    let with = turn(
+        vec![Scripted::text("done")],
+        tools.clone(),
+        script_only(&["read"]),
+    );
+    let off = turn(
+        vec![Scripted::text("done")],
+        tools,
+        modes(false, &[("read", false)]),
+    );
+    let extra = with.requests[0].system_prompt.len() - off.requests[0].system_prompt.len();
+    // The section and the blank line before it, less the one name.
+    assert!(extra - "\n\n".len() - "read".len() <= 250, "{extra}");
+}
+
+#[test]
+fn a_direct_call_to_a_script_only_tool_never_starts_and_says_a_script_can_call_it() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    let seen = turn(
+        vec![calls("read"), Scripted::text("done")],
+        vec![outer, Arc::new(Fake::new("read", &ran))],
+        script_only(&["read"]),
+    );
+    assert!(ran.lock().unwrap().is_empty());
+    assert!(
+        seen.lines
+            .iter()
+            .all(|line| line.kind() != EventKind::ToolCallStarted)
+    );
+    let done = completions(&seen.lines);
+    assert_eq!(done[0]["error"]["code"], "unknown_tool");
+    assert_eq!(
+        done[0]["error"]["message"],
+        "`read` is not one of your tools. A script can call it with `host.tool`. \
+         The tools are `codemode`."
+    );
+}
+
+#[test]
+fn with_no_script_runner_there_is_no_section_and_one_notice() {
+    let ran = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    for tools in [
+        // Removed.
+        vec![Arc::new(Fake::new("read", &ran)) as Arc<dyn Tool>],
+        // Off.
+        vec![
+            outer.clone(),
+            Arc::new(Fake::new("read", &ran)) as Arc<dyn Tool>,
+        ],
+    ] {
+        let mut read_only = script_only(&["read"]);
+        read_only.tools.insert("codemode".to_owned(), ToolMode::Off);
+        let mut removed = read_only.clone();
+        if tools.len() == 1 {
+            removed.tools.remove("codemode");
+        }
+        let seen = turn(vec![Scripted::text("done")], tools, removed);
+        assert!(!seen.requests[0].system_prompt.contains("Script-only"));
+        assert_eq!(
+            notices(&seen.lines),
+            [
+                "The model cannot reach the script-only tools `read`: no tool that runs scripts is \
+              declared."
+            ]
+        );
+    }
+}
+
+/// A deferred runner is declared, so the script-only tools are reachable.
+#[test]
+fn a_deferred_script_runner_keeps_the_section() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let search_ran = Arc::clone(&ran);
+    let factory: ToolSearchFactory =
+        Arc::new(move |_, _| Arc::new(Fake::new("tool_search", &search_ran)) as Arc<dyn Tool>);
+    let mut code = Fake::new("run_lua", &ran);
+    code.scripts = true;
+    code.deferred = true;
+    let started = Builder::new(vec![Scripted::text("done")])
+        .tools(vec![Arc::new(code), Arc::new(Fake::new("read", &ran))])
+        .wrap_provider(|inner, _| Arc::new(Deferring(inner)) as Arc<dyn Provider>)
+        .wire(move |mut looped| {
+            looped.prompt.modes = script_only(&["read"]);
+            looped.tool_search(factory)
+        })
+        .build();
+    let mut looped = started.looped;
+    started.inbox.send(prompt()).unwrap();
+    looped.turn().unwrap();
+    let request = started.scripted_provider.requests().remove(0);
+    assert!(request.system_prompt.contains("# Script-only tools"));
+    assert!(
+        log::read(&started.dir)
+            .unwrap()
+            .iter()
+            .all(|line| line.kind() != EventKind::Notice)
+    );
+}
+
+#[test]
+fn script_only_on_the_search_or_a_script_runner_counts_as_off_with_a_notice() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    let seen = turn(
+        vec![calls("codemode"), Scripted::text("done")],
+        vec![outer],
+        script_only(&["codemode", "tool_search"]),
+    );
+    assert!(seen.requests[0].tools.is_empty());
+    assert!(!seen.requests[0].system_prompt.contains("Script-only"));
+    assert!(ran.lock().unwrap().is_empty());
+    assert_eq!(
+        notices(&seen.lines),
+        [
+            "`codemode` cannot be script-only, so `script_only` leaves it off.",
+            "`tool_search` cannot be script-only, so `script_only` leaves it off."
+        ]
+    );
+}
+
+/// A rewind takes its parent's script-only tools from the parent's build,
+/// whatever its own configuration says.
+#[test]
+fn a_rewound_loop_keeps_its_parents_script_only_tools() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let tools = |ran: &Arc<Mutex<Vec<&'static str>>>| {
+        let (outer, returned) = runner(ran, Some("read"), None);
+        (vec![outer, Arc::new(Fake::new("read", ran))], returned)
+    };
+    let parent = parent(tools(&ran).0, script_only(&["read"]));
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        calls("codemode"),
+        Scripted::text("done"),
+    ]));
+    let (child, returned) = tools(&ran);
+    let (mut looped, inbox) = rewound(
+        &parent,
+        child,
+        ToolModes::default(),
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        None,
+    );
+    ran.lock().unwrap().clear();
+    inbox.send(prompt()).unwrap();
+    looped.turn().unwrap();
+    assert_eq!(*ran.lock().unwrap(), ["codemode", "read"]);
+    assert!(returned.lock().unwrap()[0].contains("completed"));
+    let request = &provider.requests()[0];
+    let names: Vec<&str> = request.tools.iter().map(|t| &*t.name).collect();
+    assert_eq!(names, ["codemode"]);
+}
+
+/// The skills listing stays for a script-only `skill` only while a script
+/// can call it.
+#[test]
+fn a_script_only_skill_is_listed_only_with_a_script_runner() {
+    for (with_runner, mode) in [
+        (true, ToolMode::ScriptOnly),
+        (false, ToolMode::ScriptOnly),
+        (true, ToolMode::Off),
+    ] {
+        let listed = with_runner && mode == ToolMode::ScriptOnly;
+        let ran = Arc::default();
+        let (outer, _) = runner(&ran, None, None);
+        let mut tools = vec![Arc::new(Fake::new("skill", &ran)) as Arc<dyn Tool>];
+        if with_runner {
+            tools.push(outer);
+        }
+        let mut started = Builder::new(vec![Scripted::text("done")])
+            .tools(tools)
+            .wire(move |mut looped| {
+                looped.prompt.modes.tools.insert("skill".to_owned(), mode);
+                looped
+            })
+            .build();
+        let skill = started.home.path().join("workspace/.agents/skills/demo");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: demo\ndescription: A demo.\n---\nBody.\n",
+        )
+        .unwrap();
+        started.inbox.send(prompt()).unwrap();
+        started.looped.turn().unwrap();
+        let request = started.scripted_provider.requests().remove(0);
+        let sent = format!("{:?}", request.conversation);
+        assert_eq!(
+            sent.contains("A demo."),
+            listed,
+            "{with_runner} {mode:?}: {sent}"
+        );
+    }
+}
+
+/// An extension command runs before any preamble is built, from the
+/// configuration's own modes.
+#[test]
+fn a_command_calls_a_script_only_tool_and_not_an_off_one() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let mut looped = Builder::new(Vec::new())
+        .tools(vec![
+            Arc::new(Fake::new("read", &ran)),
+            Arc::new(Fake::new("write", &ran)),
+        ])
+        .wire(|mut looped| {
+            looped.prompt.modes = script_only(&["read"]);
+            looped
+                .prompt
+                .modes
+                .tools
+                .insert("write".to_owned(), ToolMode::Off);
+            looped
+        })
+        .build()
+        .looped;
+    for name in ["read", "write"] {
+        let (answer, answered) = std::sync::mpsc::channel();
+        looped
+            .run_alone(contract::inbox::InnerCallRequest {
+                extension: "ext".into(),
+                command: CommandId("c_1".into()),
+                name: name.into(),
+                arguments: json!({}),
+                cancel: Arc::new(fakes::CancelToken::new()),
+                taken: Box::new(|| {}),
+                answer: Box::new(move |done| answer.send(done).unwrap()),
+            })
+            .unwrap();
+        let done = answered.try_recv().unwrap();
+        let code = done.error.map(|error| error.code);
+        assert_eq!(
+            code,
+            (name == "write").then_some(contract::ErrorCode::UnknownTool),
+            "{name}"
+        );
+    }
+    assert_eq!(*ran.lock().unwrap(), ["read"]);
 }

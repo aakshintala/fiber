@@ -136,6 +136,7 @@ fn changed(before: &str, after: &str, thinking: Option<&str>) -> Event {
 fn built(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,

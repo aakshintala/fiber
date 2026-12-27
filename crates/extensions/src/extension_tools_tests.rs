@@ -163,6 +163,7 @@ fn process_tool_runs_and_runs_asking_through_the_tool_interface() {
             effects: None,
             timeout: Duration::from_secs(5),
             keep: contract::tool::Bound::DEFAULT,
+            runs_scripts: false,
         },
         run,
         None,

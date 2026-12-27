@@ -109,6 +109,14 @@ pub trait InnerCalls: Send + Sync {
         name: &str,
         arguments: Value,
     ) -> Result<Box<crate::events::ToolCallCompleted>, String>;
+
+    /// What a script may read of the tool named `name`: its `description`,
+    /// `input_schema` and `guidelines` (`docs/extensions.md`, "Code mode").
+    /// `Ok(None)` when no tool the script can call has that name. It starts
+    /// nothing. The default is for a runner with no lookup, and says why.
+    fn info(&self, _name: &str) -> Result<Option<Value>, String> {
+        Err("host.tool_info: only a running tool call can look up a tool".to_owned())
+    }
 }
 
 /// What a running call may ask whoever drives the session
@@ -245,6 +253,13 @@ pub trait Tool: Send + Sync {
     /// `None`, the default, leaves the cap to the loop's cut.
     fn with_cap(&self, _cap: usize) -> Option<Arc<dyn Tool>> {
         None
+    }
+
+    /// Whether the tool runs scripts that call other tools. A model is told
+    /// of script-only tools only while one is declared (`docs/tools.md`,
+    /// "Which tools the model sees").
+    fn runs_scripts(&self) -> bool {
+        false
     }
 
     /// Guideline lines for the system prompt, if any

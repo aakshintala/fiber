@@ -389,6 +389,7 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -515,6 +516,7 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -667,6 +669,7 @@ fn parent_built() -> Event {
     use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
     Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -698,6 +701,7 @@ fn assert_rewound_child_settings_round_trip(
     let parent_dir = home.join(parent_id.as_str());
     let built = Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -1969,6 +1973,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
