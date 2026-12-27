@@ -274,6 +274,11 @@ Each job:
 - scans for processes the tests leaked, failing with their PIDs and commands
   (`docs/testing.md`, "Running tests")
 - reports how many tests ran
+- prints each phase's seconds as `== time: <phase> <n>s`, and all of them
+  again before the pass or fail line, on success and on failure; the test
+  build and the test run are separate phases
+- runs the extension tests with the `fiber` the test build made when the
+  selection includes `main`
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -532,15 +537,25 @@ On Linux x86_64 alone:
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
   counts those mutants and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants, such as one that touches no listed file,
+  most 16; Selection also lists every planned round-robin shard and compares
+  their sorted concatenation with the full list, including duplicates, failing
+  if they differ. A diff with no mutants, such as one that touches no listed file,
   starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
   round-robin, so every shard holds the same mix of crates and
-  the count alone sets its size. Past 240 mutants the cap makes shards larger,
-  and their time limit grows with them ("Job time limits"). Two pull requests at the cap
-  leave 8 of the 40 jobs for everything else.
+  the count alone sets its size. At most 8 shards of one pull request run at
+  once, leaving 32 of the account's 40 job slots for other work. A pull request
+  with 9 to 16 shards runs in two waves: ignoring queueing, the added delay is
+  the time until a first-wave shard finishes (about one shard duration if they
+  finish together), instead of all shards starting at once. Past 240 mutants
+  the cap makes shards larger, and their time limit grows with them ("Job time
+  limits"). The mutation step sets `CARGO_PROFILE_DEV_DEBUG=0` to reduce
+  repeated builds and linking while retaining dev-profile debug assertions and
+  the same tests. This differs from the shared build cache's debug information,
+  so the first build may rebuild cached artifacts. The 15-minute target is not
+  yet measured with this setting.
   Mutants run under nextest's `mutants` profile (`.cargo/mutants.toml`),
   which stops every running test at the first failure. A mutant that makes
   one test hang until its deadline is then caught by a faster test, not
@@ -549,16 +564,37 @@ On Linux x86_64 alone:
   A separate workflow runs daily at 04:00 UTC against the scheduled commit,
   generating mutants across every workspace package. It runs one full-workspace
   nextest baseline under the `ci` profile, with the same retry as the test job
-  (a failed binary-level test retries once), then a list job counts the workspace
-  mutants and picks one rotation day's 16 shards, and the shards run once the
-  baseline passes. Each scheduled shard builds the test fakes `scripts/check`
+  (a failed binary-level test retries once), then a list job plans the new
+  code's shards ("New code first", below), counts the workspace mutants and
+  picks one rotation day's 16 shards. Once the baseline passes, the new code's
+  shards run, then the rotation's. Each scheduled shard builds the test fakes `scripts/check`
   builds, then runs the unmutated test
   `process_extension::tests::startup_captures_each_json_line_exactly` before
   `cargo mutants --in-place`. The test starts the process-extension fake, so
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
-  search those logs. At most
-  6 shards run at once, so the sweep holds at most 6 of the account's 40 Linux
+  search those logs.
+
+  **New code first.** The list job finds the last scheduled run whose new-code
+  shards all finished, from the `mutants-new-code-state` artifact that run
+  saved, and takes the diff from the commit it covered to tonight's commit.
+  The lookup needs `actions: read`, which only the list job holds. The edits in
+  that diff (`cargo mutants --in-diff`) run in shards of at most about 160, at
+  most 8 a night (1,280 edits), before the rotation. Edits past the cap are not
+  dropped: the state keeps the same two commits, and the following nights run
+  the next shards of that range, at its own head commit, until none are left;
+  only then does a night take newer merges. A night on which a new-code shard
+  fails saves no state, so the next starts from the same place. With no saved
+  state, the first run starts from the commit before the one that added
+  `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
+  needs, the run takes the last 48 hours of merges and its summary says so.
+  The list job's summary says how many edits are left. A later job's summary
+  gives, per package, the edits tried, caught, missed, timed out and unviable,
+  with each missed edit's file and line. Missed edits in ordinary code are
+  reported only, never filed as tickets.
+
+  At most
+  6 shards run at once, the rotation starting after the new code's, so the sweep holds at most 6 of the account's 40 Linux
   machines and pull request jobs get theirs. At 16, the 26 December sweep held
   16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
   so pull requests waited up to 15 minutes. The 16 shards of
@@ -801,7 +837,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
@@ -1122,6 +1158,34 @@ front page and the nightly's docs. Nothing else hosts Fiber's documentation.
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
 regenerates it and fails when the committed copy differs.
+
+## Sampled breaking edits of the agent loop
+
+`.github/workflows/loop-test-sample.yml` compares what the original tests of
+`crates/loop` and the smaller set (`research/loop-test-cut/README.md`) catch.
+It starts only on a pull request that changes
+`research/loop-test-cut/mutants/request.json`, which names the base commit, the
+seed and the number of edits. It reads the repository with `contents: read`,
+uses no secret, gates no merge, and a newer run of the same pull request cancels
+the older one.
+
+The list job rebuilds the smaller set with `cut.py`, which fails the job when
+the tree hash is wrong. It takes the full `cargo mutants --list` of
+`crates/loop` in both trees, draws the sample from the base list with the seed,
+and uploads the lists, the sample and the rebuilt crate.
+`scripts/mutants-sample` matches each sampled edit to the smaller tree by its
+change and its place in the function, not its line. An edit without exactly one
+match is reported as unmatched and runs against the original tests only.
+
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
+profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
+line per edit and set: caught, missed, timeout or does not build, with its build
+and test seconds. A missed edit does not fail the job. Each shard uploads those
+lines and both `mutants.out` directories, even when it fails. The unedited
+runs record their build and run times in the job summary and an artifact.
 
 ## Manually dispatched workflows
 

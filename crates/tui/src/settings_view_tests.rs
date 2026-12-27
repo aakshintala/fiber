@@ -1886,33 +1886,103 @@ fn the_focused_row_stays_in_view_when_the_frame_shrinks() {
     );
 }
 
+/// Each tab bar row's text.
+fn tab_texts(settings: &Settings, width: usize) -> Vec<String> {
+    settings
+        .tab_bar(width)
+        .iter()
+        .map(|row| row.iter().map(|(text, _)| text.as_str()).collect())
+        .collect()
+}
+
 #[test]
-fn a_narrow_frame_scrolls_the_tab_bar_to_keep_the_open_tab() {
+fn a_narrow_frame_wraps_the_tab_bar_between_tabs() {
     let fake = Fake::new(rows());
     // The full bar is 73 columns wide: it fits at 73, not at 72.
     let settings = tab(&fake, SettingsTab::Advanced);
-    let widest = settings.tab_bar(73);
     assert_eq!(
-        widest.iter().map(|(t, _)| t.chars().count()).sum::<usize>(),
-        73
+        tab_texts(&settings, 73),
+        [" Appearance   Notifications   Models   Permissions   Sessions   Advanced "]
     );
-    assert!(widest.iter().any(|(t, _)| t.contains("Appearance")));
-    let narrower = settings.tab_bar(72);
-    assert!(
-        narrower
-            .iter()
-            .map(|(t, _)| t.chars().count())
-            .sum::<usize>()
-            <= 72
+    assert_eq!(
+        tab_texts(&settings, 72),
+        [
+            " Appearance   Notifications   Models   Permissions   Sessions ",
+            " Advanced ",
+        ]
     );
-    assert!(!narrower.iter().any(|(t, _)| t.contains("Appearance")));
-    assert!(narrower.iter().any(|(t, _)| t.contains("Advanced")));
-    let tiny = settings.tab_bar(5);
-    assert!(tiny.iter().any(|(t, _)| t.contains("Advanced")));
+    assert_eq!(
+        tab_texts(&settings, 60),
+        [
+            " Appearance   Notifications   Models   Permissions ",
+            " Sessions   Advanced ",
+        ]
+    );
+    // A row fills to the width exactly: 51 columns hold four tabs.
+    assert!(tab_texts(&settings, 51)[0].ends_with(" Permissions "));
+    assert!(tab_texts(&settings, 50)[0].ends_with(" Models "));
+    // Every tab draws whole, in order, with no row wider than the frame.
+    let view = drawn(&settings, None, 60, 24);
+    for name in [
+        "Appearance",
+        "Notifications",
+        "Models",
+        "Permissions",
+        "Sessions",
+        "Advanced",
+    ] {
+        assert!(view.contains(name), "{name}");
+    }
     // Drawing never panics at any width.
     for width in 1..=100u16 {
         drawn(&settings, None, width, 12);
     }
+}
+
+#[test]
+fn a_short_narrow_frame_keeps_the_row_with_the_open_tab() {
+    let fake = Fake::new(rows());
+    let settings = tab(&fake, SettingsTab::Advanced);
+    // The title and its gap, the footer's two rows, the autosave line,
+    // two tab rows and three list rows.
+    let tall = settings.layout(60, 10, None);
+    assert_eq!(tall.top.len(), 3);
+    let short = settings.layout(60, 9, None);
+    assert_eq!(short.top.len(), 2);
+    let text: String = short.top[1].iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(text, " Sessions   Advanced ");
+}
+
+#[test]
+fn wrapped_tabs_count_every_footer_row_before_giving_up_rows() {
+    let fake = Fake::new(rows());
+    let settings = tab(&fake, SettingsTab::Advanced);
+    // At 40 columns the footer takes four rows and the tabs two. With the
+    // title and its gap, the autosave line and three list rows, both tab
+    // rows fit at 12 rows and not at 11.
+    assert_eq!(settings.layout(40, 12, None).top.len(), 3);
+    assert_eq!(settings.layout(40, 11, None).top.len(), 2);
+}
+
+#[test]
+fn a_tall_frame_counts_the_blank_line_under_wrapped_tabs() {
+    let fake = Fake::new(rows());
+    let settings = tab(&fake, SettingsTab::Advanced);
+    // At 16 columns the footer takes eight rows and the tabs six. A tall
+    // frame also keeps a blank line above and below the tabs: all six tab
+    // rows fit at 22 rows and not at 21.
+    assert_eq!(settings.layout(16, 22, None).top.len(), 9);
+    assert_eq!(settings.layout(16, 21, None).top.len(), 4);
+}
+
+#[test]
+fn an_open_search_keeps_the_tab_rows_so_the_list_stays() {
+    let fake = Fake::new(rows());
+    let mut settings = tab(&fake, SettingsTab::Appearance);
+    let before = settings.layout(60, 24, None);
+    one(&mut settings, &fake, Key::Char('/'));
+    let after = settings.layout(60, 24, None);
+    assert_eq!(after.top.len(), before.top.len());
 }
 
 // Controls.
@@ -6114,21 +6184,20 @@ fn a_field_and_a_page_print_without_their_draft() {
 }
 
 #[test]
-fn a_narrow_tab_bar_drops_tabs_from_the_left_and_keeps_the_open_one() {
+fn a_tab_bar_narrower_than_a_tab_gives_each_its_own_row() {
     let fake = Fake::new(rows());
     let settings = tab(&fake, SettingsTab::Advanced);
-    let bar = |width: usize| -> String {
-        settings
-            .tab_bar(width)
-            .into_iter()
-            .map(|(text, _)| text)
-            .collect()
-    };
-    assert!(bar(80).starts_with(" Appearance "), "{}", bar(80));
-    // " Sessions " and " Advanced " fit in 21 columns, with the gap.
-    assert_eq!(bar(21), " Sessions   Advanced ");
-    // Narrower than the open tab alone, the open tab stays.
-    assert_eq!(bar(3), " Advanced ");
+    assert_eq!(
+        tab_texts(&settings, 3),
+        [
+            " Appearance ",
+            " Notifications ",
+            " Models ",
+            " Permissions ",
+            " Sessions ",
+            " Advanced ",
+        ]
+    );
 }
 
 // The cross-tab search (`docs/tui.md`, "Swapped views", `/settings`,
@@ -6550,10 +6619,10 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
 |
 |/ sandbox
 |
+|
 |  › Sandbox writable paths  …Permissio
 |
 |    Sandbox                 …  reposit
-|
 |
 |
 |
