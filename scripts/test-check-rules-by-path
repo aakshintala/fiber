@@ -126,7 +126,7 @@ fi
 
 # An invalid base continues to fail closed without a PASS line.
 code=0
-PATH="$work/bin:$PATH" bash "$top/scripts/check" --rules-by-path --base nonexistent-base >"$work/invalid-base.out" 2>&1 || code=$?
+(cd "$work/fixture" && PATH="$work/bin:$PATH" bash scripts/check --rules-by-path --base nonexistent-base) >"$work/invalid-base.out" 2>&1 || code=$?
 [ "$code" -ne 0 ] || fail "invalid base passed"
 if grep -Fq 'scripts/check: PASS' "$work/invalid-base.out"; then fail "invalid base printed PASS"; fi
 

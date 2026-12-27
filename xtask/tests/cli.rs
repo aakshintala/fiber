@@ -399,6 +399,46 @@ fn plan_prints_the_jobs_and_shards() {
     assert_eq!(xtask(&dir, &not_a_count, &[], "").0, 2);
 }
 
+/// `docs/ci.md`, "Script self-tests": a docs-only pull request that changes a
+/// listed input selects `lint`, which runs the self-tests.
+#[test]
+fn plan_selects_lint_for_a_self_test_input_in_a_docs_diff() {
+    let dir = workspace();
+    git(&dir, &["checkout", "-q", "-b", "pr"]);
+    dir.write(
+        "scripts/script-selftest-inputs",
+        include_str!("../../scripts/script-selftest-inputs"),
+    );
+    git(&dir, &["add", "scripts"]);
+    git(&dir, &["commit", "-qm", "list"]);
+    git(&dir, &["branch", "-f", "main"]);
+    let args = [
+        "plan",
+        "--base",
+        "main",
+        "--mode",
+        "docs",
+        "--packages",
+        "",
+        "--event",
+        "pull_request",
+        "--draft",
+        "false",
+        "--bug",
+        "false",
+        "--mutant-count",
+        "0",
+    ];
+    dir.write("research/other/notes.md", "x\n");
+    let (code, out) = xtask(&dir, &args, &[], "");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"lint\":false"), "{out}");
+    dir.write("research/session-search/notes.md", "x\n");
+    let (code, out) = xtask(&dir, &args, &[], "");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"lint\":true"), "{out}");
+}
+
 #[test]
 fn plan_reuse_candidates_prints_unique_ids_in_source_order() {
     let dir = workspace();

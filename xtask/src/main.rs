@@ -337,6 +337,12 @@ fn run(args: &[String]) -> Result<bool, String> {
             }
             let plan =
                 select::plan_with_changed_paths(plan, event == "pull_request", &changed_paths);
+            let plan = select::plan_with_selftest_inputs(
+                plan,
+                event == "pull_request",
+                &release_paths,
+                &selftest_inputs()?,
+            );
             let shards: Vec<u64> = (0..plan.shards).collect();
             println!(
                 "jobs={}",
@@ -1340,6 +1346,16 @@ fn changed_test_diff(root: &Path, base: &str) -> Result<String, String> {
         }
     }
     Ok(diff)
+}
+
+/// The script self-tests' outside inputs; empty where the tree has no list.
+fn selftest_inputs() -> Result<String, String> {
+    let path = "scripts/script-selftest-inputs";
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
 }
 
 /// The head diff's paths and current contents for the Select trigger rules.

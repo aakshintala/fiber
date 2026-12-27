@@ -59,8 +59,18 @@ $untracked"
   return 1
 }
 
+# The reviewer-eval drift check runs code compiled from the crates, more of
+# them than can usefully be listed, so it runs on any change under `crates/`
+# even when the self-tests are skipped.
 if ! needed; then
   echo "== script self-tests: skipped (the change from $base touches no script and no input of one)"
+  merge_base=$(git merge-base "$base" HEAD)
+  # --quiet exits 1 on a difference.
+  if ! git diff --quiet "$merge_base" -- crates ||
+    [ -n "$(git ls-files --others --exclude-standard -- crates)" ]; then
+    echo "== reviewer-eval drift check"
+    scripts/check-reviewer-eval
+  fi
   exit 0
 fi
 

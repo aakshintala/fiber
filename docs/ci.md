@@ -147,7 +147,8 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the
   whole run. A file under `research/tui-prototype/` is an exception: it
-  selects `lint`, which checks the prototype, and no tests. A file a crate
+  selects `lint`, which checks the prototype, and no tests. A script
+  self-test's input selects `lint` too ("Script self-tests"). A file a crate
   compiles in is another exception, below. A file
   under `providers/` or `extensions/` is the last exception: it runs the
   package readers, below, even when it is Markdown.
@@ -230,15 +231,17 @@ The selector has its own tests.
 ## Script self-tests
 
 `scripts/check` runs the self-tests of our own scripts through
-`scripts/test-script-selftests --base REV`, except in `--shared-only` and
-`--scans`. They all run when the change from the merge base with REV touches
+`scripts/test-script-selftests --base REV`, except in `--scans` and, unless
+the diff is docs only and selects no crate, `--shared-only`. They all run when the change from the merge base with REV touches
 `scripts/` or a file a self-test reads outside it, and otherwise none does.
 `scripts/script-selftest-inputs` lists those files; a self-test that starts
 reading another file adds it there, and one whose inputs cannot be listed runs
-on every change. The reviewer-eval drift check's inputs are its recipe's
-example, test support and fixtures, not the crates the example compiles
-against. They all run on `main`, so a missing entry shows there, and whenever
-there is no base to compare with.
+on every change. The reviewer-eval drift check runs code compiled from more
+crates than can usefully be listed, so it also runs, alone, on any change under
+`crates/`. On a pull request that runs no `test_linux`, a changed file in the
+list selects `lint`, which runs them. They all run on `main`, so a missing entry shows there, and whenever
+there is no base to compare with; `scripts/check` then runs them before
+selection, which fails.
 
 The self-tests run at the same time, at most as many as the check's thread
 count, or one per CPU where the check keeps the runner's own count. Each one's

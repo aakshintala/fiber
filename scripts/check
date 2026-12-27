@@ -377,6 +377,12 @@ log=$(mktemp)
 # ends; a cold xtask build shows no progress until it finishes. A pass
 # truncates the log, so a later failure cannot mislabel this output as its
 # own. step_failed turns a killed compile or link step into exit 75.
+# With no base to compare with, every self-test runs. Selection needs the base
+# and fails below, so they run first.
+if [ "$scope" != shared ] && ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+  count_threads
+  run_script_selftests
+fi
 select_args=(--base "$base")
 if [ "$rules" = 1 ]; then select_args+=(--rules-by-path); fi
 if selection=$(cargo xtask select "${select_args[@]}" 2>"$log"); then step_rc=0; else step_rc=$?; fi
@@ -595,7 +601,9 @@ if [ "$scope" != platform ]; then
   fi
 fi
 
-if [ "$scope" != shared ]; then
+# `--shared-only` leaves the self-tests to `--platform-only`, except for a
+# docs diff with no crate to test, which CI gives to `lint` alone.
+if [ "$scope" != shared ] || { [ "$mode" = docs ] && [ -z "$packages" ]; }; then
   count_threads
   run_script_selftests
 fi
