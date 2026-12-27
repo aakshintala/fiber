@@ -378,6 +378,35 @@ step_failed() {
   fi
 }
 
+# One thread per CPU the host has free, from the load when the run starts: a
+# loaded host runs fewer tests at once rather than starving each of them. CI
+# runners keep their own counts, and `threads` stays empty.
+threads=
+count_threads() {
+  if [ -n "${GITHUB_ACTIONS-}" ]; then
+    echo "== nextest threads: keeping the runner's own count (GITHUB_ACTIONS is set)"
+  else
+    if [ "$(uname -s)" = Darwin ]; then
+      cpus=$(getconf _NPROCESSORS_ONLN)
+      load=$(sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}')
+    else
+      cpus=$(getconf _NPROCESSORS_ONLN)
+      load=$(awk '{print $1}' /proc/loadavg)
+    fi
+    threads=$(cargo xtask threads "$cpus" "$load")
+    echo "== nextest threads: $threads ($cpus cpus, load $load)"
+  fi
+}
+
+# The script self-tests, which skip themselves when the change from the base
+# cannot affect them (`docs/ci.md`, "Script self-tests").
+run_script_selftests() {
+  phase self-tests
+  local args=(--base "$base")
+  if [ -n "$threads" ]; then args+=(--jobs "$threads"); fi
+  /bin/bash scripts/test-script-selftests "${args[@]}" || exit $?
+}
+
 if [ "$scans_only" = 1 ]; then
   phase "rules checks"
   run_scans
@@ -400,6 +429,12 @@ log=$(mktemp)
 # ends; a cold xtask build shows no progress until it finishes. A pass
 # truncates the log, so a later failure cannot mislabel this output as its
 # own. step_failed turns a killed compile or link step into exit 75.
+# With no base to compare with, every self-test runs. Selection needs the base
+# and fails below, so they run first.
+if ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+  count_threads
+  run_script_selftests
+fi
 select_args=(--base "$base")
 if [ "$rules" = 1 ]; then select_args+=(--rules-by-path); fi
 if selection=$(cargo xtask select "${select_args[@]}" 2>"$log"); then step_rc=0; else step_rc=$?; fi
@@ -432,18 +467,17 @@ if [ "$rules" = 1 ]; then
     build_step cargo test --manifest-path "$prototype/Cargo.toml"
   fi
   # An empty or docs-only diff runs check-docs alone unless it includes the
-  # separately documented non-workspace tui prototype checks above.
+  # separately documented non-workspace tui prototype checks above, or an
+  # input of a script self-test.
   if [ "$mode" = docs ]; then
+    count_threads
+    run_script_selftests
     exit 0
   fi
   changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
   if grep -Eq '^(crates/loop/tests/fixtures/reviewer_eval/|crates/loop/examples/review[.]rs$|crates/loop/tests/support/review[.]rs$|scripts/check-reviewer-eval$)' <<<"$changed"; then
     echo "== reviewer-eval drift"
     scripts/check-reviewer-eval
-  fi
-  scripts_touched=0
-  if grep -q "^scripts/" <<<"$changed"; then
-    scripts_touched=1
   fi
   if [ -n "$packages" ]; then
     phase lint
@@ -542,10 +576,8 @@ if [ "$rules" = 1 ]; then
       done
     done <<<"$test_selection"
   fi
-  if [ "$scripts_touched" = 1 ]; then
-    phase self-tests
-    /bin/bash scripts/test-script-selftests || exit $?
-  fi
+  count_threads
+  run_script_selftests
   # rules-by-path: end
   exit 0
 fi
@@ -633,9 +665,14 @@ if [ "$scope" != platform ]; then
   fi
 fi
 
+# `--shared-only` leaves the self-tests to `--platform-only`, except for a
+# docs diff with no crate to test, which CI gives to `lint` alone.
+if [ "$scope" != shared ] || { [ "$mode" = docs ] && [ -z "$packages" ]; }; then
+  count_threads
+  run_script_selftests
+fi
+
 if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
-  phase self-tests
-  /bin/bash scripts/test-script-selftests || exit $?
   phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
@@ -655,23 +692,6 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   phase "example build"
   echo "== build the process-extension example"
   build_step cargo build -q -p fakes --example process-extension
-  # One thread per CPU the host has free, from the load when the run
-  # starts: a loaded host runs fewer tests at once rather than starving
-  # each of them. CI runners keep their own counts.
-  threads=
-  if [ -n "${GITHUB_ACTIONS-}" ]; then
-    echo "== nextest threads: keeping the runner's own count (GITHUB_ACTIONS is set)"
-  else
-    if [ "$(uname -s)" = Darwin ]; then
-      cpus=$(getconf _NPROCESSORS_ONLN)
-      load=$(sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}')
-    else
-      cpus=$(getconf _NPROCESSORS_ONLN)
-      load=$(awk '{print $1}' /proc/loadavg)
-    fi
-    threads=$(cargo xtask threads "$cpus" "$load")
-    echo "== nextest threads: $threads ($cpus cpus, load $load)"
-  fi
   phase "test build"
   echo "== cargo nextest run --no-run"
   build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"

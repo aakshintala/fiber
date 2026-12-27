@@ -465,6 +465,49 @@ pub(crate) fn plan_with_changed_paths(
     plan
 }
 
+/// On a pull request that runs no `test_linux`, a changed path listed in
+/// `scripts/script-selftest-inputs` selects `lint`, which then runs the
+/// script self-tests (`docs/ci.md`, "Script self-tests"). `inputs` is the
+/// list's text. An entry with a second word names test files under
+/// `crates/`, which select their crate's tests, so it is not read here.
+pub(crate) fn plan_with_selftest_inputs(
+    mut plan: Plan,
+    pull_request: bool,
+    paths: &[String],
+    inputs: &str,
+) -> Plan {
+    let listed = |path: &str| {
+        inputs.lines().any(|line| {
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next()) {
+                (Some(pattern), None) => !pattern.starts_with('#') && star_match(pattern, path),
+                _ => false,
+            }
+        })
+    };
+    if pull_request
+        && plan.jobs.get("test_linux") != Some(&true)
+        && paths.iter().any(|path| listed(path))
+    {
+        plan.jobs.insert("lint", true);
+    }
+    plan
+}
+
+/// Whether `path` matches `pattern`, where each `*` matches any text,
+/// `/` included.
+fn star_match(pattern: &str, path: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == path,
+        Some((head, tail)) => path.strip_prefix(head).is_some_and(|rest| {
+            rest.char_indices()
+                .map(|(at, _)| at)
+                .chain([rest.len()])
+                .any(|at| rest.get(at..).is_some_and(|end| star_match(tail, end)))
+        }),
+    }
+}
+
 /// What the rerun at the base commit says about one test that failed at
 /// the head: whether it passed, failed, or never ran there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
