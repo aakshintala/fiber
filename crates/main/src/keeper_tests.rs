@@ -236,6 +236,10 @@ fn rest_of(peer: &UnixStream) -> String {
     rest_of_with_host(peer, None, deadline())
 }
 
+#[allow(
+    clippy::print_stderr,
+    reason = "timeout diagnostics must appear in the test failure output"
+)]
 fn rest_of_with_host(
     peer: &UnixStream,
     host: Option<&std::sync::Weak<Host>>,
