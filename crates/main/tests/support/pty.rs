@@ -512,13 +512,14 @@ pub(crate) fn reversed_cells(grid: &Grid) -> Vec<(u16, u16)> {
 
 /// The walk's step for a notice row's reversed cells, left to right:
 /// done when the box itself has focus (its run starts the row past the
-/// grip), Up from the dismiss cross's focused cell, Down otherwise. The
-/// cross sits at the conversation column's right edge, not the screen's,
-/// so any focused cell past the box's start means the cross.
-pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
+/// grip), Up from the dismiss cross's focused cell or from a stop `below`
+/// the row, Down otherwise. The cross sits at the conversation column's
+/// right edge, not the screen's, so any focused cell past the box's start
+/// means the cross.
+pub(crate) fn notice_step(row: &[bool], below: bool) -> Option<&'static [u8]> {
     if row.get(1).is_some_and(|cell| *cell) {
         None
-    } else if row.iter().any(|cell| *cell) {
+    } else if below || row.iter().any(|cell| *cell) {
         Some(b"\x1b[A")
     } else {
         Some(b"\x1b[B")
@@ -527,13 +528,19 @@ pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
 
 /// Walks keyboard focus to the notice row carrying `code`
 /// (conversation door): Shift+Tab enters navigate mode, then each step
-/// writes Up from the notice's own dismiss cross and Down otherwise,
-/// waiting for the focus look to move each time. Returns only when the
-/// row carrying `code` has its second cell reversed, so the box spans
-/// the row past the grip and Enter opens it; never writes Enter, so it
-/// never dismisses. Returns the Mark for the last focus input so callers
-/// can wait on its resulting screen. Every wait goes through
-/// `wait_screen` under the run's one deadline.
+/// writes Up from the notice's own dismiss cross or from a stop under the
+/// row, such as the working line's interrupt, and Down otherwise, waiting
+/// for the focus look to move each time. Returns only when the row
+/// carrying `code` has its second cell reversed, so the box spans the row
+/// past the grip and Enter opens it; never writes Enter, so it never
+/// dismisses. Returns the Mark for the last focus input so callers can
+/// wait on its resulting screen. Every wait goes through `wait_screen`
+/// under the run's one deadline.
+///
+/// The stops must hold still during the walk: a focused stop that leaves
+/// the screen, such as the interrupt when its turn ends, returns focus to
+/// the input box, where no step moves it. Call once the turn has finished,
+/// or while it is held.
 #[track_caller]
 pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
     assert!(
@@ -558,7 +565,8 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
         // Done only on the box, so Enter never dismisses.
         let (cols, _) = grid.size();
         let row: Vec<bool> = (0..cols).map(|x| grid.cell(x, y).inverse).collect();
-        let Some(key) = notice_step(&row) else {
+        let below = reversed_cells(&grid).iter().any(|&(_, row)| row > y);
+        let Some(key) = notice_step(&row, below) else {
             return mark;
         };
         mark = run.write(key);

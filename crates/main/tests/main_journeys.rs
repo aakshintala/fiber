@@ -3483,11 +3483,11 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                     .count()
                     == 1
             });
+            // The walk needs the stops to hold still (see `focus_notice`):
+            // a running turn moves rows and drops the interrupt stop.
+            run.turn_finished(first_write_mark);
             // Enter on the focused box opens its whole text in the
-            // overlay (`docs/tui.md`, "Notices"): a pointer click would
-            // target a row the still-running turn can move, while the
-            // focus walk re-reads the row each step and waits the focus
-            // look per step, so it is readiness-safe. `focus_notice`
+            // overlay (`docs/tui.md`, "Notices"). `focus_notice`
             // returns only on the box, and Enter there opens (see its
             // doc); Enter on the cross would dismiss instead.
             focus_notice(&mut run, "skills are shadowed");
@@ -3495,7 +3495,6 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             run.wait_screen(overlay_mark, "the overlay lists all 25", |grid| {
                 (0..25).all(|index| shows(grid, &format!("dup{index:02}")))
             });
-            run.turn_finished(first_write_mark);
             let close_overlay_mark = run.write(b"\x1b[27u");
             run.wait_screen(close_overlay_mark, "the closed overlay", |grid| {
                 shows(grid, "25 skills are shadowed") && !shows(grid, "dup01")
