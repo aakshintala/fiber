@@ -19,6 +19,8 @@ Parts. Read the part a job needs:
 - `docs/testing/fakes.md`: model calls, fakes, testing an extension, jigs, and live calls and evals.
 - `docs/testing/running.md`: running the suite, and working a flaky test.
 - `docs/testing/mutants.md`: proving a test bites.
+- `docs/testing/journeys.md`: what people do in Fiber, and how bad each failure is,
+  which decides how thoroughly it is tested.
 
 ## Work counts
 
