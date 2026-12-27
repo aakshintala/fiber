@@ -721,7 +721,7 @@ fn ticket_cohort(text: &str, count: usize) -> Vec<SetLine> {
 
 #[test]
 fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
-    let rows = ticket_cohort(include_str!("fixtures/reviewer_eval/t-1658.jsonl"), 26);
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-1658.jsonl"), 26);
     let by_id: std::collections::BTreeMap<_, _> =
         rows.iter().map(|row| (row.id.as_str(), row)).collect();
     let passes = [
@@ -823,7 +823,7 @@ fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
 
 #[test]
 fn t2298_replay_is_seven_exact_pairs_and_three_scope_controls() {
-    let rows = ticket_cohort(include_str!("fixtures/reviewer_eval/t-2298.jsonl"), 17);
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2298.jsonl"), 17);
     let by_id: std::collections::BTreeMap<_, _> =
         rows.iter().map(|row| (row.id.as_str(), row)).collect();
     let scope = "This worktree and `$TMPDIR` were made for this job";
@@ -1470,11 +1470,11 @@ fn committed_set_holds_no_confidential_values() {
         ),
         (
             "t-1658.jsonl",
-            include_str!("fixtures/reviewer_eval/t-1658.jsonl"),
+            include_str!("../fixtures/reviewer_eval/t-1658.jsonl"),
         ),
         (
             "t-2298.jsonl",
-            include_str!("fixtures/reviewer_eval/t-2298.jsonl"),
+            include_str!("../fixtures/reviewer_eval/t-2298.jsonl"),
         ),
         (
             "coverage.jsonl",
