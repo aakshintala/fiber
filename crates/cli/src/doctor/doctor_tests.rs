@@ -43,6 +43,14 @@ fn models_dev_zero_matches_warn_in_the_report_without_blocking() {
             provider.models_dev_warning.as_deref(),
             enabled.then_some("models.dev: 0 of 1 fake models matched")
         );
+        let (ready, stdout, _) = setup.report(&env);
+        assert!(ready);
+        assert_eq!(
+            stdout
+                .lines()
+                .any(|line| line == "models.dev: 0 of 1 fake models matched"),
+            enabled
+        );
     }
 }
 

@@ -116,6 +116,19 @@ fn line(screen: &[String], contains: &str) -> usize {
 }
 
 #[test]
+fn models_dev_warning_renders_under_its_provider() {
+    let mut report = report();
+    report.providers[0].models_dev_warning =
+        Some("models.dev: 0 of 1 zeta models matched".to_owned());
+    let lines = screen(&Doctor::open(report), 100, 40);
+    let provider_row = line(&lines, "zeta: key found");
+    assert!(
+        lines[provider_row + 1].contains("models.dev: 0 of 1 zeta models matched"),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn missing_reviewer_model_is_reported_in_the_model_section() {
     let mut report = report();
     report.model.reviewer_model_missing = true;
