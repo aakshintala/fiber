@@ -9,8 +9,8 @@
 #   RUNNER_TEMP, and needs a full clone checked out at tonight's commit.
 # scripts/mutants-new-code report <results-dir> <range> <shards-result>
 #   Writes the new code's results to $GITHUB_STEP_SUMMARY, and, when every
-#   shard finished, the state the next night starts from to
-#   new-code-state/state.json.
+#   shard finished and the lookup did not fail, the state the next night
+#   starts from to new-code-state/state.json.
 set -euo pipefail
 
 workflow=mutants-scheduled.yml
@@ -49,11 +49,12 @@ two_days_ago() {
 }
 
 plan() {
-  local tonight state base='' head next=0 added why=''
+  local tonight state base='' head next=0 added why='' failed=false
   tonight=$(git rev-parse HEAD)
   head=$tonight
   if ! state=$(last_state); then
     why='the lookup of the last finished run failed'
+    failed=true
   elif [ -n "$state" ]; then
     base=$(jq -r .base <<<"$state")
     head=$(jq -r ".head // \"$tonight\"" <<<"$state")
@@ -111,14 +112,14 @@ plan() {
   echo "count=$tried"
   echo "matrix=$matrix"
   jq -cn --arg base "$base" --arg head "$head" --argjson next "$last" --argjson total "$total" \
-    --argjson shards "$((last - next))" --argjson left "$left" \
-    '"range=" + ({$base, $head, $next, $total, $shards, $left} | tojson)' -r
+    --argjson shards "$((last - next))" --argjson left "$left" --argjson failed "$failed" \
+    '"range=" + ({$base, $head, $next, $total, $shards, $left, $failed} | tojson)' -r
 }
 
 report() {
   local results=$1 range=$2 result=$3
-  local base head next total shards left
-  read -r base head next total shards left < <(jq -r '"\(.base) \(.head) \(.next) \(.total) \(.shards) \(.left)"' <<<"$range")
+  local base head next total shards left failed
+  read -r base head next total shards left failed < <(jq -r '"\(.base) \(.head) \(.next) \(.total) \(.shards) \(.left) \(.failed)"' <<<"$range")
 
   local rows=$RUNNER_TEMP/new-code-rows missed=$RUNNER_TEMP/new-code-missed outcome file
   : >"$rows"
@@ -153,6 +154,11 @@ report() {
     fi
   } >>"$GITHUB_STEP_SUMMARY"
 
+  # A night whose lookup failed saves nothing: the last finished run's state
+  # stays, so the next night goes on from where that run stopped.
+  if [ "$failed" = true ]; then
+    return 0
+  fi
   if [ "$shards" -gt 0 ] && [ "$result" != success ]; then
     note 'Not every new-code shard finished, so the next night tries this range again.'
     return 0
