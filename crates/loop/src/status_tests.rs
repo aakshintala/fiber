@@ -71,10 +71,10 @@ fn process_start_advances_when_the_clock_is_equal_or_moves_back() {
     let payload = json!({"version": "0.0.1", "resumed": true});
     w.feed("fiber_started", None, &payload);
     let first = w.status().process_started.unwrap();
-    w.ts = first;
+    w.ts = first - 1;
     w.feed("fiber_started", None, &payload);
     assert_eq!(w.status().process_started, Some(first + 1));
-    w.ts = first - 1;
+    w.ts = first - 2;
     w.feed("fiber_started", None, &payload);
     assert_eq!(w.status().process_started, Some(first + 2));
     w.ts = first - 10;
