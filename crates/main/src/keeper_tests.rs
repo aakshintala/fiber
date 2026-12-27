@@ -233,6 +233,17 @@ fn line(peer: &UnixStream) -> serde_json::Value {
 /// What `peer` receives until the session closes the connection, read on a
 /// worker so the wait has a deadline.
 fn rest_of(peer: &UnixStream) -> String {
+    rest_of_with_host(peer, None, deadline())
+}
+
+fn rest_of_with_host(
+    peer: &UnixStream,
+    host: Option<&std::sync::Weak<Host>>,
+    wait: fakes::Deadline,
+) -> String {
+    use std::os::fd::AsRawFd;
+
+    let fd = peer.as_raw_fd();
     let mut peer = peer.try_clone().unwrap();
     let (send, rest) = mpsc::channel();
     thread::spawn(move || {
@@ -242,9 +253,29 @@ fn rest_of(peer: &UnixStream) -> String {
             Ok(()) | Err(_) => {}
         }
     });
-    deadline()
-        .recv_or_fail(&rest, "the end of the connection")
-        .unwrap()
+    match wait.recv(&rest) {
+        Ok(result) => result.unwrap(),
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("connection reader disconnected"),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            eprintln!(
+                "connection peer fd {fd}, process {}; host strong references: {:?}",
+                std::process::id(),
+                host.map(std::sync::Weak::strong_count)
+            );
+            match std::process::Command::new("lsof").arg("-U").output() {
+                Ok(output) => eprintln!(
+                    "lsof -U (socket addresses and peers):\n{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+                Err(error) => eprintln!("lsof -U unavailable: {error}"),
+            }
+            // Reuse the expired deadline for its opt-in thread backtrace and panic.
+            let (_held, empty) = mpsc::channel::<io::Result<String>>();
+            wait.recv_or_fail(&empty, "the end of the connection")
+                .unwrap()
+        }
+    }
 }
 fn reply(peer: &mut UnixStream, value: serde_json::Value) {
     serde_json::to_writer(&mut *peer, &value).unwrap();
@@ -1011,10 +1042,22 @@ fn dropping_the_host_sends_no_shutdown_to_a_retained_keeper() {
         attached_host(vec![kept("call_0", "j_old")], b"");
     drop(attached.take_jobs());
     attached.keep();
+    let weak_host = Arc::downgrade(&host);
     drop(host);
     peer.shutdown(std::net::Shutdown::Write).unwrap();
-    let rest = rest_of(&peer);
+    let rest = rest_of_with_host(&peer, Some(&weak_host), deadline());
     assert!(rest.is_empty(), "Drop must not write a shutdown");
+}
+
+#[test]
+fn a_still_open_connection_reports_the_timeout() {
+    let (peer, _holder) = UnixStream::pair().unwrap();
+    let panic = std::panic::catch_unwind(|| {
+        rest_of_with_host(&peer, None, fakes::Deadline::after(Duration::ZERO));
+    })
+    .expect_err("an open connection must time out");
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("the end of the connection"), "{message}");
 }
 
 // ---- the bounded handover queue (see #4054) ----
