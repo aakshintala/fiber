@@ -786,19 +786,19 @@ fn spawn_cwd_holder(dir: &TempDir, ready: &Ready) -> ChildGuard {
 }
 
 /// Spawns a shell with the same shape as [`spawn_cwd_holder`], except it
-/// execs `sleep 2`: the holder is alive for the drop's first scan and
-/// exits on its own well inside the bound, so the drop removes the
-/// directory without any explicit reap.
+/// reads its standard input: the holder lives until the test closes it, then
+/// exits on its own, so the drop removes the directory without any explicit
+/// reap.
 fn spawn_short_holder(dir: &TempDir, ready: &Ready) -> ChildGuard {
     ChildGuard(Some(
         Command::new("/bin/sh")
             .arg("-c")
-            .arg("echo $$ > \"$2\"; exec sleep 2")
+            .arg("echo $$ > \"$2\"; read -r _")
             .arg("sh")
             .arg(dir.path())
             .arg(ready.path())
             .current_dir(dir.path())
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0)
@@ -953,9 +953,11 @@ fn an_open_file_holder_fails_the_drop_naming_the_directory_and_the_holder() {
 
 #[test]
 fn an_exiting_holder_lets_the_drop_remove_the_directory() {
-    let dir = TempDir::new("holder-gone");
+    let mut dir = TempDir::new("holder-gone");
+    let (scanned, scans) = mpsc::channel();
+    dir.scanned = Some(scanned);
     let ready = Ready::new(dir.path());
-    let holder = spawn_short_holder(&dir, &ready);
+    let mut holder = spawn_short_holder(&dir, &ready);
     let reported = ready.wait(Deadline::after(MUST_SUCCEED_WITHIN));
     assert_eq!(reported, [holder.pid()]);
     let path = dir.path().to_path_buf();
@@ -966,6 +968,12 @@ fn an_exiting_holder_lets_the_drop_remove_the_directory() {
             Ok(()) | Err(_) => {}
         }
     });
+    let seen = Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&scans, "the drop's first scan");
+    assert!(
+        seen.contains(&holder.pid()),
+        "the drop's first scan missed the live holder: {seen:?}"
+    );
+    drop(holder.0.as_mut().and_then(|child| child.stdin.take()));
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(
         &finished,
         "the drop to remove the directory after its holder exited",

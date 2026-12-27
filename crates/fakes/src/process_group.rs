@@ -647,6 +647,16 @@ fn listed_exit(
     list: impl FnMut() -> io::Result<Vec<u32>> + Send + 'static,
     deadline: Duration,
 ) -> io::Result<()> {
+    listed_exit_within(list, deadline, LISTING_WITHIN)
+}
+
+/// [`listed_exit`] with the first listing's budget given, so a test of a
+/// stalled listing need not sit out [`LISTING_WITHIN`].
+fn listed_exit_within(
+    list: impl FnMut() -> io::Result<Vec<u32>> + Send + 'static,
+    deadline: Duration,
+    listing_within: Duration,
+) -> io::Result<()> {
     // The first listing runs on a spawned thread with its own budget of
     // half the must-succeed bound: it is nested in a caller's wait of that
     // bound, so it expires first and the failure names the listing step,
@@ -666,7 +676,7 @@ fn listed_exit(
     // The latest listing, published after each one: the deadline's read
     // names the holders even while the wait still runs.
     let outstanding = Arc::new(Mutex::new(Vec::<u32>::new()));
-    let (mut list, mut pids) = match Deadline::after(LISTING_WITHIN).recv(&listing) {
+    let (mut list, mut pids) = match Deadline::after(listing_within).recv(&listing) {
         Ok((list, result)) => match result {
             Ok(pids) => {
                 // Published before the wait starts, so a spent exit

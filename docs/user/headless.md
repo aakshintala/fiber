@@ -28,6 +28,16 @@ Choose how Fiber should handle calls that would otherwise reach the reviewer:
 
 Proxy variables in the client's environment reach `fiber ask`. A session started by the hub instead uses the hub's environment, not the client's; see [A session's environment](../invocation.md#a-sessions-environment) and [proxies](../dependencies.md#proxies).
 
+## Close standard input
+
+With no prompt argument, `fiber ask` takes its prompt from standard input and reads until it closes. A CI job that leaves standard input open therefore waits. Pass the prompt as an argument, which never reads standard input, or give it input that ends:
+
+```sh
+fiber ask < brief.md
+```
+
+With a terminal as standard input and no prompt, it is a usage error. See [getting a prompt in](../invocation.md#getting-a-prompt-in).
+
 ## Ask, then ask again
 
 Every line `fiber ask` prints is one JSON object. The `session_id` is on every session line, and the last line is `fiber_exited`, whose `payload.text` is the final answer ([The envelope](../events.md#the-envelope), [`fiber_exited`](../events.md#fiber_exited)).
