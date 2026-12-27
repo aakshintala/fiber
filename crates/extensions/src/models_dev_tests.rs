@@ -785,9 +785,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }
 
-use super::{
-    CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,
-};
+use super::{CatalogMeta, retained_rows, url_from_env, valid_catalog};
 
 #[test]
 fn models_dev_url_override_defaults_to_the_public_catalog() {
