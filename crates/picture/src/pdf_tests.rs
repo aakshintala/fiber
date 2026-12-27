@@ -653,7 +653,7 @@ fn the_production_limit_is_64_mib() {
 #[test]
 fn an_object_stream_past_the_limit_is_refused_and_writes_nothing() {
     let dir = fakes::TempDir::new("fiber-pdf-objstm-over");
-    let bytes = objstm_pdf(super::MAX_DECOMPRESSED_BYTES + 1);
+    let bytes = objstm_pdf(LIMIT + 1);
     let input = write_input(dir.path(), "in.pdf", &bytes);
     let arguments = vec![
         OsString::from("pdf"),
@@ -662,7 +662,7 @@ fn an_object_stream_past_the_limit_is_refused_and_writes_nothing() {
         OsString::from("p_over"),
         OsString::from("whole=10"),
     ];
-    let (code, stdout, stderr) = child(&arguments);
+    let (code, stdout, stderr) = child_within(&arguments, LIMIT);
     assert_eq!(code, 1);
     assert!(stdout.is_empty());
     assert!(!stderr.is_empty());

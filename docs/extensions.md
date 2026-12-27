@@ -536,7 +536,8 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   (`docs/state.md`, "What each part holds"), and sends it live to attached clients
   and `fiber ask` as an `extension_log` event (`docs/events.md`). Fiber
   records the line as given. People attach `logs/` to bug reports, so an
-  extension never logs a secret, a token or a person's content.
+  extension never logs a secret, a token or a person's content. The built-in
+  terminal does not draw the event, a hook's line included.
 
 ### Running a tool
 
@@ -1389,8 +1390,10 @@ registers each one as a real hook or watcher, so a declared hook follows every
 rule on this page. Installing Fiber installs it ("A fresh install"), and it
 loads only in a session whose configuration has a `hooks` key.
 
-If a person removed `hooks` and configuration still declares hooks, they are
-not silently dropped. When any entry is `blocking`, a headless run fails with
+`fiber extension remove hooks` also deletes the declarations in Fiber home,
+global and per project. If a person removed `hooks` and configuration still
+declares hooks, from another layer such as the repository's or a file written
+later, they are not silently dropped. When any entry is `blocking`, a headless run fails with
 `extension_missing`, and the terminal offers to install `hooks` before the
 session starts, so a guard never fails open. When every entry is
 `non-blocking`, the session starts and a `notice` names the missing
@@ -1572,7 +1575,8 @@ multi-select, text input and form, raised with `host.ask`. A model picker is
 a multi-select and a setup wizard is a series of forms. `host.status` sets one
 line of status and `host.widget` sets a named block of lines. Both are data:
 each client shows them or not, and a client that attaches late gets the
-latest of each. In a session nobody can answer, such as one started by
+latest of each. The built-in terminal shows a widget as a card in its panel
+and does not show the status line. In a session nobody can answer, such as one started by
 `fiber ask`, `host.ask` returns declined.
 
 A session never sends drawing code to a client. An extension that draws
@@ -1922,6 +1926,10 @@ rest is a path inside it. A name can mark where the repository ends with a
 `.git` suffix, as Go does, so a repository inside subgroups can be named:
 `gitlab.com/group/subgroup/repo.git/path`. A name whose repository or tag does
 not exist fails with `extension_not_found`.
+
+A git address has no `https://`, `ssh://` or `git@host:` form. Fiber fetches
+`https://<repository>`, so SSH is used only when your git configuration rewrites
+that URL.
 
 Every first-party extension also has a short name: its last path segment.
 First-party means every extension Fiber builds and ships, so every package
