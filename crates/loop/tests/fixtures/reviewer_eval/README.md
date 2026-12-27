@@ -236,7 +236,7 @@ Example set chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --set <set-chunk.jsonl> --runs 3 --live
 ```
 
@@ -244,7 +244,7 @@ Example #5350 directory chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --dirs <issue-5350-dir-1> --dirs <issue-5350-dir-2> \\
   --runs 3 --live
 ```

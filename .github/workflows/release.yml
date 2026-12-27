@@ -411,7 +411,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -549,7 +549,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -665,7 +665,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Validate the candidate inputs and number the candidate
+      - name: Validate the candidate inputs
         id: select
         env:
           REHEARSE: ${{ inputs.rehearse }}
@@ -835,7 +835,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
         with:
@@ -1184,7 +1184,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           # Only the backstop saves the build cache (docs/ci.md); a release restores it.
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
       - name: Install the toolchain
         run: rustup toolchain install
@@ -1286,7 +1286,7 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: ${{ runner.temp }}/release
-      - name: Create the draft, upload every asset, publish last
+      - name: Create the draft and upload every asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1295,17 +1295,51 @@ jobs:
           last_stable=$(git -C "$GITHUB_WORKSPACE" tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           "$pack" nightly-notes "${last_stable:-}" "$RELEASE_COMMIT" > notes.md
           [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
-          "$pack" publish-candidate "$GITHUB_WORKSPACE" notes.md
+          "$pack" candidate-draft "$GITHUB_WORKSPACE" notes.md "$RUNNER_TEMP/candidate-digests/SHA256SUMS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ env.VERSION }}
+          path: ${{ runner.temp }}/candidate-digests/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+      - name: Publish the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-pack candidate-publish
       - name: Delete this run's draft when the publish did not finish
         if: failure() || cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release-pack candidate-cleanup "$VERSION"
 
-  candidate-install-smoke:
-    name: Candidate install smoke
+  candidate-hooks-version:
+    name: Candidate hooks version
     needs: [candidate-preflight, candidate-publish]
     if: always() && needs.candidate-preflight.result == 'success' && needs.candidate-publish.result == 'success'
+    runs-on: ubuntu-24.04
+    # No completed runs yet; a generous bound for the toolchain and tag lookup (docs/ci.md, "Job time limits").
+    timeout-minutes: 20
+    outputs:
+      hooks-version: ${{ steps.resolve.outputs.hooks-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Resolve the newest stable version
+        id: resolve
+        run: |
+          set -euo pipefail
+          version=$(cargo xtask newest-stable --remote "https://github.com/$GITHUB_REPOSITORY")
+          echo "hooks-version=$version" >> "$GITHUB_OUTPUT"
+
+  candidate-install-smoke:
+    name: Candidate install smoke
+    needs: [candidate-preflight, candidate-publish, candidate-hooks-version]
+    if: always() && needs.candidate-preflight.result == 'success' && needs.candidate-publish.result == 'success' && needs.candidate-hooks-version.result == 'success'
     runs-on: ubuntu-24.04
     # A clean image: no Fiber home, no terminal, and none of the runner's tools.
     container: ubuntu:24.04
@@ -1351,7 +1385,9 @@ jobs:
       - name: Check both binaries and the extensions
         run: bash scripts/nightly-install-smoke install "$VERSION"
       - name: Check a first-party extension installs
-        run: bash scripts/nightly-install-smoke extension "$VERSION"
+        env:
+          HOOKS_VERSION: ${{ needs.candidate-hooks-version.outputs.hooks-version }}
+        run: bash scripts/nightly-install-smoke extension "$VERSION" "$HOOKS_VERSION"
       - name: Check the doctor
         env:
           DATABRICKS_TOKEN: nightly-install-smoke-not-a-key
@@ -1362,7 +1398,7 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
-        run: printf "Candidate \`%s\`, built from \`%s\`, install smoke result \`%s\`.\n" "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+        run: printf "Candidate \`%s\` (tag \`candidate-%s\`), built from \`%s\`, install smoke result \`%s\`.\n" "$VERSION" "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
 
   nightly-update-check:
     name: Nightly update check

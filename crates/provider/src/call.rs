@@ -385,34 +385,11 @@ impl Call {
         redact
     }
 
-    /// Sends the request and returns the reply's bytes, unread.
+    /// Sends the request and returns the reply's bytes, unread. An
+    /// observation is not applied: only [`ModelCall::run`] writes a line.
     pub fn open(&self) -> Result<impl Read + use<>, Error> {
-        match self.active() {
-            None => {
-                let mut secrets = self.secrets.clone();
-                http::post_signed(
-                    &self.url,
-                    &self.headers,
-                    &self.body,
-                    self.signer.as_deref(),
-                    &self.route,
-                    &self.cancel,
-                    &mut secrets,
-                )
-                .map(|(body, _, _)| OpenBody::plain(Box::new(body)))
-            }
-            Some(observation) => self.open_observed(observation),
-        }
-    }
-
-    /// Sends the request observed: the finish guard moves into the returned
-    /// reader, so a read error, the end of the stream or the drop writes
-    /// the one line. A send that fails after the request went out writes
-    /// it at once; one that never sent writes none.
-    fn open_observed(&self, observation: &RequestObservation) -> Result<OpenBody, Error> {
         let mut secrets = self.secrets.clone();
-        let request_bytes = self.body.len() as u64;
-        match http::post_signed_observed(
+        http::post_signed(
             &self.url,
             &self.headers,
             &self.body,
@@ -420,45 +397,8 @@ impl Call {
             &self.route,
             &self.cancel,
             &mut secrets,
-            &observation.clock,
-            observation.timing.as_ref(),
-        ) {
-            Ok(sent) => {
-                let mut finish = ObservationFinish::new(
-                    observation,
-                    &self.provider,
-                    &self.url,
-                    request_bytes,
-                    sent.start,
-                );
-                finish.sent(sent.headers_at, sent.status);
-                finish.set_redact(self.redact_with(&secrets));
-                if let Some(hashes) = &self.hashes {
-                    finish.set_hashes(hashes.clone());
-                }
-                Ok(OpenBody::observed(Box::new(sent.stream), finish))
-            }
-            Err(failed) => {
-                if let Some(dispatched) = failed.sent {
-                    let mut finish = ObservationFinish::new(
-                        observation,
-                        &self.provider,
-                        &self.url,
-                        request_bytes,
-                        dispatched.start,
-                    );
-                    finish.dispatched(&dispatched);
-                    finish.set_redact(self.redact_with(&secrets));
-                    // The bytes went out, so their digests are known even
-                    // though the reply failed; the usage stays absent.
-                    if let Some(hashes) = &self.hashes {
-                        finish.set_hashes(hashes.clone());
-                    }
-                    finish.finish();
-                }
-                Err(failed.error)
-            }
-        }
+        )
+        .map(|(body, _, _)| body)
     }
 }
 
@@ -663,73 +603,6 @@ impl Call {
             record.finish();
         }
         result
-    }
-}
-
-/// One `open` reply body: the stream with the bytes read so far and the
-/// finish guard the observed path moves into it. A plain `open` carries no
-/// guard and reads exactly as today. A read error, the end of the stream
-/// or the drop ends the record once; a zero-length read without end-of-
-/// stream and an interrupted read never end it.
-struct OpenBody {
-    inner: Box<dyn Read>,
-    bytes: u64,
-    finish: Option<ObservationFinish>,
-}
-
-impl OpenBody {
-    fn plain(inner: Box<dyn Read>) -> Self {
-        Self {
-            inner,
-            bytes: 0,
-            finish: None,
-        }
-    }
-
-    fn observed(inner: Box<dyn Read>, finish: ObservationFinish) -> Self {
-        Self {
-            inner,
-            bytes: 0,
-            finish: Some(finish),
-        }
-    }
-}
-
-impl Read for OpenBody {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        match self.inner.read(buf) {
-            // The end of the stream ends the record while the reader is
-            // still alive. A zero-length read without end-of-stream never
-            // ends it: an empty destination buffer cannot be the end.
-            Ok(0) if !buf.is_empty() => {
-                if let Some(record) = self.finish.as_mut() {
-                    record.set_bytes(self.bytes);
-                    record.finish();
-                }
-                Ok(0)
-            }
-            Ok(n) => {
-                self.bytes = self.bytes.saturating_add(n as u64);
-                Ok(n)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => Err(error),
-            Err(error) => {
-                if let Some(record) = self.finish.as_mut() {
-                    record.set_bytes(self.bytes);
-                    record.finish();
-                }
-                Err(error)
-            }
-        }
-    }
-}
-
-impl Drop for OpenBody {
-    fn drop(&mut self) {
-        if let Some(record) = self.finish.as_mut() {
-            record.set_bytes(self.bytes);
-            record.finish();
-        }
     }
 }
 
