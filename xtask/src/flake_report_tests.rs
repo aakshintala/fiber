@@ -1170,6 +1170,35 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
     // `docs/ci.md`, "The one-week trial": "An area binary in
     // `crates/main/tests/<area>/` is keyed by its first test-module segment".
     for (binary, test, title) in [
+        ("doors::integration", "hub::case", "Flaky tests: doors::hub"),
+        (
+            "log::integration",
+            "reading::case",
+            "Flaky tests: log::reading",
+        ),
+        ("xtask::integration", "cli::case", "Flaky tests: xtask::cli"),
+        (
+            "tools::integration",
+            "edit::case",
+            "Flaky tests: tools::edit",
+        ),
+        (
+            "tools::alloc",
+            "web_fetch_copies::case",
+            "Flaky tests: tools::web_fetch_copies",
+        ),
+        (
+            "fakes::integration",
+            "provider_server::case",
+            "Flaky tests: fakes::provider_server",
+        ),
+        ("tui::jigs", "draw_jig::case", "Flaky tests: tui::draw_jig"),
+        (
+            "doors::integration",
+            "root_case",
+            "Flaky tests: doors::integration",
+        ),
+        ("fakes::alloc", "case::nested", "Flaky tests: fakes::alloc"),
         (
             "main::integration",
             "extension_host::reviewer_setup::the_setup_saves",

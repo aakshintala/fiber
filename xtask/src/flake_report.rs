@@ -624,7 +624,9 @@ const MAIN_TEST_AREAS: &[&str] = &[
 /// The issue title for one flake line: an area binary of
 /// `crates/main/tests/` (`main::<area>`) is keyed by its first test-module
 /// segment, the file the test lives in; a root-level test in one falls back
-/// to its binary title. Any other binary id containing `::`, such as the
+/// to its binary title. Consolidated non-main binaries use their first module
+/// segment as the original test-program name. Any other binary id containing
+/// `::`, such as the
 /// single-file `main::hub_service`, keeps its binary title. A unit-test
 /// binary is keyed by its module path without the test name or one trailing
 /// `tests` module, appended to the binary id; root-level tests use the binary
@@ -634,6 +636,23 @@ fn flake_title(binary: &str, test: &str) -> String {
         && let Some((module, rest)) = test.split_once("::")
     {
         return flake_title(&format!("main::{module}"), rest);
+    }
+    if matches!(
+        binary,
+        "doors::integration"
+            | "log::integration"
+            | "xtask::integration"
+            | "tools::integration"
+            | "tools::alloc"
+            | "fakes::integration"
+            | "tui::jigs"
+    ) && let Some((module, _)) = test.split_once("::")
+        && !module.is_empty()
+    {
+        let package = binary
+            .split_once("::")
+            .map_or(binary, |(package, _)| package);
+        return format!("Flaky tests: {package}::{module}");
     }
     if let Some(area) = binary.strip_prefix("main::")
         && MAIN_TEST_AREAS.contains(&area)
