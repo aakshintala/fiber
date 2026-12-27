@@ -335,6 +335,16 @@ What is recorded:
   `unmatched_catalog_apply` or `unmatched_placeholder_fill`, for the stage.
   Reasons never contain notice text. At `load`, omitted ids appear only when
   a load notice names them, so a provider without a credential lists none.
+- **At `debug`, which process started the hub:** one `hub_process` line
+  after `hub_started`. `data` holds `pid`, the hub's process id, and
+  `parent_pid`, its parent's when the line is written: the client that
+  started it, or the process that adopted the hub if that client had exited.
+- **At `debug`, what the TUI received from the hub:** `hub_connected`,
+  `hub_connect_failed` and `hub_disconnected` for the connection, and
+  `hub_line_received` for each hub line and each durable session line.
+  `data` holds the line's `kind`, and `session`, the session id, for a
+  session line; a connection's `data` is empty. Ephemeral lines, such as
+  deltas, write none, and no line holds any content.
 - **Failures with no session to hold them:** a startup error such as
   `config_invalid`, a signal that arrives before `fiber_started`, a shutdown
   that reaches its kill point (`docs/invocation.md`, "Shutdown"), and a background

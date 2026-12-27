@@ -2,13 +2,16 @@ use std::sync::Weak;
 
 use serde_json::{Map, Value};
 
-use super::{Answered, Ask, Asking, Cancel, Effects, EffectsError, Output, Tool};
-use crate::ActionId;
+use super::{
+    Answered, Ask, Asking, Cancel, Effects, EffectsError, Output, Tool, built_in_names,
+    is_built_in, replace_ending,
+};
 use crate::clock::Wake;
 use crate::emit::Emit;
 use crate::events::Event;
 use crate::provider::ToolDefinition;
-use crate::shapes::{ContentPart, DeclaredEffects};
+use crate::shapes::{ContentPart, DeclaredEffects, Failure};
+use crate::{ActionId, ErrorCode};
 
 struct NeverCancelled;
 
@@ -140,4 +143,56 @@ fn effects_error_display_writes_the_held_message() {
         "bad path"
     );
     assert_eq!(format!("{}", EffectsError::Tool("boom".into())), "boom");
+}
+
+#[test]
+fn built_in_names_hold_the_built_ins_and_mcp_resources() {
+    for name in ["read", "mcp_resources"] {
+        assert!(is_built_in(name), "{name}");
+        assert!(built_in_names().any(|built_in| built_in == name), "{name}");
+    }
+    assert!(!is_built_in("acme_deploy"));
+    assert!(!built_in_names().any(|built_in| built_in == "acme_deploy"));
+}
+
+fn refusal(message: &str) -> Output {
+    Output {
+        content: vec![ContentPart::Text {
+            text: format!("{message}\n"),
+        }],
+        error: Some(Failure {
+            code: ErrorCode::InvalidArguments,
+            message: message.to_owned(),
+            provider: None,
+            retry_after_ms: None,
+        }),
+        ..Output::default()
+    }
+}
+
+#[test]
+fn replacing_a_matching_ending_changes_the_error_and_the_first_text_part() {
+    let mut output = refusal("\"Read it first.\" is stale. Read it first.");
+    replace_ending(&mut output, " Read it first.", "");
+    assert_eq!(output, refusal("\"Read it first.\" is stale."));
+}
+
+#[test]
+fn replacing_an_ending_that_does_not_match_changes_nothing() {
+    let mut output = refusal("Read it first. The file changed.");
+    replace_ending(&mut output, "Read it first.", "Look again.");
+    assert_eq!(output, refusal("Read it first. The file changed."));
+}
+
+#[test]
+fn replacing_an_ending_leaves_an_output_with_no_error_unchanged() {
+    let text = Output {
+        content: vec![ContentPart::Text {
+            text: "Read it first.".into(),
+        }],
+        ..Output::default()
+    };
+    let mut output = text.clone();
+    replace_ending(&mut output, "Read it first.", "");
+    assert_eq!(output, text);
 }

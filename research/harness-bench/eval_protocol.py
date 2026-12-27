@@ -137,6 +137,10 @@ class ToolResult:
     output: str
     # True when `call` is a code mode script, False for a shell command.
     code_mode: bool
+    # For a code mode script whose log records its inner calls: the shell
+    # command lines those calls ran, empty when none ran. None when the log does
+    # not record them, and the script's quoted strings are read instead.
+    inner_shell: tuple[str, ...] | None = None
 
 
 class Session(Protocol):
@@ -175,6 +179,15 @@ class CellOutcome:
     declared_tools: tuple[str, ...] | None = None
 
 
+def _runs_check(result: ToolResult) -> bool:
+    """Whether this result's call ran the check."""
+    if result.code_mode and result.inner_shell is not None:
+        return any(_shell_runs_check(line) for line in result.inner_shell)
+    if result.code_mode:
+        return _script_runs_check(result.call)
+    return _shell_runs_check(result.call)
+
+
 def check_passed(tool_results: Iterable[ToolResult]) -> bool:
     """Whether the newest check result in the session is a pass.
 
@@ -183,8 +196,7 @@ def check_passed(tool_results: Iterable[ToolResult]) -> bool:
     """
     passed = False
     for result in tool_results:
-        runs = _script_runs_check if result.code_mode else _shell_runs_check
-        if not runs(result.call):
+        if not _runs_check(result):
             continue
         for line in result.output.splitlines():
             if line.strip() == PASS_LINE:

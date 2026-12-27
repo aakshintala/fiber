@@ -133,7 +133,7 @@ fn a_hub_subscriber_gets_every_line_before_an_unreadable_one_then_stream_closed(
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(&format!(
         "{{\"id\":\"c_sub_b\",\"session_id\":\"{id_b}\",\"command\":\"subscribe\",\"args\":{{\"level\":\"full\"}}}}"
     ));

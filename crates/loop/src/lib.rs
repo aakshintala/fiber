@@ -117,7 +117,7 @@ pub use permission::Permissions;
 pub use process::{
     Exited, Ran, Summary, extensions_loaded, fiber_exited, fiber_started, mcp_servers_started,
 };
-pub use prompt::{Deferrals, DisabledReader, DocsPlace, PromptInputs};
+pub use prompt::{Deferrals, DisabledReader, DocsPlace, PromptInputs, ToolModes};
 pub use quota_notice::QuotaRead;
 pub use reload::{
     PrepareReload, PromptPatch, ReconnectServer, Reconnected, ReloadPrepared, ReloadRoute,
@@ -127,8 +127,8 @@ pub use resume::{Resumed, resumed};
 pub use retry::{Decision, Retry};
 pub use reviewer::render_tool_call_text;
 pub use reviewer::{
-    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, Shown, render_reviewed,
-    summary_skips,
+    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, SAME_MODEL_MESSAGE, Shown,
+    render_reviewed, summary_skips,
 };
 pub use rewind::{
     Continuation, Rewound, fork_task, fork_workspace, latest_name, name_at_point, rewind_note,
@@ -190,6 +190,8 @@ pub struct ToolRows {
     pub declare: Arc<dyn Fn(&str, Option<ToolInfo>) + Send + Sync>,
     /// Moves the row named `name` to `state`.
     pub state: Arc<dyn Fn(&str, ToolState) + Send + Sync>,
+    /// Sets whether any built-in tool is not on.
+    pub built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
 /// Refreshes the session's `commands` answer after the turn-start check
@@ -349,9 +351,9 @@ pub struct Loop {
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
     reviewer_chain: Vec<Input>,
-    /// How much of the stage-one conversation the previous stage-two request
-    /// covered. `None` starts a new stage-two cache chain.
-    reviewer_stage2_sent: Option<usize>,
+    /// The stage-one conversation covered by the previous stage-two request.
+    /// `None` starts a new stage-two cache chain.
+    reviewer_stage2_sent: Option<Vec<Input>>,
     /// The most recent stage-two request's complete conversation, excluding
     /// every reviewer reply.
     reviewer_stage2_chain: Vec<Input>,
@@ -488,6 +490,8 @@ pub struct Loop {
 /// `preamble_built` records (`docs/prompt-cache.md`, "The preamble").
 #[derive(Debug, Clone)]
 struct Preamble {
+    /// Whether a built-in tool was off at the build.
+    built_in_off: bool,
     /// The system prompt text as sent.
     system_prompt: String,
     /// The tools as sent, in name order.
@@ -496,6 +500,9 @@ struct Preamble {
     /// without deferral, `Some(D)` otherwise, with D empty when nothing
     /// defers (`docs/tools.md`, "Tool search").
     deferred: Option<BTreeSet<String>>,
+    /// The registered names this preamble leaves out (`docs/tools.md`,
+    /// "Which tools the model sees"): a call to one never starts.
+    off: BTreeSet<String>,
     /// The tools as the parent session sent them: a rewound session's
     /// first request sends these verbatim, so it matches its parent's
     /// bytes (`docs/events.md`, "Rewind"). `None` sends what `tools`
@@ -815,7 +822,7 @@ impl Loop {
         let spend_trip = std::sync::Arc::new(std::sync::Mutex::new(usage::Tripwire::from_ledger(
             &ledger, None,
         )));
-        Ok(Self {
+        let looped = Self {
             kept: Vec::new(),
             status_tap: None,
             log,
@@ -920,7 +927,9 @@ impl Loop {
             message_waiting: false,
             #[cfg(test)]
             window: None,
-        })
+        };
+        looped.sync_read();
+        Ok(looped)
     }
 
     /// Shares the door's steering queue: a reader admits into it at once,
@@ -1025,6 +1034,11 @@ impl Loop {
     /// "Seeing the tools"). Default `None`, which publishes nothing.
     pub fn tool_rows(mut self, rows: ToolRows) -> Self {
         self.tool_rows = Some(rows);
+        // A rewound or forked loop already holds its parent's preamble, and
+        // may send it without a build that would publish the rows.
+        if self.preamble.is_some() {
+            self.publish_preamble_rows(None);
+        }
         self
     }
 

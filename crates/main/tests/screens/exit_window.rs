@@ -43,7 +43,7 @@ fn a_command_read_before_the_session_ends_is_answered_before_end_of_file() {
     setup.provider(&server);
     let workspace = setup.workspace();
     let workspace_text = workspace.to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace_text);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace_text);
     let mut command = setup.fiber(&["session", "--id", ID, "--workspace", &workspace_text]);
     command.current_dir(&workspace).stdin(Stdio::null());
     let (mut child, watchdog) = spawn_watched(&mut command);

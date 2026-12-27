@@ -142,7 +142,8 @@ fn a_rejected_message_forwards_the_target_code_and_drops_retry() {
         message: "closing".to_owned(),
         retry_after_ms: Some(5),
         provider: Some(contract::shapes::ProviderFailure {
-            name: "test".to_owned(),
+            code: None,
+            name: "test".into(),
             status: Some(429),
             message: "slow".to_owned(),
         }),
@@ -202,7 +203,8 @@ fn a_backend_failure_forwards_its_code_and_drops_retry() {
         message: "timed out".to_owned(),
         retry_after_ms: Some(5),
         provider: Some(contract::shapes::ProviderFailure {
-            name: "test".to_owned(),
+            code: None,
+            name: "test".into(),
             status: None,
             message: "slow".to_owned(),
         }),

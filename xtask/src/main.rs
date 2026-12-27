@@ -299,6 +299,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             let base = flag(rest, "--base")?;
             let release_paths = release_paths(&base)?;
             let changed_paths = plan_changed_paths(&base)?;
+            let target_os_line = plan_target_os_line(&base)?;
             let event = flag(rest, "--event")?;
             let labels: Vec<String> = optional(rest, "--labels")
                 .unwrap_or_default()
@@ -335,8 +336,18 @@ fn run(args: &[String]) -> Result<bool, String> {
                 )
                 .map_err(|e| format!("GITHUB_STEP_SUMMARY: {e}"))?;
             }
-            let plan =
-                select::plan_with_changed_paths(plan, event == "pull_request", &changed_paths);
+            let plan = select::plan_with_changed_paths(
+                plan,
+                event == "pull_request",
+                &changed_paths,
+                target_os_line,
+            );
+            let plan = select::plan_with_selftest_inputs(
+                plan,
+                event == "pull_request",
+                &release_paths,
+                &selftest_inputs()?,
+            );
             let shards: Vec<u64> = (0..plan.shards).collect();
             println!(
                 "jobs={}",
@@ -1342,6 +1353,16 @@ fn changed_test_diff(root: &Path, base: &str) -> Result<String, String> {
     Ok(diff)
 }
 
+/// The script self-tests' outside inputs; empty where the tree has no list.
+fn selftest_inputs() -> Result<String, String> {
+    let path = "scripts/script-selftest-inputs";
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
+}
+
 /// The head diff's paths and current contents for the Select trigger rules.
 /// A missing path is a deletion; a path whose contents cannot be read stays
 /// present with no readable content, so it cannot match `target_os`.
@@ -1370,6 +1391,34 @@ fn plan_changed_paths(base: &str) -> Result<Vec<select::ChangedPath>, String> {
             select::ChangedPath { path, state }
         })
         .collect())
+}
+
+/// Whether the head diff adds or removes a line containing `target_os`. A
+/// rename alone adds and removes none. Read as bytes: a diff need not be
+/// UTF-8.
+fn plan_target_os_line(base: &str) -> Result<bool, String> {
+    let range = format!("{}..HEAD", merge_base(base)?);
+    let args = [
+        "diff",
+        "--unified=0",
+        "-M",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        &range,
+    ];
+    let out = Command::new("git")
+        .args(args)
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(select::changes_target_os_line(&out.stdout))
 }
 
 /// Paths for the release rule from the merge base with `base`: committed
@@ -1584,6 +1633,8 @@ fn rust_files(members: &Members) -> Result<Vec<RustFile>, String> {
 
 #[cfg(test)]
 mod check_resources_tests;
+#[cfg(test)]
+mod mutants_paths_tests;
 #[cfg(test)]
 mod release_lower_report_tests;
 #[cfg(test)]

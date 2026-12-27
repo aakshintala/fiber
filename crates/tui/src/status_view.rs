@@ -6,7 +6,8 @@ use contract::SessionId;
 use contract::events::SessionStatus;
 
 use crate::format::money;
-use crate::swapped::{Frame, Ink, List, Spot, compact};
+use crate::swapped::{Frame, Ink, List, Spot, body_width, compact};
+use crate::text::cut;
 
 /// What the view draws from: the session's latest `session_status`, the
 /// credential its latest build names, and the terminal's launch.
@@ -29,10 +30,12 @@ pub(crate) struct Facts<'a> {
 const NAME: usize = 13;
 
 /// The status rows, one per name, each the name dim and its value, or
-/// "not known yet" dim where the value has not arrived.
-pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
+/// "not known yet" dim where the value has not arrived. In a view `width`
+/// wide a value that does not fit ends in "…"; width 0, which only counts
+/// rows and reads text, cuts nothing.
+pub(crate) fn frame(facts: &Facts<'_>, list: List, width: u16) -> Frame {
     let status = facts.status;
-    let rows = vec![
+    let mut rows = vec![
         entry(
             "session",
             facts.session.map(|session| match status {
@@ -79,6 +82,12 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
         entry("turns", status.map(turns)),
         entry("clients", status.map(|status| status.clients.to_string())),
     ];
+    if width > 0 {
+        let room = body_width(usize::from(width)).saturating_sub(NAME);
+        for (value, _, _) in rows.iter_mut().filter_map(|row| row.get_mut(1)) {
+            *value = cut(value, room, "…");
+        }
+    }
     Frame {
         footer_action: true,
         joins: Vec::new(),

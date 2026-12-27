@@ -77,6 +77,12 @@ fn published_archives_match_the_releasing_table() {
 
 #[test]
 fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::fetch_scratch_in_home_is_removed_when_the_staged_update_drops"
+    )) {
+        return;
+    }
     let setup = Setup::new();
     setup.tag_release();
     let server = serve(
@@ -110,6 +116,21 @@ fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
     let update_prefix = format!("fiber-update-{pid}-");
     let fetch_prefix = format!("fiber-fetch-{pid}-");
     let names = listing();
+    let update = names
+        .iter()
+        .find(|name| name.starts_with(&update_prefix))
+        .unwrap();
+    for name in ["extensions", "binary"] {
+        let path = config::fetch_scratch_dir(&setup.home())
+            .join(update)
+            .join(name);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{}",
+            path.display()
+        );
+    }
     // `docs/state.md`, "What each part holds": the cache directory holds a
     // fetch in progress. The doc promises no count of scratches, so the test
     // asks only that this update's scratch is there.
@@ -808,6 +829,43 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
     assert_eq!(record["requested"], true);
+}
+
+/// A candidate's own archives may need the stable version on its base.
+#[test]
+fn a_candidate_release_stages_an_extension_needing_its_base() {
+    let setup = Setup::new();
+    let memory = serde_json::json!({
+        "name": "github.com/aakshintala/fiber/extensions/memory",
+        "version": "0.2.1-rc.1",
+        "fiber": "0.2.1",
+        "api": 1,
+    })
+    .to_string();
+    let server = serve_version_with_commit(
+        "0.2.1-rc.1",
+        b"marker",
+        None,
+        b"docs",
+        &[("memory", &memory)],
+        "[]",
+        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#)),
+    );
+    let clock = fakes::clock::FakeClock::new();
+    stage_update(
+        &setup.home(),
+        &Target {
+            base: server.url(),
+            api: server.url(),
+            version: "0.2.1-rc.1".into(),
+            triple: TRIPLE.into(),
+        },
+        &setup.origin(),
+        clock.as_ref(),
+        true,
+        None,
+    )
+    .unwrap();
 }
 
 /// `fresh` holds only members not yet installed: the installed widget

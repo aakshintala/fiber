@@ -1934,3 +1934,66 @@ fn wheel_over_a_call_view_with_a_missing_page_sends_through_on_mouse() {
     }
     assert!(asked, "the wheel asks for the missing page");
 }
+
+#[test]
+// One double-click, or one double press of Enter, answers one request.
+fn a_double_click_or_double_enter_answers_one_of_two_approvals() {
+    use std::io::{BufRead, BufReader};
+    let ask = |session: &str, id: &str| {
+        Input::Hub(Line::Session(crate::app::testkit::envelope(
+            session,
+            "permission_requested",
+            serde_json::json!({"request_id": id, "effects": ["executes"],
+                "reversible": true, "step": "review"}),
+        )))
+    };
+    let mut answered = Vec::new();
+    for (case, enter, one_read) in [
+        ("two clicks in one read", false, true),
+        ("two clicks in two reads", false, false),
+        ("Enter twice in one read", true, true),
+        ("Enter twice in two reads", true, false),
+    ] {
+        let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+        feed(
+            &mut lp,
+            vec![
+                ask("s_aaaaaaaaaaaaaaaa", "r_1"),
+                ask("s_bbbbbbbbbbbbbbbb", "r_2"),
+            ],
+        );
+        let row = shown(&lp)
+            .lines()
+            .position(|line| line.contains("Allow once"))
+            .and_then(|at| u16::try_from(at).ok())
+            .expect("the first approval is drawn");
+        let one = match (enter, click(7, row)) {
+            (false, Input::Bytes(bytes)) => bytes,
+            _ => b"\r".to_vec(),
+        };
+        // Stored after the first run, which ends the loop's connection.
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("hub pair");
+        lp.hub.store(ours);
+        lp.app.outbox.link = crate::app::Link::Up;
+        let reads = if one_read {
+            vec![Input::Bytes([one.clone(), one].concat())]
+        } else {
+            vec![Input::Bytes(one.clone()), Input::Bytes(one)]
+        };
+        feed(&mut lp, reads);
+        theirs.set_nonblocking(true).expect("nonblocking");
+        let replies = BufReader::new(theirs)
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(&line).ok())
+            .filter(|line| line["command"] == "reply")
+            .map(|line| line["args"]["request_id"].as_str().unwrap_or("").to_owned())
+            .collect::<Vec<_>>();
+        answered.push((case, replies));
+    }
+    let first_only = answered
+        .iter()
+        .map(|(case, _)| (*case, vec!["r_1".to_owned()]))
+        .collect::<Vec<_>>();
+    assert_eq!(answered, first_only);
+}

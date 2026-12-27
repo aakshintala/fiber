@@ -53,6 +53,33 @@ fn assert_exclusive_blocked_then_free(path: &std::path::Path) {
 }
 
 #[test]
+fn worktree_lock_and_parent_are_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::worktree_lock_and_parent_are_private"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = fakes::TempDir::new("worktree-lock-private");
+    let parent = home.path().join("worktrees");
+    let worktree = parent.join("session");
+    let _hold = super::open(&lock_of(&worktree), true).unwrap();
+    assert_eq!(
+        std::fs::metadata(&parent).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(lock_of(&worktree))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn share_creates_the_lock_file_and_holds_it_shared() {
     fakes::within(
         "share_creates_the_lock_file_and_holds_it_shared",

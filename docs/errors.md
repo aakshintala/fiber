@@ -35,8 +35,8 @@ Every failure is `error { code, message }`: on `tool_call_completed`,
 A failed model call adds two optional fields:
 
 - `retry_after_ms`, in milliseconds, rounded up from the seconds the provider sent.
-- `provider { name, status, message }`: the provider's name, the HTTP status and
-  the provider's own message. Provider messages can mislead (OpenRouter answers
+- `provider { name, status, code, message }`: the provider's name, the HTTP status,
+  its optional failure code and the provider's own message. Provider messages can mislead (OpenRouter answers
   a bad key with "Missing Authentication header"), which is why they sit here
   and not in `message`. For an extension provider whose `credential()` or
   `sign()` failed, `message` is the first line of the extension's error and
@@ -438,7 +438,7 @@ the lines that carry it.
 | `unknown_stop_reason` | model call, turn | the reply ended with a stop or finish reason Fiber does not map | — |
 | `unknown_tool` | tool call | the model named a tool that does not exist | — |
 | `unreachable` | tool call | `session_message` named an id no running session has | — |
-| `unreadable_reply` | extension call, permission request, compaction | a model replied, but not in the format Fiber asked for, such as a reviewer verdict that could not be read on the second ask (`docs/permissions.md`, "What happens on a block") | — |
+| `unreadable_reply` | extension call, permission request, compaction | a model replied, but not in the format Fiber asked for, such as a second-stage reviewer verdict that could not be read on the second ask (`docs/permissions.md`, "What happens on a block") | — |
 | `unsupported_file` | extension call, tool call | a file tool was given a directory, device or file it cannot handle | — |
 | `usage` | exit, driver command (`rewind`), hub command | the invocation or its environment is wrong, including an unknown `--hub` name; exits 2; or a hub configuration operation is refused by the configuration or credential writer | — |
 | `version_conflict` | exit, driver command (`rewind`) | `fiber update` finds a major conflict among its first-party update request, install/update floors and bundled extensions, with no third-party extension involved; reinstall with `install.sh`. Other conflicts, including any involving a third-party extension, mean an install needs two majors of one dependency, no tag meets a minimum, or the versions cannot be settled; pick compatible versions. Not retried automatically (`docs/extensions.md`, "Versions") | — |
@@ -452,7 +452,7 @@ code: its message gives the count and lists each item.
 | Code | Class | Meaning |
 |---|---|---|
 | `command_conflict` | event | two extensions registered the same command name, replaced the same TUI slot, or bound the same key (one notice for each slot and set of contenders until `/reload`; `docs/tui.md`, "When two extensions want one slot") |
-| `config_key_ignored` | event | an unknown key, a key a repository may not set, a configured `thinking` level the session's model does not declare (`docs/model-routing.md`, "Thinking"), or `tools."tool_search".deferred`, which has no effect (`docs/tools.md`, "Tool search") |
+| `config_key_ignored` | event | an unknown key, a key a repository may not set, a configured `thinking` level the session's model does not declare (`docs/model-routing.md`, "Thinking"), a `tools."<name>".mode` for a name no tool has, or `tools."tool_search".deferred`, which has no effect (`docs/tools.md`, "Tool search") |
 | `extension_abandoned` | event | a session Lua extension's callback could not be stopped at its timeout, or a TUI worker that stays silent past its deadline, so Fiber abandoned its VM; its thread may still use CPU until Fiber restarts (`docs/extensions.md`, "When an extension misbehaves"; `docs/tui.md`, "When an extension fails") |
 | `extension_failed` | event | an extension failed to start or missed its deadline, its `init.lua` registered a provider, or its install record is missing or unreadable, so loading skipped it; or loading skipped one of its registrations, including a whole-screen key binding the person owns in `keys`, which stays dormant (`docs/tui.md`, "When two extensions want one slot"); or a provider's `providers/<name>.lua` failed to load on first use; or one of its commands failed; or a TUI extension failed to load or passed its loading timeout, or a timeout switched it off until `/reload`; the message names which (`docs/extensions.md`, "Installing") |
 | `extension_incompatible` | event | an extension needs a newer `fiber` or a different extension API version, so loading skipped it; or a TUI extension draws nothing for a session whose session half it does not support; the message names both versions when present, or the TUI version plus "not loaded" for an omitted half |

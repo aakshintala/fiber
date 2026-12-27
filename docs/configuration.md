@@ -121,6 +121,16 @@ for an extension that has one, its short name (`docs/extensions.md`,
 `extensions."github.com/aakshintala/fiber/extensions/memory".enabled` are the
 same key. A file that sets one key under both spellings is `config_invalid`.
 
+Tool modes are read when the preamble is built. A tool's own mode wins over
+`tools_default` regardless of layer: a global `tools."shell".mode = "on"`
+survives `-c tools_default=off`. Set `tools_default` to `"off"` to switch off
+all built-ins, and add `tools."shell".mode = "on"` to keep only shell. Extension
+and MCP tools have their own switches: their enabled and disabled lists still
+apply, and a mode of `"on"` cannot bring back a tool excluded by them. A mode
+for an unknown name gives a notice naming it when the preamble is built; the
+session runs. Repository values for either key are ignored with the ordinary
+notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
+
 | Key | Default | Repo | Meaning |
 |---|---|---|---|
 | `model` | none | yes | The default model for a new session, as `provider/model` (`docs/model-routing.md`, "Choosing the model"). |
@@ -137,7 +147,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `session.idle_exit_ms` | 1800000 (30 minutes) | no | How long a session stays running with no turn, no jobs and no cache warming, whoever is connected (`docs/invocation.md`, "Lifecycle"). |
 | `session.keep_exited` | 10 | no | How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all (`docs/invocation.md`, "Archiving"). |
 | `reviewer.enabled` | `true` | no | Whether the reviewer judges calls that reach step 7. When false, those calls are allowed without a model request after the earlier permission checks (`docs/permissions.md`, "The order a call is judged in"). The person can set it in global configuration or with `-c reviewer.enabled=false`; repositories cannot set it. |
-| `reviewer.model` | none | no | The reviewer's model: when set it wins, else the provider's saved pick, else the package default (`docs/permissions.md`, "The reviewer"). |
+| `reviewer.model` | none | no | The reviewer's model: when set it wins, else the provider's saved pick, else the package default. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `reviewer.context` | none | no | The person's notes about their environment, in prose, which the reviewer reads after its fixed instructions; the global and per-project values are both read, the project's winning where they conflict (`docs/permissions.md`, "What the person tells it"). Only Fiber home's global and per-project files set it; `-c` is ignored with a `notice`. |
 | `reviewer.block_limits.consecutive` | 3 | no | Consecutive blocks before a person is asked. |
 | `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked; 0 is no limit, and only `reviewer.block_limits.consecutive` then sends a block to a person (`docs/permissions.md`, "What happens on a block"). |
@@ -150,9 +160,11 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `cache.warm_cap` | `2` | yes | How many cache lifetimes after the last turn warming stops, an integer; less than 12 (`docs/prompt-cache.md`, "Warming while idle"). |
 | `cache.diagnostics` | false | yes | Whether a debug `http_request` line for a model call also carries redacted prefix hashes and the reported cache use (`docs/prompt-cache.md`, "Cache diagnostics"). |
 | `keys."<action>"` | the binding in `docs/tui.md` | no | A key, or a list of keys, for a terminal action; `[]` unbinds it (`docs/tui.md`, "Bindings"). |
-| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer request retries at most once (`docs/permissions.md`, "Its verdict"). |
+| `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer stage uses the same retry budget (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
+| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"` or `"off"`. It does not apply to other extension or MCP names. |
+| `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
 | `tools."<name>".deferred` | the tool's own | yes | Whether the tool is deferred (`docs/tools.md`, "What is deferred by default"). |
 | `skills.disabled` | `[]` | no | Names of skills switched off: left out of the listing, refused by the `skill` tool and not expanded by `/name`. The project's list and the global list both apply. The terminal's `/skills` view writes it (`docs/system-prompt.md`, "Skills"). |
@@ -176,7 +188,7 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 | `providers."<name>".credential` | `default`; `fiber login` writes the first label it stores | no | The credential label a new session uses (`docs/model-routing.md`, "Which credential a session uses"). |
 | `providers."<name>".credentials."<label>"` | none | no | Where that label's key comes from, when it is not stored in Fiber home ("Secrets"). |
 | `providers.databricks.request_tags` | none | no | An object of string values merged into the `Databricks-Ai-Gateway-Request-Tags` header of the session's Databricks model calls, such as `{"run": "r1"}` ("A provider's data"). The person's global and project files and `-c` set it; a repository's value is ignored with a notice. |
-| `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. |
+| `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"); a `"-<extension>/<widget>"` entry hides that widget even when it is installed. The input box's status line, shown while the panel is not, follows the same order. |
 | `tui.rail.shown` | `true` | no | Whether the terminal's rail shows; ⌥R and `/rail` write it (`docs/tui.md`, "The rail"). |
 | `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |

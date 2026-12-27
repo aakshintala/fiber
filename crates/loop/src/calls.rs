@@ -159,12 +159,12 @@ pub(crate) fn register(
 /// One `JobRecord` as its event, the delegate's finish bounded as it is
 /// written: the one mapping `finish`, `write_end` and `write_job_end`
 /// share.
-pub(crate) fn job_event(record: contract::jobs::JobRecord) -> Event {
+pub(crate) fn job_event(record: contract::jobs::JobRecord, read_off: bool) -> Event {
     match record {
         contract::jobs::JobRecord::Started(started) => Event::JobStarted(started),
         contract::jobs::JobRecord::DelegateStarted(started) => Event::DelegateStarted(started),
         contract::jobs::JobRecord::DelegateFinished(finished) => {
-            Event::DelegateFinished(crate::delegated::bounded(finished))
+            Event::DelegateFinished(crate::delegated::bounded(finished, read_off))
         }
         contract::jobs::JobRecord::Completed(completed) => Event::JobCompleted(completed),
     }
@@ -340,7 +340,7 @@ impl Loop {
         turn: Option<&TurnId>,
         action: Option<&ActionId>,
     ) -> Result<(), Error> {
-        let event = job_event(taken.record);
+        let event = job_event(taken.record, self.log.read_off());
         match taken.action {
             Some(action) => {
                 // Cloned before the write: the map is the loop thread's,
@@ -468,7 +468,9 @@ impl Loop {
                             0,
                         ));
                         let stream = Arc::new(
-                            Stream::new(Arc::clone(&wake), id.clone(), answerable).with_inner(slot),
+                            Stream::new(Arc::clone(&wake), id.clone(), answerable)
+                                .with_inner(slot)
+                                .with_off(self.off_names()),
                         );
                         // The call's turn, read back when a record the call
                         // queued is written, whichever taker writes it.
@@ -1130,13 +1132,13 @@ impl Loop {
             let Some(staged) = slot.as_mut() else {
                 unreachable!("phase B fans out every call bound for review");
             };
-            // Resolve the first stage: at most one retry after a
+            // Resolve the first stage: configured retries after a
             // transient failure and one re-ask when unreadable, in whatever
             // order they arise, exactly as the serial path's first ask
             // does. A cancel that ends a retry wait stops the pre-send:
             // write-back decides this call and every remaining one
             // cancelled.
-            let mut retried = false;
+            let mut retries = 0;
             let mut reasked = false;
             // The stage's current note: empty on the first send, then the
             // re-ask note once an unreadable reply sets it. A retry after
@@ -1153,9 +1155,9 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
-                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
-                            retried = true;
+                            retries += 1;
                             // The batch never runs with a budget, so no
                             // budget check stands between the failure and
                             // its retry.
@@ -1191,7 +1193,7 @@ impl Loop {
                         Ok(First::Check) => break true,
                         Err(unread) => {
                             if reasked {
-                                break false;
+                                break true;
                             }
                             reasked = true;
                             note = Some(reask_note(&unread, Ask::First, first_channel));
@@ -1223,7 +1225,7 @@ impl Loop {
                 sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, &under, None)],
                 cancelled: false,
             };
-            let mut retried = false;
+            let mut retries = 0;
             let mut reasked = false;
             // The stage's current note, as the first stage's: a retry
             // after the re-ask resends with the same note.
@@ -1238,9 +1240,9 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
-                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
-                            retried = true;
+                            retries += 1;
                             if self.turn_cancelled() {
                                 second.cancelled = true;
                                 break;
@@ -1430,14 +1432,24 @@ impl Loop {
             PendingOutcome::Rejudged(key) => {
                 let cut = staged.as_ref().map(|staged| staged.cut);
                 if let Some(staged) = staged {
-                    // The stage-1 requests went out in phase B: every send's
-                    // usage still records at write-back, before the fresh
-                    // path judges.
-                    let reviewer = ReviewerUse::Stage1 {
-                        action_id: entry.id.clone(),
-                    };
+                    // Both stages may already have been sent before a grant
+                    // changed this call's judgment. Record every send even
+                    // though neither buffered verdict is applied.
                     for send in staged.sent {
-                        self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+                        self.record_review_usage(
+                            &send,
+                            endpoint,
+                            staged.reviewer_use.clone(),
+                            turn,
+                        )?;
+                    }
+                    if let Some(second) = staged.second {
+                        let reviewer = ReviewerUse::Stage2 {
+                            action_id: entry.id.clone(),
+                        };
+                        for send in second.sent {
+                            self.record_review_usage(&send, endpoint, reviewer.clone(), turn)?;
+                        }
                     }
                 }
                 let Some(prepared) = entry.prepared.take() else {
@@ -1670,7 +1682,7 @@ impl Loop {
             self.write_call_settle((settle.0)(), turn, Some(id))?;
         }
         for record in jobs {
-            let event = job_event(record);
+            let event = job_event(record, self.log.read_off());
             self.write(&event, turn, Some(id))?;
         }
         let (mut text, mut images): (Vec<ContentPart>, Vec<ContentPart>) = content

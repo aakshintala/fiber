@@ -4421,6 +4421,35 @@ fn the_package_reviewer_default_decides_when_nothing_is_saved() {
 }
 
 #[test]
+fn a_default_reviewer_equal_to_the_session_explains_why_it_is_skipped() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([shell_true_call(), hello()]).unwrap();
+    review_fixture(&setup, &server, Some("sess"));
+    let run = setup.fiber_with_env(
+        &["ask", "--model", "syn/sess", "Touch the marker."],
+        &[("SYN_API_KEY", "sk-test-syn")],
+    );
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let resolved = resolved(&run);
+    assert_eq!(resolved["payload"]["decision"], "deny");
+    assert_eq!(resolved["payload"]["decided_by"], "no_reviewer");
+    assert_eq!(requested_models(&server), ["sess", "sess"]);
+    let notice = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "notice" && line["payload"]["code"] == "no_model")
+        .expect("a no_model notice explains the skipped default");
+    let message = notice["payload"]["message"].as_str().unwrap();
+    assert!(
+        !message.contains("No reviewer model is set")
+            && message.contains("default")
+            && message.contains("session")
+            && message.contains("reviewer.model"),
+        "the configured default equals the session model, so explain why it is skipped: {message}"
+    );
+}
+
+#[test]
 fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([shell_true_call(), hello()]).unwrap();

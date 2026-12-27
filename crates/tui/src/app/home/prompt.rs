@@ -357,9 +357,12 @@ impl App {
     }
 
     /// Whether the unseen import offer owns Home: it stays out of the
-    /// question slot until the terminal is on Home with no other prompt.
+    /// question slot until Home has an empty box and no other prompt.
     pub(crate) fn import_offer_open(&self) -> bool {
-        self.on_home() && self.home.import_offer && self.home.questions.prompt.is_none()
+        self.on_home()
+            && self.home.import_offer
+            && self.home.questions.prompt.is_none()
+            && self.input().is_empty()
     }
 
     /// Closes the import offer for this run, by Esc or by its accepted

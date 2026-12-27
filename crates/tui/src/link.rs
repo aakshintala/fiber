@@ -203,6 +203,7 @@ pub(crate) struct Feed {
     credits: Arc<Credits>,
     epoch: u64,
     router: Option<Arc<crate::remote::Router>>,
+    diag: Option<Arc<diag::diag::Diag>>,
 }
 
 impl Feed {
@@ -214,6 +215,7 @@ impl Feed {
             credits,
             epoch,
             router: None,
+            diag: None,
         }
     }
 
@@ -223,7 +225,14 @@ impl Feed {
     pub(crate) fn lane(&self) -> Feed {
         let mut lane = Self::new(self.tx.clone(), Arc::clone(&self.credits));
         lane.router = self.router.clone();
+        lane.diag = self.diag.clone();
         lane
+    }
+
+    /// Records at `debug` what this reader hands the loop.
+    pub(crate) fn with_diag(mut self, diag: Arc<diag::diag::Diag>) -> Self {
+        self.diag = Some(diag);
+        self
     }
 
     /// Takes registered answers off this connection before queue accounting.
@@ -249,8 +258,51 @@ impl Feed {
                 router.detach();
             }
         }
+        if let Some(diag) = &self.diag {
+            log_received(diag, &input);
+        }
         self.tx.send(input)
     }
+}
+
+/// One `debug` line for a connection change, a hub line or a durable
+/// session line (`docs/state.md`, "What each part holds"). Only the kind
+/// and the session id are recorded. Ephemeral session lines, such as
+/// deltas, write none.
+fn log_received(diag: &diag::diag::Diag, input: &Input) {
+    let (code, message, data) = if matches!(input, Input::Connected(..)) {
+        (
+            "hub_connected",
+            "The TUI connected to the hub.",
+            serde_json::json!({}),
+        )
+    } else if matches!(input, Input::ConnectFailed(_)) {
+        (
+            "hub_connect_failed",
+            "The TUI could not connect to the hub.",
+            serde_json::json!({}),
+        )
+    } else if matches!(input, Input::Disconnected) {
+        (
+            "hub_disconnected",
+            "The TUI's hub connection closed.",
+            serde_json::json!({}),
+        )
+    } else if let Input::Hub(line) = input {
+        let data = match line {
+            Line::Hub(line) => serde_json::json!({"kind": line.kind.name()}),
+            Line::PreSessionExit(_) => serde_json::json!({"kind": "pre_session_exit"}),
+            Line::Session(line) if line.is_durable() => serde_json::json!({
+                "kind": line.kind.name(),
+                "session": line.session_id.0,
+            }),
+            Line::Session(_) => return,
+        };
+        ("hub_line_received", "The TUI received a line.", data)
+    } else {
+        return;
+    };
+    diag.debug_event(code, message, &data);
 }
 
 #[cfg(test)]

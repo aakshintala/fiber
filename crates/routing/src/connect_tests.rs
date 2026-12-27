@@ -62,6 +62,77 @@ fn request() -> ModelRequest {
 /// A model call through `connect` fetches quota for the label `connect` was
 /// given, not for any other account.
 #[test]
+fn codex_vendor_only_listing_is_sent_with_compatibility() {
+    let root = fakes::TempDir::new("codex-vendor-wire");
+    let home = root.path().join("home");
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(&home)
+        .unwrap();
+    let package = root.path().join("codex");
+    std::fs::create_dir_all(package.join("providers")).unwrap();
+    std::fs::write(
+        package.join("providers/codex.lua"),
+        include_str!("../../../providers/codex/providers/codex.lua"),
+    )
+    .unwrap();
+    let host = extensions::HostScript::new(vec![extensions::HttpEntry {
+        request: json!({"method":"GET", "url":"https://chatgpt.com/backend-api/codex/models?client_version=0.180.0"}),
+        reply: Ok((200, br#"{"models":[{"slug":"vendor-only","display_name":"Vendor","visibility":"list"}]}"#.to_vec())),
+    }], Vec::new(), Vec::new());
+    let extension = Arc::new(
+        extensions::LuaExtension::new("codex", package, home, fakes::clock::FakeClock::new())
+            .with_host_script(Arc::clone(&host)),
+    );
+    let lua = extensions::LuaProvider::new(extension, "codex");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        drop(
+            tx.send(
+                lua.list_models(&extensions::ModelsArg {
+                    key: None,
+                    placeholders: Default::default(),
+                    token: Some(contract::Secret::new("fake-token".to_owned())),
+                    headers: Some(
+                        [(
+                            "chatgpt-account-id".to_owned(),
+                            contract::Secret::new("fake-account".to_owned()),
+                        )]
+                        .into_iter()
+                        .collect(),
+                    ),
+                }),
+            ),
+        );
+    });
+    let (mut models, _) = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&rx)
+        .unwrap()
+        .unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "vendor-only");
+    let server = fakes::ProviderServer::start([fakes::Response::status(400, "{}")]).unwrap();
+    models[0].base_url = format!("{}/v1", server.url());
+    let mut data = native("openai-responses");
+    data.models = models;
+    let model = extensions::Model {
+        provider: &data,
+        model: &data.models[0],
+        thinking: None,
+    };
+    let here = here_with(None);
+    let provider = crate::connect(model, None, None, None, &here).unwrap();
+    let mut request = request();
+    request.cache_key = "test-session".into();
+    finish(provider.call(&request));
+    assert!(server.await_requests(1, Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    let sent = server.requests().into_iter().next().unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&sent.body).unwrap();
+    assert_eq!(body["store"], false);
+    assert!(sent.headers.iter().any(|(name, value)| name.eq_ignore_ascii_case("session_id") && value == "test-session"), "{:?}", sent.headers);
+    assert!(host.unmet().is_empty(), "{:?}", host.unmet());
+}
+
+#[test]
 fn connect_fetches_quota_for_its_label() {
     let root = fakes::TempDir::new("fiber-connect-quota");
     let server =

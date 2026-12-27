@@ -322,7 +322,7 @@ impl OneQuestion {
                 built.here(line);
             }
         }
-        built.finish()
+        built.finish(title.request)
     }
 
     /// The words row, numbered 1: the placeholder dim, its first character

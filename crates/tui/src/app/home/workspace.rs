@@ -869,6 +869,7 @@ impl App {
         let Some(source) = self.session().cloned() else {
             return Effect::None;
         };
+        self.switching.fork_from(&source);
         let id = CommandId(support::mint("c_"));
         let line = serde_json::to_value(HubCommandLine {
             id: id.clone(),

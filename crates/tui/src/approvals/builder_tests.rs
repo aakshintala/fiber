@@ -5,8 +5,8 @@
 use ratatui::style::{Modifier, Style};
 
 use super::Builder;
-use crate::approvals::Title;
 use crate::approvals::form::Spot;
+use crate::approvals::{RequestKey, Title};
 use crate::format::width;
 use crate::theme::{Role, style};
 
@@ -64,7 +64,7 @@ fn a_row_marks_each_styled_segment_at_its_byte_range() {
         ("hub", head()),
     ]);
     assert_eq!(line, 0);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.lines, ["▸ 1 [x] hub"]);
     assert_eq!(
         panel
@@ -94,7 +94,7 @@ fn a_row_with_multi_byte_glyphs_marks_every_state() {
         ("  →", dim()),
     ]);
     assert_eq!(line, 0);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.lines, ["← ✔ Scope  ☐ Tests  →"]);
     assert_valid(&panel.lines, &panel.marks);
     // "← " is 4 bytes, "✔ Scope" 9, "  " 2, "☐ Tests" 9, "  →" 5.
@@ -113,7 +113,7 @@ fn the_placeholder_with_the_cursor_on_its_row_is_three_adjacent_marks() {
     ]);
     built.here(line);
     built.caret(line, 8);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(
         panel.lines,
         ["  3 ✎ Type an answer, alone or with the options"]
@@ -138,7 +138,7 @@ fn an_empty_or_plain_segment_leaves_no_mark() {
         ("", Style::default()),
     ]);
     built.row(&[("y", Style::default())]);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.lines, ["x", "y"]);
     assert!(panel.marks.is_empty(), "{:?}", panel.marks);
 }
@@ -147,7 +147,7 @@ fn an_empty_or_plain_segment_leaves_no_mark() {
 fn control_characters_in_segments_draw_as_spaces() {
     let mut built = Builder::new();
     built.row(&[("a\x1b[31mb\nc", body())]);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.lines, ["a [31mb c"]);
     assert!(
         panel
@@ -189,7 +189,7 @@ fn rows_across_states_keep_valid_marks() {
         }
     }
     built.blank();
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(
         panel.lines.len(),
         prefixes.len() * ticks.len() * labels.len() * descriptions.len() + 1
@@ -205,7 +205,7 @@ fn a_right_aligned_row_keeps_one_space_at_and_below_the_fit() {
         let mut built = Builder::new();
         let line = built.right_aligned(&[("ab", body())], &[("cd", dim())], w);
         assert_eq!(line, 0);
-        let panel = built.finish();
+        let panel = built.finish(RequestKey::default());
         assert_eq!(panel.lines, [want], "width {w}");
         // The right part's mark ends at the line's end.
         let right = panel
@@ -222,7 +222,7 @@ fn a_right_aligned_row_keeps_one_space_at_and_below_the_fit() {
 fn a_right_aligned_row_marks_both_parts() {
     let mut built = Builder::new();
     built.right_aligned(&[("ab", body())], &[("cd", dim())], 10);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.lines, ["ab      cd"]);
     let marks: Vec<_> = panel
         .marks
@@ -240,7 +240,7 @@ fn a_column_spot_sits_on_its_segments_cells() {
     let from = u16::try_from(width("名 ")).unwrap_or(u16::MAX);
     let to = from.saturating_add(u16::try_from(width("tab")).unwrap_or(u16::MAX));
     built.spot_cols(line, (from, to), Spot::Tab(1));
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.spots.len(), 1);
     assert_eq!(panel.spots[0].line, 0);
     assert_eq!(panel.spots[0].cols, Some((3, 6)));
@@ -252,7 +252,7 @@ fn a_whole_line_spot_covers_the_row() {
     let mut built = Builder::new();
     let line = built.row(&[("hi", body())]);
     built.spot(line, Spot::Words);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert_eq!(panel.spots.len(), 1);
     assert_eq!(panel.spots[0].cols, None);
 }
@@ -262,6 +262,7 @@ fn the_title_draws_the_session_count_place_and_hint() {
     let mut built = Builder::new();
     let line = built.title(
         &Title {
+            request: RequestKey::default(),
             session: "main".to_owned(),
             place: Some((1, 2)),
             questions: Some(3),
@@ -269,7 +270,7 @@ fn the_title_draws_the_session_count_place_and_hint() {
         100,
     );
     assert_eq!(line, 0);
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     let left = "Question from main · 3 questions, any can be skipped · 1 of 2";
     let right = "Esc: chat about this";
     let pad = 100usize
@@ -299,13 +300,14 @@ fn the_title_without_a_place_or_count_reads_as_one_question() {
     let mut built = Builder::new();
     built.title(
         &Title {
+            request: RequestKey::default(),
             session: "s_1".to_owned(),
             place: None,
             questions: None,
         },
         100,
     );
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert!(
         panel.lines[0].starts_with("Question from s_1"),
         "{}",
@@ -325,13 +327,14 @@ fn the_title_without_more_waiting_has_no_place_suffix() {
     let mut built = Builder::new();
     built.title(
         &Title {
+            request: RequestKey::default(),
             session: "main".to_owned(),
             place: None,
             questions: Some(1),
         },
         100,
     );
-    let panel = built.finish();
+    let panel = built.finish(RequestKey::default());
     assert!(panel.lines[0].contains("1 questions"), "{}", panel.lines[0]);
     assert!(!panel.lines[0].contains(" of "), "{}", panel.lines[0]);
 }

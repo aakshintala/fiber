@@ -297,6 +297,35 @@ fn a_missing_reviewer_is_not_a_startup_failure() {
     assert!(parts.reviewer_observe.is_none());
 }
 
+#[test]
+fn a_default_matching_the_session_explains_the_skipped_reviewer() {
+    let pair = pair("fiber-reviewer-same-session");
+    let config = pair_config(&pair, &["providers.beta.reviewer_model=b-session"]);
+    let providers = pair_providers(&pair);
+    let session = providers.resolve("beta/b-session").unwrap();
+    let failure = match crate::reviewer_model(&providers, &config, &session) {
+        Ok(_) => panic!("the reviewer resolved"),
+        Err(failure) => failure,
+    };
+    assert_eq!(failure.code, contract::ErrorCode::NoModel);
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
+    assert!(failure.message.contains("default"));
+    assert!(failure.message.contains("session"));
+    assert!(failure.message.contains("reviewer.model"));
+    let mut lookup = |_: &config::ProviderData| -> Result<_, contract::shapes::Failure> {
+        panic!("a skipped reviewer reads no credential")
+    };
+    let failure = reviewer_failed(crate::choose_reviewer(
+        &providers,
+        &config,
+        &session,
+        &here(),
+        &mut lookup,
+        None,
+    ));
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
+}
+
 /// `routing::reviewer`'s "no source" is `no_model` with the loop's message,
 /// whichever way the reviewer is looked up.
 #[test]

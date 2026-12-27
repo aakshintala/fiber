@@ -1015,6 +1015,7 @@ impl App {
                     version: Some(self.home.launch.version.as_str()),
                 },
                 *list,
+                width,
             )),
             Open::Files(list) => {
                 let chosen = self

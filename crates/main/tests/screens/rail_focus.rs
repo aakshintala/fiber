@@ -238,8 +238,8 @@ fn start_two(setup: &Setup, control: &Socket) -> (String, String, SessionGuard, 
     let other = setup.root.path().join("v");
     std::fs::create_dir_all(&other).unwrap();
     let other_text = other.to_string_lossy().into_owned();
-    let launch_guard = SessionGuard::arm(setup.deadline, &launch_text);
-    let other_guard = SessionGuard::arm(setup.deadline, &other_text);
+    let launch_guard = SessionGuard::arm(setup.deadline, &setup.home(), &launch_text);
+    let other_guard = SessionGuard::arm(setup.deadline, &setup.home(), &other_text);
     let first = start_session(control, &launch_text, "first live");
     let second = start_session(control, &other_text, "second live");
     (first, second, launch_guard, other_guard)

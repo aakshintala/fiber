@@ -1305,6 +1305,22 @@ fn one_question(payload: serde_json::Value) -> Input {
     }))
 }
 
+/// Feeds each of `keys` as its own read, 500 ms apart, so each Enter
+/// answers its own request (`docs/tui.md`, "Approvals and questions").
+#[track_caller]
+fn feed_apart<const N: usize>(lp: &mut Loop<TestBackend>, keys: [&[u8]; N]) {
+    let clock = fakes::clock::FakeClock::new();
+    lp.clock = clock.clone();
+    for bytes in keys {
+        feed(lp, vec![Input::Bytes(bytes.to_vec())]);
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "no code under test waits on the clock (ruling 6179406086)"
+        )]
+        clock.advance(Duration::from_millis(500));
+    }
+}
+
 #[test]
 fn each_approval_choice_goes_to_the_hub_as_a_reply() {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
@@ -1342,12 +1358,7 @@ fn each_approval_choice_goes_to_the_hub_as_a_reply() {
     );
     // Allow once; for this session; in this project; deny with feedback.
     let keys: [&[u8]; 4] = [b"\r", b"\x1b[B\r", b"\x1b[B\x1b[B\r", b"no\r"];
-    feed(
-        &mut lp,
-        keys.iter()
-            .map(|bytes| Input::Bytes(bytes.to_vec()))
-            .collect(),
-    );
+    feed_apart(&mut lp, keys);
     let remember = |scope: &str| serde_json::json!({"scope": scope, "prefix": "npm test"});
     let expected = [
         serde_json::json!({"request_id": "r_1", "decision": "allow"}),
@@ -1420,17 +1431,14 @@ fn each_one_question_kind_goes_to_the_hub_as_a_reply() {
             ),
         ],
     );
-    feed(
+    feed_apart(
         &mut lp,
         [
             b"\r".as_slice(),
             b"\x1b[B\r".as_slice(),
             b" \x1b[B\x1b[B \r".as_slice(),
             b"hi\r".as_slice(),
-        ]
-        .map(|bytes| Input::Bytes(bytes.to_vec()))
-        .into_iter()
-        .collect(),
+        ],
     );
     let expected = [
         serde_json::json!({"request_id": "r_c", "confirmed": true}),
@@ -1871,6 +1879,54 @@ fn ctrl_g_puts_the_editors_text_in_the_draft_and_the_loop_reads_on() {
     let (code, draft) = feed_within(lp, inputs.into());
     assert_eq!(code.expect("editor returns the terminal"), 0);
     assert_eq!(draft, "edited!");
+    editor.assert_gone();
+    crate::term::restore();
+}
+
+/// Each Ctrl+G on a paste token opens the editor and returns: the token
+/// holds the editor's lines and no more, and the cursor is at the draft's
+/// end, where the next key types.
+#[test]
+fn ctrl_g_on_a_paste_token_again_and_again_adds_no_line_and_ends_at_the_draft_end() {
+    let pair = open();
+    // The watcher drains what the terminal is sent, so no write blocks.
+    let _frames = watch(&pair.main, Vec::new());
+    crate::term::setup(&pair.slave, true).unwrap_or_else(|err| panic!("setup: {err}"));
+    let tty = pair
+        .slave
+        .try_clone()
+        .unwrap_or_else(|err| panic!("dup: {err}"));
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
+    // The editor adds one line, ended as editors end a file.
+    let (editor, var) = fake_editor("printf 'x\\n' >> \"$1\"\n");
+    lp.var = var;
+    let pasted = "l\n".repeat(11);
+    let paste = format!("\x1b[200~{pasted}\x1b[201~");
+    let left = "\x1b[D";
+    // Type after the token, step back beside it, edit it, then type.
+    let inputs = [
+        paste.as_str(),
+        "a",
+        left,
+        "\x07",
+        "b",
+        left,
+        left,
+        "\x07",
+        "c",
+    ]
+    .map(|bytes| Input::Bytes(bytes.as_bytes().to_vec()));
+    let (code, draft) = fakes::within("the loop", Deadline::after(DEADLINE), move || {
+        let (tx, rx) = mpsc::channel();
+        for input in inputs {
+            tx.send(input).unwrap_or_else(|err| panic!("send: {err}"));
+        }
+        drop(tx);
+        let code = lp.run(&rx);
+        (code, lp.app.input().expand())
+    });
+    assert_eq!(code.expect("editor returns the terminal"), 0);
+    assert_eq!(draft, format!("{pasted}x\nx\nabc"));
     editor.assert_gone();
     crate::term::restore();
 }

@@ -17,6 +17,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::hub_start::EndsWithChild;
 use crate::support;
 
 use contract::HubEventKind;
@@ -229,8 +230,10 @@ fn await_hello(
         }
         let until = SystemClock.now() + left.saturating_sub(REPORT_MARGIN).min(HELLO_SLICE);
         let home = setup.home();
+        // The slice ends as soon as the hub has exited.
+        let clock = EndsWithChild(process.child.as_ref().map(std::process::Child::id));
         let slice = bounded(setup.deadline, "the installed hub's hello", move || {
-            doors::hub::connect_until(&home, &mut || Ok(()), &SystemClock, until, &mut || {})
+            doors::hub::connect_until(&home, &mut || Ok(()), &clock, until, &mut || {})
         });
         let error = match slice {
             Ok(hub) => return Ok((hub, process)),
@@ -545,7 +548,7 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     let __pty_mark_9 = run.write(b"say hi\r");
     run.wait_screen(__pty_mark_9, "the reply", |screen| shows(screen, "Hello."));
     let __pty_mark_10 = run.turn_finished(__pty_mark_9);
@@ -658,7 +661,7 @@ fn start_on_hub(world: &World) -> (String, SessionGuard) {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     let __pty_mark_24 = run.write(b"say hi\r");
     run.wait_screen(__pty_mark_24, "the reply", |screen| shows(screen, "Hello."));
     let __pty_mark_25 = run.turn_finished(__pty_mark_24);

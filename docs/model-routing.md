@@ -498,9 +498,9 @@ signed reasoning block (`research/bedrock-converse-probe`).
   for `auto`, Converse's default, and for `none`, which Converse lacks; `any`
   sends `{any: {}}`, and a tool's name `{tool: {name}}`.
 - A request whose messages hold a `toolUse` or `toolResult` block and that
-  has no `toolConfig` answered 400. Fiber's requests without tools hold
-  neither: the reviewer, a note request and an extension's `host.model` call
-  send text.
+  has no `toolConfig` answered 400. When no tools are declared, Fiber sends
+  past calls and results as text naming the tool, arguments and result. The
+  reviewer, a note request and an extension's `host.model` call also send text.
 - A Mistral model reads the last nine characters of a replayed `toolUseId`,
   and refuses them unless they are letters and digits. An id Bedrock issued
   passes, and so does an action id; another provider's id, such as
@@ -632,7 +632,8 @@ Most of a provider is data. For the provider:
 - a `sign()` function, if every request must carry a signature
 - `reviewer_model`, optional: the package default `fiber login` preselects
   as the provider's reviewer, and the final fallback when no reviewer is
-  configured (`docs/permissions.md`, "How it runs"). A
+  configured. A default equal to the session's model is skipped
+  (`docs/permissions.md`, "How it runs"). A
   first-party package names the model its vendor's own agent reviews with,
   at the current generation: `claude-sonnet-5-5`, `gpt-6-luna`; Google
   ships no reviewer, so `gemini` names its middle tier,
@@ -1071,6 +1072,8 @@ Each field of a listed model takes the first of these that names it:
 1. The package's table pins.
 2. The fetched models.dev catalog.
 3. The generated list.
+
+A value the table gives every model of a package also pins a model only the vendor lists.
 
 Fields only Fiber keeps, such as `thinking_levels`, `compat`, `base_url` and
 `web_search`, come from the package's table alone, except `web_search` on

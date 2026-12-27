@@ -2240,7 +2240,8 @@ fn every_error_line_field_is_in_the_key() {
     // One leaked provider per case: the key only reads the fields.
     let failure = |name: &str, status: Option<u16>, message: &str| {
         &*Box::leak(Box::new(contract::shapes::ProviderFailure {
-            name: name.to_owned(),
+            code: None,
+            name: name.into(),
             status,
             message: message.to_owned(),
         }))

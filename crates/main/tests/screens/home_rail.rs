@@ -179,8 +179,8 @@ fn home_lists_live_and_exited_projects_and_keeps_the_box_at_the_bottom() {
     let (control, _) = connect_hub(&setup, &hub);
     let launch_text = launch.to_string_lossy().into_owned();
     let git_text = git_workspace.to_string_lossy().into_owned();
-    let launch_guard = SessionGuard::arm(setup.deadline, &launch_text);
-    let git_guard = SessionGuard::arm(setup.deadline, &git_text);
+    let launch_guard = SessionGuard::arm(setup.deadline, &setup.home(), &launch_text);
+    let git_guard = SessionGuard::arm(setup.deadline, &setup.home(), &git_text);
     let first = start_session(&control, &launch_text, "first live");
     let second = start_session(&control, &git_text, "second live");
     assert!(

@@ -79,6 +79,22 @@ so one tester does it before anything else:
 4. Each closed session's log must still start with exactly the bytes it had.
 5. Run the update again. It must change nothing and exit 0.
 
+## Installing a candidate
+
+A candidate is a build of a chosen commit, such as `1.2.0-rc.1`
+(`docs/releasing.md`, "Release candidates"). From a checkout of the
+repository, with curl and python3:
+
+```sh
+scripts/install-candidate 1.2.0-rc.1
+```
+
+It downloads that release's files, serves them on this machine and runs the
+candidate's own `install.sh` against them. Arguments after the version reach
+`install.sh`. No nightly is deleted or replaced to test a commit, and old
+candidates are kept. This is an extra way to install the build under test:
+step 0 still updates from the last stable release through the nightly channel.
+
 ## Driving the terminal
 
 - Start: `tmux new-session -d -s fib -x 160 -y 48 'cd ~/proj && fiber'`. Also

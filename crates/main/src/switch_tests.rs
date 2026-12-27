@@ -795,7 +795,7 @@ fn switch_level_on_default_reviewer_is_allowed_and_leaves_no_reviewer() {
     assert_eq!(made.thinking, Some(ThinkingLevel::High));
     let failure = reviewer_failed(made.reviewer);
     assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
 }
 
 /// A reviewer on the new session provider reuses the session's read: the
@@ -2420,7 +2420,7 @@ fn a_provider_local_collision_is_allowed_and_leaves_no_reviewer() {
     assert_eq!(made.model.reference, "fake/r");
     let failure = reviewer_failed(made.reviewer);
     assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
+    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
 }
 
 /// `Switching` sharing a debug writer, as `parts_in` shares it: both
@@ -2699,4 +2699,21 @@ fn host_model_still_reaches_the_first_model_after_a_model_switch() {
     };
     assert_eq!(failure.code, ErrorCode::ModelUnconfigured);
     assert_eq!(failure.message, "the connector failed");
+}
+
+/// An idle switch publishes the `/tools` row at once, so a `web_search` whose
+/// mode is off is not listed.
+#[test]
+fn an_idle_switch_does_not_list_a_web_search_that_is_off() {
+    let fixture = fixture("fiber-switch-hosted-off");
+    let switching = switching(&fixture, &["tools.web_search.mode=off"]);
+    let (door, declared) = recording(false);
+    let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
+        panic!("the switch rejected");
+    };
+    (made.applied.expect("applying publishes"))();
+    assert_eq!(
+        *declared.lock().unwrap(),
+        vec![("web_search".to_owned(), None)]
+    );
 }

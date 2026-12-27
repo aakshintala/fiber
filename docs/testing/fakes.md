@@ -1,6 +1,7 @@
 # Testing with fakes
 
 How model calls are tested, and the fakes, extension tests, jigs and live calls that stand in for the outside world. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Model calls
 
@@ -267,7 +268,7 @@ Example set chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --set <set-chunk.jsonl> --runs 3 --live
 ```
 
@@ -275,7 +276,7 @@ Example #5350 directory chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --dirs <canonical-dir-1> --dirs <canonical-dir-2> \\
   --runs 3 --live
 ```

@@ -279,7 +279,7 @@ impl Hubbed {
         let hub = Arc::new(Mutex::new(None));
         let (a, _) = connect_detached_hub(&setup, &hub);
         let workspace = setup.workspace().to_string_lossy().into_owned();
-        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         let session = start_session(&a, &workspace, "ask-me");
         let (b, _) = connect_detached_hub(&setup, &hub);
         let hubbed = Self {
@@ -772,7 +772,7 @@ fn a_session_idle_on_a_form_exits_suspended_and_a_reply_through_the_hub_resumes_
     let hub = Arc::new(Mutex::new(None));
     let (a, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&a, &workspace, "ask-me");
     // Subscribed while the model call is held: the form's idle wait starts
     // only after it.

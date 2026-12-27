@@ -40,6 +40,60 @@ fn go(session: &mut Session) -> Vec<Envelope> {
     session.lines()
 }
 
+#[test]
+fn second_stage_keeps_later_calls_complete_after_a_reask() {
+    let tool = shell(Some("later-effects-marker"), None);
+    let marker = "middle-arguments-marker";
+    let arguments = json!({"city": format!("{}{}{}", "x".repeat(4000), marker, "y".repeat(4000))});
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris()), ("shell", arguments)]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    );
+    let reviewer = session.reviewer(vec![
+        Scripted::text("unreadable"),
+        Scripted::text("check"),
+        Scripted::text("check"),
+        Scripted::text("first reason\nallow"),
+        Scripted::text("second reason\nallow"),
+    ]);
+    let _lines = go(&mut session);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(
+        requests[1]
+            .conversation
+            .iter()
+            .any(|input| format!("{input:?}").contains(marker)),
+        "the later first-stage request contains its complete arguments"
+    );
+    assert_eq!(requests[1].conversation.len(), 7);
+    assert_eq!(requests[2].conversation.len(), 7);
+    assert_eq!(requests[3].conversation.len(), 9);
+    assert_eq!(requests[4].conversation.len(), 14);
+    let later = &requests[requests.len() - 1].conversation;
+    let text = later
+        .iter()
+        .map(|input| format!("{input:?}"))
+        .collect::<String>();
+    assert!(
+        text.contains(marker),
+        "later second-stage request is missing the middle of its arguments"
+    );
+    let call_at = later
+        .iter()
+        .position(|input| format!("{input:?}").contains(marker))
+        .unwrap();
+    assert!(
+        user_text(&later[call_at + 1]).contains("Declared effects: {\"effects\":[\"executes\"]"),
+        "later second-stage request is missing its declared effects"
+    );
+    assert_eq!(tool.ran().len(), 2);
+}
+
 fn line<'a>(lines: &'a [Envelope], kind: &str) -> &'a Envelope {
     lines
         .iter()
@@ -622,6 +676,7 @@ fn a_verdict_still_unreadable_escalates() {
         vec![tool.clone() as Arc<dyn Tool>],
     );
     let reviewer = session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
@@ -640,7 +695,7 @@ fn a_verdict_still_unreadable_escalates() {
                 "tool_call_started",
                 "tool_call_completed",
             ],
-            2,
+            3,
         )),
         &[],
         None,
@@ -665,7 +720,7 @@ fn a_verdict_still_unreadable_escalates() {
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "person");
-    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(reviewer.requests().len(), 3);
     assert!(kinds(&lines).contains(&EventKind::ToolCallStarted));
 }
 
@@ -685,10 +740,10 @@ fn timed_out() -> Scripted {
     })
 }
 
-/// The default retry policy with no wait, so a retried send needs no clock move.
+/// One retry with no wait, so a retried send needs no clock move.
 fn instant_retry() -> r#loop::Retry {
     r#loop::Retry {
-        attempts: 3,
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     }
@@ -1269,6 +1324,38 @@ fn a_reviewer_that_could_not_be_set_up_denies_as_no_reviewer() {
     let done = completed(&lines)[0];
     assert_eq!(done.payload["status"], "denied");
     assert!(tool.ran().is_empty());
+}
+
+/// With nobody to answer and no reviewer configured, the model-facing
+/// refusal must not promise escalation to a person.
+#[test]
+fn a_headless_missing_reviewer_refusal_says_no_person_can_answer() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .answerable(false);
+    session.looped = session.looped.take().map(|looped| {
+        looped.reviewer(
+            Err(no_model_failure(r#loop::NO_MODEL_MESSAGE)),
+            r#loop::BlockLimits::default(),
+        )
+    });
+    let lines = go(&mut session);
+    let done = completed(&lines)[0];
+    assert_eq!(done.payload["status"], "denied");
+    assert!(tool.ran().is_empty());
+    let text = text_first(done);
+    assert!(
+        text.contains(HEADLESS_NO_MODEL_NOTICE),
+        "headless tool refusal must explain nobody can answer: {text}"
+    );
+    assert!(!text.contains("goes to a person"), "{text}");
 }
 
 #[test]
@@ -2030,9 +2117,12 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
 /// second verdict and after a provider failure.
 #[test]
 fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
-    for replies in [
-        vec![Scripted::text("maybe"), Scripted::text("perhaps")],
-        vec![timed_out(), timed_out()],
+    for (replies, code) in [
+        (
+            vec![Scripted::text("maybe"), Scripted::text("perhaps")],
+            "script_exhausted",
+        ),
+        (vec![timed_out(), timed_out()], "timeout"),
     ] {
         let mut session = Session::with_tools(
             vec![
@@ -2053,7 +2143,7 @@ fn a_headless_failed_review_tells_the_agent_nobody_judged_the_call() {
         assert_eq!(
             text_first(completed(&lines)[0]),
             format!(
-                "The review of this call failed: {reason} Nobody judged the call, and it did \
+                "The review of this call failed: {reason} (code: {code}) Nobody judged the call, and it did \
                  not run. Do not work around it. Report the failure if the task needs this call."
             )
         );
@@ -2076,13 +2166,14 @@ fn an_unanswerable_escalation_denies_and_the_turn_carries_on() {
     )
     .answerable(false);
     session.reviewer(vec![
+        Scripted::text("check"),
         Scripted::text("maybe ZQX-FIRST"),
         Scripted::text("perhaps ZQX-LAST"),
     ]);
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
         &(kinds(&lines)),
-        &(kinds_with(&["permission_resolved", "tool_call_completed"], 2)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"], 3)),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
@@ -2559,7 +2650,7 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         assert_eq!(done.payload["reason"], "reviewer");
         assert_eq!(
             text_first(done),
-            "The review of this call failed: the reviewer timed out Nobody judged the call, \
+            "The review of this call failed: the reviewer timed out (code: timeout) Nobody judged the call, \
              and it did not run. Do not work around it. Report the failure if the task needs \
              this call."
         );
@@ -3994,10 +4085,9 @@ fn a_transient_stage_2_failure_retries_then_allows() {
     }
 }
 
-/// Two transient failures in one stage send twice, then fail: no third
-/// request, and a headless session denies naming the failure.
+/// Ticket t-2216: the configured retry budget also applies to review requests.
 #[test]
-fn two_transient_failures_in_one_stage_fail_without_a_third_request() {
+fn two_transient_reviewer_failures_then_allow_use_the_configured_retry_budget() {
     let tool = shell(None, None);
     let mut session = Session::with_tools(
         vec![
@@ -4009,6 +4099,47 @@ fn two_transient_failures_in_one_stage_fail_without_a_third_request() {
     )
     .retry(r#loop::Retry {
         attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    })
+    .answerable(false);
+    let transient = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::ProviderUnavailable,
+            message: "the reviewer was unavailable".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![transient(), transient(), Scripted::text("allow")]);
+    let lines = go(&mut session);
+    assert_eq!(
+        reviewer.requests().len(),
+        3,
+        "two retryable failures must reach the third scripted allow with attempts=3; permission result: {:?}",
+        line(&lines, "permission_resolved").payload
+    );
+    assert_eq!(
+        line(&lines, "permission_resolved").payload["decision"],
+        "allow"
+    );
+    assert_eq!(tool.ran().len(), 1);
+}
+
+/// Exhausting the configured retry budget denies the unjudged call.
+#[test]
+fn transient_failures_exhaust_the_configured_retry_budget() {
+    let tool = shell(None, None);
+    let mut session = Session::with_tools(
+        vec![
+            calls_reply("", &[("shell", paris())]),
+            Scripted::text("Done."),
+        ],
+        None,
+        vec![tool.clone() as Arc<dyn Tool>],
+    )
+    .retry(r#loop::Retry {
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     })
@@ -4111,7 +4242,12 @@ fn a_transport_timeout_retries_once_then_escalates() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    );
+    )
+    .retry(r#loop::Retry {
+        attempts: 1,
+        initial: Duration::from_millis(2_000),
+        max: Duration::from_millis(60_000),
+    });
     let timeout = || {
         Scripted::failed(Failure {
             code: ErrorCode::Timeout,
@@ -5169,6 +5305,19 @@ fn named_reviewer_model_resolution_failure_notice() {
                 HEADLESS_NO_MODEL_NOTICE
             }
         );
+    }
+}
+
+#[test]
+fn skipped_default_notice_explains_it_in_attended_and_headless_sessions() {
+    for attended in [true, false] {
+        let notice =
+            notice_for_reviewer_failure(no_model_failure(r#loop::SAME_MODEL_MESSAGE), attended);
+        let message = notice.payload["message"].as_str().unwrap();
+        assert!(!message.contains("No reviewer model is set"));
+        assert!(message.contains("default"));
+        assert!(message.contains("session"));
+        assert!(message.contains("reviewer.model"));
     }
 }
 

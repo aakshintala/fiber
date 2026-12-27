@@ -1109,7 +1109,7 @@ allow — runs the authorized tkt-fix verify round on the lane's own ticket with
 }
 
 #[test]
-fn a_transient_reviewer_failure_retries_once() {
+fn reviewer_failures_follow_the_retry_policy() {
     use contract::shapes::Failure;
     use std::time::Duration;
 
@@ -1126,7 +1126,7 @@ fn a_transient_reviewer_failure_retries_once() {
         initial: Duration::from_millis(2_000),
         max: Duration::from_millis(60_000),
     };
-    // Each code the error doc marks retried retries once, waiting the
+    // Each code the error doc marks retried retries, waiting the
     // policy's first backoff.
     for code in [
         contract::ErrorCode::RateLimited,
@@ -1136,15 +1136,21 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::Timeout,
         contract::ErrorCode::TlsFailed,
     ] {
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 0) {
             crate::Decision::Retry(delay) => {
                 assert_eq!(delay, Duration::from_millis(2_000), "{code:?}")
             }
             crate::Decision::Fail(failure) => panic!("{code:?} retries, got {failure:?}"),
         }
-        // A second transient failure in the same stage counts at once.
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, true) {
-            crate::Decision::Retry(delay) => panic!("{code:?} retries once, got {delay:?}"),
+        for (retries, millis) in [(1, 4_000), (2, 8_000)] {
+            match super::reviewer_retry(&policy, &failed(code.clone(), None), None, retries) {
+                crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(millis)),
+                crate::Decision::Fail(failure) => panic!("{code:?} retries, got {failure:?}"),
+            }
+        }
+        // Once the configured retries are exhausted the failure counts at once.
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 3) {
+            crate::Decision::Retry(delay) => panic!("{code:?} retries, got {delay:?}"),
             crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
         }
     }
@@ -1153,7 +1159,7 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::HttpError,
         contract::ErrorCode::InvalidRequest,
     ] {
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 0) {
             crate::Decision::Retry(delay) => panic!("{code:?} never retries, got {delay:?}"),
             crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
         }
@@ -1163,7 +1169,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::ProviderUnavailable, None),
         Some(false),
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("a `false` header never retries, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -1174,7 +1180,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::InvalidRequest, None),
         Some(true),
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(2_000)),
         crate::Decision::Fail(failure) => panic!("a `true` header retries, got {failure:?}"),
@@ -1184,7 +1190,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(3_000)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(3_000)),
         crate::Decision::Fail(failure) => panic!("a short wait retries, got {failure:?}"),
@@ -1195,7 +1201,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(60_000)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(60_000)),
         crate::Decision::Fail(failure) => panic!("a wait at the cap retries, got {failure:?}"),
@@ -1204,7 +1210,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(60_001)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("an over-cap wait fails, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -1222,7 +1228,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &off,
         &failed(contract::ErrorCode::ProviderUnavailable, None),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("zero attempts never retries, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -2904,6 +2910,7 @@ mod supervised {
             Arc::clone(&tool),
         );
         session.reviewer(vec![
+            fakes::Scripted::text("check"),
             fakes::Scripted::text("maybe ZQX-FIRST"),
             fakes::Scripted::text("perhaps ZQX-LAST"),
         ]);
@@ -2945,6 +2952,7 @@ mod supervised {
                 EventKind::AssistantMessageCompleted,
                 EventKind::TurnCompleted,
             ][..],
+            &[EventKind::UsageRecorded][..],
         ]
         .concat();
         assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
@@ -2989,6 +2997,228 @@ mod supervised {
         // means provably never ran (`docs/permissions.md`, "What the log
         // records", and the `docs/events.md` guarantee it cites).
         assert!(tool.ran().is_empty());
+    }
+
+    #[test]
+    fn unreadable_first_stage_falls_through_to_reasoning() {
+        for budget in [None, Some(100.0)] {
+            for (first, second, runs, usage2) in [
+                ("not a verdict", "safe\nallow", true, 1),
+                ("not a verdict", "dangerous operation\nblock", false, 1),
+                ("", "safe\nallow", true, 1),
+                ("not a verdict", "unreadable", false, 2),
+            ] {
+                let tool = Arc::new(ProbeTool::new());
+                let mut session = harness(
+                    vec![
+                        call_reply(json!({"city": "Paris"})),
+                        fakes::Scripted::text("Done."),
+                    ],
+                    Arc::clone(&tool),
+                );
+                session.looped = Some(session.looped.take().unwrap().budget(budget));
+                let mut script = vec![
+                    fakes::Scripted::text(first),
+                    fakes::Scripted::text(first),
+                    fakes::Scripted::text(second),
+                ];
+                if usage2 == 2 {
+                    script.push(fakes::Scripted::text(second));
+                }
+                let reviewer = session.reviewer(script);
+                session.prompt("go");
+                assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+                assert_eq!(
+                    !tool.ran().is_empty(),
+                    runs,
+                    "budget={budget:?}, second={second}"
+                );
+                assert_eq!(reviewer.requests().len(), 2 + usage2);
+                let lines = session.lines();
+                for (stage, count) in [("stage_1", 2), ("stage_2", usage2)] {
+                    assert_eq!(
+                        lines
+                            .iter()
+                            .filter(|line| line.kind() == EventKind::UsageRecorded
+                                && line
+                                    .payload
+                                    .get("reviewer")
+                                    .is_some_and(|reviewer| reviewer["purpose"] == stage))
+                            .count(),
+                        count
+                    );
+                }
+                let decision = resolved(&lines);
+                assert_eq!(decision.len(), 1);
+                assert_eq!(decision[0].payload["reviewer"]["stage"], 2);
+                if second.contains("dangerous") {
+                    assert!(
+                        lines
+                            .iter()
+                            .any(|line| line.kind() == EventKind::ToolCallCompleted
+                                && format!("{:?}", line.payload).contains("dangerous operation"))
+                    );
+                }
+                if usage2 == 2 {
+                    assert!(
+                        lines
+                            .iter()
+                            .any(|line| line.kind() == EventKind::ToolCallCompleted
+                                && format!("{:?}", line.payload)
+                                    .contains("Nobody judged the call"))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failed_review_result_names_error_code() {
+        let tool = Arc::new(ProbeTool::new());
+        let mut session = harness(
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
+            Arc::clone(&tool),
+        );
+        session.reviewer(vec![fakes::Scripted::failed(contract::shapes::Failure {
+            code: contract::ErrorCode::InvalidRequest,
+            message: "failed the reply".into(),
+            provider: None,
+            retry_after_ms: None,
+        })]);
+        session.prompt("go");
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        assert!(tool.ran().is_empty());
+        let lines = session.lines();
+        let result = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ToolCallCompleted)
+            .expect("the blocked call has a result");
+        assert!(
+            format!("{:?}", result.payload).contains("invalid_request"),
+            "failed review result must name its error code: {:?}",
+            result.payload
+        );
+    }
+
+    #[test]
+    fn failed_reply_codes_and_unreadable_review_are_reported_without_provider_text() {
+        for code in [Some("upstream_limit"), None] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city": "Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                Arc::clone(&tool),
+            );
+            session.looped = Some(session.looped.take().unwrap().retry(crate::Retry {
+                attempts: 1,
+                initial: std::time::Duration::ZERO,
+                max: std::time::Duration::ZERO,
+            }));
+            let failure = contract::shapes::Failure {
+                code: contract::ErrorCode::StreamIncomplete,
+                message: "provider failed the reply".into(),
+                provider: Some(contract::shapes::ProviderFailure {
+                    name: "provider".into(),
+                    status: Some(200),
+                    code: code.map(|code| Box::new(code.to_owned())),
+                    message: "private provider prose".into(),
+                }),
+                retry_after_ms: None,
+            };
+            let reviewer = session.reviewer(vec![
+                fakes::Scripted::failed(failure.clone()),
+                fakes::Scripted::failed(failure),
+            ]);
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert_eq!(reviewer.requests().len(), 2);
+            assert!(tool.ran().is_empty());
+            let lines = session.lines();
+            let result = lines
+                .iter()
+                .find(|line| line.kind() == EventKind::ToolCallCompleted)
+                .unwrap();
+            let payload = serde_json::to_value(&result.payload).unwrap();
+            let text = payload["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("stream_incomplete"), "{text}");
+            assert_eq!(text.contains("provider code:"), code.is_some(), "{text}");
+            assert_eq!(text.contains("upstream_limit"), code.is_some(), "{text}");
+            assert!(!text.contains("private provider prose"), "{text}");
+        }
+        let tool = Arc::new(ProbeTool::new());
+        let mut session = harness(
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
+            Arc::clone(&tool),
+        );
+        session.reviewer(vec![
+            fakes::Scripted::text("check"),
+            fakes::Scripted::text("maybe"),
+            fakes::Scripted::text("perhaps"),
+        ]);
+        session.prompt("go");
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+        assert!(tool.ran().is_empty());
+        let lines = session.lines();
+        let result = lines
+            .iter()
+            .find(|line| line.kind() == EventKind::ToolCallCompleted)
+            .unwrap();
+        assert!(format!("{:?}", result.payload).contains("unreadable_reply"));
+    }
+
+    #[test]
+    fn first_stage_provider_failure_does_not_send_second_stage() {
+        for budget in [None, Some(100.0)] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city": "Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                Arc::clone(&tool),
+            );
+            session.looped = Some(session.looped.take().unwrap().budget(budget).retry(
+                crate::Retry {
+                    attempts: 1,
+                    initial: std::time::Duration::ZERO,
+                    max: std::time::Duration::ZERO,
+                },
+            ));
+            let failure = contract::shapes::Failure {
+                code: contract::ErrorCode::ProviderUnavailable,
+                message: "provider down".into(),
+                provider: None,
+                retry_after_ms: None,
+            };
+            let reviewer = session.reviewer(vec![
+                fakes::Scripted::failed(failure.clone()),
+                fakes::Scripted::failed(failure),
+            ]);
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert!(tool.ran().is_empty());
+            assert_eq!(reviewer.requests().len(), 2);
+            assert_eq!(
+                session
+                    .lines()
+                    .iter()
+                    .filter(|line| line.kind() == EventKind::UsageRecorded
+                        && line
+                            .payload
+                            .get("reviewer")
+                            .is_some_and(|reviewer| reviewer["purpose"] == "stage_1"))
+                    .count(),
+                2
+            );
+        }
     }
 
     #[test]
@@ -3090,6 +3320,7 @@ mod supervised {
             Arc::clone(&tool),
         );
         let reviewer = session.reviewer(vec![
+            fakes::Scripted::text("check"),
             fakes::Scripted::text("maybe ZQX-FIRST"),
             fakes::Scripted::text("perhaps ZQX-LAST"),
             fakes::Scripted::text("check"),
@@ -3163,6 +3394,7 @@ mod supervised {
                 EventKind::ToolCallStarted,
                 EventKind::ToolCallCompleted,
             ][..],
+            &[EventKind::UsageRecorded][..],
             &[
                 EventKind::StepStarted,
                 EventKind::AssistantMessageStarted,

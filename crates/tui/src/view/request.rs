@@ -137,23 +137,25 @@ fn edged(panel: &Panel, width: u16, room: usize) -> bool {
     surface::edged(rows, room) > rows
 }
 
-/// The visible rectangles of an approval label, one per wrapped row.
+/// The visible rectangles of `bytes` of an approval's line `line`, one per
+/// wrapped row.
 fn approval_target_rects(
     panel: &Panel,
-    spot: &crate::approvals::ApprovalSpot,
+    line: usize,
+    bytes: std::ops::Range<usize>,
     layout: &Layout,
     area: Rect,
 ) -> Vec<Rect> {
-    let Some(text) = panel.lines.get(spot.line) else {
+    let Some(text) = panel.lines.get(line) else {
         return Vec::new();
     };
-    let Some((rect, skip)) = layout.place(spot.line, area) else {
+    let Some((rect, skip)) = layout.place(line, area) else {
         return Vec::new();
     };
-    let line = styled(panel, spot.line, text);
+    let line = styled(panel, line, text);
     let mut portions: Vec<(u16, u16, u16)> = Vec::new();
     for cell in crate::cells::place(&line, rect.width) {
-        if cell.bytes.start < spot.label_from {
+        if !bytes.contains(&cell.bytes.start) {
             continue;
         }
         let Some(row) = usize::from(cell.row).checked_sub(skip) else {
@@ -273,14 +275,24 @@ pub(super) fn draw(
             ),
         };
         targets.push(Target {
-            id: TargetId::Form(spot.spot),
+            id: TargetId::Form(panel.request, spot.spot),
             rect,
         });
     }
-    for spot in &panel.approval_spots {
-        for rect in approval_target_rects(panel, spot, &layout, area) {
+    if let Some(end) = panel.approval_title {
+        for rect in approval_target_rects(panel, 0, 0..end, &layout, area) {
             targets.push(Target {
-                id: TargetId::Approval(spot.choice),
+                id: TargetId::ApprovalTitle(panel.request),
+                rect,
+            });
+        }
+    }
+    for spot in &panel.approval_spots {
+        for rect in
+            approval_target_rects(panel, spot.line, spot.label_from..usize::MAX, &layout, area)
+        {
+            targets.push(Target {
+                id: TargetId::Approval(panel.request, spot.choice),
                 rect,
             });
         }

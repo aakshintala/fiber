@@ -1,0 +1,260 @@
+name: Sampled breaking edits of the agent loop
+
+# `docs/ci.md`, "Sampled breaking edits of the agent loop".
+on:
+  pull_request:
+    paths:
+      - research/loop-test-cut/mutants/request.json
+
+concurrency:
+  group: loop-test-sample-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  list:
+    name: List and sample edits
+    runs-on: ubuntu-24.04
+    # Generous initial bound: cut.py builds the loop tests from cold several times.
+    timeout-minutes: 90
+    outputs:
+      base: ${{ steps.request.outputs.base }}
+      matrix: ${{ steps.draw.outputs.matrix }}
+    steps:
+      - &checkout
+        name: Checkout with the base commit
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the request
+        id: request
+        timeout-minutes: 5
+        run: |
+          request=research/loop-test-cut/mutants/request.json
+          base=$(jq -er '.base | select(test("^[0-9a-f]{40}$"))' "$request")
+          seed=$(jq -er '.seed | select(type == "number" and . == floor)' "$request")
+          edits=$(jq -er '.edits | select(type == "number" and . == floor and . > 0)' "$request")
+          { echo "base=$base"; echo "seed=$seed"; echo "edits=$edits"; } >>"$GITHUB_OUTPUT"
+          echo "Base $base, seed $seed, $edits edits." >>"$GITHUB_STEP_SUMMARY"
+      - name: Check out the base commit twice
+        timeout-minutes: 5
+        env:
+          BASE: ${{ steps.request.outputs.base }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/original" "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/smaller" "$BASE"
+      - &toolchain
+        name: Install the base commit's toolchain
+        timeout-minutes: 10
+        run: cd "$RUNNER_TEMP/original" && rustup toolchain install
+      - name: Install cargo-mutants
+        timeout-minutes: 5
+        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Rebuild the smaller set
+        timeout-minutes: 60
+        run: |
+          python3 -I research/loop-test-cut/cut.py "$RUNNER_TEMP/smaller" research/loop-test-cut/kept-tests.txt
+      - name: List both trees and draw the sample
+        id: draw
+        timeout-minutes: 10
+        env:
+          SEED: ${{ steps.request.outputs.seed }}
+          EDITS: ${{ steps.request.outputs.edits }}
+        run: |
+          out="$RUNNER_TEMP/inputs"
+          mkdir -p "$out"
+          for tree in original smaller; do
+            (cd "$RUNNER_TEMP/$tree" && cargo mutants --package loop --list --json) >"$out/$tree-mutants.json"
+          done
+          scripts/mutants-sample draw \
+            "$out/original-mutants.json" "$RUNNER_TEMP/original" \
+            "$out/smaller-mutants.json" "$RUNNER_TEMP/smaller" \
+            "$SEED" "$EDITS" "$out/sample.json" | tee "$out/draw.txt"
+          cat "$out/draw.txt" >>"$GITHUB_STEP_SUMMARY"
+          tar -C "$RUNNER_TEMP/smaller" -cf "$out/smaller-loop.tar" crates/loop
+          echo "matrix=$(jq -c '{shard: ([.[].shard] | unique)}' "$out/sample.json")" >>"$GITHUB_OUTPUT"
+      - name: Upload the lists and the sample
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loop-sample-inputs
+          path: ${{ runner.temp }}/inputs
+          if-no-files-found: error
+
+  baseline:
+    name: Unedited tests (${{ matrix.set }} set)
+    needs: list
+    runs-on: ubuntu-24.04
+    # Generous initial bound for a cold build of crates/loop and its tests.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [original, smaller]
+    steps:
+      - *checkout
+      - &reclaim-disk
+        name: Reclaim runner disk
+        timeout-minutes: 10
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /opt/az /usr/share/miniconda
+          df -h
+      - &download-inputs
+        name: Download the lists and the sample
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: loop-sample-inputs
+          path: ${{ runner.temp }}/inputs
+      - &trees
+        name: Lay out both trees
+        timeout-minutes: 5
+        env:
+          BASE: ${{ needs.list.outputs.base }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/original" "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/smaller" "$BASE"
+          rm -rf "$RUNNER_TEMP/smaller/crates/loop"
+          tar -C "$RUNNER_TEMP/smaller" -xf "$RUNNER_TEMP/inputs/smaller-loop.tar"
+          scripts/mutants-sample check-tree "$RUNNER_TEMP/smaller"
+      - *toolchain
+      - &tools
+        name: Install cargo-mutants and cargo-nextest
+        timeout-minutes: 5
+        uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest
+      - name: Build and run the unedited tests
+        timeout-minutes: 60
+        env:
+          SET: ${{ matrix.set }}
+        run: |
+          cd "$RUNNER_TEMP/$SET"
+          cargo build -q -p fakes --example process-extension
+          cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
+          start=$(date +%s)
+          cargo nextest run -p loop --no-run
+          built=$(date +%s)
+          cargo nextest run -p loop --profile mutants
+          ran=$(date +%s)
+          echo "Unedited $SET set: build $((built - start)) s, run $((ran - built)) s." \
+            | tee "$RUNNER_TEMP/times-$SET.txt" >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/times-$SET.txt"
+      - name: Upload the times
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loop-sample-times-${{ matrix.set }}
+          path: ${{ runner.temp }}/times-${{ matrix.set }}.txt
+          if-no-files-found: ignore
+
+  mutants:
+    name: Sampled edits (shard ${{ matrix.shard }})
+    needs: [list, baseline]
+    runs-on: ubuntu-24.04
+    # Generous initial bound: up to 13 edits in each of two sets, no history yet.
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.list.outputs.matrix) }}
+    steps:
+      - *checkout
+      - *reclaim-disk
+      - *download-inputs
+      - *trees
+      - *toolchain
+      - *tools
+      - name: Prepare the fakes and the memory cap
+        id: prepare
+        timeout-minutes: 30
+        run: |
+          for tree in original smaller; do
+            (cd "$RUNNER_TEMP/$tree" \
+              && cargo build -q -p fakes --example process-extension \
+              && cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)')
+          done
+          sudo loginctl enable-linger "$USER"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          state=""
+          for _ in $(seq 1 30); do
+            state=$(systemctl --user is-system-running 2>/dev/null || true)
+            if [ "$state" = running ] || [ "$state" = degraded ]; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$state" != running ] && [ "$state" != degraded ]; then
+            echo "systemd's user instance is not running after 30 s: '$state'"
+            exit 1
+          fi
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
+      - name: Run the edits against the original set
+        timeout-minutes: 135
+        env:
+          SHARD: ${{ matrix.shard }}
+          SET: original
+        run: &run-set |
+          mapfile -d '' filters < <(scripts/mutants-sample filters "$RUNNER_TEMP/inputs/sample.json" "$SHARD" "$SET")
+          # With no filter cargo-mutants would run every edit.
+          if [ "${#filters[@]}" -eq 0 ]; then
+            echo "no matched edits in shard $SHARD for the $SET set"
+            exit 0
+          fi
+          finish="$GITHUB_WORKSPACE/scripts/mutants-shard-finish"
+          cd "$RUNNER_TEMP/$SET"
+          mutant_args=(
+            --package loop
+            --test-workspace=false
+            --in-place
+            --test-tool nextest
+            --baseline=skip
+            --timeout 120
+            "${filters[@]}"
+          )
+          if systemd-run --user --scope -p MemoryMax=12G -p OOMPolicy=kill -- cargo mutants "${mutant_args[@]}"; then
+            status=0
+          else
+            status=$?
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "cargo mutants exited with status $status"
+            "$finish" "$status"
+          fi
+      - name: Run the edits against the smaller set
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        timeout-minutes: 135
+        env:
+          SHARD: ${{ matrix.shard }}
+          SET: smaller
+        run: *run-set
+      - name: Print one line per edit and set
+        if: always()
+        timeout-minutes: 5
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          status=0
+          scripts/mutants-sample collect "$RUNNER_TEMP/inputs/sample.json" "$SHARD" "$RUNNER_TEMP" || status=$?
+          { echo '```'; cat "$RUNNER_TEMP/results/original.txt" "$RUNNER_TEMP/results/smaller.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Upload the raw results
+        if: always()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loop-sample-shard${{ matrix.shard }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore

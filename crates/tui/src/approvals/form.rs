@@ -393,7 +393,7 @@ impl Form {
             Cursor::Question { field, row } => self.question_panel(field, row, width, &mut built),
             Cursor::Submit(row) => self.submit_panel(row, width, &mut built),
         }
-        built.finish()
+        built.finish(title.request)
     }
 
     /// Question `field`'s tab: the tab line, the question, its options with

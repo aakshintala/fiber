@@ -1115,7 +1115,8 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
     render(&app, area, &mut buf, None);
     // The placeholder's prompt is `info` like a draft's; the rest of
     // the placeholder stays dim (`docs/tui.md`, "The input box"). The
-    // drawn cursor covers the placeholder's `/` at the caret.
+    // drawn cursor reverses the placeholder's `/` at the caret, so it
+    // still reads.
     let row = (0..24)
         .find(|y| {
             (0..80)
@@ -1136,7 +1137,7 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
             "cell {x}"
         );
     }
-    assert_eq!(buf[(4, row)].symbol(), " ");
+    assert_eq!(buf[(4, row)].symbol(), "/");
     assert!(
         buf[(4, row)]
             .modifier
@@ -4653,7 +4654,7 @@ fn home_focus_chip() {
     let area = Rect::new(0, 0, 80, 24);
     let buf = buffer(&app, 80, 24);
     let cursor = cursor(&app, area).expect("the entry bar keeps its cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
+    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), "/");
     assert!(
         buf[(cursor.x, cursor.y)]
             .modifier

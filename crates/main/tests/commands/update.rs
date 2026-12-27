@@ -739,7 +739,7 @@ fn a_restarted_hub_keeps_its_sessions() {
     let (client, hello) = support::connect_hub(&setup, &slot);
     assert_eq!(hello["kind"], "hub_hello");
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = support::start_session(&client, &workspace, support::PROMPT);
     let copy = copy_binary(&setup);
     let run = setup.run_update(&copy, &server, &github, &["update"], None);

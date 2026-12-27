@@ -178,7 +178,11 @@ impl App {
         };
         self.outbox
             .wait(&command.0, Waiting::DeleteDiscovery(generation));
-        self.draft.clear();
+        // `/delete`'s draft is its own command; a Home row's draft is the
+        // person's unfinished text and stays through the question.
+        if origin == Origin::AttachedSession {
+            self.draft.clear();
+        }
         Effect::SendTracked(vec![sent])
     }
 

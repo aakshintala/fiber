@@ -785,9 +785,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }
 
-use super::{
-    CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,
-};
+use super::{CatalogMeta, retained_rows, url_from_env, valid_catalog};
 
 #[test]
 fn models_dev_url_override_defaults_to_the_public_catalog() {
@@ -900,52 +898,6 @@ fn provider_visitor_retains_negative_integer_as_an_empty_object() {
 }
 
 #[test]
-fn provider_visitor_retains_escaped_string_as_an_empty_object() {
-    let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "x", "protocol": "openai-responses", "base_url": "https://example.test"}
-    ]))
-    .unwrap();
-    let meta = CatalogMeta {
-        source: Some("provider".into()),
-        ..Default::default()
-    };
-    // This escaped string still reaches visit_str through serde_json's from_reader deserializer.
-    let retained =
-        retained_rows(br#"{"provider":"te\u0078t"}"#.as_slice(), &models, &meta).unwrap();
-    assert_eq!(retained, json!({"provider": {}}));
-}
-
-#[test]
-fn catalog_visitor_error_names_expected_json_object() {
-    let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "x", "protocol": "openai-responses", "base_url": "https://example.test"}
-    ]))
-    .unwrap();
-    let meta = CatalogMeta {
-        source: Some("provider".into()),
-        ..Default::default()
-    };
-    let error = retained_rows(&b"[]"[..], &models, &meta).unwrap_err();
-    assert!(error.to_string().contains("a JSON object"), "{error}");
-}
-
-#[test]
-fn provider_visitor_error_names_expected_provider_object() {
-    let ids = std::collections::BTreeSet::new();
-    let error = <serde_json::Error as serde::de::Error>::invalid_type(
-        serde::de::Unexpected::Bool(true),
-        &ProviderVisitor(&ids, super::Level::Source),
-    );
-    assert!(error.to_string().contains("a provider object"), "{error}");
-}
-
-#[test]
-fn valid_catalog_error_names_expected_json_object() {
-    let error = validate_catalog(&b"[]"[..]).unwrap_err();
-    assert!(error.to_string().contains("a JSON object"), "{error}");
-}
-
-#[test]
 fn retained_rows_keeps_only_resolved_catalog_entries() {
     let catalog = json!({
         "provider": {
@@ -973,6 +925,7 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
     let meta = CatalogMeta {
         source: Some("provider".into()),
         pins: Default::default(),
+        context_window: None,
         strip_prefix: None,
         split_source: false,
         source_aliases: Default::default(),

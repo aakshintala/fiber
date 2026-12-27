@@ -83,7 +83,7 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     let hub = Arc::new(Mutex::new(None));
     let (watch, _) = connect_hub(&setup, &hub);
     let here = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &here);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &here);
     let control = support::Socket::connect(setup.deadline, &setup.hub_socket());
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     start_session(&control, &here, "first");

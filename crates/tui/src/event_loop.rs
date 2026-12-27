@@ -336,6 +336,7 @@ pub(crate) fn run_with(
     app.set_measured_cell(term::measured_cell(term::pixels(&tty), (width, height)));
     app.set_size(width, height);
     let retry = Retry::new(&clock);
+    router.set_retry(Arc::clone(&retry));
     let open = crate::opener::command(|name| std::env::var_os(name), clipboard::on_path)
         .map(|argv| argv.into_iter().map(str::to_owned).collect());
     // The viewer opens what an opener opens with: none over SSH or
@@ -456,7 +457,9 @@ pub(crate) fn run_with(
     };
     spawn_hub(
         connect,
-        Feed::new(tx.clone(), terminal.hub.credits()).routed(Arc::clone(&router)),
+        Feed::new(tx.clone(), terminal.hub.credits())
+            .routed(Arc::clone(&router))
+            .with_diag(Arc::clone(&terminal.diag)),
         retry,
         Arc::clone(&terminal.clock),
     );
@@ -2405,6 +2408,10 @@ mod loop_tests;
 #[cfg(test)]
 #[path = "timing_tests.rs"]
 mod timing_tests;
+
+#[cfg(test)]
+#[path = "event_loop_approval_tests.rs"]
+mod approval_tests;
 
 #[cfg(test)]
 #[path = "event_loop_mouse_tests.rs"]

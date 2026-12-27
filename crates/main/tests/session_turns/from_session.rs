@@ -389,7 +389,7 @@ fn start_hub_and_session(
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, content);
     let sub = subscribe(&client, &session);
     (hub, client, guard, session, sub)
@@ -949,7 +949,7 @@ fn steer_to_a_hub_started_session_is_allowed() {
     let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1005,7 +1005,7 @@ fn question_reply_to_a_hub_started_session_is_allowed() {
     let hub: Arc<Mutex<Option<support::DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1201,7 +1201,7 @@ fn delegate_message_to_a_running_delegate_is_accepted() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let sub = subscribe(&client, &parent);
     let started = until(&client, "the delegate started", |line| {
@@ -1365,7 +1365,7 @@ fn session_delegate_message_reaches_keeper_child_while_shell_steer_is_refused() 
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let parent_sub = subscribe(&client, &parent);
     let started = until(&client, "the keeper-parented delegate started", |line| {
@@ -1566,7 +1566,7 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let parent = start_session(&client, &workspace, "run it");
     let parent_sub = subscribe(&client, &parent);
     let d_started = until(&client, "the delegate started", |line| {
@@ -1707,7 +1707,7 @@ fn fake_session_argv_ancestor_does_not_refuse_pairing_code() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let first = start_session(&client, &workspace, "first");
     let first_sub = subscribe(&client, &first);
     let second = start_session(&client, &workspace, "second");
@@ -1797,6 +1797,7 @@ fn foreign_hub_session_can_prompt_this_hub() {
     );
     let receiver_guard = SessionGuard::arm(
         receiver.deadline,
+        &receiver.home(),
         &receiver.workspace().display().to_string(),
     );
     let answer = run_probe_command(&client, &session, command);
@@ -1918,7 +1919,7 @@ fn standalone_ask_descendant_is_not_owned_by_the_hub_for_an_approval_reply() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -1942,6 +1943,14 @@ fn standalone_ask_descendant_is_not_owned_by_the_hub_for_an_approval_reply() {
         "the ask shell holds before the probe runs"
     );
 
+    // The loop answers a stale reply at its next step, so the held call
+    // moves to a job now rather than by itself after 30 seconds.
+    client.send(
+        &json!({"id": "c_background", "session_id": session, "command": "background"}).to_string(),
+    );
+    let moved = recv_answer(&client, "c_background", "the background acknowledgement");
+    assert_eq!(moved["kind"], "command_accepted", "{moved}");
+
     let answer = probe_answer_to(
         &client,
         &session,
@@ -1958,11 +1967,7 @@ fn standalone_ask_descendant_is_not_owned_by_the_hub_for_an_approval_reply() {
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
     assert_eq!(answer["payload"]["code"], "stale_request", "{answer}");
 
-    // The test releases the hold after the probe: the open turn continues.
-    let hold_release = hold.clone();
-    support::bounded(setup.deadline, "the ask shell to release", move || {
-        fs::write(&hold_release, "go\n").unwrap();
-    });
+    // `close` with `now` stops the held job, so the ask exits.
     client.send(
         &json!({"id": "c_close_ask", "session_id": session, "command": "close", "args": {"now": true}})
             .to_string(),
@@ -2012,7 +2017,7 @@ fn standalone_ask_descendant_prompt_is_not_refused_from_session() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2106,7 +2111,7 @@ fn ask_descendant_steering_an_unrelated_hub_started_session_is_allowed() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2170,12 +2175,16 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     let setup = Setup::new();
     fs::write(
         setup.home().join("rules"),
-        json!({"decision": "allow", "tool": "shell", "prefix": "sleep"}).to_string(),
+        json!({"decision": "allow", "tool": "shell", "prefix": "cat"}).to_string(),
     )
     .unwrap();
-    // The ask sleeps once and then answers plainly: every later model call
-    // still carries the marker in its history, so answering every one with
-    // a sleep would loop forever and the shell would never complete.
+    // The ask holds on a FIFO once, until the probe has its answer, and
+    // then answers plainly: every later model call still carries the marker
+    // in its history, so answering every one with the hold would loop
+    // forever and the shell would never complete.
+    let hold = setup.workspace().join("ask.hold.fifo");
+    fakes::fifo(&hold);
+    let hold_command = format!("cat '{}'", hold.display());
     let slept = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let server = fakes::ProviderServer::start_responding({
         let slept = Arc::clone(&slept);
@@ -2187,7 +2196,7 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
                 return stream(&[function_call(
                     "call_sleep",
                     "shell",
-                    &json!({"command": "sleep 10"}),
+                    &json!({"command": hold_command.clone()}),
                 )]);
             }
             hello()
@@ -2196,7 +2205,7 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe = write_fifo_probe(&setup);
     let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
@@ -2211,12 +2220,13 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
         .to_string_lossy()
         .into_owned();
     let shell_id = "c_shell_ask";
+    let hold = hold.to_string_lossy().into_owned();
     client.send(
         &json!({
             "id": shell_id,
             "session_id": session,
             "command": "shell",
-            "args": {"command": format!("rm -f {fifo}; mkfifo {fifo}; {fiber} ask --model fake/m 'ask-target-marker run it in {workspace}' > {fifo} 2>&1 & python3 {probe} {fifo} {hub_socket}"), "send": false},
+            "args": {"command": format!("rm -f {fifo}; mkfifo {fifo}; {fiber} ask --model fake/m 'ask-target-marker run it in {workspace}' > {fifo} 2>&1 & python3 {probe} {fifo} {hub_socket}; echo go > {hold}"), "send": false},
         })
         .to_string(),
     );
@@ -2410,7 +2420,7 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
     .unwrap();
     setup.provider(&server);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let probe_path = setup.workspace().join("probe_fifo_session.py");
     fs::write(&probe_path, PROBE).unwrap();
     let probe = probe_path.to_string_lossy().into_owned();

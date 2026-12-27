@@ -56,7 +56,7 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     // The first model request lands only after the pre-send fsync, which
     // makes the appended first log line durable: without this wait the
@@ -168,7 +168,7 @@ fn a_bare_stop_leaves_the_session_socket_accepting() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
 
     client.send(r#"{"id":"c_stop","command":"stop","args":{}}"#);
@@ -206,7 +206,7 @@ fn stop_with_a_dead_hub_starts_one_to_stop_the_orphaned_session() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     drop(client);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
@@ -576,7 +576,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let live_id = start_session(&client, &workspace, PROMPT);
     await_first_request(&server, setup.deadline);
     let mut seed_command = setup.fiber(&["ask", "seed"]);

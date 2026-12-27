@@ -728,7 +728,7 @@ fn resize_redraws_the_grid_at_the_new_size() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
+                .is_some_and(|row| row.trim() == "› /? for shortcuts")
             && grid
                 .rows
                 .get(9)
@@ -919,7 +919,11 @@ fn seeded_hub() -> (support::Setup, hub_start::Served) {
 /// alive. Dropping the guard kills it; the watchdog covers a panic,
 /// so the leak scan stays clean either way.
 fn guard_other(a: &support::Setup) -> support::SessionGuard {
-    support::SessionGuard::arm(a.deadline, &a.root.path().join("other").to_string_lossy())
+    support::SessionGuard::arm(
+        a.deadline,
+        &a.home(),
+        &a.root.path().join("other").to_string_lossy(),
+    )
 }
 
 /// Pairs a fresh client to the already-running hub as `box`: the client
@@ -1389,7 +1393,7 @@ impl Screen {
 /// marker and size, then the compaction rows; the scripted turn's fixed
 /// usage reads `tokens in / out  10 / 3` with 40% cache hits, the
 /// cache-reset countdown, the context sits at 0% with the compaction
-/// marker at 70.0k, the cost is still unknown, and one turn ran
+/// marker at 70k, the cost is still unknown, and one turn ran
 /// (`panel.rs`).
 fn expected_card(text: usize, _panel: u16) -> Vec<String> {
     let pad = text - "Session status".len() - "auto".len();
@@ -1401,14 +1405,14 @@ fn expected_card(text: usize, _panel: u16) -> Vec<String> {
         " ".repeat(text - "fake/m".len() - "high".len())
     ));
     // The context rows: the 17-cell bar with its marker and size, then
-    // the compaction rows. The trigger reads 70.0k.
+    // the compaction rows. The trigger reads 70k.
     let bar_pad = text - 17 - 1 - "13".len();
     rows.push(format!(
         "{}│{}13",
         "\u{2586}".repeat(17),
         " ".repeat(bar_pad)
     ));
-    let compaction = "compacts at 70.0k";
+    let compaction = "compacts at 70k";
     let share = "0% of window";
     if compaction.len() + 1 + share.len() <= text {
         rows.push(format!(

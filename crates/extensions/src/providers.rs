@@ -715,9 +715,13 @@ impl Providers {
                                     Ok(None) => None,
                                     Err(error) => Some(Error::Config(error)),
                                 };
+                                let needs_metadata = catalog_reader.is_some()
+                                    || data.models.iter().any(|model| {
+                                        !generated.iter().any(|known| known.id == model.id)
+                                    });
                                 let metadata = crate::models_dev::provider_metadata_for_admission(
                                     generated,
-                                    catalog_reader.is_some(),
+                                    needs_metadata,
                                     || crate::models_dev::provider_metadata(dir, &data.name),
                                 );
                                 let request_index = if catalog_reader.is_some() {
@@ -1347,8 +1351,21 @@ impl Providers {
                     let code = error.code();
                     let message = error.to_string();
                     if let Error::ModelCredential { cause, .. } = error {
-                        self.credential_failures.insert(name, cause);
+                        self.credential_failures.insert(name.clone(), cause);
                     }
+                    // The programmatic record mirrors the notice below, as
+                    // a failing `models()` does: the reload reads it from
+                    // here, so the result and the notice agree.
+                    self.discovery_failures.push(ExtensionFailure {
+                        provider: name.clone(),
+                        extension: Some(extension.to_owned()),
+                        error: Failure {
+                            code: code.clone(),
+                            message: message.clone(),
+                            retry_after_ms: None,
+                            provider: None,
+                        },
+                    });
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
                         code,
                         message,

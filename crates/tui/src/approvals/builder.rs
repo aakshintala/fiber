@@ -6,7 +6,7 @@
 use ratatui::style::{Modifier, Style};
 
 use super::form::Spot;
-use super::{Mark, Panel, PanelSpot, Title};
+use super::{Mark, Panel, PanelSpot, RequestKey, Title};
 use crate::format::{cut, width as cells};
 use crate::theme::Role;
 
@@ -169,14 +169,16 @@ impl Builder {
         self.caret = Some((line, col));
     }
 
-    /// The panel built. A question is never the alert tint.
-    pub(super) fn finish(self) -> Panel {
+    /// The panel built for `request`. A question is never the alert tint.
+    pub(super) fn finish(self, request: RequestKey) -> Panel {
         Panel {
+            request,
             lines: self.lines,
             marks: self.marks,
             alert: false,
             spots: self.spots,
             approval_spots: Vec::new(),
+            approval_title: None,
             cursor: self.cursor,
             caret: self.caret,
         }

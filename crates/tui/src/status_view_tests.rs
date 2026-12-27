@@ -40,7 +40,7 @@ fn status(
 
 /// Each row's text, the cells joined.
 fn lines(facts: &Facts<'_>) -> Vec<String> {
-    frame(facts, List::default())
+    frame(facts, List::default(), 0)
         .rows
         .iter()
         .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
@@ -74,12 +74,44 @@ fn every_row_names_what_the_terminal_holds() {
             "clients      2",
         ]
     );
-    let built = frame(&facts, List::default());
+    let built = frame(&facts, List::default(), 0);
     assert_eq!(built.title, "Status");
     assert_eq!(built.command, "/status");
     // The name dim, the value plain.
     assert_eq!(built.rows[0][0].2, Ink::Muted);
     assert_eq!(built.rows[0][1].2, Ink::Plain);
+}
+
+/// A value wider than its column ends in "…": nothing is clipped away
+/// unmarked, on a 60-column view and on its frame's inner width.
+#[test]
+fn a_value_that_does_not_fit_ends_in_an_ellipsis() {
+    let session = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let mut long = status(json!({"branch": "main"}), Some(3), 12, Some(1.35));
+    long.workspace = format!("/w/{}", "directory/".repeat(8));
+    let facts = Facts {
+        session: Some(&session),
+        status: Some(&long),
+        credential: None,
+        hub: None,
+        version: None,
+    };
+    let area = Rect::new(0, 0, 60, 24);
+    let built = frame(&facts, List::default(), area.width);
+    let mut buf = Buffer::empty(area);
+    render(&built, area, &mut buf, &mut Vec::new());
+    let row = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect::<String>()
+        })
+        .find(|row| row.contains("workspace"))
+        .expect("the workspace row");
+    assert_eq!(
+        row.trim_end(),
+        "  workspace    /w/directory/directory/directory/directory…"
+    );
 }
 
 #[test]
@@ -91,7 +123,7 @@ fn values_not_received_yet_say_so_dim() {
         hub: Some("work-box"),
         version: None,
     };
-    let built = frame(&facts, List::default());
+    let built = frame(&facts, List::default(), 0);
     let rows = lines(&facts);
     for (at, name) in [
         (0, "session"),
@@ -151,7 +183,7 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         hub: None,
         version: Some("0.4.0"),
     };
-    let built = frame(&facts, List::default());
+    let built = frame(&facts, List::default(), 0);
     assert_eq!(built.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert!(built.footer_action);
     let area = Rect::new(0, 0, 80, 16);
