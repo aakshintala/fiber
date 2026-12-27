@@ -1130,13 +1130,13 @@ impl Loop {
             let Some(staged) = slot.as_mut() else {
                 unreachable!("phase B fans out every call bound for review");
             };
-            // Resolve the first stage: at most one retry after a
+            // Resolve the first stage: configured retries after a
             // transient failure and one re-ask when unreadable, in whatever
             // order they arise, exactly as the serial path's first ask
             // does. A cancel that ends a retry wait stops the pre-send:
             // write-back decides this call and every remaining one
             // cancelled.
-            let mut retried = false;
+            let mut retries = 0;
             let mut reasked = false;
             // The stage's current note: empty on the first send, then the
             // re-ask note once an unreadable reply sets it. A retry after
@@ -1153,9 +1153,9 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
-                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
-                            retried = true;
+                            retries += 1;
                             // The batch never runs with a budget, so no
                             // budget check stands between the failure and
                             // its retry.
@@ -1223,7 +1223,7 @@ impl Loop {
                 sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, &under, None)],
                 cancelled: false,
             };
-            let mut retried = false;
+            let mut retries = 0;
             let mut reasked = false;
             // The stage's current note, as the first stage's: a retry
             // after the re-ask resends with the same note.
@@ -1238,9 +1238,9 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
-                    match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                    match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
-                            retried = true;
+                            retries += 1;
                             if self.turn_cancelled() {
                                 second.cancelled = true;
                                 break;

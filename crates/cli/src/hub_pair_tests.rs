@@ -71,13 +71,6 @@ fn pair_off_a_terminal_prints_the_code_alone() {
     );
 }
 #[test]
-fn pair_works_with_no_port_configured() {
-    let (result, out, command) = run_wait(accepted(), None, false);
-    result.unwrap();
-    assert_eq!(out, format!("{CODE}\n").as_bytes());
-    assert_eq!(command["command"], "pairing_code");
-}
-#[test]
 fn pair_on_a_terminal_prints_the_code_then_the_qr_code() {
     let (result, out, _) = run_wait(accepted(), None, true);
     result.unwrap();

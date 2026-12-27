@@ -1109,7 +1109,7 @@ allow — runs the authorized tkt-fix verify round on the lane's own ticket with
 }
 
 #[test]
-fn a_transient_reviewer_failure_retries_once() {
+fn reviewer_failures_follow_the_retry_policy() {
     use contract::shapes::Failure;
     use std::time::Duration;
 
@@ -1126,7 +1126,7 @@ fn a_transient_reviewer_failure_retries_once() {
         initial: Duration::from_millis(2_000),
         max: Duration::from_millis(60_000),
     };
-    // Each code the error doc marks retried retries once, waiting the
+    // Each code the error doc marks retried retries, waiting the
     // policy's first backoff.
     for code in [
         contract::ErrorCode::RateLimited,
@@ -1136,15 +1136,21 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::Timeout,
         contract::ErrorCode::TlsFailed,
     ] {
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 0) {
             crate::Decision::Retry(delay) => {
                 assert_eq!(delay, Duration::from_millis(2_000), "{code:?}")
             }
             crate::Decision::Fail(failure) => panic!("{code:?} retries, got {failure:?}"),
         }
-        // A second transient failure in the same stage counts at once.
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, true) {
-            crate::Decision::Retry(delay) => panic!("{code:?} retries once, got {delay:?}"),
+        for (retries, millis) in [(1, 4_000), (2, 8_000)] {
+            match super::reviewer_retry(&policy, &failed(code.clone(), None), None, retries) {
+                crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(millis)),
+                crate::Decision::Fail(failure) => panic!("{code:?} retries, got {failure:?}"),
+            }
+        }
+        // Once the configured retries are exhausted the failure counts at once.
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 3) {
+            crate::Decision::Retry(delay) => panic!("{code:?} retries, got {delay:?}"),
             crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
         }
     }
@@ -1153,7 +1159,7 @@ fn a_transient_reviewer_failure_retries_once() {
         contract::ErrorCode::HttpError,
         contract::ErrorCode::InvalidRequest,
     ] {
-        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, false) {
+        match super::reviewer_retry(&policy, &failed(code.clone(), None), None, 0) {
             crate::Decision::Retry(delay) => panic!("{code:?} never retries, got {delay:?}"),
             crate::Decision::Fail(failure) => assert_eq!(failure.code, code, "{code:?}"),
         }
@@ -1163,7 +1169,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::ProviderUnavailable, None),
         Some(false),
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("a `false` header never retries, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -1174,7 +1180,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::InvalidRequest, None),
         Some(true),
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(2_000)),
         crate::Decision::Fail(failure) => panic!("a `true` header retries, got {failure:?}"),
@@ -1184,7 +1190,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(3_000)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(3_000)),
         crate::Decision::Fail(failure) => panic!("a short wait retries, got {failure:?}"),
@@ -1195,7 +1201,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(60_000)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => assert_eq!(delay, Duration::from_millis(60_000)),
         crate::Decision::Fail(failure) => panic!("a wait at the cap retries, got {failure:?}"),
@@ -1204,7 +1210,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &policy,
         &failed(contract::ErrorCode::RateLimited, Some(60_001)),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("an over-cap wait fails, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -1222,7 +1228,7 @@ fn a_transient_reviewer_failure_retries_once() {
         &off,
         &failed(contract::ErrorCode::ProviderUnavailable, None),
         None,
-        false,
+        0,
     ) {
         crate::Decision::Retry(delay) => panic!("zero attempts never retries, got {delay:?}"),
         crate::Decision::Fail(failure) => {
@@ -3109,7 +3115,7 @@ mod supervised {
                 Arc::clone(&tool),
             );
             session.looped = Some(session.looped.take().unwrap().retry(crate::Retry {
-                attempts: 3,
+                attempts: 1,
                 initial: std::time::Duration::ZERO,
                 max: std::time::Duration::ZERO,
             }));
@@ -3181,7 +3187,7 @@ mod supervised {
             );
             session.looped = Some(session.looped.take().unwrap().budget(budget).retry(
                 crate::Retry {
-                    attempts: 3,
+                    attempts: 1,
                     initial: std::time::Duration::ZERO,
                     max: std::time::Duration::ZERO,
                 },
