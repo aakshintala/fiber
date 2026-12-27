@@ -24,6 +24,70 @@ use crate::unfinished::named;
 use crate::wire::str_at;
 use crate::{Endpoint, Error, sse, strict};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FailureCode {
+    UsageLimitReached,
+    UsageNotIncluded,
+    Other(String),
+}
+
+impl FailureCode {
+    fn from_wire(value: &str) -> Self {
+        match value {
+            "usage_limit_reached" => Self::UsageLimitReached,
+            "usage_not_included" => Self::UsageNotIncluded,
+            other => Self::Other(other.to_owned()),
+        }
+    }
+
+    fn into_wire(self) -> String {
+        match self {
+            Self::UsageLimitReached => "usage_limit_reached".to_owned(),
+            Self::UsageNotIncluded => "usage_not_included".to_owned(),
+            Self::Other(value) => value,
+        }
+    }
+}
+
+enum FailureField {
+    Code,
+    Type,
+    Other,
+}
+
+impl FailureField {
+    fn from_wire(value: &str) -> Self {
+        match value {
+            "code" => Self::Code,
+            "type" => Self::Type,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Default)]
+struct FailureWire {
+    code: Option<FailureCode>,
+    kind: Option<FailureCode>,
+}
+
+impl FailureWire {
+    fn read(value: &Value) -> Self {
+        let mut failure = Self::default();
+        if let Some(fields) = value.as_object() {
+            for (name, value) in fields {
+                let parsed = value.as_str().map(FailureCode::from_wire);
+                match FailureField::from_wire(name) {
+                    FailureField::Code => failure.code = parsed,
+                    FailureField::Type => failure.kind = parsed,
+                    FailureField::Other => {}
+                }
+            }
+        }
+        failure
+    }
+}
+
 /// One model reached over `openai-responses`.
 #[derive(Debug, Clone)]
 pub struct Responses {
@@ -205,8 +269,10 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         "input".into(),
         Value::Array(input(endpoint, request, deferring)),
     );
-    body.insert("tools".into(), Value::Array(tools));
-    body.insert("tool_choice".into(), tool_choice(request));
+    if !tools.is_empty() {
+        body.insert("tools".into(), Value::Array(tools));
+        body.insert("tool_choice".into(), tool_choice(request));
+    }
     body.insert("prompt_cache_key".into(), json!(request.cache_key));
     // OpenAI offers one cache lifetime, so `cache_lifetime` is not sent, and
     // its cache has no markers (`docs/prompt-cache.md`, "Cache lifetime").
@@ -257,16 +323,15 @@ fn wired_tools(request: &ModelRequest, deferring: bool) -> Vec<Value> {
 
 /// The redacted prefix digests of the encoded segments: the instructions,
 /// the tools and each cumulative input prefix as sent. Responses always
-/// sends instructions and a tools list, so both digests are always
-/// present.
+/// sends instructions, so their digest is always present; a request with no
+/// tools sends no list and has no tools digest.
 fn hashes(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> PrefixHashes {
+    let tools = wired_tools(request, deferring);
     PrefixHashes {
         system: Some(crate::cache_diagnostics::segment(&json!(
             request.system_prompt
         ))),
-        tools: Some(crate::cache_diagnostics::segment(&Value::Array(
-            wired_tools(request, deferring),
-        ))),
+        tools: (!tools.is_empty()).then(|| crate::cache_diagnostics::segment(&Value::Array(tools))),
         messages: crate::cache_diagnostics::cumulative(&input(endpoint, request, deferring)),
     }
 }
@@ -319,11 +384,25 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             | Input::ToolSearchResult { .. } => None,
         })
         .collect();
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     request
         .conversation
         .iter()
         .enumerate()
         .filter_map(|(index, input)| match input {
+            input
+                if names.is_some()
+                    && matches!(
+                        input,
+                        Input::ToolCall { .. }
+                            | Input::ToolResult { .. }
+                            | Input::ToolSearchResult { .. }
+                    ) =>
+            {
+                names
+                    .as_ref()
+                    .and_then(|names| text_item(endpoint, request, input, names))
+            }
             Input::User { text, images } => {
                 let prepared = crate::images::prepare(
                     text,
@@ -439,6 +518,55 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             }
         })
         .collect()
+}
+
+/// A call or result as a plain message, for a request that declares no
+/// tool; `None` for any other input.
+fn text_item(
+    endpoint: &Endpoint,
+    request: &ModelRequest,
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+) -> Option<Value> {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let result = |line: String, images, pdfs| {
+        let prepared = crate::images::prepare(
+            &line,
+            images,
+            pdfs,
+            &request.media,
+            endpoint.text_only,
+            crate::images::PdfForm::Native,
+        );
+        json!({ "role": "user", "content": output(prepared) })
+    };
+    match input {
+        Input::ToolCall { call, model, .. } => Some(json!({
+            "role": "assistant",
+            "content": crate::wire::call_line(model, &call.name, &call.arguments),
+        })),
+        Input::ToolSearchResult { action_id, loaded } => Some(result(
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[],
+            &[],
+        )),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => Some(result(
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images,
+            pdfs,
+        )),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => None,
+    }
 }
 
 /// A `function_call_output`'s `output`: the plain text when no image or PDF
@@ -606,13 +734,17 @@ impl Decoder {
                 return self.finish(&event["response"]).map(Some);
             }
             "error" => {
+                let failure = FailureWire::read(event);
                 // A usage-limit error is `quota_exceeded`, never retried
                 // (`docs/model-routing.md`, "Protocols and providers").
                 if crate::error::usage_limit(event) {
-                    return Err(Error::QuotaExceeded(text("message")));
+                    return Err(Error::QuotaExceeded {
+                        code: failure.code.map(FailureCode::into_wire),
+                        message: text("message"),
+                    });
                 }
                 return Err(Error::ReplyFailed {
-                    code: event.get("code").and_then(Value::as_str).map(str::to_owned),
+                    code: failure.code.map(FailureCode::into_wire),
                     message: text("message"),
                 });
             }
@@ -733,23 +865,22 @@ impl Decoder {
             },
             "failed" => {
                 let error = &response["error"];
+                let failure = FailureWire::read(error);
                 // A usage-limit failure is `quota_exceeded`, never retried
                 // (`docs/model-routing.md`, "Protocols and providers").
                 // The stream carries no `Date`, so there is no wait.
                 if crate::error::usage_limit(error) {
-                    return Err(Error::QuotaExceeded(
-                        response
+                    return Err(Error::QuotaExceeded {
+                        code: failure.code.or(failure.kind).map(FailureCode::into_wire),
+                        message: response
                             .pointer("/error/message")
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_owned(),
-                    ));
+                    });
                 }
                 return Err(Error::ReplyFailed {
-                    code: response
-                        .pointer("/error/code")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    code: failure.code.map(FailureCode::into_wire),
                     message: response
                         .pointer("/error/message")
                         .and_then(Value::as_str)

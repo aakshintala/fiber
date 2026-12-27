@@ -191,7 +191,7 @@ fn wait_panel_state(run: &mut Run) -> Grid {
             && grid
                 .rows
                 .iter()
-                .any(|row| row.contains("268.0k") && row.contains(&"▆".repeat(17)))
+                .any(|row| row.contains("268k") && row.contains(&"▆".repeat(17)))
     })
 }
 
@@ -573,7 +573,7 @@ fn panel_cards_match_the_doc() {
     // compaction, then the marker.
     let bar = (top + 1..bottom)
         .find(|y| {
-            grid.rows[*y as usize].contains("268.0k")
+            grid.rows[*y as usize].contains("268k")
                 && (0..17).all(|n| grid.cell(slab + 2 + n, *y).symbol.as_str() == "▆")
                 && grid.cell(slab + 2 + 17, *y).symbol.as_str() == "│"
         })

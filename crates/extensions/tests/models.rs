@@ -2346,24 +2346,6 @@ fn the_model_is_chosen_per_run_first_then_recorded_then_configuration() {
 }
 
 #[test]
-fn a_persistent_default_does_not_beat_the_recorded_model() {
-    let setup = Setup::new();
-    let providers = installed(&setup, &[("openai", provider("openai", &["a", "b", "c"]))]);
-    write(
-        &setup.home().join("config.json"),
-        r#"{"model": "openai/a"}"#,
-    );
-    let global = config(&setup, &[]);
-    assert_eq!(
-        providers
-            .choose(Some("openai/c"), &global)
-            .unwrap()
-            .reference(),
-        "openai/c"
-    );
-}
-
-#[test]
 fn nothing_choosing_a_model_is_no_model() {
     let setup = Setup::new();
     let providers = installed(&setup, &[("openai", provider("openai", &["a"]))]);
@@ -4292,22 +4274,6 @@ fn cached_ids(home: &std::path::Path, provider: &str) -> Vec<String> {
 }
 
 const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-
-#[test]
-fn a_fresh_list_is_not_refreshed_and_lua_never_runs() {
-    let setup = Setup::new();
-    let home = setup.home();
-    let clock = fakes::clock::FakeClock::new();
-    wrote(&home, "acme", &["old"]);
-    set_cache_mtime(&home, "acme", clock.wall());
-    let lua = lua_acme(&setup, "ext", "error(\"must not run\")");
-    set_source_mtime(
-        &home.join("ext"),
-        clock.wall() - std::time::Duration::from_secs(1),
-    );
-    assert!(lua.refresh(Some(DAY), ModelsArg::default()).is_none());
-    assert_eq!(cached_ids(&home, "acme"), ["old"]);
-}
 
 #[test]
 fn source_newer_than_cache_triggers_discovery_and_equal_or_older_does_not() {
