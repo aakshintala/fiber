@@ -15,7 +15,7 @@
 
 use crate::support;
 
-use support::pty::{Colour, Grid, HOME_TITLE, Run};
+use support::pty::{Colour, Grid, HOME_TITLE, Run, sgr_params};
 use support::{Setup, TRUECOLOUR};
 
 /// Whether `grid` shows `needle` anywhere.
@@ -535,6 +535,19 @@ fn no_color_boxes_every_surface_on_the_final_frame() {
     assert_eq!(screen.cell(left, row).symbol.as_str(), "│");
     assert_eq!(screen.cell(left + 1, row).symbol.as_str(), "›");
     assert_eq!(screen.cell(right, row).symbol.as_str(), "│");
+    // Check every emitted frame, not just the final grid: NO_COLOR wins
+    // over COLORTERM even before the rail and second session appear.
+    for list in sgr_params(&run.output()) {
+        for &param in &list {
+            assert!(
+                !matches!(
+                    param,
+                    30..=37 | 40..=47 | 90..=97 | 100..=107 | 38 | 48 | 58
+                ),
+                "no colour in {list:?}"
+            );
+        }
+    }
     run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));

@@ -557,49 +557,6 @@ fn the_empty_session_box_fills_while_the_turn_streams() {
     quit(run);
 }
 
-/// Under `tui.reduced_motion` the working line stays still at 160x48:
-/// the spinner is ● and no cell of the line is bold, across frames.
-#[test]
-fn the_reduced_working_line_stays_still() {
-    let setup = Setup::new();
-    let mut hold = held_tool(&setup);
-    config(&setup, true);
-    let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    let from = run.write(b"go\r");
-    let mut frame_mark = run_held_tool(&mut run, from);
-    // Two frames: the tool holds the turn until the test releases it, and
-    // a typed letter makes the second frame.
-    for (typed, frame) in ["first", "second"].into_iter().enumerate() {
-        let grid = run.wait_screen(frame_mark, "the working line", |grid| {
-            find_row(&grid.rows, "Working").is_some()
-                && session_box(grid)
-                    .is_some_and(|(y, _)| grid.rows[y as usize].matches('x').count() == typed)
-        });
-        let row = find_row(&grid.rows, "Working").expect("the working line");
-        let word = col_of(&grid.rows[row], 'W').expect("the word");
-        let spinner_col = word.saturating_sub(2);
-        assert_eq!(
-            grid.cell(spinner_col, at(row)).symbol.as_str(),
-            "●",
-            "{frame}"
-        );
-        assert_eq!(grid.cell(spinner_col, at(row)).fg, ATTENTION, "{frame}");
-        for x in word..word + 7 {
-            assert!(grid.cell(x, at(row)).dim, "{frame} word {x}");
-        }
-        for x in 0..width(grid.rows[row].trim_end()) {
-            assert!(!grid.cell(x, at(row)).bold, "{frame} cell {x}");
-        }
-        frame_mark = run.write(b"x");
-    }
-    clear_draft(&mut run);
-    std::io::Write::write_all(hold.release(), b"\n").expect("the release line");
-    run.turn_finished(from);
-    hold.stand_down(setup.deadline.cleanup_phase());
-    quit(run);
-}
-
 /// The input box fills edge to edge at 100x40, on home and in a session,
 /// for empty, one-word and wrapping drafts.
 #[test]

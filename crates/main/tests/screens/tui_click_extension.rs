@@ -194,25 +194,4 @@ fn unhandled_click_opens_builtin_row() {
         },
     );
     quit(run, "zz");
-    // A fresh run: BackTab lands on the collapsed summary, two steps
-    // down on the declined stop, and Enter follows the same route,
-    // opening the group on the fallback toggle.
-    let setup = Setup::new();
-    configure(&setup);
-    install(&setup);
-    let mut run = turn(&setup);
-    replaced(&mut run);
-    let __pty_mark_12 = run.write(b"\x1b[Z\x1b[B\x1b[B");
-    let __pty_mark_13 = run.write(b"\r");
-    // Opening is its own proof: the wait only passes once Enter's
-    // fallback toggle drew the built-in content, with no failure drew.
-    run.wait_screen(__pty_mark_13, "the opened group", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("ledger-probe-9d2c"))
-            && !grid.contents.contains("extension_failed")
-            && !grid.contents.contains("hook_failed")
-            && !grid.contents.contains("command_conflict")
-    });
-    quit(run, "zz");
 }

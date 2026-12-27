@@ -2,8 +2,8 @@
 //! "The narrow layout"): the real binary with a scripted session holding
 //! three edited files, a running delegate, a running job and 268k of a
 //! 400k compaction. The 160x48 truecolour run pins the slab's surface,
-//! edges, padding and bar; the 100x40 run pins the narrow status rows;
-//! the 256-colour run pins the panel tint's quantisation.
+//! edges, padding and bar; the 100x40 run pins the narrow status rows.
+//! Palette quantisation stays in `tui::look::tests`.
 
 #![allow(
     clippy::unwrap_used,
@@ -897,39 +897,4 @@ fn clicking_ctx_opens_the_context_breakdown() {
     quit(run);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
     hub.wait();
-}
-
-#[test]
-fn panel_tint_quantises_to_233() {
-    // 256 colours: xterm without COLORTERM.
-    let (setup, _server, mut hold) = panel_setup();
-    let mut run = Run::spawn(
-        &setup,
-        160,
-        48,
-        &[],
-        &[
-            ("FIBER_TEST_FAKE_KEY", "sk-test"),
-            ("TERM_PROGRAM", "ghostty"),
-        ],
-    );
-    let grid = wait_panel_state(&mut run);
-    // The blank row after a card carries the panel tint, indexed 233.
-    let blank = (0..48)
-        .find(|y| {
-            let row = &grid.rows[*y as usize];
-            row.chars().skip(126).all(|cell| cell == ' ')
-                && (126..160).any(|x| grid.cell(x, *y).bg == Colour::Indexed(233))
-        })
-        .unwrap_or_else(|| panic!("a blank panel row"));
-    for x in 126..160 {
-        assert_eq!(
-            grid.cell(x, blank).bg,
-            Colour::Indexed(233),
-            "blank cell ({x}, {blank})"
-        );
-    }
-    std::io::Write::write_all(hold.release(), b"\n").unwrap();
-    hold.stand_down(setup.deadline.cleanup_phase());
-    quit(run);
 }

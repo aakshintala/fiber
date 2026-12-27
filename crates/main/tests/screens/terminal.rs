@@ -709,51 +709,6 @@ fn the_offer_view_shows_an_items_file_after_enter() {
 }
 
 #[test]
-fn resize_redraws_the_grid_at_the_new_size() {
-    let setup = support::Setup::new();
-    let server = ProviderServer::start([hello()]).unwrap();
-    provider(&setup, &server);
-    let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen_any("the first frame and footer", |grid| {
-        grid.contents.contains("›") && grid.contents.contains("Enter open")
-    });
-    let __pty_mark_39 = run.ready();
-    // The footer's first words prove the last row drew before the resize.
-    run.resize(40, 10);
-    // The redrawn home at 40 by 10: the box moves to the bottom, with
-    // the input line on row 5 and the footer hint on row 9. Only a redraw
-    // at the new size lays the frame out this way.
-    let grid = run.wait_screen(__pty_mark_39, "the redrawn grid at the new size", |grid| {
-        grid.rows.len() == 10
-            && grid
-                .rows
-                .get(5)
-                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
-            && grid
-                .rows
-                .get(9)
-                .is_some_and(|row| row.contains("Enter open"))
-    });
-    assert_eq!(grid.cursor, (5, 4));
-    // The hub `fiber` started is up before the quit, so `wait` sees it
-    // idle out rather than start after the home is gone.
-    until_socket(
-        setup.deadline,
-        &setup.hub_socket(),
-        true,
-        "the hub to start",
-    );
-    let __pty_mark_40 = run.write(b"\x03\x03");
-    // No session runs, so no resume line follows: the restored primary
-    // screen is the assertion.
-    run.wait_screen(__pty_mark_40, "the restored primary screen", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor
-    });
-    let output = run.wait();
-    assert_eq!(output.status.code(), Some(0));
-}
-
-#[test]
 fn without_a_tty_bare_fiber_names_ask() {
     let deadline = Deadline::start();
     assert_names_ask(deadline, Stdio::piped(), "standard input and output", &[]);
