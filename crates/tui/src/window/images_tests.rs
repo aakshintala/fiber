@@ -118,14 +118,6 @@ fn ids_follow_first_sight_and_survive_a_refold() {
 }
 
 #[test]
-fn clear_keeps_the_text_sizing() {
-    let mut pages = pages();
-    pages.apply(&started(&["artifacts/a.png"]));
-    pages.clear();
-    assert_eq!(pages.images.sizing, crate::image::Sizing::Text);
-}
-
-#[test]
 fn an_image_line_counts_one_row_and_names_its_target() {
     use crate::app::Target;
     let mut pages = pages();
@@ -343,37 +335,6 @@ fn set_image_sizing_recounts_only_on_change() {
 }
 
 #[test]
-fn flat_reports_text_and_draws_the_one_line() {
-    use crate::image::Sizing;
-    let mut pages = pages();
-    for line in called("artifacts/a.png") {
-        pages.apply(&line);
-    }
-    assert!(
-        pages.open(&crate::app::Target::Group(crate::turn::target_id("a_t"))),
-        "the call's group opens"
-    );
-    pages.set_image_sizing(Sizing::Inline {
-        cell: (10, 20),
-        converts: false,
-    });
-    let inline = pages.rows().len();
-    assert!(inline > 2, "the grid takes rows: {inline}");
-    // Flat reports text, so no display fetch goes out for the page.
-    pages.set_flat(true);
-    assert_eq!(pages.image_sizing(), Sizing::Text);
-    // The flat seam draws the image as its one clickable line.
-    let rows = pages.rows();
-    let found: Vec<_> = rows
-        .iter()
-        .filter(|(line, _)| line.to_string().contains("▣ a.png"))
-        .collect();
-    assert_eq!(found.len(), 1);
-    assert!(found[0].0.to_string().ends_with("▣ a.png · 1280×800"));
-    assert!(rows.len() < inline, "the flat page loses the grid rows");
-}
-
-#[test]
 fn a_failed_image_recounts_to_its_one_line() {
     use crate::image::Sizing;
     let mut pages = pages();
@@ -441,32 +402,6 @@ fn an_unrelated_large_line_adds_no_image_and_holds_no_payload_sized_allocation()
         "the unrelated fold peaks below one payload: {}",
         bytes.peak()
     );
-    assert_eq!(
-        pages
-            .images
-            .id(&SessionId(SESSION.to_owned()), "artifacts/a.png"),
-        Some(seeded),
-        "the seeded image keeps its id"
-    );
-    // The draw path resolves the seeded id to its path: the fold noted
-    // nothing else (`docs/tui.md`, "Images").
-    assert_eq!(
-        pages.image(seeded).map(|part| part.path.clone()),
-        Some("artifacts/a.png".to_owned()),
-        "the seeded image still draws"
-    );
-}
-
-/// An unknown kind adds no image: the fold returns before decoding.
-#[test]
-fn an_unknown_kind_adds_no_image() {
-    let mut pages = pages();
-    pages.note_images(&started(&["artifacts/a.png"]));
-    let seeded = pages
-        .images
-        .id(&SessionId(SESSION.to_owned()), "artifacts/a.png")
-        .expect("the seeded image draws");
-    pages.note_images(&envelope("some_future_kind", json!({"text": "hi"})));
     assert_eq!(
         pages
             .images

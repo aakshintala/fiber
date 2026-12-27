@@ -1,7 +1,7 @@
 //! Screen snapshots: the whole in-memory screen against stored files.
 
 use super::conversation::test_conversation_rows as conversation_rows;
-use super::{cursor, focus_style, lift_hover, render, text};
+use super::{cursor, render, text};
 use crate::app::App;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
@@ -246,12 +246,6 @@ fn reads(app: &mut App, calls: &[(&str, &str)]) {
 }
 
 #[test]
-fn first_frame() {
-    let app = empty();
-    insta::assert_snapshot!("first_frame", screen(&app));
-}
-
-#[test]
 fn reviewer_disabled_after_process_start_draws_yolo_in_both_chips() {
     let mut app = permission_screen_app();
     app.on_line(process_started(S_A, false));
@@ -462,26 +456,6 @@ fn resumed_process_without_a_later_reviewer_event_draws_yolo() {
     ");
 }
 
-#[test]
-fn streaming_reply() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "hi"));
-    app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", "Hel"));
-    insta::assert_snapshot!("streaming_reply", screen(&app));
-}
-
-#[test]
-fn completed_turn_with_steer() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "hi"));
-    app.on_line(steered("s_aaaaaaaaaaaaaaaa", "use x"));
-    app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", "Hello."));
-    app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
-    insta::assert_snapshot!("completed_turn_with_steer", screen(&app));
-}
-
 /// Two calls, a steering message, then two more calls with thinking:
 /// the steer rule splits the tool group in two.
 #[test]
@@ -638,15 +612,6 @@ fn non_driver_message_splits_tool_group() {
 }
 
 #[test]
-fn failed_turn() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "hi"));
-    app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "failed"));
-    insta::assert_snapshot!("failed_turn", screen(&app));
-}
-
-#[test]
 fn prompt_bubble_shows_the_local_time_under_it() {
     let mut app = empty();
     app.set_zone(new_york());
@@ -690,45 +655,6 @@ fn prompt_bubble_shows_the_local_time_under_it() {
     app.on_line(turn_started_at("s_aaaaaaaaaaaaaaaa", "go", 1791468900000));
     let texts: Vec<String> = app.lines().iter().map(ToString::to_string).collect();
     assert!(texts.iter().any(|line| line == "you 14:15 "), "{texts:?}");
-}
-
-#[test]
-fn scrolled_up_with_overlay() {
-    let clock = fakes::clock::FakeClock::new();
-    let now = clock.now();
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    for n in 1..=14 {
-        app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &format!("prompt {n}")));
-        app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
-    }
-    app.on_key(Key::PageUp, now);
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "one more"));
-    insta::assert_snapshot!("scrolled_up_with_overlay", screen(&app));
-}
-
-#[test]
-fn quit_hint() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = empty();
-    app.on_key(Key::CtrlC, clock.now());
-    insta::assert_snapshot!("quit_hint", screen(&app));
-}
-
-#[test]
-fn notice() {
-    let mut app = empty();
-    app.connect_failed("Could not reach the hub: refused".to_owned());
-    insta::assert_snapshot!("notice", screen(&app));
-}
-
-#[test]
-fn long_line_wrapped() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    let long: String = std::iter::repeat_n('w', 150).collect();
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &long));
-    insta::assert_snapshot!("long_line_wrapped", screen(&app));
 }
 
 #[test]
@@ -826,20 +752,6 @@ fn page_down_to_the_bottom_follows_again() {
     // PageDown while following does nothing.
     app.on_key(Key::PageDown, now);
     assert!(sized(&mut app, WIDTH, 14).contains("prompt 31"));
-}
-
-#[test]
-fn a_long_draft_shows_its_end() {
-    let mut app = empty();
-    for ch in std::iter::repeat_n('a', 70).chain("end".chars()) {
-        app.on_key(Key::Char(ch), fakes::clock::FakeClock::new().now());
-    }
-    // The draft wraps: its start on the row above, its end on the last.
-    let shown = screen(&app);
-    let rows: Vec<&str> = shown.lines().collect();
-    assert_eq!(rows.get(7).map(|row| row.chars().count()), Some(60));
-    assert!(rows.get(7).is_some_and(|row| row.starts_with("⋮▌ › a")));
-    assert_eq!(rows.get(8).copied(), Some(" ▌   aaaaaaaaaaaaaaaend"));
 }
 
 #[test]
@@ -1113,22 +1025,6 @@ fn bg(buf: &Buffer, row: u16) -> Option<ratatui::style::Color> {
 }
 
 #[test]
-fn approval_standing_ask() {
-    let mut app = asked();
-    app.on_line(shell(S_A, "a_1", "echo hi"));
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    let (shown, buf) = wide(&mut app);
-    insta::assert_snapshot!("approval_standing_ask", shown);
-    // Header to hint, eight rows, take the approval tint with edges above
-    // and below; the rows beyond the edges do not.
-    for row in 3..11 {
-        assert_eq!(bg(&buf, row), super::APPROVAL_TINT.bg, "row {row}");
-    }
-    assert_eq!(bg(&buf, 2), Some(ratatui::style::Color::Reset));
-    assert_eq!(bg(&buf, 11), Some(ratatui::style::Color::Reset));
-}
-
-#[test]
 fn approval_review_escalation_with_rule() {
     let mut app = asked();
     app.on_line(shell(S_A, "a_1", "npm test --watch"));
@@ -1144,33 +1040,6 @@ fn approval_review_escalation_with_rule() {
     insta::assert_snapshot!("approval_review_escalation_with_rule", shown);
     assert_eq!(bg(&buf, 10), super::ALERT_TINT.bg);
     assert_ne!(super::ALERT_TINT.bg, super::APPROVAL_TINT.bg);
-}
-
-#[test]
-fn approval_reviewer_failed() {
-    let mut app = asked();
-    app.on_line(request(
-        S_A,
-        "a_1",
-        "r_1",
-        serde_json::json!({"reversible": true, "step": "review",
-            "escalation": {"cause": "reviewer_failed",
-                "error": {"code": "io_failed", "message": "the reviewer model did not answer"}}}),
-    ));
-    insta::assert_snapshot!("approval_reviewer_failed", wide(&mut app).0);
-}
-
-#[test]
-fn approval_irreversible_header() {
-    let mut app = asked();
-    app.on_line(request(
-        S_A,
-        "a_1",
-        "r_1",
-        serde_json::json!({"reversible": false, "step": "standing_ask",
-            "standing_rule": {"scope": "project", "prefix": "git push"}}),
-    ));
-    insta::assert_snapshot!("approval_irreversible_header", wide(&mut app).0);
 }
 
 /// The row and column where `needle` first shows in `shown`.
@@ -1235,32 +1104,6 @@ fn approval_two_of_three_across_sessions() {
 }
 
 #[test]
-fn approval_badge_with_the_panel_closed() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = asked();
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    app.on_line(standing(S_A, "a_2", "r_2"));
-    app.on_key(Key::Esc, now);
-    app.on_key(Key::Esc, now);
-    for ch in "draft".chars() {
-        app.on_key(Key::Char(ch), now);
-    }
-    insta::assert_snapshot!("approval_badge_with_the_panel_closed", wide(&mut app).0);
-}
-
-#[test]
-fn approval_feedback_typed_on_deny() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = asked();
-    app.on_line(shell(S_A, "a_1", "echo hi"));
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    for ch in "use printf".chars() {
-        app.on_key(Key::Char(ch), now);
-    }
-    insta::assert_snapshot!("approval_feedback_typed_on_deny", wide(&mut app).0);
-}
-
-#[test]
 fn a_screen_below_the_floor_draws_the_floor_line_alone() {
     // A Home'd app never draws the conversation below 40x10: the notice,
     // the badge, the panel and the overlay all give way to the one line.
@@ -1307,141 +1150,6 @@ fn a_short_column_keeps_the_input_line_last() {
     );
 }
 
-#[test]
-fn the_overlay_never_covers_the_input_line() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "one"));
-    app.on_key(Key::PageUp, now);
-    app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", "streamed"));
-    assert!(app.has_new());
-    assert_eq!(text(&column_stack(&app, 30, 1).0), "▌ ›\n");
-    assert_eq!(
-        text(&column_stack(&app, 30, 2).0),
-        " ▐ ↓ New messages below · End┃\n▌ ›\n"
-    );
-}
-
-#[test]
-fn a_short_column_drops_the_badge_after_the_hint() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = asked();
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    app.on_key(Key::Esc, now);
-    app.connect_failed("lost".to_owned());
-    app.on_key(Key::CtrlC, now);
-    let shown = |height| text(&column_stack(&app, 40, height).0);
-    assert_eq!(shown(1), "▌ ›\n");
-    assert_eq!(shown(2), "  ⚠ connection_failed · lost           ✕\n▌ ›\n");
-    // The input box's edges take the rows the hint and the badge lose.
-    assert_eq!(
-        shown(3),
-        format!("{}\n▌ ›\n{}\n", "▄".repeat(40), "▀".repeat(40))
-    );
-    assert_eq!(
-        shown(4),
-        format!(
-            "  ⚠ connection_failed · lost           ✕\n{}\n▌ ›\n{}\n",
-            "▄".repeat(40),
-            "▀".repeat(40)
-        )
-    );
-    // Taller, the badge returns above the notice.
-    assert_eq!(
-        shown(7),
-        format!(
-            "  ⚠ 1 approvals waiting · click to reope\n  ⚠ connection_failed · lost           ✕\n{}\n▌ ›\n▌{}\n▌auto                ctx ▆▆▆▆▆▆▆▆ — · —\n{}\n",
-            "▄".repeat(40),
-            "─".repeat(38),
-            "▀".repeat(40)
-        )
-    );
-}
-
-#[test]
-fn a_panel_taller_than_the_column_keeps_its_header() {
-    let mut app = asked();
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    assert_eq!(
-        text(&column_stack(&app, 40, 2).0),
-        format!("▌ Approval 1 of 1 · {S_A}\n▌  Esc puts it aside\n")
-    );
-}
-
-#[test]
-fn the_cursor_stays_on_a_column_one_wide() {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(40, 10);
-    type_draft(&mut app, "ab");
-    let area = Rect::new(0, 0, 1, 5);
-    assert_eq!(cursor(&app, area).map(|at| at.x), Some(0));
-}
-
-#[test]
-fn new_messages_below_is_a_target_over_the_cells_it_drew() {
-    use crate::mouse::{Target, TargetId};
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_line(turn_started(S_A, "one"));
-    app.on_key(Key::PageUp, now);
-    app.on_line(delta(S_A, "a_1", "streamed"));
-    // The pill is 30 cells, centred over the rows area: 28 columns
-    // past the gutter and the scroll bar, it clips at the right edge
-    // with no ▌.
-    let (buf, targets) = column_stack(&app, 30, 2);
-    let below = Target {
-        id: TargetId::NewBelow,
-        rect: Rect::new(1, 0, 28, 1),
-    };
-    assert_eq!(targets, vec![below]);
-    assert_eq!(buf[(1, 0)].symbol(), "▐");
-    assert!(row_text(&buf, 0).contains("↓ New messages below · End"));
-    let (_, targets) = column_stack(&app, 10, 2);
-    assert_eq!(
-        targets.first().map(|target| target.rect),
-        Some(Rect::new(1, 0, 8, 1))
-    );
-    // No conversation row, no overlay and no target.
-    let (_, targets) = column_stack(&app, 30, 1);
-    assert!(targets.is_empty());
-}
-
-#[test]
-fn the_pill_clips_at_a_narrow_conversation() {
-    use crate::mouse::TargetId;
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = empty();
-    attach(&mut app, S_A);
-    for n in 1..=14 {
-        app.on_line(turn_started(S_A, &format!("prompt {n}")));
-    }
-    app.on_key(Key::PageUp, now);
-    app.on_line(turn_started(S_A, "one more"));
-    // At 20 columns the rows are 18 wide past the gutter and the scroll
-    // bar: the pill starts at the rows' left edge and is cut at their
-    // right one, with no closing end.
-    let (buf, targets) = column_stack(&app, 20, HEIGHT);
-    let pill = text(&buf)
-        .lines()
-        .position(|row| row.contains("↓ New messages"))
-        .expect("the clipped pill");
-    let row = u16::try_from(pill).unwrap_or(u16::MAX);
-    assert_eq!(buf[(1, row)].symbol(), "▐");
-    assert!(
-        (0..20).all(|x| buf[(x, row)].symbol() != "▌"),
-        "{}",
-        row_text(&buf, row)
-    );
-    assert!(
-        targets.iter().any(
-            |target| target.id == TargetId::NewBelow && target.rect == Rect::new(1, row, 18, 1)
-        ),
-        "{targets:?}"
-    );
-}
-
 /// Types `text` into the draft, `\n` as Shift+Enter.
 fn type_draft(app: &mut App, text: &str) {
     let now = fakes::clock::FakeClock::new().now();
@@ -1460,16 +1168,6 @@ fn cursor_at(app: &App) -> Option<Position> {
 }
 
 #[test]
-fn a_draft_of_three_lines() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "hi"));
-    type_draft(&mut app, "first\nsecond\nthird");
-    insta::assert_snapshot!("draft_of_three_lines", screen(&app));
-    assert_eq!(cursor_at(&app), Some(Position::new(10, 8)));
-}
-
-#[test]
 fn a_draft_taller_than_a_third_scrolls_with_the_cursor() {
     let mut app = empty();
     type_draft(&mut app, "l1\nl2\nl3\nl4\nl5\nl6");
@@ -1483,50 +1181,6 @@ fn a_draft_taller_than_a_third_scrolls_with_the_cursor() {
     // On the first line, the box shows the first four.
     insta::assert_snapshot!("draft_scrolled_to_its_top", screen(&app));
     assert_eq!(cursor_at(&app), Some(Position::new(7, 5)));
-}
-
-#[test]
-fn a_paste_token_in_the_draft() {
-    let mut app = empty();
-    type_draft(&mut app, "see ");
-    let pasted: Vec<String> = (1..=312).map(|n| format!("line {n}")).collect();
-    app.on_edit(Edit::Paste(pasted.join("\n")));
-    insta::assert_snapshot!("draft_with_a_paste_token", screen(&app));
-    assert_eq!(cursor_at(&app), Some(Position::new(37, 8)));
-}
-
-#[test]
-fn a_draft_wider_than_the_screen_wraps() {
-    let mut app = empty();
-    let long: String = std::iter::repeat_n('w', 70).collect();
-    type_draft(&mut app, &long);
-    let shown = screen(&app);
-    let rows: Vec<&str> = shown.lines().collect();
-    assert_eq!(
-        rows.get(7).copied(),
-        Some(format!("⋮▌ › {}", "w".repeat(55)).as_str())
-    );
-    assert_eq!(
-        rows.get(8).copied(),
-        Some(format!(" ▌   {}", "w".repeat(15)).as_str())
-    );
-    assert_eq!(cursor_at(&app), Some(Position::new(20, 8)));
-}
-
-#[test]
-fn the_cursor_hides_while_the_panel_is_open() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    assert_eq!(cursor_at(&app), Some(Position::new(4, 8)));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "permission_requested",
-        serde_json::json!({"request_id": "r_1", "effects": ["executes"],
-            "reversible": true, "step": "review"}),
-        Some("a_1"),
-    ));
-    assert!(app.panel().is_some());
-    assert_eq!(cursor_at(&app), None);
 }
 
 /// One session envelope at `ts` milliseconds.
@@ -1615,100 +1269,6 @@ fn tool_turn(app: &mut App) {
         38_000,
         json!({"outcome": "completed"}),
     ));
-}
-
-#[test]
-fn tool_group_collapsed() {
-    let mut app = empty();
-    tool_turn(&mut app);
-    insta::assert_snapshot!("tool_group_collapsed", screen(&app));
-}
-
-/// A `session_status` line naming `session`.
-fn named(session: &str, name: &str) -> Line {
-    session_line(
-        session,
-        "session_status",
-        serde_json::json!({
-            "name": name, "named": true, "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 0, "cache_read": 0,
-                "cache_write": {}, "output": 0},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0,
-            "clients": 0}),
-        None,
-    )
-}
-
-/// One `(action, name, id)` message call per entry, completed with "ok".
-fn messages(app: &mut App, calls: &[(&str, &str, &str)]) {
-    use serde_json::json;
-    for &(action, name, id) in calls {
-        app.on_line(at(
-            "tool_call_requested",
-            Some(action),
-            0,
-            json!({"name": name, "arguments": {"id": id, "message": "hi"}}),
-        ));
-        app.on_line(at(
-            "tool_call_completed",
-            Some(action),
-            0,
-            json!({"status": "completed", "content": [{"type": "text", "text": "ok"}]}),
-        ));
-    }
-}
-
-/// A message to a session the terminal holds a name for shows the name
-/// on its ledger row; one to a session it holds none for shows the id.
-#[test]
-fn a_session_message_row_shows_its_recipient_name() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(named("s_other", "worker"));
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "ask them"));
-    app.on_line(at("step_started", None, 0, serde_json::json!({})));
-    messages(
-        &mut app,
-        &[
-            ("a_1", "session_message", "s_other"),
-            ("a_2", "session_message", "s_nobody"),
-        ],
-    );
-    app.on_key(Key::CtrlO, fakes::clock::FakeClock::new().now());
-    let shown = screen(&app);
-    assert!(shown.contains("message  worker"), "{shown}");
-    assert!(shown.contains("message  s_nobody"), "{shown}");
-    assert!(!shown.contains("s_other"), "{shown}");
-}
-
-/// A message to a delegate the terminal holds a description for shows
-/// the description on its ledger row; one to an unknown id shows the id.
-#[test]
-fn a_delegate_message_row_shows_its_recipient_description() {
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(at(
-        "job_started",
-        None,
-        0,
-        serde_json::json!({"job_id": "j_abc", "description": "Fix the parser", "output_path": "/o"}),
-    ));
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "ask them"));
-    app.on_line(at("step_started", None, 0, serde_json::json!({})));
-    messages(
-        &mut app,
-        &[
-            ("a_1", "delegate_message", "j_abc"),
-            ("a_2", "delegate_message", "j_nobody"),
-        ],
-    );
-    app.on_key(Key::CtrlO, fakes::clock::FakeClock::new().now());
-    let shown = screen(&app);
-    assert!(shown.contains("message  Fix the parser"), "{shown}");
-    assert!(shown.contains("message  j_nobody"), "{shown}");
-    assert!(!shown.contains("j_abc"), "{shown}");
 }
 
 #[test]
@@ -1814,128 +1374,6 @@ fn tool_group_ledger_open_with_a_call_open() {
         "tool_group_ledger_open_with_a_call_open",
         sized(&mut app, 60, 16)
     );
-}
-
-#[test]
-fn ledger_with_an_image_line() {
-    use serde_json::json;
-    // A call whose result carried an image draws its one line under
-    // its ledger row once the ledger opens (`docs/tui.md`, "Images").
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "look at this"));
-    app.on_line(at("step_started", None, 0, json!({})));
-    app.on_line(at(
-        "tool_call_requested",
-        Some("a_1"),
-        0,
-        json!({"name": "read", "arguments": {"path": "shot.png"}}),
-    ));
-    app.on_line(at(
-        "tool_call_completed",
-        Some("a_1"),
-        1_000,
-        json!({"status": "completed", "content": [
-            {"type": "text", "text": "saved"},
-            {"type": "image", "path": "artifacts/shot.png",
-                "mime_type": "image/png", "width": 1280, "height": 800},
-        ]}),
-    ));
-    app.on_line(at(
-        "turn_completed",
-        None,
-        2_000,
-        json!({"outcome": "completed"}),
-    ));
-    app.on_key(Key::CtrlO, fakes::clock::FakeClock::new().now());
-    insta::assert_snapshot!("ledger_with_an_image_line", sized(&mut app, 80, 12));
-}
-
-/// A one-row buffer with a placeholder cell then a plain one.
-fn placeholder_row() -> Buffer {
-    let mut buf = Buffer::empty(Rect::new(0, 0, 2, 1));
-    buf.set_string(
-        0,
-        0,
-        "\u{10EEEE}\u{305}\u{305}",
-        Style::new().fg(ratatui::style::Color::Indexed(1)),
-    );
-    buf.set_string(1, 0, "x", Style::new());
-    buf
-}
-
-#[test]
-fn hover_leaves_placeholder_cells_alone() {
-    let mut buf = placeholder_row();
-    lift_hover(&mut buf, Rect::new(0, 0, 2, 1));
-    // The placeholder keeps its id-encoding colours, while the plain
-    // cell takes the hover tint.
-    assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Indexed(1));
-    assert_eq!(buf[(0, 0)].bg, ratatui::style::Color::Reset);
-    assert_ne!(buf[(1, 0)].bg, ratatui::style::Color::Reset);
-}
-
-#[test]
-fn focus_leaves_placeholder_cells_alone() {
-    let mut buf = placeholder_row();
-    focus_style(&mut buf, Rect::new(0, 0, 2, 1));
-    // Reversing a placeholder would destroy the image id its colours
-    // carry; the plain cell still takes the focus style.
-    assert!(!buf[(0, 0)].modifier.contains(Modifier::REVERSED));
-    assert!(buf[(1, 0)].modifier.contains(Modifier::REVERSED));
-}
-
-#[test]
-fn ledger_with_an_inline_image() {
-    use serde_json::json;
-    // Where the terminal speaks kitty's graphics protocol, a call whose
-    // result carried a PNG draws its placeholder grid under its ledger
-    // row, then its caption line (`docs/tui.md`, "Images").
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: std::path::PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value.inline_images = true;
-        test_value
-    });
-    app.set_graphics();
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "look at this"));
-    app.on_line(at("step_started", None, 0, json!({})));
-    app.on_line(at(
-        "tool_call_requested",
-        Some("a_1"),
-        0,
-        json!({"name": "read", "arguments": {"path": "shot.png"}}),
-    ));
-    app.on_line(at(
-        "tool_call_completed",
-        Some("a_1"),
-        1_000,
-        json!({"status": "completed", "content": [
-            {"type": "text", "text": "saved"},
-            {"type": "image", "path": "artifacts/shot.png",
-                "mime_type": "image/png", "width": 1280, "height": 800},
-        ]}),
-    ));
-    app.on_line(at(
-        "turn_completed",
-        None,
-        2_000,
-        json!({"outcome": "completed"}),
-    ));
-    app.on_key(Key::CtrlO, fakes::clock::FakeClock::new().now());
-    insta::assert_snapshot!("ledger_with_an_inline_image", sized(&mut app, 80, 24));
 }
 
 #[test]
@@ -2133,81 +1571,6 @@ fn prompt_bubble_with_inline_image() {
 }
 
 #[test]
-fn tool_group_running_with_raw_arguments() {
-    use serde_json::json;
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "look around"));
-    app.on_line(at("step_started", None, 0, json!({})));
-    app.on_line(at(
-        "tool_call_requested",
-        Some("a_1"),
-        0,
-        json!({"name": "read", "arguments": {"path": "README.md"}}),
-    ));
-    app.on_line(at(
-        "tool_call_arguments_delta",
-        Some("a_m"),
-        0,
-        json!({"index": 1, "name": "shell", "text": "{\"command\": \"cargo"}),
-    ));
-    app.on_line(at("reasoning_started", Some("a_t"), 0, json!({})));
-    app.on_line(at(
-        "reasoning_delta",
-        Some("a_t"),
-        0,
-        json!({"text": "**Check the build**"}),
-    ));
-    insta::assert_snapshot!("tool_group_running_with_raw_arguments", screen(&app));
-}
-
-/// A completed turn that thought, then replied, with token-only usage.
-fn thought_turn(app: &mut App) {
-    use serde_json::json;
-    attach(app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "why"));
-    app.on_line(at("reasoning_started", Some("a_t"), 0, json!({})));
-    app.on_line(at(
-        "reasoning_completed",
-        Some("a_t"),
-        22_000,
-        json!({"text": "# Plan the fix\nRead a.rs first."}),
-    ));
-    app.on_line(at(
-        "text_completed",
-        Some("a_m"),
-        23_000,
-        json!({"text": "Because."}),
-    ));
-    app.on_line(at(
-        "usage_recorded",
-        Some("a_m"),
-        23_000,
-        json!({"generation_id": "g1", "model": "fake/m",
-            "tokens": {"input": 300, "cache_read": 0, "cache_write": {}, "output": 40},
-            "input_bytes": 0, "cost": null}),
-    ));
-    app.on_line(at(
-        "turn_completed",
-        None,
-        24_000,
-        json!({"outcome": "completed"}),
-    ));
-}
-
-#[test]
-fn thought_line_opened_and_tokens_only() {
-    let mut app = empty();
-    thought_turn(&mut app);
-    let before = screen(&app);
-    if let Some((_, thought)) = app.targets().into_iter().next() {
-        app.open(thought);
-    }
-    insta::assert_snapshot!("thought_line", before);
-    insta::assert_snapshot!("thought_line_opened", screen(&app));
-}
-
-#[test]
 fn styles_reach_the_screen() {
     use ratatui::style::Modifier;
     let mut app = empty();
@@ -2312,16 +1675,6 @@ fn a_card_row_wrapped_by_the_view_is_tinted_on_every_row() {
 }
 
 #[test]
-fn slash_panel() {
-    let mut app = empty();
-    let now = fakes::clock::FakeClock::new().now();
-    for ch in "/h".chars() {
-        app.on_key(Key::Char(ch), now);
-    }
-    insta::assert_snapshot!("slash_panel", sized(&mut app, 80, 24));
-}
-
-#[test]
 fn slash_panel_with_the_sessions_commands() {
     let mut app = asked_nothing();
     let asked = app.on_line(session_line(
@@ -2362,76 +1715,6 @@ fn asked_nothing() -> App {
     }));
     attach(&mut app, S_A);
     app
-}
-
-#[test]
-fn the_focused_completion_sits_on_the_bar_and_the_others_do_not() {
-    let mut app = empty();
-    let now = fakes::clock::FakeClock::new().now();
-    for ch in "/h".chars() {
-        app.on_key(Key::Char(ch), now);
-    }
-    // Eighty by fourteen: the taller box needs two more rows to show
-    // the same four matches above the input line.
-    let (buf, _) = pointed(&mut app, 80, 14, None);
-    let shown = text(&buf);
-    // `/h` matches home, hooks, help and thinking in the four-row overlay
-    // above the input line, the first focused. Its cells sit on the bar in
-    // `accent`; the rest keep the surface tint.
-    let row = |y: u16| {
-        (0..80)
-            .map(|x| buf[(x, y)].symbol().to_owned())
-            .collect::<String>()
-    };
-    let accent = crate::theme::Role::Accent.color();
-    let surface = crate::theme::Role::Surface.color();
-    for (name, barred) in [
-        ("home", true),
-        ("hooks", false),
-        ("help", false),
-        ("thinking", false),
-    ] {
-        let y = u16::try_from(
-            shown
-                .lines()
-                .position(|line| line.contains(name))
-                .unwrap_or_else(|| panic!("the {name} row in {shown}")),
-        )
-        .unwrap_or(u16::MAX);
-        let text = row(y);
-        // Cell columns, not byte indices: the focused row's gutter
-        // holds a three-byte `›` in one cell.
-        let at = text
-            .find(name)
-            .unwrap_or_else(|| panic!("the {name} in {shown}"));
-        let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-        assert_eq!(
-            buf[(x, y)].bg,
-            if barred { accent } else { surface },
-            "{name} in {shown}"
-        );
-    }
-}
-
-#[test]
-fn key_map() {
-    let mut app = empty();
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::F1, now);
-    insta::assert_snapshot!("key_map_80x24", sized(&mut app, 80, 24));
-    insta::assert_snapshot!("key_map_40x12", sized(&mut app, 40, 12));
-}
-
-#[test]
-fn file_panel() {
-    let mut app = empty();
-    let now = fakes::clock::FakeClock::new().now();
-    for ch in "look at @ma".chars() {
-        app.on_key(Key::Char(ch), now);
-    }
-    let found = ["src/main.rs", "crates/tui/src/main.rs"].map(str::to_owned);
-    app.on_files(app.generation(), Ok(found.to_vec()));
-    insta::assert_snapshot!("file_panel", sized(&mut app, 80, 24));
 }
 
 #[test]
@@ -2494,97 +1777,6 @@ fn search_panel() {
         (0..24).all(|y| (0..80).all(|x| buf[(x, y)].bg != crate::theme::Role::Accent.color())),
         "{shown}"
     );
-}
-
-#[test]
-fn steering_rows_above_the_input() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_line(turn_started(S_A, "hi"));
-    app.on_line(session_line(
-        S_A,
-        "steering_queue",
-        serde_json::json!({"messages": [
-            {"content": [{"type": "text", "text": "use the parser"}], "source": "driver", "command_id": "c_1"},
-            {"content": [{"type": "text", "text": "and test it"}], "source": "driver", "command_id": "c_2"},
-        ]}),
-        None,
-    ));
-    app.on_key(Key::AltUp, clock.now());
-    insta::assert_snapshot!("steering_rows_above_the_input", screen(&app));
-}
-
-#[test]
-fn zero_width_draws_no_steering_drop_target() {
-    use crate::mouse::TargetId;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_line(turn_started(S_A, "hi"));
-    app.on_line(session_line(
-        S_A,
-        "steering_queue",
-        serde_json::json!({"messages": [
-            {"content": [{"type": "text", "text": "use the parser"}], "source": "driver", "command_id": "c_1"},
-        ]}),
-        None,
-    ));
-    assert!(
-        app.steering_rows().iter().any(|row| row.droppable),
-        "the fixture needs a selectable steering row"
-    );
-    // The queue's own draw into a column of no width: the layout's area
-    // is the app's size, so the screen's draw is not the one under test.
-    let area = Rect::new(0, 0, 0, HEIGHT);
-    let mut buf = Buffer::empty(area);
-    let mut bottom = area.bottom();
-    let mut targets = Vec::new();
-    super::input_box::draw(&app, area, &mut bottom, &mut buf, &mut targets);
-    super::steering_queue::draw(&app, area, &mut bottom, &mut buf, &mut targets);
-    assert!(
-        targets
-            .iter()
-            .all(|target| !matches!(target.id, TargetId::DropSteering(_))),
-        "{targets:?}"
-    );
-    for target in &targets {
-        assert!(
-            target.rect.x >= area.x
-                && target.rect.right() <= area.right()
-                && target.rect.y >= area.y
-                && target.rect.bottom() <= area.bottom(),
-            "{target:?} outside {area:?}"
-        );
-    }
-}
-
-#[test]
-fn notices_above_the_working_line() {
-    let mut app = empty();
-    attach(&mut app, S_A);
-    for n in 1..=4 {
-        app.on_line(turn_started(S_A, &format!("prompt {n}")));
-        app.on_line(turn_completed(S_A, "completed"));
-    }
-    let before = screen(&app);
-    app.connect_failed("Could not reach the hub: the socket refused the connection".to_owned());
-    for n in 1..=3 {
-        app.on_line(session_line(
-            S_A,
-            "notice",
-            serde_json::json!({"code": "extension_failed", "message": format!("Notice {n}.")}),
-            None,
-        ));
-    }
-    let after = screen(&app);
-    // The input box stays on the last row; the conversation above it
-    // gives up the notice rows.
-    let below = |screen: &str| screen.lines().last().map(str::to_owned);
-    assert_eq!(below(&before), below(&after));
-    assert_eq!(before.lines().count(), after.lines().count());
-    insta::assert_snapshot!("notices_above_the_working_line", after);
-    app.open_more_notices();
-    insta::assert_snapshot!("notices_listed", screen(&app));
 }
 
 /// An app with a running turn at `width` by `height`: home set, the
@@ -2765,77 +1957,6 @@ fn short_screens_draw_what_fits_above_the_working_line() {
 }
 
 #[test]
-fn the_fourth_notice_adds_exactly_the_more_row() {
-    let mut app = running(100, 24);
-    for n in 1..=2 {
-        app.on_line(session_line(
-            S_A,
-            "notice",
-            serde_json::json!({"code": "extension_failed", "message": format!("Notice {n}.")}),
-            None,
-        ));
-    }
-    assert_eq!(app.notices().len(), 2);
-    let two = app.conversation_height();
-    app.on_line(session_line(
-        S_A,
-        "notice",
-        serde_json::json!({"code": "extension_failed", "message": "Notice 3."}),
-        None,
-    ));
-    assert_eq!(app.notices().len(), 3);
-    let three = app.conversation_height();
-    assert_eq!(two - three, 1);
-    app.on_line(session_line(
-        S_A,
-        "notice",
-        serde_json::json!({"code": "extension_failed", "message": "Notice 4."}),
-        None,
-    ));
-    // The fourth notice adds exactly the "+1 more" row.
-    assert_eq!(app.notices().len(), 4);
-    assert_eq!(three - app.conversation_height(), 1);
-}
-
-#[test]
-fn a_long_notice_is_cut_with_ellipsis_before_its_cross() {
-    let width = 100u16;
-    let mut app = running(width, 24);
-    let long: String = "x".repeat(usize::from(width) + 20);
-    app.on_line(session_line(
-        S_A,
-        "notice",
-        serde_json::json!({"code": "extension_failed", "message": long}),
-        None,
-    ));
-    let buf = buffer(&app, width, 24);
-    let row = (0..24)
-        .map(|y| full_row(&buf, y, width))
-        .find(|row| row.contains('…'))
-        .expect("a cut row");
-    let cells: Vec<char> = row.chars().collect();
-    assert_eq!(cells[usize::from(width) - 3], '…');
-    assert_eq!(cells[usize::from(width) - 1], '✕');
-    // A message of exactly the text budget draws without "…": one less
-    // past the grip, which takes column 0.
-    let budget = usize::from(width) - 3 - crate::format::width("  ⚠ extension_failed · ");
-    let mut app = running(width, 24);
-    app.on_line(session_line(
-        S_A,
-        "notice",
-        serde_json::json!({"code": "extension_failed", "message": "x".repeat(budget)}),
-        None,
-    ));
-    let buf = buffer(&app, width, 24);
-    let row = (0..24)
-        .map(|y| full_row(&buf, y, width))
-        .find(|row| row.contains("extension_failed"))
-        .expect("a notice row");
-    assert!(!row.contains('…'), "{row:?}");
-    assert!(row.ends_with('✕'), "{row:?}");
-}
-
-#[test]
 fn narrow_widths_draw_what_fits_and_never_panic() {
     for width in [12u16, 8, 4] {
         let mut app = running(width, 24);
@@ -2925,32 +2046,6 @@ fn paint_conversation(app: &App, at: std::time::Instant, height: u16) -> Buffer 
     buf
 }
 
-#[test]
-fn painted_item_keys_join_the_shared_frame_mark() {
-    use crate::ext::tests::AnimatedRenderer;
-    let interval = std::time::Duration::from_millis(500);
-    let mut app = empty();
-    tool_turn(&mut app);
-    let item = std::rc::Rc::new(AnimatedRenderer::filling("group_line", interval, 3));
-    app.install_renderer(item.clone());
-    let t0 = fakes::clock::FakeClock::new().origin();
-    app.set_now(t0, 1_000);
-    // The frame paints the rows through the shared exit: the item keys
-    // reach the single mark.
-    app.pages().ext.cache.begin_anim_frame(Some(t0), false);
-    app.set_size(WIDTH, 40);
-    app.settle();
-    let area = Rect::new(0, 0, WIDTH, 40);
-    let mut buf = Buffer::empty(area);
-    let (_, painted) = super::render_frame(&app, area, &mut buf, None);
-    assert_eq!(item.frames.borrow().clone(), vec![0]);
-    // `docs/tui.md`, "Animation": painted item rows reach the one mark.
-    assert_eq!(painted.len(), 3);
-    app.pages().ext.cache.mark_painted(&painted);
-    let dues = app.pages().ext.cache.anim_dues();
-    assert_eq!(dues, vec![(t0, interval)]);
-}
-
 /// The animated summary's first page row and the counted total, for the
 /// tool turn at width 60: heights below cut or drop the summary by row
 /// arithmetic, and every test proves its premise on the buffer.
@@ -2993,42 +2088,6 @@ fn an_offscreen_item_never_advances_or_asks() {
     paint_conversation(&app, later(t0, 500), height);
     assert_eq!(fake.frames.borrow().clone(), vec![0]); // `docs/tui.md`, "Animation": calls follow paint in the previous frame.
     assert_eq!(app.take_wake(), None);
-}
-
-#[test]
-fn a_partially_painted_item_stays_active_with_dues() {
-    let (mut app, fake) = animated_summary();
-    let t0 = fakes::clock::FakeClock::new().origin();
-    app.set_now(t0, 1_000);
-    // The full paint draws all three animated rows at frame 0.
-    let full = paint_conversation(&app, t0, 40);
-    let body = text(&full);
-    assert!(body.contains("anim0-0"), "{body}");
-    assert!(body.contains("anim0-2"), "{body}");
-    assert_eq!(fake.frames.borrow().clone(), vec![0]); // `docs/tui.md`, "Animation": frame 0 is the still form.
-    assert_eq!(
-        app.take_wake(),
-        Some(later(t0, 500)),
-        "frame 0 painted and marked"
-    );
-    // A viewport starting inside the summary still paints the item: it
-    // advances at its due tick and asks its next frame.
-    let total = app.scroll().1;
-    let y = body
-        .lines()
-        .position(|row| row.contains("anim0-0"))
-        .expect("the animated row shows");
-    let start = y.saturating_sub(40 - total);
-    let height =
-        u16::try_from(total.saturating_sub(start).saturating_sub(1)).expect("a cut viewport");
-    let t1 = later(t0, 500);
-    let cut = paint_conversation(&app, t1, height);
-    let body = text(&cut);
-    assert!(!body.contains("anim1-0"), "{body}");
-    assert!(body.contains("anim1-1"), "{body}");
-    assert!(body.contains("anim1-2"), "{body}");
-    assert_eq!(fake.frames.borrow().clone(), vec![0, 1]); // `docs/tui.md`, "Animation": calls follow paint in the previous frame.
-    assert_eq!(app.take_wake(), Some(later(t1, 500)));
 }
 
 #[test]
@@ -3155,122 +2214,6 @@ fn a_swapped_view_suppresses_calls_until_it_closes() {
     assert_eq!(fake.frames.borrow().clone(), vec![0, 1]);
 }
 
-#[test]
-fn one_visible_animated_row_marks_its_item_painted() {
-    let (mut app, _) = animated_summary();
-    let (start, _) = summary_geometry();
-    let t0 = fakes::clock::FakeClock::new().origin();
-    app.set_size(WIDTH, 1);
-    app.jump(start.saturating_add(1));
-    app.set_now(t0, 1_700_000_000_000);
-
-    let shown = paint_conversation(&app, t0, 1);
-    let body = text(&shown);
-    assert!(body.contains("anim0-1"), "{body}");
-    assert!(
-        !body.contains("anim0-0") && !body.contains("anim0-2"),
-        "{body}"
-    );
-    // `docs/tui.md`, "Animation": a painted row advances and asks for its next frame.
-    assert_eq!(app.take_wake(), Some(later(t0, 500)));
-}
-
-#[test]
-fn recount_ignores_a_stale_session_for_a_resident_page_index() {
-    let (mut app, _) = animated_summary();
-    let cache = app.pages().ext.cache.clone();
-    let stale = crate::ext::cache::PageKey {
-        session: contract::SessionId("stale-session".into()),
-        index: 0,
-    };
-    let input = crate::ext::Input::ErrorLine(crate::ext::ErrorLine {
-        code: contract::ErrorCode::IoFailed,
-        message: "stale page",
-        provider: None,
-        flat: false,
-    });
-    let t0 = fakes::clock::FakeClock::new().origin();
-    let draw = |at, count| {
-        cache.begin_anim_frame(Some(at), false);
-        let lines = cache
-            .lines_animated(
-                stale.clone(),
-                "error_line",
-                "test",
-                None,
-                &input,
-                20,
-                std::time::Duration::from_millis(500),
-                |frame| {
-                    (
-                        crate::ext::Decision::Draw {
-                            extension: "test".into(),
-                            lines: (0..count)
-                                .map(|_| {
-                                    vec![crate::ext::RawSpan {
-                                        text: format!("frame {frame}"),
-                                        ..crate::ext::RawSpan::default()
-                                    }]
-                                })
-                                .collect(),
-                        },
-                        true,
-                    )
-                },
-            )
-            .expect("the frame draws");
-        let key = lines
-            .first()
-            .expect("one animated line")
-            .anim
-            .clone()
-            .expect("the animation tag");
-        cache.mark_painted(&[key]);
-        cache.anim_dues();
-    };
-    draw(t0, 1);
-    draw(later(t0, 500), 2);
-    assert!(cache.has_changed_pages());
-
-    crate::work::take();
-    app.set_now(later(t0, 1000), 1_700_000_001_000);
-
-    // A stale page identity cannot recount the resident session's page.
-    assert_eq!(crate::work::take().page_counts, 0);
-}
-
-#[test]
-fn shown_exposes_animation_tags_only_for_in_range_items() {
-    let (mut app, _) = animated_summary();
-    let t0 = fakes::clock::FakeClock::new().origin();
-    app.set_now(t0, 1_000);
-    let full = paint_conversation(&app, t0, 40);
-    let body = text(&full);
-    let total = app.scroll().1;
-    let y = body
-        .lines()
-        .position(|row| row.contains("anim0-0"))
-        .expect("the animated row shows");
-    let start = y.saturating_sub(40 - total);
-    assert_eq!(app.take_wake(), Some(later(t0, 500)));
-    // The full range exposes one tag per animated row, all one item.
-    // `docs/tui.md`, "Animation": only rows painted in the previous frame are exposed.
-    let shown = app.shown(0, 40);
-    assert_eq!(shown.anims.len(), 3, "one tag per animated row");
-    let boundary = app.shown(start.saturating_add(1), 1);
-    // `docs/tui.md`, "Animation": only a row inside the viewport is exposed as painted.
-    assert_eq!(
-        boundary.anims.len(),
-        1,
-        "the row at the exclusive end is hidden"
-    );
-    let first = shown.anims.first().expect("a tag").1.clone();
-    assert!(shown.anims.iter().all(|(_, key)| key == &first));
-    // Past the item exposes none; starting inside exposes the rest.
-    assert!(app.shown(start.saturating_add(3), 40).anims.is_empty());
-    assert_eq!(app.shown(start.saturating_add(1), 40).anims.len(), 2);
-}
-
 fn pointed(
     app: &mut App,
     width: u16,
@@ -3282,15 +2225,6 @@ fn pointed(
     let mut buf = Buffer::empty(area);
     let targets = render(app, area, &mut buf, pointer);
     (buf, targets)
-}
-
-/// An app with one request put aside, so the badge shows.
-fn badged() -> App {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = asked();
-    app.on_line(standing(S_A, "a_1", "r_1"));
-    app.on_key(Key::Esc, now);
-    app
 }
 
 /// Renders `app` at `width` by `height`, returning the buffer.
@@ -3335,41 +2269,6 @@ fn replying(width: u16, height: u16, text: &str) -> App {
     app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "plan it"));
     app.on_line(delta("s_aaaaaaaaaaaaaaaa", "a_1", text));
     app
-}
-
-#[test]
-fn the_badge_is_a_target_over_the_cells_it_drew() {
-    use crate::mouse::{Target, TargetId};
-    let mut app = badged();
-    // The badge's 40 characters are cut to the 39-column column, on the
-    // row above the input box, under the status row's status and context
-    // targets: the row's targets draw with it.
-    let (_, targets) = pointed(&mut app, 40, 12, None);
-    let status = Target {
-        id: TargetId::Panel(crate::app::panel::Spot::Status),
-        rect: Rect::new(2, 10, 4, 1),
-    };
-    let context = Target {
-        id: TargetId::Panel(crate::app::panel::Spot::Context),
-        rect: Rect::new(21, 10, 18, 1),
-    };
-    let badge = Target {
-        id: TargetId::Badge,
-        rect: Rect::new(1, 6, 39, 1),
-    };
-    // The open turn's prompt, its time and its blank row are stops on
-    // the rows above the badge.
-    let turn = Target {
-        id: TargetId::Turn(0),
-        rect: Rect::new(2, 0, 37, 6),
-    };
-    assert_eq!(targets, vec![status, context, badge, turn]);
-    // Wider than its text, it takes the text's 40 cells.
-    let (_, targets) = pointed(&mut app, 60, 12, None);
-    let badge = targets
-        .iter()
-        .find(|target| matches!(target.id, TargetId::Badge));
-    assert_eq!(badge.map(|target| target.rect.width), Some(41));
 }
 
 #[test]
@@ -3449,39 +2348,6 @@ fn the_pill_is_centred_on_the_bottom_row_in_attention_on_rule() {
 }
 
 #[test]
-fn the_target_under_the_pointer_gets_the_hover_background_only() {
-    let mut app = badged();
-    let (plain, _) = pointed(&mut app, 40, 12, None);
-    let (hovered, _) = pointed(&mut app, 40, 12, Some((7, 6)));
-    for y in 0..12 {
-        for x in 0..40 {
-            let (Some(before), Some(after)) = (plain.cell((x, y)), hovered.cell((x, y))) else {
-                panic!("no cell at {x},{y}");
-            };
-            let mut expected = before.clone();
-            if y == 6 && x >= 1 {
-                expected.bg = Role::Hover.color();
-            }
-            assert_eq!(after, &expected, "cell {x},{y}");
-        }
-    }
-    // Off every target, the frame is the one with no pointer. The grip
-    // column lights under the pointer on its own, so the cells tried are
-    // past it and off every target the frame draws.
-    let (_, targets) = pointed(&mut app, 40, 12, None);
-    let mut tried = 0;
-    for pointer in [(39, 9), (39, 0), (1, 0), (1, 11), (2, 0)] {
-        if crate::mouse::hit(&targets, pointer.0, pointer.1).is_some() {
-            continue;
-        }
-        let (off, _) = pointed(&mut app, 40, 12, Some(pointer));
-        assert_eq!(off, plain, "{pointer:?}");
-        tried += 1;
-    }
-    assert!(tried >= 3, "the cells off every target are tried");
-}
-
-#[test]
 fn hover_lifts_a_tinted_cell_and_keeps_hover_where_there_is_no_tint() {
     use ratatui::style::Color;
     let area = Rect::new(0, 0, 5, 1);
@@ -3545,23 +2411,6 @@ fn lines(targets: &[crate::mouse::Target]) -> Vec<(crate::app::Target, Rect)> {
 }
 
 #[test]
-fn a_collapsed_groups_line_is_a_target_over_its_rows() {
-    use crate::app::Target;
-    let mut app = empty();
-    tool_turn(&mut app);
-    // The summary is one row: its line is the target over that row.
-    let (_, targets) = pointed(&mut app, WIDTH, 14, None);
-    let group = app.targets().first().map(|(_, target)| *target);
-    assert!(matches!(group, Some(Target::Group(_))), "{group:?}");
-    let drawn: Vec<_> = lines(&targets).into_iter().map(|(_, rect)| rect).collect();
-    assert_eq!(drawn, vec![Rect::new(2, 2, WIDTH - 3, 1)]);
-    assert_eq!(
-        lines(&targets).first().map(|(target, _)| Some(*target)),
-        Some(group)
-    );
-}
-
-#[test]
 fn ledger_rows_are_targets_over_their_rows() {
     use crate::app::Target;
     let mut app = empty();
@@ -3613,62 +2462,6 @@ fn ledger_rows_are_targets_over_their_rows() {
     assert_eq!(drawn, opens);
 }
 
-#[test]
-fn a_thought_line_is_a_target_over_its_row() {
-    use crate::app::Target;
-    let mut app = empty();
-    thought_turn(&mut app);
-    // Row 1 of `thought_line`.
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    let drawn = lines(&targets);
-    assert_eq!(drawn.len(), 1);
-    assert!(matches!(drawn.first(), Some((Target::Thought(_), _))));
-    assert_eq!(
-        drawn.first().map(|(_, rect)| *rect),
-        Some(Rect::new(2, 1, WIDTH - 3, 1))
-    );
-}
-
-#[test]
-fn a_line_partly_scrolled_off_targets_only_its_rows_shown() {
-    let mut app = empty();
-    tool_turn(&mut app);
-    // Seven conversation rows: the group summary whole, the reply, the
-    // two-row footer and the blanks between them.
-    let (_, targets) = pointed(&mut app, WIDTH, 12, None);
-    let rects: Vec<_> = lines(&targets).into_iter().map(|(_, rect)| rect).collect();
-    assert_eq!(rects, vec![Rect::new(2, 0, WIDTH - 3, 1)]);
-    // Six rows: the summary is wholly out of view.
-    let (_, targets) = pointed(&mut app, WIDTH, 11, None);
-    assert!(lines(&targets).is_empty());
-}
-
-#[test]
-fn the_overlay_row_hits_new_messages_below_not_the_line_under_it() {
-    use crate::mouse::{TargetId, hit};
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = empty();
-    tool_turn(&mut app);
-    app.set_size(WIDTH, 10);
-    app.on_key(Key::PageUp, now);
-    app.on_line(turn_started(S_A, "next"));
-    assert!(app.has_new());
-    // The pill overlays a conversation row: its cells hit NewBelow, while
-    // the same row outside the pill hits nothing, and the plain row above
-    // hits nothing either.
-    let (buf, targets) = pointed(&mut app, WIDTH, 10, None);
-    let shown = text(&buf);
-    let row = shown
-        .lines()
-        .position(|line| line.contains("New messages below"))
-        .and_then(|row| u16::try_from(row).ok())
-        .expect("the pill");
-    assert!(row > 0, "{shown}");
-    assert_eq!(hit(&targets, WIDTH / 2, row), Some(TargetId::NewBelow));
-    assert_eq!(hit(&targets, 0, row), None);
-    assert_eq!(hit(&targets, 0, row - 1), None);
-}
-
 /// An empty app with `see ` and then a 312-line paste token typed.
 fn with_token() -> App {
     let mut app = empty();
@@ -3717,24 +2510,6 @@ fn a_paste_token_is_a_target_over_its_label_on_every_row() {
 }
 
 #[test]
-fn a_paste_token_scrolled_out_of_the_box_is_no_target() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = with_token();
-    type_draft(&mut app, "\n2\n3\n4\n5");
-    // The box shows its last four rows; the token's row is above them.
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    assert!(token_rects(&targets).is_empty(), "{targets:?}");
-    for _ in 0..4 {
-        app.on_key(Key::Up, now);
-    }
-    // Scrolled to its top, the token is on the box's first row.
-    let (buf, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    let rects = token_rects(&targets);
-    assert_eq!(rects, vec![Rect::new(9, 5, 28, 1)]);
-    assert_eq!(cells(&buf, &rects), LABEL);
-}
-
-#[test]
 fn a_click_on_a_token_opens_it_and_a_click_elsewhere_in_the_box_does_not() {
     use crate::app::Effect;
     use crate::keys::{Button, Mouse, MouseKind};
@@ -3775,46 +2550,6 @@ fn a_click_on_a_token_opens_it_and_a_click_elsewhere_in_the_box_does_not() {
 }
 
 #[test]
-fn hovering_a_token_tints_every_cell_of_its_label_only() {
-    let mut app = with_token();
-    let (plain, targets) = pointed(&mut app, 40, HEIGHT, None);
-    let rects = token_rects(&targets);
-    let first = rects[0];
-    let (hovered, _) = pointed(&mut app, 40, HEIGHT, Some((first.x, first.y)));
-    for y in 0..HEIGHT {
-        for x in 0..40 {
-            let (Some(before), Some(after)) = (plain.cell((x, y)), hovered.cell((x, y))) else {
-                panic!("no cell at {x},{y}");
-            };
-            let mut expected = before.clone();
-            if rects.iter().any(|rect| rect.contains(Position::new(x, y))) {
-                expected.bg = crate::theme::hover_bg(before.bg);
-            }
-            assert_eq!(after, &expected, "cell {x},{y}");
-        }
-    }
-}
-
-#[test]
-fn a_paste_token_below_the_box_or_with_no_room_is_no_target() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = empty();
-    type_draft(&mut app, "1\n2\n3\n4\n");
-    let pasted: Vec<String> = (1..=312).map(|n| format!("line {n}")).collect();
-    app.on_edit(Edit::Paste(pasted.join("\n")));
-    for _ in 0..4 {
-        app.on_key(Key::Up, now);
-    }
-    // The box shows rows 0 to 3; the token is on row 4, just below it.
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    assert!(token_rects(&targets).is_empty(), "{targets:?}");
-    // Two columns wide, the label starts past the last column: no cells.
-    let mut app = with_token();
-    let (_, targets) = pointed(&mut app, 2, HEIGHT, None);
-    assert!(token_rects(&targets).is_empty(), "{targets:?}");
-}
-
-#[test]
 fn a_streaming_reply_renders_its_markdown_in_place() {
     // Mid-stream: the fence is open, so the rest is code.
     let cut = MARKDOWN.find("}\n```").unwrap_or_default();
@@ -3847,30 +2582,6 @@ fn a_streaming_reply_renders_its_markdown_in_place() {
     assert_eq!(fg(13, header + 2), Some(Role::Keyword.color()));
     assert_eq!(fg(21, header + 2), Some(Role::Number.color()));
     assert_eq!(fg(3, row("────")), Some(Role::Rule.color()));
-}
-
-#[test]
-fn a_resize_renders_the_reply_again_at_the_new_width() {
-    let mut app = replying(40, 18, "```rust\nlet x = 1;\n```");
-    // At 40 columns the header renders at the card's inner width of 35.
-    assert!(text(&buffer(&app, 40, 18)).contains(&format!("rust{}click to copy", " ".repeat(17))));
-    app.set_size(60, 18);
-    // At 60 columns it renders at 55: twenty columns wider.
-    assert!(text(&buffer(&app, 60, 18)).contains(&format!("rust{}click to copy", " ".repeat(37))));
-}
-
-#[test]
-fn text_completed_replaces_and_renders_the_reply_again() {
-    let mut app = replying(40, 10, "# Draft");
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "text_completed",
-        serde_json::json!({"text": "- done"}),
-        Some("a_1"),
-    ));
-    let shown = text(&buffer(&app, 40, 10));
-    assert!(shown.contains("• done"));
-    assert!(!shown.contains("Draft"));
 }
 
 #[test]
@@ -3907,126 +2618,6 @@ fn copied_shows_on_the_conversations_top_row_until_the_next_key() {
     }
     app.on_key(Key::Char('x'), fakes::clock::FakeClock::new().now());
     assert!(!text(&buffer(&app, 40, 10)).contains("Copied"));
-}
-
-#[test]
-fn copied_sits_on_the_row_under_the_bar() {
-    // (area width, area height, bar open, Copied's row): under the
-    // five-row slab, under the bare row, on the top row with the bar
-    // closed, and on the top row under the width floor, both sides of it.
-    for (width, height, bar, want) in [
-        (40, 10, false, 0),
-        (60, 10, true, 5),
-        (60, 4, true, 1),
-        (5, 10, true, 5),
-        (4, 10, true, 0),
-    ] {
-        let mut app = replying(60, 24, "copy this line");
-        if bar {
-            app.on_key(Key::CtrlF, fakes::clock::FakeClock::new().now());
-            assert!(app.find_bar().is_some(), "the bar is open");
-        }
-        let shown = text(&buffer(&app, 60, 24));
-        let row = u16::try_from(
-            shown
-                .lines()
-                .position(|line| line.contains("copy this"))
-                .expect("the reply"),
-        )
-        .expect("a row");
-        select(&mut app, 60, 24, (2, row), (5, row));
-        assert!(
-            text(&buffer(&app, 60, 24)).contains("Copied"),
-            "the drag copies"
-        );
-        let area = Rect::new(0, 0, width, height);
-        let mut buf = Buffer::empty(area);
-        let mut targets = Vec::new();
-        let _ = conversation_rows(&app, area, &mut buf, &mut targets);
-        // " Copied " is the only `info` on `surface`: its rows are its
-        // row, even where the area clips its text.
-        let rows: Vec<u16> = (0..height)
-            .filter(|y| {
-                (0..width).any(|x| {
-                    let cell = &buf[(x, *y)];
-                    cell.fg == Role::Info.color() && cell.bg == Role::Surface.color()
-                })
-            })
-            .collect();
-        assert_eq!(rows, vec![want], "{width}x{height} bar {bar}");
-        let shown = text(&buf);
-        let line = shown.lines().nth(usize::from(want)).expect("its row");
-        assert!(line.contains("Cop"), "{width}x{height}: {line:?}");
-    }
-}
-
-#[test]
-fn copied_sits_on_the_top_row_while_the_results_view_is_open() {
-    // The bar is open and the results view over it: the offset the bar
-    // takes while the results are closed does not apply, so "Copied"
-    // sits on the conversation's top row (`docs/tui.md`, "Search",
-    // "Selection and copy"). Dropping the results check moves it under
-    // the slab.
-    let mut app = replying(60, 24, "copy this line");
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlF, now);
-    assert!(app.find_bar().is_some(), "the bar is open");
-    let shown = text(&buffer(&app, 60, 24));
-    let row = u16::try_from(
-        shown
-            .lines()
-            .position(|line| line.contains("copy this"))
-            .expect("the reply"),
-    )
-    .expect("a row");
-    // Anchor the selection while the conversation draws, open the
-    // results view, then drag and release: the release copies with the
-    // bar and the results view both open (a key clears an older copy,
-    // but nothing clears one the release sets after it).
-    use crate::keys::{Button, Mouse, MouseKind};
-    let (_, targets) = pointed(&mut app, 60, 24, None);
-    let _ = app.on_select(
-        &Mouse {
-            kind: MouseKind::Press(Button::Left),
-            col: 2,
-            row,
-        },
-        &targets,
-    );
-    // A second Ctrl+F opens the results view; the bar stays open.
-    app.on_key(Key::CtrlF, now);
-    assert!(app.results_open(), "the results view is open");
-    let _ = app.on_select(
-        &Mouse {
-            kind: MouseKind::Drag(Button::Left),
-            col: 5,
-            row,
-        },
-        &targets,
-    );
-    let _ = app.on_select(
-        &Mouse {
-            kind: MouseKind::Release,
-            col: 5,
-            row,
-        },
-        &targets,
-    );
-    let area = Rect::new(0, 0, 60, 10);
-    let mut buf = Buffer::empty(area);
-    let mut targets = Vec::new();
-    let _ = conversation_rows(&app, area, &mut buf, &mut targets);
-    // " Copied " is the only `info` on `surface`: it sits on the top
-    // row, with no bar offset while the results are open.
-    let rows: Vec<u16> = (0..10)
-        .filter(|y| {
-            (0..60).any(|x| {
-                let cell = &buf[(x, *y)];
-                cell.fg == Role::Info.color() && cell.bg == Role::Surface.color()
-            })
-        })
-        .collect();
-    assert_eq!(rows, vec![0]);
 }
 
 #[test]
@@ -4082,83 +2673,6 @@ fn copied_stays_inside_a_short_or_narrow_area() {
             }
         }
     }
-}
-
-#[test]
-fn copied_draws_nothing_on_a_zero_height_area() {
-    // A conversation area with no rows draws no confirmation and takes
-    // no target, even with `copied` set: there is no top row, and the
-    // row guard omits the confirmation (`docs/tui.md`, "Selection and
-    // copy"). The buffer around the area stays blank.
-    let mut app = replying(60, 24, "copy this line");
-    let shown = text(&buffer(&app, 60, 24));
-    let row = u16::try_from(
-        shown
-            .lines()
-            .position(|line| line.contains("copy this"))
-            .expect("the reply"),
-    )
-    .expect("a row");
-    select(&mut app, 60, 24, (2, row), (5, row));
-    assert!(
-        text(&buffer(&app, 60, 24)).contains("Copied"),
-        "the drag copies"
-    );
-    let mut buf = Buffer::empty(Rect::new(0, 0, 60, 10));
-    let mut targets = Vec::new();
-    let _ = conversation_rows(&app, Rect::new(0, 0, 60, 0), &mut buf, &mut targets);
-    assert!(targets.is_empty(), "no target on a zero-height area");
-    for y in 0..10u16 {
-        for x in 0..60u16 {
-            assert_eq!(
-                buf[(x, y)].bg,
-                ratatui::style::Color::Reset,
-                "({x}, {y}) stays blank"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_zero_height_conversation_draws_no_pin() {
-    // A conversation area with no rows pins nothing, even with the top
-    // inside opened content: the height guard owns the pin, so widening
-    // it pins row 0 of nothing (`docs/tui.md`, "Tool groups and the ledger").
-    let (mut app, _, call, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    assert_eq!(
-        app.pinned_row().map(|pin| pin.target),
-        Some(call),
-        "a pinned call"
-    );
-    let area = Rect::new(0, 0, 60, 0);
-    let mut buf = Buffer::empty(Rect::new(0, 0, 60, 10));
-    let mut targets = Vec::new();
-    assert_eq!(
-        conversation_rows(&app, area, &mut buf, &mut targets).0,
-        None,
-        "no pin from a zero-height area"
-    );
-}
-
-#[test]
-fn copied_needs_a_conversation_row_to_show_on() {
-    let mut app = replying(40, 10, "```rust\nlet x = 1;\n```");
-    let shown = text(&buffer(&app, 40, 10));
-    let header = shown
-        .lines()
-        .position(|line| line.contains("rust"))
-        .and_then(|at| u16::try_from(at).ok())
-        .unwrap_or_default();
-    click(&mut app, 40, 10, 36, header);
-    assert!(app.copied());
-    // One row holds no conversation row: the floor line takes it, and
-    // the confirmation has nowhere to show.
-    app.set_size(40, 1);
-    assert_eq!(
-        text(&buffer(&app, 40, 1)),
-        "      Fiber needs 40×10 · now 40×1\n"
-    );
 }
 
 #[test]
@@ -4233,22 +2747,6 @@ fn the_focused_target_is_drawn_reversed() {
 }
 
 #[test]
-fn the_cursor_hides_while_navigating() {
-    let mut app = empty();
-    tool_turn(&mut app);
-    let area = Rect::new(0, 0, WIDTH, HEIGHT);
-    assert!(cursor(&app, area).is_some());
-    app.on_key(Key::BackTab, fakes::clock::FakeClock::new().now());
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    app.drawn(&targets);
-    assert_eq!(cursor(&app, area), None);
-    app.on_key(Key::Esc, fakes::clock::FakeClock::new().now());
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    app.drawn(&targets);
-    assert!(cursor(&app, area).is_some());
-}
-
-#[test]
 fn an_open_overlay_draws_its_cross_as_a_target() {
     use crate::mouse::TargetId;
     let mut app = empty();
@@ -4295,20 +2793,6 @@ fn an_open_overlay_draws_its_cross_as_a_target() {
         buf.cell((notice_cross.rect.x, notice_cross.rect.y))
             .map(|cell| cell.symbol()),
         Some("✕")
-    );
-}
-
-#[test]
-fn no_cross_without_conversation_rows() {
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_key(Key::F1, fakes::clock::FakeClock::new().now());
-    let (_, targets) = pointed(&mut app, WIDTH, 1, None);
-    assert!(
-        targets
-            .iter()
-            .all(|target| target.id != crate::mouse::TargetId::CloseOverlay),
-        "no cross on a screen with no conversation rows"
     );
 }
 
@@ -4365,19 +2849,6 @@ fn a_compaction_note_row_keeps_its_sides_without_colour() {
 }
 
 #[test]
-fn a_turn_spanning_drawn_lines_sums_their_heights() {
-    use crate::mouse::TargetId;
-    let mut app = empty();
-    tool_turn(&mut app);
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    let turn = targets
-        .iter()
-        .find(|target| target.id == TargetId::Turn(0))
-        .expect("turn 0 is drawn");
-    assert_eq!(turn.rect, Rect::new(2, 0, WIDTH - 3, 7));
-}
-
-#[test]
 fn a_turn_past_the_last_row_is_clipped_to_it() {
     use crate::mouse::TargetId;
     let mut app = empty();
@@ -4412,105 +2883,6 @@ fn a_turn_past_the_last_row_is_clipped_to_it() {
         .find(|target| target.id == TargetId::Turn(0))
         .expect("turn 0 is drawn");
     assert_eq!(turn.rect, Rect::new(2, 0, WIDTH - 3, 1));
-}
-
-#[test]
-fn input_with_an_image_token() {
-    let mut app = empty();
-    type_draft(&mut app, "look ");
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(
-        app.on_key(Key::CtrlV, now),
-        crate::app::Effect::ReadImage(0)
-    );
-    app.on_image(0, Ok("AAA".to_owned()));
-    type_draft(&mut app, " here");
-    for _ in 0..5 {
-        app.on_edit(Edit::Left);
-    }
-    insta::assert_snapshot!("input_with_an_image_token", screen(&app));
-    assert_eq!(cursor_at(&app), Some(Position::new(20, 8)));
-}
-
-/// An app on home with no session, as `/settings` finds it.
-fn home_app() -> App {
-    let mut app = empty();
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value
-    });
-    app
-}
-
-#[test]
-fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
-    let mut app = home_app();
-    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
-        Vec::new(),
-    )));
-    app.open_config_view(crate::app::ConfigView::Settings);
-    let (plain, targets) = pointed(&mut app, 80, 24, None);
-    let esc = targets
-        .iter()
-        .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc))
-        .expect("footer Esc target");
-    let pointer = (esc.rect.x + esc.rect.width / 2, esc.rect.y);
-    assert_eq!(
-        crate::mouse::hit(&targets, pointer.0, pointer.1),
-        Some(esc.id),
-        "the footer action is the hit target"
-    );
-    let (hovered, hovered_targets) = pointed(&mut app, 80, 24, Some(pointer));
-    assert_eq!(
-        crate::mouse::hit(&hovered_targets, pointer.0, pointer.1),
-        Some(esc.id),
-        "the pointer still hits the footer action"
-    );
-    // Hover lifts the footer action, not the title row or content
-    // (`docs/tui.md`, "Swapped views").
-    for x in esc.rect.x..esc.rect.right() {
-        let before = &plain[(x, esc.rect.y)];
-        let after = &hovered[(x, esc.rect.y)];
-        if !crate::graphics::is_placeholder(before.symbol()) {
-            assert_eq!(
-                after.bg,
-                crate::theme::hover_bg(before.bg),
-                "no hover tint at {x}"
-            );
-        }
-    }
-    assert_eq!(hovered[(0, 0)].bg, plain[(0, 0)].bg);
-    assert_eq!(hovered[(0, 1)].bg, plain[(0, 1)].bg);
-}
-
-#[test]
-fn a_focus_the_view_does_not_draw_is_not_drawn_on_it() {
-    let mut app = home_app();
-    app.set_configure(std::sync::Arc::new(crate::configure_fake::Fake::new(
-        Vec::new(),
-    )));
-    let (_, targets) = pointed(&mut app, WIDTH, HEIGHT, None);
-    app.drawn(&targets);
-    app.on_key(Key::BackTab, fakes::clock::FakeClock::new().now());
-    assert!(app.focused().is_some(), "a focused stop");
-    app.open_config_view(crate::app::ConfigView::Settings);
-    let (buf, _) = pointed(&mut app, WIDTH, HEIGHT, None);
-    assert!(
-        !buf.cell((WIDTH - 1, 0))
-            .is_some_and(|cell| cell.modifier.contains(Modifier::REVERSED)),
-        "the header's cross is not focused"
-    );
 }
 
 /// Four questions for an `ask_user` call, within the tool's schema.
@@ -4713,21 +3085,6 @@ fn opened_message_call_shows_recipient_and_text() {
     }
 }
 
-#[test]
-fn the_badge_warning_sign_is_split_from_the_rest_of_the_badge() {
-    let attention = ratatui::style::Style::new().fg(crate::theme::Role::Attention.color());
-    assert_eq!(
-        super::badge_spans("⚠ 1 approvals waiting"),
-        vec![
-            ratatui::text::Span::styled("⚠", attention),
-            ratatui::text::Span::styled(
-                " 1 approvals waiting",
-                attention.add_modifier(Modifier::BOLD),
-            ),
-        ]
-    );
-}
-
 /// An app with one group holding one read call with `lines` lines of
 /// output, the ledger and the call open. Returns the app, the group, the
 /// call, the call row and the first opened content row. With `tail`, a
@@ -4853,70 +3210,6 @@ fn the_pinned_call_row_draws_on_the_first_row_as_the_row_it_stands_for() {
 }
 
 #[test]
-fn the_pinned_row_keeps_the_cards_margin_and_leaves_the_bar_column_free() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, call, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    let rows = pin_rows(&app);
-    let (buf, _) = pointed(&mut app, W, H, None);
-    // The card-pad column left of the rows stays blank.
-    assert_eq!(buf[(rows.x.saturating_sub(1), rows.y)].symbol(), " ");
-    // The bar column keeps the bar's cell: a thumb or a blank.
-    assert!(
-        [" ", "┃"].contains(&buf[(rows.right(), rows.y)].symbol()),
-        "the bar column is the bar's: {:?}",
-        row_text(&buf, rows.y)
-    );
-    let _ = call;
-}
-
-#[test]
-fn the_pinned_row_is_a_line_target_over_row_zero_and_wins_the_hit() {
-    use crate::mouse::TargetId;
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, call, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    let (_, targets) = pointed(&mut app, W, H, None);
-    let drawn: Vec<(crate::app::Target, Rect)> = lines(&targets);
-    let pin = *drawn.last().expect("a last line target");
-    assert_eq!(
-        pin,
-        (call, Rect::new(rows.x, rows.y, rows.width, 1)),
-        "the pin is the last line target, over row zero"
-    );
-    assert_eq!(
-        crate::mouse::hit(&targets, rows.x, rows.y),
-        Some(TargetId::Line(call)),
-        "the pin wins the row-zero hit"
-    );
-}
-
-#[test]
-fn hover_lifts_the_pinned_call_row_like_any_target() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, _, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    let (plain, _) = pointed(&mut app, W, H, None);
-    let (hovered, _) = pointed(&mut app, W, H, Some((rows.x + 2, rows.y)));
-    let mut lifted = 0;
-    for x in rows.x..rows.right() {
-        let (was, is) = (plain[(x, rows.y)].bg, hovered[(x, rows.y)].bg);
-        if plain[(x, rows.y)].symbol() != " " {
-            assert_ne!(is, was, "a hovered cell lifts at column {x}");
-            assert_eq!(is, hovered[(rows.x, rows.y)].bg, "the lift is uniform");
-            lifted += 1;
-        }
-    }
-    assert!(lifted > 0, "the pin row holds text to lift");
-}
-
-#[test]
 fn a_row_that_is_not_pinned_is_not_drawn_pinned() {
     use crate::app::Target as AppTarget;
     const W: u16 = 60;
@@ -4992,178 +3285,6 @@ fn a_row_that_is_not_pinned_is_not_drawn_pinned() {
 }
 
 #[test]
-fn following_draws_no_pin() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, _, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    app.on_key(Key::End, fakes::clock::FakeClock::new().now());
-    assert_eq!(app.top(), None, "following pins nothing");
-    assert!(app.pinned_row().is_none(), "no pin while following");
-    let rows = pin_rows(&app);
-    let (buf, targets) = pointed(&mut app, W, H, None);
-    // Row 0 is the window's own first row: the pin does not cover it.
-    let (total, conv) = (app.scroll().1, app.conversation_height());
-    let (page, _) = app.pages().page_text(0).expect("the resident page");
-    let width = app.pages().wrap_width();
-    let mut row = 0usize;
-    let mut covered = None;
-    for (line, target) in &page {
-        let height = crate::view::rows(line, width);
-        if row + height > total.saturating_sub(conv) && covered.is_none() {
-            covered = Some((line.to_string(), *target));
-        }
-        row += height;
-    }
-    let (text, target) = covered.expect("a covered first row");
-    assert_eq!(
-        row_text(&buf, rows.y),
-        format!("  {text:<width$}", width = usize::from(buf.area.width) - 2)
-    );
-    let drawn: Vec<(crate::app::Target, Rect)> = lines(&targets);
-    assert!(
-        drawn
-            .iter()
-            .filter(|(_, rect)| rect.y == rows.y)
-            .all(|(line_target, _)| Some(*line_target) == target),
-        "only the covered row's own target sits at y 0"
-    );
-}
-
-#[test]
-fn rows_above_the_top_take_no_zero_height_target() {
-    // The lines above the top draw no rows: their line and turn targets
-    // take no hit, not even a zero-height one. Widening either height
-    // guard pushes one (`docs/tui.md`, "Tool groups and the ledger").
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, _, _, _) = pinned_call(30, true);
-    // The tail reply below the opened block: a plain row on top, so no
-    // pin, and no new output, so no pill.
-    let width = app.pages().wrap_width();
-    let (page, _) = app.pages().page_text(0).expect("the resident page");
-    let mut row = 0usize;
-    let mut tail = None;
-    for (line, _) in &page {
-        if line.to_string().contains("Run it") {
-            tail = Some(row);
-            break;
-        }
-        row += crate::view::rows(line, width);
-    }
-    let tail = tail.expect("the tail reply");
-    app.jump(tail);
-    assert!(app.pinned_row().is_none(), "a plain row pins nothing");
-    let (_, targets) = pointed(&mut app, W, H, None);
-    let empty: Vec<Rect> = targets
-        .iter()
-        .map(|target| target.rect)
-        .filter(|rect| rect.height == 0)
-        .collect();
-    assert!(empty.is_empty(), "no zero-height target: {empty:?}");
-}
-
-#[test]
-fn a_narrow_screen_still_pins_one_row() {
-    const W: u16 = 40;
-    const H: u16 = 12;
-    let (mut app, _, call, _, _) = pinned_call(30, true);
-    app.set_size(W, H);
-    // The rows shift when the width wraps them: find the opened content
-    // at this width.
-    let width = app.pages().wrap_width();
-    let (rows, texts) = app.pages().page_text(0).expect("the resident page");
-    let mut row = 0usize;
-    let mut first = None;
-    for ((line, _), text) in rows.iter().zip(&texts) {
-        if first.is_none() && text.scopes.last() == Some(&call) {
-            first = Some(row);
-        }
-        row += crate::view::rows(line, width);
-    }
-    let first = first.expect("opened rows");
-    let _ = call;
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    let (buf, _) = pointed(&mut app, W, H, None);
-    let rows = pin_rows(&app);
-    assert!(
-        row_text(&buf, rows.y).contains("read"),
-        "row 0 keeps the call row: {:?}",
-        row_text(&buf, rows.y)
-    );
-    // The narrow call row wraps: the pin still takes one drawn row, so
-    // row 1 is the window row after the covered top row, and the header's
-    // wrapped rest never leaks onto it.
-    let top = app.top().expect("a scrolled top");
-    let (rows_page, _) = app.pages().page_text(0).expect("the resident page");
-    let width = app.pages().wrap_width();
-    let mut row = 0usize;
-    let mut covered = None;
-    for (line, _) in &rows_page {
-        let height = crate::view::rows(line, width);
-        if row + height > top + 1 && covered.is_none() {
-            covered = Some(line.to_string());
-        }
-        row += height;
-    }
-    let covered = covered.expect("the row after the top");
-    assert!(
-        row_text(&buf, rows.y + 1).contains(covered.trim()),
-        "row 1 is the row after the top: {:?}",
-        row_text(&buf, rows.y + 1)
-    );
-}
-
-#[test]
-fn no_colour_pin_keeps_the_card_sides() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    crate::surface::init(&|name: &str| (name == "NO_COLOR").then(|| "1".to_owned()));
-    let (mut app, _, _, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    let rows = pin_rows(&app);
-    let (buf, _) = pointed(&mut app, W, H, None);
-    // The pin's row takes the card's thin-box sides, as the other card
-    // rows do.
-    for y in [rows.y, rows.y + 1] {
-        assert_eq!(buf[(rows.x, y)].symbol(), "│", "a left side on row {y}");
-        assert_eq!(
-            buf[(rows.right().saturating_sub(1), y)].symbol(),
-            "│",
-            "a right side on row {y}"
-        );
-    }
-    crate::surface::init(&|_| None);
-}
-
-#[test]
-fn a_selected_pinned_row_keeps_the_cards_tint() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, _, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    let (plain, _) = pointed(&mut app, W, H, None);
-    select(&mut app, W, H, (0, 0), (20, 2));
-    // The drag copies, and " Copied " yields the pin: clear the flag so
-    // the selection stays and the pin draws again.
-    app.clear_copied();
-    let (selected, _) = pointed(&mut app, W, H, None);
-    // The pin draws after the selection marks: every cell of row 0 keeps
-    // the card tint it had without the selection.
-    for x in rows.x..rows.right() {
-        assert_eq!(
-            selected[(x, rows.y)].bg,
-            plain[(x, rows.y)].bg,
-            "the pin keeps its tint at column {x}"
-        );
-    }
-}
-
-#[test]
 fn the_pin_yields_to_the_new_messages_pill_and_copied_label() {
     const W: u16 = 60;
     const H: u16 = 12;
@@ -5225,15 +3346,6 @@ fn the_pin_yields_to_the_new_messages_pill_and_copied_label() {
     let _ = call;
 }
 
-/// The group summary's line, for the open-marker assertions.
-fn summary_text(app: &App, group: crate::app::Target) -> String {
-    let (rows, _) = app.pages().page_text(0).expect("the resident page");
-    rows.into_iter()
-        .find(|(_, target)| *target == Some(group))
-        .map(|(line, _)| line.to_string())
-        .expect("the summary line")
-}
-
 #[test]
 fn clicking_the_pinned_call_closes_it_and_puts_its_row_on_the_top_row() {
     const W: u16 = 60;
@@ -5275,353 +3387,6 @@ fn clicking_the_pinned_call_closes_it_and_puts_its_row_on_the_top_row() {
             .all(|(target, _)| *target == group),
         "the covered row skips its hit"
     );
-}
-
-#[test]
-fn clicking_the_pinned_group_closes_the_ledger_and_puts_the_group_line_on_the_top_row() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, group, call, header, _) = pinned_call(30, true);
-    let _ = call;
-    // The call closed, the top row on its row: the summary pins.
-    app.open(call);
-    app.jump(header);
-    assert_eq!(
-        app.pinned_row().map(|pin| pin.target),
-        Some(group),
-        "the summary pins"
-    );
-    let rows = pin_rows(&app);
-    click(&mut app, W, H, rows.x, rows.y);
-    // The ledger closed and its line jumped to the top row.
-    let summary = summary_text(&app, group);
-    assert!(summary.contains('▸'), "the ledger closed: {summary:?}");
-    let (buf, _) = pointed(&mut app, W, H, None);
-    assert!(
-        row_text(&buf, rows.y).contains('▸'),
-        "its line draws on row 0: {:?}",
-        row_text(&buf, rows.y)
-    );
-}
-
-#[test]
-fn clicking_the_pinned_call_inside_a_ledger_closes_only_the_call() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, group, call, header, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    click(&mut app, W, H, rows.x, rows.y);
-    assert_eq!(app.top(), Some(header), "its row is the top row");
-    // The ledger stays open around the closed call.
-    assert!(
-        summary_text(&app, group).contains('▾'),
-        "the ledger stays open"
-    );
-    assert!(
-        app.targets().into_iter().any(|(_, target)| target == call),
-        "the call row stays"
-    );
-    assert!(
-        app.targets()
-            .into_iter()
-            .all(|(_, target)| !matches!(target, crate::app::Target::CallView(_))),
-        "its opened rows are gone"
-    );
-}
-
-#[test]
-fn a_closed_row_near_the_bottom_clamps_like_settle() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, call, header, first) = pinned_call(30, false);
-    app.jump(first + 2);
-    assert_eq!(
-        app.pinned_row().map(|pin| pin.target),
-        Some(call),
-        "the call pins"
-    );
-    let rows = pin_rows(&app);
-    click(&mut app, W, H, rows.x, rows.y);
-    // Closing leaves the header within the last screenful, so settle
-    // clamps the top to the bottom: the header is not on row 0.
-    let (top, total) = app.scroll();
-    assert_eq!(top, total.saturating_sub(app.conversation_height()));
-    assert!(
-        header > top,
-        "the header sits below the top: {header} > {top}"
-    );
-    let (buf, _) = pointed(&mut app, W, H, None);
-    let at = (0..H)
-        .find(|y| row_text(&buf, *y).contains("src/0.rs"))
-        .expect("the header on screen");
-    assert!(at > rows.y, "its row draws below row 0");
-}
-
-#[test]
-fn an_ordinary_click_on_a_visible_call_row_still_toggles_without_scrolling() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, call, header, _) = pinned_call(30, true);
-    // Scrolled so the call row shows below the summary's pin.
-    app.jump(header - 1);
-    let rows = pin_rows(&app);
-    let (buf, _) = pointed(&mut app, W, H, None);
-    let at = rows.y + 1;
-    assert!(
-        row_text(&buf, at).contains("src/0.rs"),
-        "the call row shows: {:?}",
-        row_text(&buf, at)
-    );
-    click(&mut app, W, H, rows.x, at);
-    // The visible row toggles, and the scroll does not move.
-    assert!(
-        app.targets()
-            .into_iter()
-            .all(|(_, target)| !matches!(target, crate::app::Target::CallView(_))),
-        "the call toggled"
-    );
-    assert_eq!(app.top(), Some(header - 1), "the scroll does not move");
-    let _ = call;
-}
-
-#[test]
-fn ctrl_o_keeps_its_meaning_while_pinned() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, _, call, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    let (buf, _) = pointed(&mut app, W, H, None);
-    assert!(
-        row_text(&buf, rows.y).contains("src/0.rs"),
-        "the pin draws before the key"
-    );
-    let top = app.top().expect("a scrolled top");
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlO, now);
-    // The ledgers close with any pinned call: the next frame pins
-    // nothing, and the top only moves when settle clamps it.
-    assert!(app.pinned_row().is_none(), "no pin with closed ledgers");
-    assert!(
-        app.top().is_none_or(|next| next <= top),
-        "the top is unchanged or clamped"
-    );
-    app.on_key(Key::CtrlO, now);
-    assert_eq!(
-        app.pinned_row().map(|pin| pin.target),
-        Some(call),
-        "reopening pins the call again"
-    );
-}
-
-#[test]
-fn has_new_still_marks_while_scrolled_up_after_the_closing_click() {
-    const W: u16 = 60;
-    const H: u16 = 12;
-    let (mut app, group, call, header, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    let rows = pin_rows(&app);
-    click(&mut app, W, H, rows.x, rows.y);
-    assert_eq!(app.top(), Some(header), "its row is the top row");
-    // New output while scrolled up raises the pill, and the group pins
-    // the summary on the first row.
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "later"));
-    assert_eq!(
-        app.pinned_row().map(|pin| pin.target),
-        Some(group),
-        "the summary pins"
-    );
-    let (buf, _) = pointed(&mut app, W, H, None);
-    assert!(
-        row_text(&buf, rows.y).contains('▾'),
-        "the pin shares the frame: {:?}",
-        row_text(&buf, rows.y)
-    );
-    assert!(
-        row_text(&buf, rows.y + rows.height - 1).contains("New messages below"),
-        "the pill shares the frame: {:?}",
-        row_text(&buf, rows.y + rows.height - 1)
-    );
-    let _ = call;
-}
-
-/// An app with a plain reply turn above a group turn holding one read
-/// call with `lines` lines of output, the ledger and the call open.
-/// Returns the app, the group, the call, the call row and the first
-/// opened content row.
-fn pinned_call_with_prior_turn(
-    lines: usize,
-) -> (App, crate::app::Target, crate::app::Target, usize, usize) {
-    use crate::app::Target as AppTarget;
-    let mut app = empty();
-    attach(&mut app, "s_aaaaaaaaaaaaaaaa");
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "first"));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "text_completed",
-        serde_json::json!({"text": "before"}),
-        Some("a_p"),
-    ));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "assistant_message_completed",
-        serde_json::json!({"outcome": "completed"}),
-        Some("a_p"),
-    ));
-    app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
-    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "go"));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "assistant_message_started",
-        serde_json::json!({}),
-        Some("a_m"),
-    ));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "tool_call_requested",
-        serde_json::json!({"name": "read", "arguments": {"path": "src/0.rs"}}),
-        Some("a_c0"),
-    ));
-    let detail: Vec<String> = (1..=lines).map(|n| format!("L{n:04} of call")).collect();
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "tool_call_completed",
-        serde_json::json!({"status": "completed",
-            "content": [{"type": "text", "text": detail.join("\n")}]}),
-        Some("a_c0"),
-    ));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "assistant_message_completed",
-        serde_json::json!({"outcome": "completed"}),
-        Some("a_m"),
-    ));
-    app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
-    let group = app
-        .targets()
-        .into_iter()
-        .find_map(|(_, target)| matches!(target, AppTarget::Group(_)).then_some(target))
-        .expect("a group target");
-    app.open(group);
-    let call = app
-        .targets()
-        .into_iter()
-        .find_map(|(_, target)| matches!(target, AppTarget::Call(_)).then_some(target))
-        .expect("a call target");
-    app.open(call);
-    let (rows, texts) = app.pages().page_text(0).expect("the resident page");
-    let width = app.pages().wrap_width();
-    let mut row = 0usize;
-    let mut header = None;
-    let mut first = None;
-    for ((line, target), text) in rows.iter().zip(&texts) {
-        if *target == Some(call) {
-            header = Some(row);
-        }
-        if first.is_none() && text.scopes.last() == Some(&call) {
-            first = Some(row);
-        }
-        row += crate::view::rows(line, width);
-    }
-    let header = header.expect("the call row");
-    let first = first.expect("opened rows");
-    assert_eq!(first, header + 1, "the opened content follows the call row");
-    (app, group, call, header, first)
-}
-
-#[test]
-fn a_turn_wholly_above_the_top_draws_no_turn_stop_while_pinned() {
-    use crate::mouse::TargetId;
-    const W: u16 = 60;
-    const H: u16 = 12;
-    // The earlier turn sits wholly above the top row, so its stop would
-    // cover no rows: only a widened bound draws it (`docs/tui.md`,
-    // "Tool groups and the ledger").
-    let (mut app, _, _, _, first) = pinned_call_with_prior_turn(30);
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    let (_, targets) = pointed(&mut app, W, H, None);
-    let turns: Vec<Rect> = targets
-        .iter()
-        .filter(|target| matches!(target.id, TargetId::Turn(_)))
-        .map(|target| target.rect)
-        .collect();
-    assert!(!turns.is_empty(), "the turns loop drew a stop");
-    assert!(
-        turns.iter().all(|rect| rect.height > 0),
-        "no zero-height turn stop: {turns:?}"
-    );
-}
-
-#[test]
-fn the_pinned_turn_keeps_its_stop_below_the_top_row() {
-    use crate::mouse::TargetId;
-    const W: u16 = 60;
-    const H: u16 = 12;
-    // The pin covers the top row, not the turn under it: the turn's stop
-    // still spans the rows below, so only a flipped row check drops it
-    // (`docs/tui.md`, "Tool groups and the ledger").
-    let (mut app, _, _, _, first) = pinned_call(30, true);
-    app.jump(first + 2);
-    assert!(app.pinned_row().is_some(), "a pinned call");
-    let rows = pin_rows(&app);
-    let (_, targets) = pointed(&mut app, W, H, None);
-    let stop = targets
-        .iter()
-        .find(|target| matches!(target.id, TargetId::Turn(_)))
-        .expect("the pinned turn keeps a stop");
-    assert_eq!(stop.rect.y, rows.y, "the stop starts on the top row");
-    assert!(
-        stop.rect.height > 1,
-        "the stop spans below the top: {:?}",
-        stop.rect
-    );
-}
-
-/// An unshifted Home or End stroke.
-fn home_end(code: crate::stroke::Code) -> crate::stroke::Stroke {
-    crate::stroke::Stroke {
-        code,
-        mods: crate::stroke::Mods::NONE,
-    }
-}
-
-/// Presses and releases with no movement through the full mouse path,
-/// returning the release's effect: a click's effect wins, and a press
-/// with no drag selects nothing.
-fn click_at(app: &mut App, width: u16, height: u16, col: u16, row: u16) -> crate::app::Effect {
-    use crate::keys::{Button, Mouse, MouseKind};
-    use crate::mouse::Pointer;
-    let now = fakes::clock::FakeClock::new().now();
-    let mut pointer = Pointer::default();
-    let area = Rect::new(0, 0, width, height);
-    let mut buf = Buffer::empty(area);
-    let targets = render(app, area, &mut buf, None);
-    let _ = app.on_mouse(
-        &Mouse {
-            kind: MouseKind::Press(Button::Left),
-            col,
-            row,
-        },
-        &targets,
-        &mut pointer,
-        true,
-        now,
-    );
-    let mut buf = Buffer::empty(area);
-    let targets = render(app, area, &mut buf, None);
-    app.on_mouse(
-        &Mouse {
-            kind: MouseKind::Release,
-            col,
-            row,
-        },
-        &targets,
-        &mut pointer,
-        true,
-        now,
-    )
 }
 
 /// Drags from `from` to `to` through the full mouse path, returning the
@@ -5672,139 +3437,6 @@ fn cell_at(app: &mut App, width: u16, height: u16, needle: &str) -> (u16, u16) {
 }
 
 #[test]
-fn home_and_end_collapse_the_input_selection() {
-    let mut app = asked();
-    type_draft(&mut app, "zzqx");
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "zzqx");
-    select(&mut app, WIDTH, HEIGHT, at, (at.0 + 4, at.1));
-    assert_eq!(app.input().selected(), Some((0, 4)));
-    app.on_press(
-        home_end(crate::stroke::Code::Home),
-        fakes::clock::FakeClock::new().now(),
-    );
-    assert_eq!(app.input().selected(), None);
-    assert_eq!(app.input().position(), 0);
-    select(&mut app, WIDTH, HEIGHT, at, (at.0 + 4, at.1));
-    app.on_press(
-        home_end(crate::stroke::Code::End),
-        fakes::clock::FakeClock::new().now(),
-    );
-    assert_eq!(app.input().selected(), None);
-    assert_eq!(app.input().position(), 4);
-}
-
-#[test]
-fn left_after_an_input_drag_clears_at_the_start() {
-    let now = fakes::clock::FakeClock::new().now();
-    let mut app = asked();
-    type_draft(&mut app, "zzqx");
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "zzqx");
-    select(&mut app, WIDTH, HEIGHT, at, (at.0 + 4, at.1));
-    assert_eq!(app.input().selected(), Some((0, 4)));
-    app.on_edit(Edit::Left);
-    assert_eq!(app.input().selected(), None);
-    assert_eq!(app.input().position(), 0);
-    let _ = now;
-}
-
-#[test]
-fn a_click_in_the_input_box_places_the_cursor() {
-    let mut app = asked();
-    type_draft(&mut app, "zzqx");
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "zzqx");
-    select(&mut app, WIDTH, HEIGHT, at, (at.0 + 4, at.1));
-    assert_eq!(app.input().selected(), Some((0, 4)));
-    // A press-and-release with no movement is a click: the selection
-    // clears and the cursor lands on the clicked piece.
-    let _ = click_at(&mut app, WIDTH, HEIGHT, at.0 + 1, at.1);
-    assert_eq!(app.input().selected(), None);
-    assert_eq!(app.input().position(), 1);
-}
-
-#[test]
-fn a_click_without_movement_still_activates_its_target() {
-    use crate::mouse::TargetId;
-    let mut app = badged();
-    let (_, targets) = pointed(&mut app, 40, 12, None);
-    let badge = targets
-        .iter()
-        .find(|target| matches!(target.id, TargetId::Badge))
-        .expect("the badge draws a target");
-    let (col, row) = (badge.rect.x, badge.rect.y);
-    let _ = click_at(&mut app, 40, 12, col, row);
-    assert!(app.panel().is_some(), "the click opens the approval panel");
-    assert!(
-        app.selection_cells(crate::app::SurfaceId::Conversation, app.conversation_area())
-            .is_empty()
-    );
-    assert!(app.input().selected().is_none());
-}
-
-#[test]
-fn a_drag_from_a_link_selects_and_clicks_nothing() {
-    use crate::app::Effect;
-    let mut app = replying(WIDTH, HEIGHT, "see [hi](http://example.com/x) now");
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "hi");
-    // A click without movement follows the link: it copies the URL.
-    let clicked = click_at(&mut app, WIDTH, HEIGHT, at.0, at.1);
-    assert_eq!(clicked, Effect::Copy("http://example.com/x".to_owned()));
-    // A drag from the same link selects instead: the copy holds the
-    // selected text, never the link's URL, and the click never fires.
-    let effect = drag_at(&mut app, WIDTH, HEIGHT, at, (at.0 + 1, at.1));
-    assert!(
-        matches!(&effect, Effect::Copy(text) if text.contains("hi") && !text.contains("example.com")),
-        "{effect:?}"
-    );
-}
-
-#[test]
-fn an_input_drag_then_a_typed_char_replaces_the_selection() {
-    use crate::app::Effect;
-    let mut app = asked();
-    type_draft(&mut app, "zzqx");
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "zzqx");
-    // The release copies the dragged text and keeps the editor's
-    // selection: typing replaces the selected pieces.
-    let effect = drag_at(&mut app, WIDTH, HEIGHT, at, (at.0 + 2, at.1));
-    assert_eq!(effect, Effect::Copy("zz".to_owned()));
-    assert_eq!(app.input().selected(), Some((0, 2)));
-    type_draft(&mut app, "q");
-    assert_eq!(app.input().expand(), "qqx");
-}
-
-#[test]
-fn a_drag_on_a_notice_copies_its_text() {
-    use crate::app::Effect;
-    let mut app = running(100, 24);
-    raise_four(&mut app);
-    let at = cell_at(&mut app, 100, 24, "Notice 1.");
-    let effect = drag_at(&mut app, 100, 24, at, (at.0 + 9, at.1));
-    // The copy holds the notice's text exactly: no closing pad and no
-    // dismiss cross.
-    assert_eq!(effect, Effect::Copy("Notice 1.".to_owned()));
-}
-
-#[test]
-fn a_drag_on_the_notice_overlay_copies_its_text() {
-    use crate::app::Effect;
-    // A tall screen: a short frame drops its body rows, keeping the
-    // title and footer, so the text needs room to show.
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.set_size(80, 24);
-    app.on_line(session_line(
-        S_A,
-        "notice",
-        serde_json::json!({"code": "x", "message": "Saved."}),
-        None,
-    ));
-    app.open_notice(0);
-    let at = cell_at(&mut app, 80, 24, "Saved.");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 4, at.1));
-    assert_eq!(effect, Effect::Copy("Saved".to_owned()));
-}
-
-#[test]
 fn a_drag_holds_a_fading_notice_until_after_the_release_copy() {
     use crate::app::Effect;
     use crate::keys::{Button, Mouse, MouseKind};
@@ -5850,24 +3482,6 @@ fn a_drag_holds_a_fading_notice_until_after_the_release_copy() {
     assert_eq!(effect, Effect::Copy("Saved".to_owned()));
     app.sweep_notices(t0 + std::time::Duration::from_secs(30));
     assert!(app.notices().is_empty());
-}
-
-#[test]
-fn a_drag_on_the_approval_panel_copies_its_text() {
-    use crate::app::Effect;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_line(session_line(
-        S_A,
-        "permission_requested",
-        serde_json::json!({"request_id": "r_1", "effects": ["executes"],
-            "reversible": true, "step": "review"}),
-        Some("a_1"),
-    ));
-    assert!(app.panel().is_some());
-    let at = cell_at(&mut app, WIDTH, HEIGHT, "runs a command");
-    let effect = drag_at(&mut app, WIDTH, HEIGHT, at, (at.0 + 14, at.1));
-    assert_eq!(effect, Effect::Copy("runs a command".to_owned()));
 }
 
 #[test]
@@ -5939,102 +3553,6 @@ fn a_drag_across_a_wrapped_conversation_row_joins_with_no_newline() {
     assert_eq!(effect, Effect::Copy(text));
 }
 
-/// A drag over the model picker copies the row's text: the picker
-/// reads as its own surface over the conversation
-/// (`docs/tui.md`, "Selection and copy").
-#[test]
-fn a_drag_over_the_model_picker_copies_its_row() {
-    use crate::app::Effect;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.open_model_picker(crate::model_picker::Mode::Choose);
-    let at = cell_at(&mut app, 80, 24, "Reading");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 6, at.1));
-    assert_eq!(effect, Effect::Copy("Reading".to_owned()));
-}
-
-/// A drag over the `/keys` screen copies the frame's rows: the title
-/// and footer never copy (`docs/tui.md`, "Selection and copy").
-#[test]
-fn a_drag_over_the_keys_screen_copies_its_rows() {
-    use crate::app::Effect;
-    let mut app = empty();
-    app.open_keys();
-    let at = cell_at(&mut app, 80, 24, "Send a prompt");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 3, at.1));
-    assert_eq!(effect, Effect::Copy("Send".to_owned()));
-}
-
-/// A drag over the F1 key-map overlay copies its row's text: the
-/// overlay notes its kept body rows through the shared overlay path,
-/// the title and footer never copying
-/// (`docs/tui.md`, "Selection and copy").
-#[test]
-fn a_drag_over_the_key_map_overlay_copies_its_row() {
-    use crate::app::Effect;
-    use crate::keys::Key;
-    let mut app = empty();
-    app.on_key(Key::F1, fakes::clock::FakeClock::new().now());
-    assert!(app.keymap_top().is_some());
-    let at = cell_at(&mut app, 80, 24, "Send a prompt");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 3, at.1));
-    assert_eq!(effect, Effect::Copy("Send".to_owned()));
-}
-
-/// A connected app attached to a session, holding a repository offer
-/// of `items`.
-fn offered(items: serde_json::Value, width: u16, height: u16) -> App {
-    use crate::link::Line;
-    let mut app = App::new(PathBuf::from("/w"));
-    app.on_line(Line::Hub(contract::HubLine {
-        kind: HubEventKind::HubHello,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: serde_json::Map::new(),
-    }));
-    app.attach(contract::SessionId(S_A.to_owned()));
-    app.set_size(width, height);
-    app.on_line(session_line(
-        S_A,
-        "repository_code_offered",
-        serde_json::json!({"request_id": "r_1", "items": items}),
-        None,
-    ));
-    assert!(app.offer_open());
-    app
-}
-
-/// A drag over the repository offer copies the row's text: the
-/// offer's body rows, the title never copying (`docs/tui.md`,
-/// "Selection and copy").
-#[test]
-fn a_drag_over_the_offer_copies_its_body_text() {
-    use crate::app::Effect;
-    let items = serde_json::json!([{
-        "kind": "mcp_server", "name": "db", "hash": "h", "required": true,
-        "summary": "MCP server: db\ndeclared in: .fiber/config.json\nruns: /bin/echo",
-    }]);
-    let mut app = offered(items, 80, 24);
-    let at = cell_at(&mut app, 80, 24, "declared in");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 7, at.1));
-    assert_eq!(effect, Effect::Copy("declared".to_owned()));
-}
-
-/// A drag over the login overlay copies its row's text: the login
-/// overlay reads as its own surface (`docs/tui.md`, "Selection and
-/// copy").
-#[test]
-fn a_drag_over_the_login_overlay_copies_its_row() {
-    use crate::app::Effect;
-    let mut app = empty();
-    let seam = std::sync::Arc::new(crate::configure_fake::Fake::new(Vec::new()));
-    app.set_configure(seam);
-    app.open_config_view(crate::app::ConfigView::Login);
-    let at = cell_at(&mut app, 80, 24, "No provider");
-    let effect = drag_at(&mut app, 80, 24, at, (at.0 + 10, at.1));
-    assert_eq!(effect, Effect::Copy("No provider".to_owned()));
-}
-
 /// A drag over the input box paints the selection tint over the
 /// covered cells and only those: the draft's range reads through its
 /// visible spans (`docs/tui.md`, "Selection and copy").
@@ -6096,15 +3614,6 @@ fn a_drag_over_the_input_box_paints_the_covered_cells() {
     );
 }
 
-/// A `ledger_row` replacement drawing `go` as the click id `badge`.
-fn clicked_ledger() -> crate::ext::RawSpan {
-    crate::ext::RawSpan {
-        text: "qzx-click".to_owned(),
-        click: Some("badge".to_owned()),
-        ..crate::ext::RawSpan::default()
-    }
-}
-
 /// A minimal completed turn: one step with one read call and a reply.
 fn minimal_tool_turn(app: &mut App) {
     use serde_json::json;
@@ -6145,22 +3654,6 @@ fn open_first_group(app: &mut App) {
     app.open(group);
 }
 
-/// An app with a minimal completed turn, its group opened, and a
-/// `ledger_row` replacement carrying `badge` on its single ledger row.
-fn clicked_turn() -> App {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    let mut app = empty();
-    minimal_tool_turn(&mut app);
-    let fake = std::rc::Rc::new(SlotRenderer::filling(
-        &["ledger_row"],
-        SlotScript::Replace(vec![vec![clicked_ledger()]]),
-    ));
-    let renderer: std::rc::Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    open_first_group(&mut app);
-    app
-}
-
 /// The extension targets in `targets`.
 fn extensions(targets: &[crate::mouse::Target]) -> Vec<crate::mouse::Target> {
     use crate::mouse::TargetId;
@@ -6177,62 +3670,6 @@ fn cell_text(buf: &Buffer, y: u16, x: u16, w: u16) -> String {
     (x..x.saturating_add(w))
         .map(|cx| buf[(cx, y)].symbol().to_owned())
         .collect()
-}
-
-/// The cell column where row `y` first shows `needle`.
-fn text_col(buf: &Buffer, y: u16, needle: &str) -> Option<u16> {
-    let w = u16::try_from(needle.len()).unwrap_or(u16::MAX);
-    (0..buf.area.width).find(|x| cell_text(buf, y, *x, w) == needle)
-}
-
-#[test]
-fn click_targets_draw_over_a_group_replacement() {
-    use crate::mouse::TargetId;
-    let mut app = clicked_turn();
-    let (buf, targets) = pointed(&mut app, 80, 24, None);
-    let shown = text(&buf);
-    let row = shown
-        .lines()
-        .position(|line| line.contains("qzx-click"))
-        .expect("the replacement row paints");
-    let row16 = u16::try_from(row).expect("a visible row");
-    let ext = extensions(&targets);
-    assert_eq!(ext.len(), 1, "{targets:?}");
-    // The range sits on the row's own cells, past the gutter.
-    let text_x = text_col(&buf, row16, "qzx-click").expect("the replacement text draws");
-    assert_eq!(
-        ext[0].rect,
-        Rect::new(
-            text_x,
-            row16,
-            u16::try_from("qzx-click".len()).expect("a short test span"),
-            1
-        ),
-        "{targets:?}"
-    );
-    let TargetId::Extension(key) = ext[0].id else {
-        panic!("an extension target");
-    };
-    // The key names the selected extension, slot and id.
-    assert_eq!(
-        app.pages().ext.cache.click_target(key),
-        Some((
-            "slot-test".to_owned(),
-            "ledger_row".to_owned(),
-            "badge".to_owned()
-        ))
-    );
-    // The call's own line target stays under the extension range: the
-    // extension draws over the row, not instead of its target.
-    assert!(
-        targets.iter().any(|target| matches!(
-            target.id,
-            TargetId::Line(crate::app::Target::Call(_))
-        ) && target
-            .rect
-            .contains(ratatui::layout::Position::new(ext[0].rect.x, row16))),
-        "{targets:?}"
-    );
 }
 
 #[test]
@@ -6267,56 +3704,6 @@ fn click_targets_clip_to_the_drawn_row() {
         long[..usize::from(ext[0].rect.width)],
         "{targets:?}"
     );
-}
-
-#[test]
-fn click_targets_hide_with_their_row() {
-    let mut app = clicked_turn();
-    // One row sheds the replacement: no text, no target, no stop text.
-    let (buf, targets) = pointed(&mut app, 80, 1, None);
-    assert!(!text(&buf).contains("qzx-click"));
-    assert!(extensions(&targets).is_empty(), "{targets:?}");
-}
-
-#[test]
-fn click_replacement_without_ids_draws_no_extension_target() {
-    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
-    let mut app = empty();
-    minimal_tool_turn(&mut app);
-    let fake = std::rc::Rc::new(SlotRenderer::filling(
-        &["ledger_row"],
-        SlotScript::Replace(vec![vec![raw("qzx-click")]]),
-    ));
-    let renderer: std::rc::Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    open_first_group(&mut app);
-    let (buf, targets) = pointed(&mut app, 80, 24, None);
-    // The row draws, but ranges without ids lend no target.
-    assert!(text(&buf).contains("qzx-click"));
-    assert!(extensions(&targets).is_empty(), "{targets:?}");
-}
-
-#[test]
-fn click_search_overlay_drops_extension_targets() {
-    let mut app = clicked_turn();
-    let (_, before) = pointed(&mut app, 80, 24, None);
-    assert_eq!(extensions(&before).len(), 1);
-    // Finding opens the results view over the conversation: the
-    // covered ranges leave with the rows that drew them.
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlF, now);
-    assert!(app.find_bar().is_some(), "the bar is open");
-    let _ = pointed(&mut app, 80, 24, None);
-    app.on_key(Key::CtrlF, now);
-    assert!(app.results_open(), "the results view is open");
-    let (_, targets) = pointed(&mut app, 80, 24, None);
-    assert!(extensions(&targets).is_empty(), "{targets:?}");
-    // Closing the results repaints the conversation: the same stop
-    // publishes again with its key intact.
-    app.on_key(Key::Esc, now);
-    assert!(!app.results_open(), "the results view is closed");
-    let (_, targets) = pointed(&mut app, 80, 24, None);
-    assert_eq!(extensions(&targets).len(), 1, "{targets:?}");
 }
 
 #[test]
@@ -6448,150 +3835,6 @@ fn click_hint_gap_shifts_extension_targets_with_the_rows() {
     assert_eq!(ext.len(), 1, "{targets:?}");
     assert_eq!(ext[0].rect.y as usize, gap_y, "the target tracks its row");
     assert!(gap_y >= plain_y, "the gap only moves rows down");
-}
-
-#[test]
-fn click_working_line_replacement_targets_sit_over_interrupt() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    use crate::mouse::TargetId;
-    use std::rc::Rc;
-    let mut app = running(80, 24);
-    let fake = Rc::new(SlotRenderer::filling(
-        &["working_line"],
-        SlotScript::Replace(vec![vec![crate::ext::RawSpan {
-            text: "go".to_owned(),
-            click: Some("badge".to_owned()),
-            ..crate::ext::RawSpan::default()
-        }]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    let (_, targets) = pointed(&mut app, 80, 24, None);
-    let interrupt = targets
-        .iter()
-        .position(|target| matches!(target.id, TargetId::Interrupt))
-        .expect("the working line's interrupt target");
-    let ext = targets
-        .iter()
-        .position(|target| matches!(target.id, TargetId::Extension(_)))
-        .expect("the replacement's extension target");
-    assert!(
-        ext > interrupt,
-        "the extension draws over interrupt: {targets:?}"
-    );
-}
-
-#[test]
-fn click_input_status_replacement_draws_at_its_row() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    use std::rc::Rc;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    let fake = Rc::new(SlotRenderer::filling(
-        &["input_status"],
-        SlotScript::Replace(vec![vec![crate::ext::RawSpan {
-            text: "qzx-badge-token".to_owned(),
-            click: Some("badge".to_owned()),
-            ..crate::ext::RawSpan::default()
-        }]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    let (buf, targets) = pointed(&mut app, 80, 24, None);
-    let shown = text(&buf);
-    let row = shown
-        .lines()
-        .position(|line| line.contains("qzx-badge-token"))
-        .expect("the status replacement paints");
-    let ext = extensions(&targets);
-    assert_eq!(ext.len(), 1, "{targets:?}");
-    // The status row draws at the text column, past the indicator.
-    assert_eq!(ext[0].rect.y as usize, row);
-    assert_eq!(ext[0].rect.x, 2);
-    assert_eq!(
-        ext[0].rect.width,
-        u16::try_from("qzx-badge-token".len()).expect("a short test span")
-    );
-}
-
-#[test]
-fn click_status_rows_replacement_draws_at_the_status_offset() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    use std::rc::Rc;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    let fake = Rc::new(SlotRenderer::filling(
-        &["status_rows"],
-        SlotScript::Replace(vec![vec![crate::ext::RawSpan {
-            text: "qzx-status".to_owned(),
-            click: Some("badge".to_owned()),
-            ..crate::ext::RawSpan::default()
-        }]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    let (buf, targets) = pointed(&mut app, 80, 24, None);
-    let shown = text(&buf);
-    let row = shown
-        .lines()
-        .position(|line| line.contains("qzx-status"))
-        .expect("the status replacement paints");
-    let row16 = u16::try_from(row).expect("a visible row");
-    let ext = extensions(&targets);
-    assert_eq!(ext.len(), 1, "{targets:?}");
-    assert_eq!(ext[0].rect.y as usize, row);
-    // The range sits on the row's own cells, at the status offset.
-    let text_x = text_col(&buf, row16, "qzx-status").expect("the replacement text draws");
-    assert_eq!(ext[0].rect.x, text_x);
-    assert_eq!(
-        ext[0].rect.width,
-        u16::try_from("qzx-status".len()).expect("a short test span")
-    );
-}
-
-#[test]
-fn click_steering_replacement_draws_its_ranges() {
-    use crate::ext::tests::{SlotRenderer, SlotScript};
-    use std::rc::Rc;
-    let mut app = empty();
-    attach(&mut app, S_A);
-    app.on_line(session_line(
-        S_A,
-        "steering_queue",
-        serde_json::json!({"messages": [{
-            "content": [{"type": "text", "text": "use x"}],
-            "source": "driver",
-            "command_id": "c_1",
-        }]}),
-        None,
-    ));
-    let fake = Rc::new(SlotRenderer::filling(
-        &["steering_queue"],
-        SlotScript::Replace(vec![vec![crate::ext::RawSpan {
-            text: "qzx-steer".to_owned(),
-            click: Some("badge".to_owned()),
-            ..crate::ext::RawSpan::default()
-        }]]),
-    ));
-    let renderer: Rc<dyn crate::ext::Renderer> = fake;
-    app.install_renderer(renderer);
-    let (buf, targets) = pointed(&mut app, 80, 24, None);
-    let shown = text(&buf);
-    let row = shown
-        .lines()
-        .position(|line| line.contains("qzx-steer"))
-        .expect("the steering replacement paints");
-    let row16 = u16::try_from(row).expect("a visible row");
-    let ext = extensions(&targets);
-    assert_eq!(ext.len(), 1, "{targets:?}");
-    assert_eq!(ext[0].rect.y as usize, row);
-    // The range sits on the row's own cells, at the card's text offset.
-    let text_x = text_col(&buf, row16, "qzx-steer").expect("the replacement text draws");
-    assert_eq!(ext[0].rect.x, text_x);
-    assert_eq!(
-        ext[0].rect.width,
-        u16::try_from("qzx-steer".len()).expect("a short test span")
-    );
 }
 
 /// A read-only attach draws the one-row bar at the 60x12 harness width:

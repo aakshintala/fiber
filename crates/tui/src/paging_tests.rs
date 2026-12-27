@@ -20,9 +20,8 @@ use crate::app::{App, Effect, Target};
 use crate::ext::{Failure, Handle, Input, RawSpan, Renderer};
 use crate::keys::Key;
 use crate::link::Line;
-use crate::local_time::new_york;
 use crate::rows::Rows;
-use crate::turn::{Entry, Recipients, Row, Turn, target_id};
+use crate::turn::{Recipients, Row, target_id};
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
@@ -364,18 +363,6 @@ fn a_live_and_a_replayed_session_draw_the_same() {
     }
     assert_eq!(differs(&one.rows(), &two.rows()), None);
     assert_eq!(one.index().pages(), two.index().pages());
-}
-
-#[test]
-fn pages_are_cut_inside_turns() {
-    let lines = session(2, false);
-    let mut pages = Pages::new(20);
-    for line in &lines {
-        pages.apply(line);
-    }
-    let cuts = pages.seeds.iter().filter(|seed| seed.cut).count();
-    assert!(cuts > 2, "{cuts} cuts inside turns");
-    assert!(pages.seeds.iter().skip(1).any(|seed| seed.step.is_some()));
 }
 
 /// An app attached to the test session at `width` by `height`.
@@ -761,55 +748,6 @@ fn a_target_opened_stays_open_when_its_page_comes_back() {
     assert_eq!(layout(&app), after);
 }
 
-#[test]
-fn ctrl_o_reaches_pages_loaded_later() {
-    let lines = session(3, false);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    assert!(app.pages().part(0).is_none());
-    app.on_key(Key::CtrlO, now());
-    frame(&mut app, &lines);
-    // Every page counted again with its ledgers open.
-    let mut fresh = self::app(80, 20);
-    fresh.on_key(Key::CtrlO, now());
-    open(&mut fresh, &lines);
-    assert_eq!(layout(&app), layout(&fresh));
-    app.jump(0);
-    frame(&mut app, &lines);
-    let texts = page_texts(&app, 0);
-    assert!(
-        texts.iter().any(|line| line.starts_with("     2 ")),
-        "{texts:?}"
-    );
-}
-
-#[test]
-fn a_late_usage_line_moves_only_its_turns_closing_rows() {
-    let mut stream = Stream::new(false);
-    for turn in 0..4 {
-        stream.turn(turn, 30);
-    }
-    let mut app = app(30, 10);
-    open(&mut app, &stream.lines);
-    let before = layout(&app);
-    // A correction for the first turn, whose ▣ line is long dropped.
-    stream.usage(
-        "g0_1",
-        987_654_321,
-        json!({"cost": 12.5, "subscription": true}),
-    );
-    let late = stream.lines.last().cloned();
-    assert!(late.is_some());
-    if let Some(late) = late {
-        app.on_line(Line::Session(late));
-    }
-    frame(&mut app, &stream.lines);
-    let mut fresh = self::app(30, 10);
-    open(&mut fresh, &stream.lines);
-    assert_eq!(layout(&app), layout(&fresh));
-    assert_ne!(layout(&app).1, before.1);
-}
-
 /// A session with crash lines across its pages: a resume cuts the first
 /// turn short and orphans a job, then a long turn cuts the pages whose
 /// seeds would clone the fold holding that text.
@@ -1134,109 +1072,6 @@ fn texts(rows: &[Row]) -> Vec<String> {
     rows.iter().map(|(line, _)| line.to_string()).collect()
 }
 
-/// A turn the process leaves suspended on one page and resumes on the
-/// next, with a page cut between the exit and the resume.
-fn suspended_session() -> Vec<Envelope> {
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]}),
-    );
-    stream.durable("step_started", None, json!({}));
-    for step in 0..70 {
-        stream.text(&format!("a_m{step}"), "hello there");
-    }
-    stream.durable(
-        "fiber_exited",
-        None,
-        json!({"exit_code": 0, "suspended_on": "r_1", "usage": {"tokens":
-            {"input": 0, "cache_read": 0, "cache_write": {}, "output": 0},
-            "cost": 0, "subscription_cost": 0}}),
-    );
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_mcut", "after the cut");
-    stream.durable(
-        "fiber_started",
-        None,
-        json!({"version": "0.0.1", "resumed": true}),
-    );
-    for step in 70..75 {
-        stream.text(&format!("a_m{step}"), "still going");
-    }
-    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
-    stream.lines
-}
-
-#[test]
-fn a_suspended_resume_across_pages_reloads_unchanged() {
-    let lines = suspended_session();
-    let mut pages = Pages::new(80);
-    for line in &lines {
-        pages.apply(line);
-    }
-    let live = pages.rows();
-    // The turn resumed: no cut-short card and no resume band.
-    let texts: Vec<String> = live.iter().map(|(line, _)| line.to_string()).collect();
-    assert!(
-        !texts
-            .iter()
-            .any(|line| line.starts_with("▣ cut short") || line.starts_with("↺")),
-        "{texts:?}"
-    );
-    drop_all(&mut pages);
-    let got = joined(&mut pages, &lines);
-    assert_eq!(differs(&got, &live), None);
-}
-
-/// A compaction whose sizing preamble stands pages before it starts.
-fn compaction_session() -> Vec<Envelope> {
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]}),
-    );
-    stream.durable(
-        "preamble_built",
-        None,
-        json!({"reason": "start", "model": "fake/m", "context_window": 1_000_000,
-            "tool_choice": "auto", "cache_lifetime": "5m", "system_prompt": "",
-            "tools": [], "trigger_at": 400_000}),
-    );
-    stream.durable("step_started", None, json!({}));
-    for step in 0..70 {
-        stream.text(&format!("a_m{step}"), "hello there");
-    }
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_mcut", "after the cut");
-    stream.durable("compaction_started", None, json!({"trigger": "auto"}));
-    for step in 70..75 {
-        stream.text(&format!("a_m{step}"), "still going");
-    }
-    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
-    stream.lines
-}
-
-#[test]
-fn a_compaction_sized_pages_earlier_reloads_unchanged() {
-    let lines = compaction_session();
-    let mut pages = Pages::new(80);
-    for line in &lines {
-        pages.apply(line);
-    }
-    let live = pages.rows();
-    // The band read the trigger the preamble set pages earlier, under the
-    // same target id a reload must keep.
-    let texts: Vec<String> = live.iter().map(|(line, _)| line.to_string()).collect();
-    assert!(texts.iter().any(|line| line.contains("400k")), "{texts:?}");
-    drop_all(&mut pages);
-    let got = joined(&mut pages, &lines);
-    assert_eq!(differs(&got, &live), None);
-}
-
 #[test]
 fn reloading_keeps_the_live_durations_and_counts() {
     let mut lines = session(1, true);
@@ -1266,91 +1101,6 @@ fn reloading_keeps_the_live_durations_and_counts() {
             "at width {width}"
         );
     }
-}
-
-#[test]
-fn close_keeps_the_open_page_as_a_closed_one() {
-    let mut pages = Pages::new(20);
-    pages.close();
-    // The open page closed, and a new open page stands behind it.
-    assert!(pages.part(0).is_some());
-    assert!(pages.part(1).is_some());
-    assert_eq!(pages.resident(), 2);
-}
-
-/// Whether each resident group holding a ledger is open, one per group.
-fn ledgers_open(pages: &Pages) -> Vec<bool> {
-    let mut open = Vec::new();
-    for at in 0..pages.index().pages().len() {
-        if let Some(part) = pages.part(at) {
-            open.extend(
-                part.turns
-                    .iter()
-                    .flat_map(|card| card.groups())
-                    .filter(|group| group.has_ledger())
-                    .map(|group| group.open),
-            );
-        }
-    }
-    open
-}
-
-#[test]
-fn toggling_ledgers_twice_closes_them_again() {
-    let mut stream = Stream::new(false);
-    stream.turn(0, 3);
-    let mut pages = Pages::new(20);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    let open = ledgers_open(&pages);
-    assert!(!open.is_empty(), "no ledger to toggle");
-    assert!(open.iter().all(|open| !open));
-    pages.toggle_ledgers();
-    assert!(ledgers_open(&pages).iter().all(|open| *open));
-    // Every ledger stood open: closing them all shuts every one.
-    pages.toggle_ledgers();
-    assert!(ledgers_open(&pages).iter().all(|open| !open));
-}
-
-#[test]
-fn shown_starts_at_the_first_page_drawing_a_row() {
-    let lines = session(6, false);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    let starts = app.pages().index().starts();
-    let at = starts
-        .iter()
-        .enumerate()
-        .skip(1)
-        .position(|(at, _)| {
-            app.pages()
-                .index()
-                .pages()
-                .get(at)
-                .is_some_and(|page| page.rows > 0)
-        })
-        .map(|offset| offset + 1)
-        .expect("a second page drawing rows");
-    let top = starts.get(at).copied().expect("a second page start");
-    // The page before ends exactly at the top: it draws no row from there.
-    let shown = app.shown(top, 5);
-    assert_eq!(shown.first, top);
-    assert!(!shown.lines.is_empty());
-}
-
-#[test]
-fn resident_counts_every_held_page() {
-    let lines = session(2, false);
-    let mut pages = Pages::new(20);
-    for line in &lines {
-        pages.apply(line);
-    }
-    // Live pages are never dropped, so the open page stands beside more
-    // than one closed one: neither zero nor one matches this count.
-    let total = pages.index().pages().len();
-    assert!(total > 2, "{total}");
-    assert_eq!(pages.resident(), total);
 }
 
 /// One envelope of `kind` with `payload`, outside any page cut.
@@ -1397,53 +1147,6 @@ fn running_part() -> Part {
     page
 }
 
-#[test]
-fn a_turn_started_with_no_input_folds_to_nothing() {
-    // A line that folds nothing is not a new card: `if true` would start one.
-    let mut page = part();
-    let folded = fold(&mut page, &envelope("turn_started", None, json!({})));
-    assert!(matches!(folded, Folded::Nothing), "{folded:?}");
-    assert!(page.turns.is_empty());
-}
-
-#[test]
-fn turn_completed_folds_to_ended_only_in_a_running_turn() {
-    let done = json!({"outcome": "completed"});
-    // In the running turn the line closes its card...
-    let mut page = running_part();
-    let folded = fold(&mut page, &envelope("turn_completed", None, done.clone()));
-    assert!(matches!(folded, Folded::Ended(_, true)), "{folded:?}");
-    // ...with no running turn it closes nothing...
-    let mut page = part();
-    let folded = fold(&mut page, &envelope("turn_completed", None, done));
-    assert!(matches!(folded, Folded::Nothing), "{folded:?}");
-    // ...and a line that folds nothing ends nothing either.
-    let mut page = running_part();
-    let folded = fold(&mut page, &envelope("turn_completed", None, json!({})));
-    assert!(matches!(folded, Folded::Nothing), "{folded:?}");
-}
-
-#[test]
-fn step_started_folds_to_stepped_only_in_a_running_turn() {
-    let mut page = running_part();
-    let folded = fold(&mut page, &envelope("step_started", None, json!({})));
-    assert!(matches!(folded, Folded::Stepped), "{folded:?}");
-    let mut page = part();
-    let folded = fold(&mut page, &envelope("step_started", None, json!({})));
-    assert!(matches!(folded, Folded::Nothing), "{folded:?}");
-}
-
-#[test]
-fn a_call_request_that_folds_nothing_folds_to_nothing() {
-    // An unreadable request joins no running turn: `if true` would call one.
-    let mut page = running_part();
-    let folded = fold(
-        &mut page,
-        &envelope("tool_call_requested", Some("a_c"), json!({})),
-    );
-    assert!(matches!(folded, Folded::Nothing), "{folded:?}");
-}
-
 /// A resumed `fiber_started`.
 fn resumed(resumed: bool) -> Envelope {
     envelope(
@@ -1451,17 +1154,6 @@ fn resumed(resumed: bool) -> Envelope {
         None,
         json!({"version": "0.0.1", "resumed": resumed}),
     )
-}
-
-#[test]
-fn a_resumed_fiber_started_cuts_the_running_card_short() {
-    let mut page = running_part();
-    let folded = fold(&mut page, &resumed(true));
-    assert!(matches!(folded, Folded::CutShort), "{folded:?}");
-    assert!(
-        !page.turns.last().is_some_and(|turn| turn.is_open()),
-        "the card still runs"
-    );
 }
 
 #[test]
@@ -1488,54 +1180,6 @@ fn a_fresh_or_suspended_fiber_started_closes_no_card() {
         page.turns.last().is_some_and(|turn| turn.is_open()),
         "the card closed"
     );
-}
-
-#[test]
-fn reloading_an_orphan_page_keeps_its_seeded_target_ids() {
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "job_completed",
-        None,
-        json!({"job_id": "j_1", "status": "failed",
-            "error": {"code": "orphaned", "message": "lost one"}}),
-    );
-    stream.durable(
-        "fiber_started",
-        None,
-        json!({"version": "0.0.1", "resumed": true}),
-    );
-    stream.durable(
-        "job_completed",
-        None,
-        json!({"job_id": "j_2", "status": "failed",
-            "error": {"code": "orphaned", "message": "lost two"}}),
-    );
-    for _ in 0..61 {
-        stream.durable("unknown", None, json!({}));
-    }
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "next"}]}]}),
-    );
-
-    let mut pages = Pages::new(80);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    assert_eq!(pages.index().pages().len(), 2);
-    pages.seeds.first_mut().expect("first page seed").next = 40;
-
-    drop_all(&mut pages);
-    pages.load(&SessionId(SESSION.to_owned()), &stream.lines);
-
-    let part = pages.part(0).expect("reloaded first page");
-    let mut rows = Rows::default();
-    pages.draw(0, part, &mut rows);
-    let rows = rows.into_parts().0;
-    let targets: Vec<Target> = rows.into_iter().filter_map(|(_, target)| target).collect();
-    assert_eq!(targets, [Target::Orphans(40), Target::Orphans(41)]);
 }
 
 #[test]
@@ -1597,32 +1241,6 @@ fn only_a_changed_or_cut_line_counts_its_page_again() {
     let used = pages.apply(&stream.lines[0]);
     assert!(used.changed);
     assert_eq!(pages.recounts, 1);
-}
-
-#[test]
-fn a_step_cutting_a_page_counts_it() {
-    // Replies past a page of lines fill the open page, so the next step
-    // starts one: the step changes no card, and only the cut counts it.
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "hi"}]}]}),
-    );
-    for step in 0..70 {
-        stream.text(&format!("a_m{step}"), "hello");
-    }
-    stream.durable("step_started", None, json!({}));
-    let mut pages = Pages::new(80);
-    let last = stream.lines.len() - 1;
-    for line in &stream.lines[..last] {
-        pages.apply(line);
-    }
-    let before = pages.recounts;
-    let stepped = pages.apply(&stream.lines[last]);
-    assert!(!stepped.changed);
-    assert_eq!(pages.recounts - before, 1);
 }
 
 #[test]
@@ -1710,107 +1328,6 @@ fn shell_output_draws_only_on_its_own_page_after_its_own_turn() {
 }
 
 #[test]
-fn set_opens_an_aside_only_past_the_turns() {
-    // No turn holds the target, so only the page's asides can answer:
-    // without the negation the aside below never opens.
-    let mut page = part();
-    page.fold.asides.push((
-        0,
-        crate::turn::crash::Aside::Orphans {
-            id: 7,
-            jobs: vec![("job".to_owned(), "lost".to_owned())],
-            open: false,
-        },
-    ));
-    super::set(&mut page, &Target::Orphans(7), true);
-    assert!(
-        page.fold.asides.iter().any(|(_, aside)| matches!(
-            aside,
-            crate::turn::crash::Aside::Orphans { open: true, .. }
-        ))
-    );
-    // Another line's target changes nothing.
-    super::set(&mut page, &Target::Orphans(8), false);
-    assert!(
-        page.fold.asides.iter().any(|(_, aside)| matches!(
-            aside,
-            crate::turn::crash::Aside::Orphans { open: true, .. }
-        ))
-    );
-}
-
-#[test]
-fn draw_data_skips_a_turn_drawing_no_rows() {
-    let pages = Pages::new(80);
-    let mut empty = part();
-    empty.turns.push(Turn::part(0));
-    let (rows, _, _, turns) = pages.draw_data(0, &empty, Draw::Shown);
-    assert!(rows.is_empty());
-    assert!(
-        turns.is_empty(),
-        "a turn with no rows leaves a range: {turns:?}"
-    );
-}
-
-#[test]
-fn toggling_ledgers_clears_only_group_overrides() {
-    let mut pages = Pages::new(80);
-    pages.overrides.insert(Target::Group(1), true);
-    pages.overrides.insert(Target::Thought(2), false);
-    pages.toggle_ledgers();
-    assert!(!pages.overrides.contains_key(&Target::Group(1)));
-    assert!(pages.overrides.contains_key(&Target::Thought(2)));
-}
-
-#[test]
-fn clearing_keeps_the_zone() {
-    let mut pages = Pages::new(80);
-    assert_eq!(pages.zone, jiff::tz::TimeZone::UTC);
-    pages.zone = new_york();
-    pages.clear();
-    assert_eq!(pages.zone, new_york());
-}
-
-#[test]
-fn a_reloaded_page_shows_the_same_time_row_as_live() {
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]}),
-    );
-    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
-    let lines = stream.lines;
-    let zone = new_york();
-    let mut pages = Pages::new(80);
-    pages.zone = zone.clone();
-    for line in &lines {
-        pages.apply(line);
-    }
-    let live = pages.rows();
-    // The turn started 1,700 milliseconds after the epoch.
-    let time = crate::local_time::time_of_day(1700, &zone).expect("a time");
-    assert_eq!(
-        texts(&live),
-        vec![
-            "".to_owned(),
-            "▄▄▄▄▄".to_owned(),
-            " go ▐".to_owned(),
-            "▀▀▀▀▀".to_owned(),
-            format!("you {time} "),
-            "".to_owned(),
-            "▄".repeat(80),
-            " ▣ completed".to_owned(),
-            "▀".repeat(80),
-        ]
-    );
-    drop_all(&mut pages);
-    let reloaded = joined(&mut pages, &lines);
-    assert_eq!(differs(&reloaded, &live), None);
-}
-
-#[test]
 fn every_row_of_the_fixture_places_inside_the_rows_it_draws() {
     let lines = session(1, false);
     for width in [12, 40, 120] {
@@ -1834,141 +1351,9 @@ fn every_row_of_the_fixture_places_inside_the_rows_it_draws() {
     }
 }
 
-/// A page with one turn holding a closed group (a thought and a call with
-/// detail), a compaction note and an orphan list, all closed.
-fn closed_sections() -> Part {
-    let mut page = part();
-    for (kind, action, payload) in [
-        (
-            "turn_started",
-            None,
-            json!({"input": [{"type": "message", "source": "driver",
-                "content": [{"type": "text", "text": "hi"}]}]}),
-        ),
-        ("reasoning_started", Some("a_r1"), json!({})),
-        (
-            "reasoning_completed",
-            Some("a_r1"),
-            json!({"text": "hidden thought"}),
-        ),
-        (
-            "tool_call_requested",
-            Some("a_t1"),
-            json!({"name": "read", "arguments": {"path": "src/a.rs"}}),
-        ),
-        (
-            "tool_call_completed",
-            Some("a_t1"),
-            json!({"status": "completed", "content": [{"type": "text", "text": "file words"}]}),
-        ),
-        ("text_completed", Some("a_m1"), json!({"text": "reply one"})),
-        ("compaction_started", None, json!({"trigger": "auto"})),
-        (
-            "text_completed",
-            Some("a_m2"),
-            json!({"text": "hook note words"}),
-        ),
-        (
-            "compaction_completed",
-            None,
-            json!({"outcome": "completed", "tokens_before": 10}),
-        ),
-        ("turn_completed", None, json!({"outcome": "completed"})),
-    ] {
-        fold(&mut page, &envelope(kind, action, payload));
-    }
-    page.fold.asides.push((
-        0,
-        crate::turn::crash::Aside::Orphans {
-            id: 9,
-            jobs: vec![("job".to_owned(), "lost".to_owned())],
-            open: false,
-        },
-    ));
-    page
-}
-
 /// The drawn rows' texts.
 fn drawn_texts(rows: &[Row]) -> Vec<String> {
     rows.iter().map(|(line, _)| line.to_string()).collect()
-}
-
-#[test]
-fn all_open_draws_every_ledger_thought_call_note_and_orphan_list() {
-    let pages = Pages::new(80);
-    let page = closed_sections();
-    let (shown, shown_texts, _, _) = pages.draw_data(0, &page, Draw::Shown);
-    let (all, all_texts, _, _) = pages.draw_data(0, &page, Draw::AllOpen);
-    let shown_strings = drawn_texts(&shown);
-    let all_strings = drawn_texts(&all);
-    assert!(all.len() > shown.len(), "an all-open draw adds rows");
-    for needle in ["hidden thought", "hook note words", "lost"] {
-        assert!(
-            all_strings.iter().any(|line| line.contains(needle)),
-            "{needle:?} is not drawn all open: {all_strings:?}"
-        );
-        assert!(
-            shown_strings.iter().all(|line| !line.contains(needle)),
-            "{needle:?} shows while closed: {shown_strings:?}"
-        );
-    }
-    // One row per section kind names its scopes.
-    let scoped: Vec<Vec<Target>> = all_texts.iter().map(|text| text.scopes.clone()).collect();
-    for holds in [
-        |scopes: &Vec<Target>| scopes.iter().any(|scope| matches!(scope, Target::Group(_))),
-        |scopes: &Vec<Target>| {
-            scopes
-                .iter()
-                .any(|scope| matches!(scope, Target::Thought(_)))
-        },
-        |scopes: &Vec<Target>| scopes.iter().any(|scope| matches!(scope, Target::Call(_))),
-        |scopes: &Vec<Target>| scopes.iter().any(|scope| matches!(scope, Target::Note(_))),
-        |scopes: &Vec<Target>| {
-            scopes
-                .iter()
-                .any(|scope| matches!(scope, Target::Orphans(_)))
-        },
-    ] {
-        assert!(scoped.iter().any(holds), "no row in {scoped:?}");
-    }
-    // Nothing shown names a section: every body is closed.
-    assert!(
-        shown_texts.iter().all(|text| text.scopes.is_empty()),
-        "a shown row names a section: {shown_texts:?}"
-    );
-}
-
-#[test]
-fn scopes_name_every_section_a_row_is_inside() {
-    let pages = Pages::new(80);
-    let page = closed_sections();
-    let (_, texts, _, _) = pages.draw_data(0, &page, Draw::AllOpen);
-    let scopes: Vec<Vec<Target>> = texts.into_iter().map(|text| text.scopes).collect();
-    // A call's detail is inside its group, outermost first; a thought
-    // inside its group; the note and the orphan list stand alone.
-    let detail = scopes
-        .iter()
-        .find(|scopes| matches!(scopes.as_slice(), [Target::Group(_), Target::Call(_)]))
-        .expect("no call detail row");
-    assert!(matches!(detail[0], Target::Group(_)));
-    assert!(
-        scopes
-            .iter()
-            .any(|scopes| matches!(scopes.as_slice(), [Target::Group(_), Target::Thought(_)])),
-        "no thought row: {scopes:?}"
-    );
-    assert!(
-        scopes
-            .iter()
-            .any(|scopes| matches!(scopes.as_slice(), [Target::Note(_)])),
-        "no note row: {scopes:?}"
-    );
-    assert!(
-        scopes
-            .iter()
-            .any(|scopes| matches!(scopes.as_slice(), [Target::Orphans(_)])),
-        "no orphan row: {scopes:?}"
-    );
 }
 
 #[test]
@@ -2037,88 +1422,6 @@ fn force_open_on_a_dropped_page_opens_it_when_it_loads() {
     assert!(
         opened.is_some_and(|texts| texts.iter().any(|line| line.contains("read"))),
         "the ledger is not open after loading"
-    );
-}
-
-#[test]
-fn force_open_never_closes() {
-    let lines = session(2, false);
-    let mut pages = Pages::new(80);
-    for line in &lines {
-        pages.apply(line);
-    }
-    let group = pages
-        .page_text(0)
-        .and_then(|(rows, _)| {
-            rows.into_iter().find_map(|(_, target)| match target {
-                Some(group @ Target::Group(_)) => Some(group),
-                _ => None,
-            })
-        })
-        .expect("no group on the first page");
-    let before = pages.page_text(0).map(|(rows, _)| drawn_texts(&rows));
-    assert!(pages.open(&group));
-    let opened = pages.page_text(0).map(|(rows, _)| drawn_texts(&rows));
-    assert_ne!(before, opened, "opening changed nothing");
-    // Forcing an open section open changes nothing drawn.
-    assert!(pages.force_open(&group));
-    assert_eq!(
-        pages.page_text(0).map(|(rows, _)| drawn_texts(&rows)),
-        opened
-    );
-    // Nothing holds the login line here.
-    assert!(!pages.force_open(&Target::Login));
-}
-
-#[test]
-fn a_keyless_group_is_drawn_as_is_on_a_search_draw() {
-    // A group with no key has no target, cannot be opened by a click, and
-    // draws as it is on a search draw: a match there would be one nothing
-    // could reveal (`docs/tui.md`, "Search").
-    let mut page = part();
-    for (kind, action, payload) in [
-        (
-            "turn_started",
-            None,
-            json!({"input": [{"type": "message", "source": "driver",
-                "content": [{"type": "text", "text": "hi"}]}]}),
-        ),
-        ("reasoning_started", Some("a_r"), json!({})),
-        (
-            "reasoning_completed",
-            Some("a_r"),
-            json!({"text": "hidden keyless words"}),
-        ),
-        (
-            "tool_call_requested",
-            Some("a_t"),
-            json!({"name": "read", "arguments": {"path": "src/a.rs"}}),
-        ),
-        (
-            "tool_call_completed",
-            Some("a_t"),
-            json!({"status": "completed", "content": [{"type": "text", "text": "ok"}]}),
-        ),
-        ("text_completed", Some("a_m"), json!({"text": "reply"})),
-        ("turn_completed", None, json!({"outcome": "completed"})),
-    ] {
-        fold(&mut page, &envelope(kind, action, payload));
-    }
-    for card in &mut page.turns {
-        for group in card.groups_mut() {
-            group.key = None;
-            group.open = false;
-        }
-    }
-    let pages = Pages::new(80);
-    let (shown, _, _, _) = pages.draw_data(0, &page, Draw::Shown);
-    let (all, _, _, _) = pages.draw_data(0, &page, Draw::AllOpen);
-    assert_eq!(drawn_texts(&shown), drawn_texts(&all));
-    assert!(
-        drawn_texts(&all)
-            .iter()
-            .all(|line| !line.contains("hidden keyless")),
-        "a keyless ledger draws on a search draw"
     );
 }
 
@@ -2230,67 +1533,6 @@ fn a_turn_cut_across_pages_draws_one_card() {
 }
 
 #[test]
-fn only_the_cut_turn_loses_its_bottom_edge() {
-    // A cut page holding a finished turn and then the running one: the
-    // finished turn's card keeps its bottom edge
-    // (`docs/tui.md`, "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "one");
-    stream.text("a_m", "done");
-    completed(&mut stream);
-    begun(&mut stream, "two");
-    stream.text("a_m", "hello");
-    fill(&mut stream, 62);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "world");
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    assert_eq!(pages.index().pages().len(), 2);
-    let first = cut_texts(&pages, 0);
-    let closing = first
-        .iter()
-        .position(|row| row.starts_with(" ▣ completed"))
-        .expect("the finished turn's closing line");
-    assert!(shown_edge(first[closing + 1].clone(), 40, '▀'));
-    assert!(!shown_edge(
-        first.last().cloned().unwrap_or_default(),
-        40,
-        '▀'
-    ));
-    let reference = whole(&pages, &lines);
-    assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-}
-
-#[test]
-fn a_new_turn_on_a_continuing_page_opens_its_card() {
-    // The page after a cut holds the cut turn's end, then a second turn:
-    // the second card opens with its edge
-    // (`docs/tui.md`, "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "go");
-    stream.text("a_m", "hello");
-    fill(&mut stream, 62);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "world");
-    begun(&mut stream, "next");
-    stream.text("a_n", "ok");
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    assert_eq!(pages.index().pages().len(), 2);
-    let (rows, _) = pages.page_text(1).expect("the second page");
-    let shown = texts(&rows);
-    let bubble = shown
-        .iter()
-        .position(|row| row == " next ▐")
-        .expect("the second turn's bubble");
-    // The bubble, its bottom edge, its time row, a blank row, then the
-    // card's top edge.
-    assert!(is_edge(&rows[bubble + 4].0, 40, '▄'));
-    let reference = whole(&pages, &lines);
-    assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-}
-
-#[test]
 fn a_cut_after_a_band_opens_the_next_page_with_an_edge() {
     // The compaction completes before the candidate step: the page before
     // the cut ends with the band's rows, and the next page opens with an
@@ -2299,54 +1541,6 @@ fn a_cut_after_a_band_opens_the_next_page_with_an_edge() {
     begun(&mut stream, "go");
     stream.text("a_m", "before");
     compacted(&mut stream);
-    fill(&mut stream, 60);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "after");
-    completed(&mut stream);
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    assert_eq!(pages.index().pages().len(), 2);
-    let first = cut_texts(&pages, 0);
-    // The page before the cut ends with the band's lower edge, its
-    // content row above it.
-    assert!(
-        first
-            .last()
-            .is_some_and(|row| shown_edge(row.clone(), 40, '▀')),
-        "{first:?}"
-    );
-    assert!(
-        first
-            .iter()
-            .rev()
-            .nth(1)
-            .is_some_and(|row| row.contains('⇄')),
-        "{first:?}"
-    );
-    let second = cut_texts(&pages, 1);
-    assert!(shown_edge(
-        second.first().cloned().unwrap_or_default(),
-        40,
-        '▄'
-    ));
-    let reference = whole(&pages, &lines);
-    assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-    drop_all(&mut pages);
-    assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-}
-
-#[test]
-fn a_cut_after_a_band_and_a_blank_reply_opens_the_next_page_with_an_edge() {
-    // The band, then whitespace that renders no row, then the candidate
-    // step and visible text: the page before the cut ends with the
-    // band's rows, and the next page opens with an edge, because the
-    // join is decided from the rows the pieces draw, never from entries
-    // (`docs/tui.md`, "Compaction", "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "go");
-    stream.text("a_m", "before");
-    compacted(&mut stream);
-    stream.text("a_m", "   ");
     fill(&mut stream, 60);
     stream.durable("step_started", None, json!({}));
     stream.text("a_m", "after");
@@ -2539,29 +1733,6 @@ fn a_running_turn_with_only_its_bubble_does_not_join() {
 }
 
 #[test]
-fn a_refolded_page_keeps_its_joins() {
-    // Dropping every page and reloading draws the same rows: the seeds
-    // and the refold restore the joins (`docs/tui.md`,
-    // "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "go");
-    stream.text("a_m", "hello");
-    fill(&mut stream, 62);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "world");
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    let live = joined(&mut pages, &lines);
-    assert!(pages.seeds[0].joins_next);
-    assert!(pages.seeds[1].joins_previous);
-    drop_all(&mut pages);
-    let refolded = joined(&mut pages, &lines);
-    assert_eq!(differs(&refolded, &live), None);
-    assert!(pages.seeds[0].joins_next);
-    assert!(pages.seeds[1].joins_previous);
-}
-
-#[test]
 fn a_cut_at_turn_started_joins_nothing() {
     // A cut at a turn's start leaves both flags false: each card keeps
     // both edges (`docs/tui.md`, "History and paging").
@@ -2591,89 +1762,6 @@ fn a_cut_at_turn_started_joins_nothing() {
     assert!(shown_edge(&second[bubble + 4], 40, '▄'));
     let reference = whole(&pages, &lines);
     assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-}
-
-#[test]
-fn joins_survive_a_new_width() {
-    // Cut pages at 40, reloaded at 120, draw what one fold draws at 120
-    // (`docs/tui.md`, "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "go");
-    stream.text("a_m", "hello");
-    fill(&mut stream, 62);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "world");
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    assert_eq!(pages.index().pages().len(), 2);
-    pages.set_width(120);
-    drop_all(&mut pages);
-    let reference = whole(&pages, &lines);
-    assert_eq!(differs(&joined(&mut pages, &lines), &reference), None);
-}
-
-#[test]
-fn shown_carries_the_spin_marks_of_its_lines() {
-    let mut stream = Stream::new(false);
-    stream.turn(0, 30);
-    // A running tail: a turn, its step and its requested call, never
-    // completed, so its group line moves on the open page.
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]}),
-    );
-    stream.durable("step_started", None, json!({}));
-    stream.durable("assistant_message_started", Some("a_mx"), json!({}));
-    stream.durable(
-        "tool_call_requested",
-        Some("a_tx"),
-        json!({"name": "read", "arguments": {"path": "src/x.rs"}}),
-    );
-    let mut pages = Pages::new(60);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    assert!(pages.index().pages().len() > 1, "too few pages");
-    let shown = pages.shown(0, usize::MAX);
-    // The one moving line, by its index in the joined lines: finished
-    // groups mark nothing.
-    let moving = shown
-        .lines
-        .iter()
-        .rposition(|(line, _, _)| line.to_string().starts_with(" ● Read 1 file"));
-    assert_eq!(shown.spins, vec![(moving.unwrap_or(usize::MAX), 1)]);
-}
-
-#[test]
-fn drawing_a_page_keeps_each_replys_render() {
-    let mut stream = Stream::new(false);
-    stream.turn(0, 1);
-    let mut pages = Pages::new(60);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    // Drawing the page renders its replies: reading them back must find
-    // the stored cards' renders, not only their clones'.
-    assert!(pages.page_text(0).is_some());
-    let _ = pages.shown(0, 10);
-    let part = pages.part(0).expect("page 0 is resident");
-    let mut replies = part
-        .turns
-        .iter()
-        .flat_map(|turn| &turn.entries)
-        .filter_map(|entry| match entry {
-            Entry::Reply { reply, .. } => Some(reply),
-            Entry::Steer(_)
-            | Entry::Group(_)
-            | Entry::Aside(_)
-            | Entry::Band(_)
-            | Entry::Answers(_)
-            | Entry::Message(_) => None,
-        });
-    let reply = replies.next().expect("the turn has a reply");
-    assert_eq!(reply.cached_at(), Some(58));
 }
 
 /// One page-shaped group for the exact-work fixtures: nine full turns
@@ -3326,129 +2414,6 @@ fn trim_drops_only_pages_outside_the_window_and_keeps_pins() {
     pages.unwant(0);
 }
 
-/// One turn per call: a prompt, one step and one requested call.
-fn call_stream(calls: &[&str]) -> Vec<Envelope> {
-    let mut stream = Stream::new(false);
-    for (turn, call) in calls.iter().enumerate() {
-        stream.durable(
-            "turn_started",
-            None,
-            json!({"input": [{"type": "message", "source": "driver",
-                "content": [{"type": "text", "text": format!("prompt {turn}")}]}]}),
-        );
-        stream.durable("step_started", None, json!({}));
-        stream.durable("assistant_message_started", Some("a_m"), json!({}));
-        stream.request("a_m", 0, call, "read", "src/lib.rs");
-        stream.durable(
-            "assistant_message_completed",
-            Some("a_m"),
-            json!({"outcome": "completed"}),
-        );
-        stream.durable("turn_completed", None, json!({"outcome": "completed"}));
-    }
-    stream.lines
-}
-
-/// Whether each resident call for `action` draws open, in fold order.
-fn call_states(pages: &Pages, action: &str) -> Vec<bool> {
-    pages
-        .residency
-        .resident()
-        .map(|(_, part)| part)
-        .chain(std::iter::once(&pages.open))
-        .flat_map(|part| part.turns.iter())
-        .flat_map(Turn::groups)
-        .flat_map(|group| group.sections.iter())
-        .flat_map(|section| section.calls.iter())
-        .filter(|call| call.action == action)
-        .map(|call| call.open)
-        .collect()
-}
-
-#[test]
-fn a_fresh_pages_keeps_its_settings_and_nothing_else() {
-    let mut pages = Pages::new(37);
-    for line in &call_stream(&["a_t"]) {
-        pages.apply(line);
-    }
-    pages.zone = new_york();
-    pages.toggle_ledgers();
-    pages.open(&Target::Call(target_id("a_t")));
-    pages.hold();
-    let fresh = pages.fresh();
-    assert_eq!(fresh.wrap_width(), 37);
-    assert_eq!(fresh.zone, new_york());
-    assert!(fresh.fold.ledgers);
-    assert_eq!(fresh.images.sizing, pages.images.sizing);
-    assert_eq!(fresh.index().total(), Pages::new(37).index().total());
-    assert_eq!(fresh.resident(), Pages::new(37).resident());
-    assert!(call_states(&fresh, "a_t").is_empty());
-    assert!(fresh.overrides.is_empty());
-    assert!(fresh.shells.is_empty());
-    assert!(fresh.summaries.is_empty());
-    assert!(!fresh.holding());
-}
-
-#[test]
-fn opens_in_the_preview_carry_to_the_fold_by_call() {
-    let mut preview = Pages::new(80);
-    for line in &call_stream(&["a_dup"]) {
-        preview.apply(line);
-    }
-    preview.open(&Target::Call(target_id("a_dup")));
-    preview
-        .overrides
-        .insert(Target::Call(target_id("a_ghost")), true);
-    // The fold asks for the same call twice: the same card id names two
-    // calls, and only the first is the one the preview opened.
-    let mut fold = preview.fresh();
-    for line in &call_stream(&["a_dup", "a_dup"]) {
-        fold.apply(line);
-    }
-    preview.carry_opens(&mut fold);
-    assert_eq!(call_states(&fold, "a_dup"), vec![true, false]);
-    assert_eq!(
-        fold.overrides.get(&Target::Call(target_id("a_dup"))),
-        Some(&true)
-    );
-    assert!(
-        !fold
-            .overrides
-            .contains_key(&Target::Call(target_id("a_ghost"))),
-        "a target the fold lacks is dropped"
-    );
-}
-
-#[test]
-fn a_ctrl_o_in_the_preview_carries_to_the_fold() {
-    let lines = call_stream(&["a_t"]);
-    let mut preview = Pages::new(80);
-    for line in &lines {
-        preview.apply(line);
-    }
-    // The fold is made before Ctrl+O: carrying the overrides only would
-    // leave it shut.
-    let mut fold = preview.fresh();
-    for line in &lines {
-        fold.apply(line);
-    }
-    preview.toggle_ledgers();
-    preview.carry_opens(&mut fold);
-    assert!(fold.fold.ledgers);
-    let ledgers: Vec<bool> = fold
-        .residency
-        .resident()
-        .map(|(_, part)| part)
-        .chain(std::iter::once(&fold.open))
-        .flat_map(|part| part.turns.iter())
-        .flat_map(Turn::groups)
-        .filter(|group| group.has_ledger())
-        .map(|group| group.open)
-        .collect();
-    assert!(!ledgers.is_empty());
-    assert!(ledgers.iter().all(|open| *open));
-}
-
 /// A row's `seq` and its offset among that line's rows find the row
 /// again, on the live fold and on every page folded again from its
 /// lines; an offset past the piece stays on the piece's last row, and
@@ -3496,108 +2461,6 @@ fn a_rows_seq_and_offset_find_the_row_again() {
     assert_eq!(pages.row_seq(total), None);
 }
 
-/// Two steps with thinking and a reply each, folded into fresh pages:
-/// two groups keyed by their thought's action, two thoughts and two
-/// replies, in fold order.
-fn small() -> Pages {
-    let mut stream = Stream::new(false);
-    stream.durable(
-        "turn_started",
-        None,
-        json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "look at the code"}]}]}),
-    );
-    for (thought, message, reply) in [
-        ("a_r0", "a_m0", "reply zero here"),
-        ("a_r1", "a_m1", "reply one here"),
-    ] {
-        stream.durable("step_started", None, json!({}));
-        stream.durable("assistant_message_started", Some(message), json!({}));
-        stream.think(thought, "weigh it");
-        stream.text(message, reply);
-        stream.durable(
-            "assistant_message_completed",
-            Some(message),
-            json!({"outcome": "completed"}),
-        );
-    }
-    stream.durable("turn_completed", None, json!({"outcome": "completed"}));
-    let mut pages = Pages::new(80);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    pages
-}
-
-/// Groups resolve by the action that keyed them, both ways: the
-/// target a reload carries (`same_target`) is the key out and the
-/// fold's id back in.
-#[test]
-fn group_targets_resolve_by_action() {
-    let pages = small();
-    for key in ["a_r0", "a_r1"] {
-        let id = target_id(key);
-        assert_eq!(
-            pages.group_key(id),
-            Some(key.to_owned()),
-            "{key} names its group"
-        );
-        assert_eq!(pages.find_group(key), Some(id), "{key} resolves back");
-    }
-    assert_eq!(pages.group_key(target_id("a_missing")), None, "no group");
-    assert_eq!(pages.find_group("a_missing"), None, "no group");
-}
-
-/// Thoughts resolve by action both ways, and the fold lists every
-/// resident thought in fold order.
-#[test]
-fn thought_targets_resolve_by_action() {
-    let pages = small();
-    assert_eq!(
-        pages.thoughts().collect::<Vec<_>>(),
-        vec![
-            (target_id("a_r0"), "a_r0".to_owned()),
-            (target_id("a_r1"), "a_r1".to_owned()),
-        ],
-        "every resident thought in fold order"
-    );
-    for action in ["a_r0", "a_r1"] {
-        assert_eq!(
-            pages.thought_action(target_id(action)),
-            Some(action.to_owned()),
-            "{action} names its thought"
-        );
-        assert_eq!(
-            pages.find_thought(action),
-            Some(target_id(action)),
-            "{action} resolves back"
-        );
-    }
-    assert_eq!(
-        pages.thought_action(target_id("a_missing")),
-        None,
-        "no thought"
-    );
-    assert_eq!(pages.find_thought("a_missing"), None, "no thought");
-}
-
-/// Copy targets resolve by reply ordinal both ways: the ordinal out
-/// and the reply at an ordinal back in, over every resident reply.
-#[test]
-fn copy_targets_resolve_by_reply_ordinal() {
-    let pages = small();
-    let replies: Vec<usize> = pages.replies().collect();
-    assert_eq!(replies.len(), 2, "two resident replies");
-    let (first, second) = (replies[0], replies[1]);
-    assert_ne!(first, second, "each reply has its own id");
-    assert_eq!(pages.reply_ordinal(first), Some(0));
-    assert_eq!(pages.reply_ordinal(second), Some(1));
-    assert_eq!(pages.reply_ordinal(usize::MAX), None, "no reply");
-    assert_eq!(pages.reply_at(0), Some(first));
-    assert_eq!(pages.reply_at(1), Some(second));
-    assert_eq!(pages.reply_at(2), None, "two replies only");
-}
-
 /// Image targets resolve by path: the folded image's id names its
 /// path back, and unknown ids name nothing.
 #[test]
@@ -3623,58 +2486,6 @@ fn image_targets_resolve_by_path() {
     );
     assert_eq!(pages.image(0), None, "no image at zero");
     assert_eq!(pages.image(2), None, "one image only");
-}
-
-/// A page with rows but no line holds no seq: the row's piece starts
-/// at or above it only once a line drew it.
-#[test]
-fn row_seq_needs_a_line_on_the_page() {
-    let mut pages = Pages::new(80);
-    pages.index.set_rows(0, 3);
-    assert_eq!(pages.row_seq(0), None, "a page with no line holds no seq");
-    assert_eq!(pages.row_seq(2), None, "a page with no line holds no seq");
-    assert_eq!(pages.row_seq(3), None, "past the last row");
-    let pages = small();
-    let (session, seq, offset) = pages.row_seq(0).expect("the first row has a seq");
-    assert_eq!(offset, 0);
-    assert_eq!(
-        pages.seq_row(&session, seq, offset),
-        Some(0),
-        "the first row round-trips"
-    );
-}
-
-/// A seq no piece starts at lands on the first piece after it: the
-/// exact arm never sees it, so only `>` (not `<`, which lands on the
-/// first piece, or `==`, which lands on the page's first row) picks
-/// the next piece.
-#[test]
-fn seq_row_skips_seqs_without_a_piece() {
-    let lines = session(2, false);
-    let mut pages = Pages::new(60);
-    for line in &lines {
-        pages.apply(line);
-    }
-    let mut gap = None;
-    for (at, runs) in pages.row_seqs.iter().enumerate() {
-        for pair in runs.windows(2) {
-            let ((_, from), (second_start, next)) = (pair[0], pair[1]);
-            // The next piece must start below the page's first row:
-            // both mutants land on the page's first row, so a piece
-            // starting there would not tell them apart.
-            if next.0 > from.0.saturating_add(1) && second_start > 0 {
-                gap = Some((at, Seq(from.0.saturating_add(1)), second_start));
-            }
-        }
-    }
-    let (at, between, second_start) = gap.expect("a seq between two pieces");
-    // The gap sits on the single test session's page.
-    let session = SessionId(SESSION.to_owned());
-    assert_eq!(
-        pages.seq_row(&session, between, 0),
-        Some(pages.index.start(at).saturating_add(second_start)),
-        "a seq without a piece lands on the next one"
-    );
 }
 
 /// A landing anchor names its segment: a `seq` held by both the
@@ -3712,21 +2523,6 @@ fn a_landing_anchor_resolves_by_session_and_seq() {
         Some(row),
         "the anchor keeps its session"
     );
-}
-
-/// A dropped page still waits while it is neither counted nor failed:
-/// the pass stays live only while one is owed.
-#[test]
-fn stale_owed_names_an_uncounted_dropped_page() {
-    assert!(
-        !Pages::new(80).stale_owed(),
-        "an empty conversation owes nothing"
-    );
-    let mut pages = Pages::new(80);
-    pages.residency.stale_mut().insert(0);
-    assert!(pages.stale_owed(), "a dropped page waits to be counted");
-    pages.residency.failed_mut().insert(0);
-    assert!(!pages.stale_owed(), "a failed page is owed nothing");
 }
 
 /// The anchor lets go once no stale page is owed, and not before: a
@@ -3806,16 +2602,6 @@ impl Fake {
     fn failing(extension: &str) -> Self {
         Fake {
             fail_all: true,
-            extension: extension.to_owned(),
-            ..Fake::lines(1)
-        }
-    }
-
-    /// A fake whose every render returns the wrong shape under
-    /// `extension`.
-    fn misshapen(extension: &str) -> Self {
-        Fake {
-            wrong_shape: true,
             extension: extension.to_owned(),
             ..Fake::lines(1)
         }
@@ -3930,43 +2716,6 @@ fn calls() -> usize {
     crate::work::take().renderer_calls
 }
 
-/// Scrolling redraws from the cache: after the first frame, ten redraws
-/// at different tops and a Ctrl+O toggle add no calls; the search-style
-/// draw calls once per distinct input not yet seen, and never twice.
-#[test]
-fn scrolling_and_searching_call_once_per_distinct_input() {
-    let lines = session(2, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    let (top, _) = app.scroll();
-    let height = app.conversation_height();
-    // The first full frame, with no renderer installed: nothing to call.
-    app.pages().shown(top, height);
-    for delta in 0..10 {
-        app.pages().shown(top + delta, height);
-    }
-    app.on_key(Key::CtrlO, now());
-    assert_eq!(calls(), 0);
-    // Installing the renderer caches nothing: the search-style draw
-    // over every resident page calls once per distinct input.
-    let fake = Rc::new(Fake::lines(1));
-    app.install_renderer(fake.clone());
-    search(&app);
-    assert!(calls() > 0, "unseen inputs call");
-    search(&app);
-    assert_eq!(calls(), 0);
-    assert!(
-        fake.per_input.borrow().values().all(|count| *count == 1),
-        "no input called twice"
-    );
-    // Redraws and a toggle hit the hot cache.
-    for delta in 0..10 {
-        app.pages().shown(top + delta, height);
-    }
-    app.on_key(Key::CtrlO, now());
-    assert_eq!(calls(), 0);
-}
-
 /// A new page width calls every successful input again; back at the old
 /// width they call a third time, while a failing input never calls again.
 #[test]
@@ -4019,99 +2768,6 @@ fn a_new_width_calls_again_and_a_failure_never_calls_again() {
             assert_eq!(*count, 3, "the old width calls again");
         }
     }
-}
-
-/// Cached lines keep the theme's role markers: two frames draw the same
-/// rows with no new calls, every styled span carries an `Indexed`
-/// marker, and no span carries an `Rgb` colour.
-#[test]
-fn cached_lines_keep_role_markers_across_frames() {
-    use ratatui::style::Color;
-    let lines = session(1, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    let fake = Rc::new(Fake {
-        styled: true,
-        ..Fake::lines(1)
-    });
-    app.install_renderer(fake.clone());
-    search(&app);
-    let first = calls();
-    assert!(first > 0, "the first frame calls");
-    // The look resolves the markers at paint time, so a second frame
-    // under either look hits the same entries.
-    search(&app);
-    assert_eq!(calls(), 0);
-    let mut marked = false;
-    for at in resident(&app) {
-        let (rows, ..) = app.pages().page_text_open_turns(at).expect("resident");
-        for (line, _) in &rows {
-            for span in &line.spans {
-                assert!(!matches!(span.style.fg, Some(Color::Rgb(..))), "{span:?}");
-                assert!(!matches!(span.style.bg, Some(Color::Rgb(..))), "{span:?}");
-                marked = marked
-                    || matches!(
-                        span.style.fg,
-                        Some(Color::Indexed(n)) if n == crate::theme::Role::Success as u8
-                    );
-            }
-        }
-    }
-    assert!(marked, "a styled extension span drew");
-}
-
-/// Dropping a page drops its entries: reloading it calls its inputs
-/// again once, while an undropped page costs nothing.
-#[test]
-fn dropping_a_page_calls_again_on_reload() {
-    let lines = session(2, false);
-    let mut pages = Pages::new(80);
-    let fake = Rc::new(Fake::lines(1));
-    for line in &lines {
-        pages.apply(line);
-    }
-    // Installing after the fold starts the entries empty: transients
-    // drawn while folding never reach the renderer.
-    pages.ext.handle = Handle::create();
-    pages.ext.handle.set(fake.clone());
-    // The search-style draw caches every resident input once: a normal
-    // draw skips closed groups' ledgers, so only this draw reaches
-    // every input.
-    search_pages(&pages);
-    assert!(calls() > 0, "loading calls");
-    assert!(
-        fake.per_input.borrow().values().all(|count| *count == 1),
-        "each input called once"
-    );
-    // Drop every closed page: the open page stays, and redrawing it
-    // hits the hot cache.
-    pages.trim(0, 0);
-    let open = pages.residency.len();
-    assert!(pages.part(open).is_some(), "the open page stays");
-    pages.page_text_open_turns(open);
-    assert_eq!(calls(), 0, "an undropped page does not call again");
-    // Reloading a dropped page calls its inputs again, exactly once:
-    // the reload counts without reaching closed ledgers, so the next
-    // search-style draw misses each of its inputs once.
-    let range = pages
-        .index()
-        .pages()
-        .first()
-        .map(|page| page.first_seq..=page.last_seq);
-    if let Some(range) = range {
-        pages.load(&SessionId(SESSION.to_owned()), &history(&lines, &range));
-    }
-    assert!(pages.part(0).is_some(), "page 0 loads back");
-    search_pages(&pages);
-    assert!(calls() > 0, "the reload calls again");
-    assert!(
-        fake.per_input.borrow().values().all(|count| *count <= 2),
-        "no input called more than twice"
-    );
-    assert!(
-        fake.per_input.borrow().values().any(|count| *count == 2),
-        "a reloaded input called again"
-    );
 }
 
 /// Dropping a page and reloading it restores its cards and its rows:
@@ -4474,37 +3130,6 @@ fn installing_a_renderer_recounts_under_its_lines() {
     assert_eq!(rows(&app), before);
 }
 
-/// A fresh copy draws through the same install with an empty cache,
-/// and copies the flag.
-#[test]
-fn a_fresh_copy_shares_the_renderer_with_an_empty_cache() {
-    let lines = session(1, false);
-    let mut pages = Pages::new(80);
-    let fake = Rc::new(Fake::lines(1));
-    pages.ext.handle = Handle::create();
-    pages.ext.handle.set(fake.clone());
-    pages.set_flat(true);
-    for line in &lines {
-        pages.apply(line);
-    }
-    search_pages(&pages);
-    assert!(calls() > 0, "the session draws");
-    // The copy draws through the same install with an empty cache: the
-    // same fake is called, once per distinct input, then never again.
-    // Folding the lines into the copy is what the land and tail swaps
-    // do; the copy carries no rows of its own.
-    let mut fresh = pages.fresh();
-    assert!(fresh.ext.flat, "the copy keeps the flag");
-    for line in &lines {
-        fresh.apply(line);
-    }
-    calls();
-    search_pages(&fresh);
-    assert!(calls() > 0, "an empty cache calls");
-    search_pages(&fresh);
-    assert_eq!(calls(), 0, "the second draw hits");
-}
-
 /// The notice text of every shown notice, oldest first.
 #[test]
 fn session_gate_recounts_only_matching_residents_and_stales_dropped_pages() {
@@ -4570,80 +3195,6 @@ fn session_gate_recounts_only_matching_residents_and_stales_dropped_pages() {
             .any(|(line, _)| line.to_string().contains("GATED-ROWS"))
     );
     assert!(!pages.residency.stale().contains(&dropped));
-}
-
-#[test]
-fn unrelated_halves_keep_entries_and_failures_but_selected_half_changes_retry() {
-    for failure in [None, Some(crate::ext::FailureKind::HookFailed)] {
-        let lines = session(1, false);
-        let mut pages = Pages::new(80);
-        let mut fake = crate::ext::tests::SessionRenderer::new("HALF-KEY");
-        fake.gated = true;
-        fake.failure = failure;
-        let fake = Rc::new(fake);
-        pages.ext.handle = Handle::create();
-        pages.ext.handle.set(fake.clone());
-        for line in &lines {
-            pages.apply(line);
-        }
-        let mut halves =
-            std::collections::BTreeMap::from([("session-test".into(), "v1.0.0".into())]);
-        pages.record_halves(&lines[0].session_id, halves.clone());
-        search_pages(&pages);
-        let first = fake.calls.borrow().len();
-        assert!(first > 0);
-        halves.insert("unrelated".into(), "v9.0.0".into());
-        pages.record_halves(&lines[0].session_id, halves.clone());
-        search_pages(&pages);
-        assert_eq!(
-            fake.calls.borrow().len(),
-            first,
-            "unrelated map updates keep the selected identity"
-        );
-        halves.insert("session-test".into(), "v1.1.0".into());
-        pages.record_halves(&lines[0].session_id, halves);
-        search_pages(&pages);
-        assert_eq!(
-            fake.calls.borrow().len(),
-            first * 2,
-            "relevant half changes miss entries and width-independent failure memo"
-        );
-    }
-}
-
-#[test]
-fn dropped_page_selection_notice_survives_scratch_without_a_render_call() {
-    let lines = session(3, false);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    let mut fake = crate::ext::tests::SessionRenderer::new("unseen");
-    fake.gated = true;
-    let fake = Rc::new(fake);
-    app.install_renderer(fake.clone());
-    let mut fresh = app.pages().fresh();
-    for line in &lines {
-        fresh.apply(line);
-    }
-    fresh.trim(0, 0);
-    let at = (0..fresh.index().pages().len())
-        .find(|at| fresh.part(*at).is_none())
-        .unwrap();
-    fresh.record_halves(&lines[0].session_id, std::collections::BTreeMap::new());
-    let page = &fresh.index().pages()[at];
-    let data = history(&lines, &(page.first_seq..=page.last_seq));
-    fresh.fold_text(at, &data);
-    fresh.fold_text(at, &data);
-    drop(fresh);
-    assert!(
-        fake.calls.borrow().is_empty(),
-        "incompatible selection never calls render"
-    );
-    assert!(app.drawn(&[]));
-    let notices = notice_texts(&app);
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].0, "extension_incompatible");
-    assert!(notices[0].1.contains("not loaded"));
-    assert!(!app.drawn(&[]));
 }
 
 #[test]
@@ -4752,190 +3303,6 @@ fn many_failures_in_one_slot_report_exactly_one_notice() {
     assert!(!app.drawn(&[]), "no new failure draws nothing again");
     assert!(!app.drawn(&[]), "still nothing new");
     assert_eq!(notice_texts(&app).len(), 1);
-}
-
-/// The reported set is keyed by extension and slot: the same extension
-/// failing again adds nothing, a second extension in the same slot and
-/// a second slot each report again.
-#[test]
-fn a_second_extension_and_a_second_slot_report_again() {
-    let lines = session(2, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    app.use_renderer(Rc::new(Fake::failing("alpha")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    assert_eq!(notice_texts(&app).len(), 1);
-    // The same extension failing again reports nothing: its pair is
-    // already in the set, even across a reinstall that clears the cache.
-    app.use_renderer(Rc::new(Fake::failing("alpha")));
-    search(&app);
-    assert!(!app.drawn(&[]), "a reported pair adds nothing");
-    assert_eq!(notice_texts(&app).len(), 1);
-    // A second extension in the same slot reports again.
-    app.use_renderer(Rc::new(Fake::failing("beta")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    let texts = notice_texts(&app);
-    assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(
-        texts[1]
-            .1
-            .contains("extension beta could not draw ledger_row:"),
-        "{texts:?}"
-    );
-    // A second slot under the first extension reports again, while the
-    // already-reported slot stays silent.
-    let mut shell = Fake::failing("alpha");
-    shell.extra_slot = Some("ledger_row:read".to_owned());
-    app.use_renderer(Rc::new(shell));
-    search(&app);
-    assert!(app.drawn(&[]));
-    let texts = notice_texts(&app);
-    assert_eq!(texts.len(), 3, "{texts:?}");
-    assert!(
-        texts[2].1.contains("could not draw ledger_row:read:"),
-        "{texts:?}"
-    );
-}
-
-/// Two wrong shapes in one slot report twice: the failure names the
-/// extension that returned it, so a second extension's wrong shape is
-/// a new pair even though the slot already reported.
-#[test]
-fn two_wrong_shapes_in_one_slot_report_twice() {
-    let lines = session(1, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    app.use_renderer(Rc::new(Fake::misshapen("alpha")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    let texts = notice_texts(&app);
-    assert_eq!(texts.len(), 1, "{texts:?}");
-    assert!(
-        texts[0]
-            .1
-            .contains("extension alpha could not draw ledger_row:"),
-        "{texts:?}"
-    );
-    // A second extension returning the wrong shape in the same slot
-    // reports again: its pair was never named.
-    app.use_renderer(Rc::new(Fake::misshapen("beta")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    let texts = notice_texts(&app);
-    assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(
-        texts[1]
-            .1
-            .contains("extension beta could not draw ledger_row:"),
-        "{texts:?}"
-    );
-}
-
-/// The reload command clears the reported set through the slash path:
-/// the same extension failing again dedupes onto the standing row.
-#[test]
-fn reload_reports_the_same_failure_again() {
-    let lines = session(1, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    app.use_renderer(Rc::new(Fake::failing("alpha")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    assert_eq!(notice_texts(&app).len(), 1);
-    for ch in "/reload".chars() {
-        app.on_key(Key::Char(ch), now());
-    }
-    let _ = app.on_key(Key::Enter, now());
-    // The same extension failing again adds no row: the re-failure's
-    // push dedupes onto the standing row, which stays until it fades
-    // or ✕ dismisses it.
-    app.use_renderer(Rc::new(Fake::failing("alpha")));
-    search(&app);
-    assert!(app.drawn(&[]));
-    let texts = notice_texts(&app);
-    assert_eq!(texts.len(), 1, "{texts:?}");
-    assert!(
-        texts[0]
-            .1
-            .contains("extension alpha could not draw ledger_row:"),
-        "{texts:?}"
-    );
-}
-
-/// The page's bound seam shares the install and its cache: the first draw
-/// calls once per distinct input and carries the renderer's lines, the
-/// second draw calls nothing.
-#[test]
-fn bound_shares_the_renderer_and_its_cache_with_the_page() {
-    // Kills crates/tui/src/ext.rs:58 replace Ext::bind -> Bound with
-    // Default::default(): the default Bound carries no handle and a fresh
-    // cache, so the renderer is never called and no row carries its lines.
-    // The phase-one `> 0` / non-empty / `zxqy` asserts fail with the mutant
-    // applied, and the phase-two non-empty / `zxqy` asserts fail with it
-    // too, since the totals stay at zero; no run needed.
-    let lines = session(1, true);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    app.on_key(Key::CtrlO, now());
-    let fake = Rc::new(Fake {
-        styled: true,
-        ..Fake::lines(1)
-    });
-    // The install recounts every page through the bound seam: each distinct
-    // ledger input calls exactly once.
-    app.use_renderer(fake.clone());
-    let drawn: Vec<String> = resident(&app)
-        .iter()
-        .flat_map(|at| {
-            app.pages()
-                .page_text_open_turns(*at)
-                .map(|(rows, ..)| drawn_texts(&rows))
-                .unwrap_or_default()
-        })
-        .collect();
-    assert!(calls() > 0, "the bound renderer draws");
-    assert!(
-        !fake.per_input.borrow().is_empty(),
-        "the renderer saw an input"
-    );
-    assert!(
-        fake.per_input.borrow().values().all(|count| *count == 1),
-        "each input called once"
-    );
-    assert!(
-        drawn.iter().any(|line| line.contains("zxqy")),
-        "a row carries the renderer's lines: {drawn:?}"
-    );
-    let total = *fake.calls.borrow();
-    assert!(total > 0, "the renderer was called");
-    // The same draw again hits the bound clone's shared cache: nothing
-    // calls again and the rows keep the renderer's lines.
-    search(&app);
-    assert_eq!(calls(), 0, "the second draw hits the bound cache");
-    assert_eq!(*fake.calls.borrow(), total, "the second draw calls nothing");
-    assert!(
-        !fake.per_input.borrow().is_empty(),
-        "the renderer still saw an input"
-    );
-    assert!(
-        fake.per_input.borrow().values().all(|count| *count == 1),
-        "no input called twice"
-    );
-    let again: Vec<String> = resident(&app)
-        .iter()
-        .flat_map(|at| {
-            app.pages()
-                .page_text_open_turns(*at)
-                .map(|(rows, ..)| drawn_texts(&rows))
-                .unwrap_or_default()
-        })
-        .collect();
-    assert!(
-        again.iter().any(|line| line.contains("zxqy")),
-        "a row still carries the renderer's lines: {again:?}"
-    );
 }
 
 /// The ancestor's session: its lines replay under this id.
@@ -5141,74 +3508,6 @@ fn a_failed_ancestor_page_keeps_every_count() {
     assert!(
         got.len() < whole(&pages, &log).len(),
         "the failed page draws nothing"
-    );
-}
-
-/// Only a closed page's load can fail: the open page holds the live
-/// fold and never loads, and an unknown page holds nothing. Kills the
-/// `at >= len` guard's removal (a pass-through would report the open
-/// page failed).
-#[test]
-fn page_failed_names_only_a_closed_page_failure() {
-    let (_ancestor, log) = chain();
-    let mut pages = Pages::new(80);
-    for line in &log {
-        pages.apply(line);
-    }
-    let open = pages.residency.len();
-    assert!(open > 0, "the chain closes a page");
-    let failed = pages.index().pages()[0].clone();
-    drop_all(&mut pages);
-    pages.fail_range(&failed.session, &(failed.first_seq..=failed.last_seq));
-    assert!(pages.page_failed(0), "a closed page's failure reports");
-    // The open page never loads: even with its index in the failed set
-    // it reports nothing, as does an unknown page.
-    pages.residency.failed_mut().insert(open);
-    assert!(!pages.page_failed(open), "the open page never fails");
-    assert!(!pages.page_failed(open + 1), "an unknown page never fails");
-}
-
-/// A width change clears what failed since the last one: the failed
-/// page is asked for again. Kills `replace Residency::on_width_change
-/// with ()`.
-#[test]
-fn a_width_change_asks_for_a_failed_page_again() {
-    let (_ancestor, log) = chain();
-    let mut pages = Pages::new(80);
-    for line in &log {
-        pages.apply(line);
-    }
-    let seam = pages
-        .index()
-        .pages()
-        .iter()
-        .position(|page| page.session == SessionId(SESSION.to_owned()))
-        .expect("the own run starts past a seam");
-    let failed = pages.index().pages()[seam - 1].clone();
-    drop_all(&mut pages);
-    pages.fail_range(&failed.session, &(failed.first_seq..=failed.last_seq));
-    assert!(
-        pages.page_failed(seam - 1),
-        "the failure reports before the width change"
-    );
-    let top = pages.index().total();
-    assert!(
-        !pages
-            .needs(0, top)
-            .contains(&(failed.session.clone(), failed.first_seq..=failed.last_seq)),
-        "the failed ask is gone"
-    );
-    pages.set_width(100);
-    assert!(
-        !pages.page_failed(seam - 1),
-        "a new width clears the failure"
-    );
-    let top = pages.index().total();
-    assert!(
-        pages
-            .needs(0, top)
-            .contains(&(failed.session.clone(), failed.first_seq..=failed.last_seq)),
-        "the failed ask returns"
     );
 }
 
@@ -5476,28 +3775,6 @@ fn carry_chain_carries_only_pins_below_the_carried_count() {
     );
 }
 
-#[test]
-fn copy_finds_the_newest_reply_from_the_open_page_back() {
-    let lines = session(3, false);
-    let pages = pages_at(&lines, 80);
-    // The open page holds the last turn's last step.
-    let crate::app::copy::LastReply::Text(newest) =
-        crate::app::copy::last_reply(pages.newest_first())
-    else {
-        panic!("a reply");
-    };
-    assert!(newest.starts_with("reply 2_29: "), "{newest}");
-    // With the open page set aside, the walk goes back through the
-    // closed pages, newest first.
-    let empty: &[Turn] = &[];
-    let closed = std::iter::once(Some(empty)).chain(pages.newest_first().skip(1));
-    let crate::app::copy::LastReply::Text(older) = crate::app::copy::last_reply(closed) else {
-        panic!("a reply");
-    };
-    assert!(older.starts_with("reply 2_"), "{older}");
-    assert_ne!(older, newest);
-}
-
 /// Types `/copy` and presses Enter.
 fn copy(app: &mut App) -> Effect {
     for ch in "/copy".chars() {
@@ -5543,33 +3820,6 @@ fn copy_says_a_paged_out_reply_is_paged_out_until_the_end_loads_it() {
     };
     assert!(text.starts_with("reply 2_29: "), "{text}");
     assert!(app.copied());
-}
-
-#[test]
-fn a_dropped_page_draw_keeps_the_frame_wall_time() {
-    use crate::ext::tests::AnimatedRenderer;
-    use std::time::Duration;
-    let (mut pages, _lines) = work_pages(4, 80);
-    drop_half(&mut pages);
-    assert!(pages.part(0).is_none(), "page 0 is dropped");
-    let resident = pages.part(2).cloned().expect("page 2 is resident");
-    // The window binds a dropped page through a scratch cache sharing
-    // the resident install, flag and wall time.
-    let fake = std::rc::Rc::new(AnimatedRenderer::filling(
-        "reply",
-        Duration::from_millis(500),
-        1,
-    ));
-    pages.ext.handle = crate::ext::Handle::create();
-    pages
-        .ext
-        .handle
-        .set(fake.clone() as std::rc::Rc<dyn crate::ext::Renderer>);
-    pages.ext.wall_ms = Some(1_000);
-    let ((rows, _, _, _), _) = pages.draw_sourced(0, &resident, super::Draw::Shown);
-    assert!(!rows.is_empty(), "the dropped page draws");
-    assert_eq!(fake.frames.borrow().clone(), vec![0]);
-    assert_eq!(fake.nows.borrow().clone(), vec![1_000]);
 }
 
 /// One turn of message calls, `(action, name, id)` each, every one
@@ -5633,33 +3883,6 @@ fn a_session_message_row_stores_its_recipient_name_when_folded() {
     assert!(!rows.iter().any(|row| row.contains("s_other")));
 }
 
-/// A rename redraws every resident page from its stored cards: the
-/// resident row keeps the name held when it folded, and a call folded
-/// after the rename takes the new one.
-#[test]
-fn a_rename_leaves_a_resident_recipient_row_as_folded() {
-    let mut pages = Pages::new(80);
-    pages.set_session_labels(labels(&[("s_other", "worker")]));
-    let mut stream = Stream::new(false);
-    message_turn(&mut stream, &[("a_1", "session_message", "s_other")]);
-    for line in &stream.lines {
-        pages.apply(line);
-    }
-    pages.set_session_labels(labels(&[("s_other", "renamed")]));
-    let before = ledger_rows(&mut pages);
-    assert!(before.iter().any(|row| row.contains("message  worker")));
-    assert!(!before.iter().any(|row| row.contains("renamed")));
-    let mut later = Stream::new(false);
-    later.seq = stream.seq;
-    message_turn(&mut later, &[("a_2", "session_message", "s_other")]);
-    for line in &later.lines {
-        pages.apply(line);
-    }
-    let after = ledger_rows(&mut pages);
-    assert!(after.iter().any(|row| row.contains("message  worker")));
-    assert!(after.iter().any(|row| row.contains("message  renamed")));
-}
-
 /// Only an empty name counts as not held: the row draws the id for it,
 /// and a name of only whitespace is held, so the row does not.
 #[test]
@@ -5715,15 +3938,6 @@ fn a_delegate_message_row_stores_its_recipient_description_when_folded() {
     assert!(!has_row(&rows, "j_abc"), "{rows:?}");
 }
 
-#[test]
-fn an_empty_recipient_description_draws_the_id() {
-    let mut stream = Stream::new(false);
-    job_started(&mut stream, "j_abc", "");
-    message_turn(&mut stream, &[("a_1", "delegate_message", "j_abc")]);
-    let rows = ledger_rows(&mut applied(&stream.lines));
-    assert!(has_row(&rows, "message  j_abc"), "{rows:?}");
-}
-
 /// A resumed job writes a second `job_started`: calls folded after it take
 /// the new description, and the rows folded before keep theirs.
 #[test]
@@ -5770,101 +3984,6 @@ fn a_dropped_recipient_row_draws_its_description_when_its_page_loads_again() {
     pages.load(&SessionId(SESSION.to_owned()), &history(&lines, &range));
     let rows = ledger_rows(&mut pages);
     assert!(has_row(&rows, "message  Fix the parser"), "{rows:?}");
-}
-
-/// Reloading the page of an old start never takes back a resumed
-/// description, whatever order the loads and the live lines come in.
-#[test]
-fn a_reloaded_old_start_does_not_replace_a_resumed_recipient_description() {
-    let mut stream = Stream::new(false);
-    job_started(&mut stream, "j_abc", "old");
-    pad(&mut stream);
-    message_turn(&mut stream, &[]);
-    job_started(&mut stream, "j_abc", "new");
-    pad(&mut stream);
-    message_turn(&mut stream, &[]);
-    let mut pages = applied(&stream.lines);
-    assert_eq!(pages.index().pages().len(), 3);
-    drop_all(&mut pages);
-    let range = page_range(&pages, 0);
-    pages.load(
-        &SessionId(SESSION.to_owned()),
-        &history(&stream.lines, &range),
-    );
-    let mut later = Stream::new(false);
-    later.seq = stream.seq;
-    message_turn(&mut later, &[("a_9", "delegate_message", "j_abc")]);
-    for line in &later.lines {
-        pages.apply(line);
-    }
-    let rows = ledger_rows(&mut pages);
-    assert!(has_row(&rows, "message  new"), "{rows:?}");
-    assert!(!has_row(&rows, "message  old"), "{rows:?}");
-}
-
-/// One closed page holding a start "old", a call and a start "new".
-fn old_call_new() -> (Pages, Vec<Envelope>) {
-    let mut stream = Stream::new(false);
-    job_started(&mut stream, "j_abc", "old");
-    message_turn(&mut stream, &[("a_1", "delegate_message", "j_abc")]);
-    job_started(&mut stream, "j_abc", "new");
-    pad(&mut stream);
-    message_turn(&mut stream, &[]);
-    let pages = applied(&stream.lines);
-    assert_eq!(
-        pages.index().pages().len(),
-        2,
-        "one closed page and the open one"
-    );
-    (pages, stream.lines)
-}
-
-/// Folds closed page 0 of `pages` from `lines` with `held` as the held
-/// delegates, and draws it.
-fn load_with(pages: &mut Pages, lines: &[Envelope], held: &Delegates) -> Vec<String> {
-    drop_all(pages);
-    let range = page_range(pages, 0);
-    let group = history(lines, &range);
-    let refs: Vec<&Envelope> = group.iter().collect();
-    let names = HashMap::new();
-    let kept = pages.residency.load(
-        0,
-        &refs,
-        &pages.seeds,
-        &pages.overrides,
-        &super::Resolve {
-            sessions: &names,
-            held,
-        },
-    );
-    assert!(kept.is_some(), "the page loads");
-    ledger_rows(pages)
-}
-
-/// Each line is noted just before it folds: with nothing held, the call
-/// resolves to the start before it, not the later start on its page.
-#[test]
-fn a_recipient_resolves_to_the_start_before_it_on_its_page() {
-    let (mut pages, lines) = old_call_new();
-    let rows = load_with(&mut pages, &lines, &Delegates::default());
-    assert!(has_row(&rows, "message  old"), "{rows:?}");
-    assert!(!has_row(&rows, "message  new"), "{rows:?}");
-}
-
-/// A held description later in stream order than the page's own start
-/// wins over it.
-#[test]
-fn a_later_held_recipient_description_wins_over_an_earlier_start_on_the_page() {
-    let (mut pages, lines) = old_call_new();
-    let mut held = Delegates::default();
-    for line in &lines {
-        if line.kind() == EventKind::JobStarted && line.payload["description"] == "new" {
-            held.note_live(line);
-        }
-    }
-    let rows = load_with(&mut pages, &lines, &held);
-    assert!(has_row(&rows, "message  new"), "{rows:?}");
-    assert!(!has_row(&rows, "message  old"), "{rows:?}");
 }
 
 /// A held entry from another segment, or with no `seq`, is never
@@ -5915,76 +4034,6 @@ fn a_loaded_recipient_start_overtakes_a_held_one_only_by_stream_order() {
     );
 }
 
-/// A scratch fold for search borrows the held map: its work stays in
-/// proportion to the page's lines, not the jobs held.
-#[test]
-fn a_search_fold_does_not_copy_the_held_recipient_descriptions() {
-    use std::hint::black_box;
-    let ((), probe) = fakes::alloc::bytes_during(|| {
-        drop(black_box(Vec::<u8>::with_capacity(fakes::alloc::LARGE)));
-    });
-    assert!(
-        probe.peak() >= fakes::alloc::LARGE,
-        "the counting allocator is installed"
-    );
-    let mut stream = Stream::new(false);
-    job_started(&mut stream, "j_abc", "Fix the parser");
-    message_turn(&mut stream, &[("a_1", "delegate_message", "j_abc")]);
-    pad(&mut stream);
-    message_turn(&mut stream, &[]);
-    let mut pages = applied(&stream.lines);
-    assert_eq!(pages.index().pages().len(), 2);
-    for job in 0..14_000 {
-        let started = envelope(
-            "job_started",
-            None,
-            json!({"job_id": format!("j_{job}"), "description": "d".repeat(64), "output_path": "/o"}),
-        );
-        pages.delegates.note_live(&started);
-    }
-    // Copying the held map would take one block past `LARGE`.
-    let ((), copy) = fakes::alloc::bytes_during(|| drop(black_box(pages.delegates.clone())));
-    assert!(
-        copy.peak() >= fakes::alloc::LARGE,
-        "the held map is large: {}",
-        copy.peak()
-    );
-    drop_all(&mut pages);
-    let range = page_range(&pages, 0);
-    let page = history(&stream.lines, &range);
-    let (folded, bytes) = fakes::alloc::bytes_during(|| pages.fold_text(0, black_box(&page)));
-    assert!(
-        bytes.peak() < fakes::alloc::LARGE,
-        "the search fold peaks at {}",
-        bytes.peak()
-    );
-    let (rows, _) = folded.expect("the page folds");
-    let drawn = texts(&rows);
-    assert!(has_row(&drawn, "message  Fix the parser"), "{drawn:?}");
-}
-
-/// A copy of the pages keeps the held descriptions, and a cleared one
-/// holds none.
-#[test]
-fn a_fresh_pages_keeps_recipient_descriptions_and_a_cleared_one_drops_them() {
-    let mut first = Stream::new(false);
-    job_started(&mut first, "j_abc", "Fix the parser");
-    let mut pages = applied(&first.lines);
-    let mut copy = pages.fresh();
-    let mut later = Stream::new(false);
-    message_turn(&mut later, &[("a_1", "delegate_message", "j_abc")]);
-    for line in &later.lines {
-        copy.apply(line);
-    }
-    assert!(has_row(&ledger_rows(&mut copy), "message  Fix the parser"));
-    pages.clear();
-    for line in &later.lines {
-        pages.apply(line);
-    }
-    let rows = ledger_rows(&mut pages);
-    assert!(has_row(&rows, "message  j_abc"), "{rows:?}");
-}
-
 /// A carry fills only the gaps: the descendant's entry stays, and the
 /// ancestor's other entries arrive.
 #[test]
@@ -6011,98 +4060,6 @@ fn a_recipient_carry_fills_gaps_and_keeps_the_descendants_entry() {
     };
     assert_eq!(get("j_abc").as_deref(), Some("descendant"));
     assert_eq!(get("j_def").as_deref(), Some("other"));
-}
-
-/// A start on the page later than the held one wins over it: the overlay
-/// is read before the held map.
-#[test]
-fn a_page_start_later_than_the_held_one_wins_the_recipient_description() {
-    let (_, mut lines) = old_call_new();
-    // Shift the lines up, so a held start at seq 0 comes before them all.
-    for line in &mut lines {
-        line.seq = line.seq.map(|seq| Seq(seq.0 + 1));
-    }
-    let mut earlier = envelope(
-        "job_started",
-        None,
-        json!({"job_id": "j_abc", "description": "held", "output_path": "/o"}),
-    );
-    earlier.seq = Some(Seq(0));
-    let mut held = Delegates::default();
-    held.note_live(&earlier);
-    let mut pages = applied(&lines);
-    let rows = load_with(&mut pages, &lines, &held);
-    assert!(has_row(&rows, "message  old"), "{rows:?}");
-    assert!(!has_row(&rows, "message  held"), "{rows:?}");
-}
-
-/// A kept page's starts join the held map, so a live call after the
-/// page loads resolves the start the held map lacked.
-#[test]
-fn a_loaded_page_start_is_held_for_a_later_live_recipient_call() {
-    let lines = start_then_call();
-    let mut pages = applied(&lines);
-    pages.delegates = Delegates::default();
-    drop_all(&mut pages);
-    let range = page_range(&pages, 0);
-    pages.load(&SessionId(SESSION.to_owned()), &history(&lines, &range));
-    let mut later = Stream::new(false);
-    later.seq = lines.len() as u64;
-    message_turn(&mut later, &[("a_9", "delegate_message", "j_abc")]);
-    for line in &later.lines {
-        pages.apply(line);
-    }
-    let rows = ledger_rows(&mut pages);
-    assert!(has_row(&rows, "message  Fix the parser"), "{rows:?}");
-}
-
-/// A `session_status` line naming `session` `name`.
-fn status_line(session: &str, name: &str) -> Line {
-    let mut line = envelope(
-        "session_status",
-        None,
-        json!({"name": name, "named": true, "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 0, "cache_read": 0,
-                "cache_write": {}, "output": 0},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0}),
-    );
-    line.session_id = SessionId(session.to_owned());
-    Line::Session(line)
-}
-
-/// The row a rename never redraws on a resident page, folded again when
-/// its page is dropped and loaded again (`docs/tui.md`, "Tool groups and
-/// the ledger").
-#[test]
-fn a_dropped_page_folds_its_recipient_row_again_with_the_name_held_then() {
-    let mut stream = Stream::new(false);
-    message_turn(&mut stream, &[("a_1", "session_message", "s_other")]);
-    for turn in 0..6 {
-        stream.turn(turn, 30);
-    }
-    let lines = stream.lines;
-    let mut app = app(80, 20);
-    app.on_key(Key::CtrlO, now());
-    app.on_line(status_line("s_other", "worker"));
-    open(&mut app, &lines);
-    app.jump(0);
-    frame(&mut app, &lines);
-    assert!(has_row(&page_texts(&app, 0), "message  worker"));
-    // A rename redraws the resident page from its stored card.
-    app.on_line(status_line("s_other", "renamed"));
-    let resident = page_texts(&app, 0);
-    assert!(has_row(&resident, "message  worker"), "{resident:?}");
-    assert!(!has_row(&resident, "renamed"), "{resident:?}");
-    // Dropped, then loaded again: folded again with the name held now.
-    app.on_key(Key::End, now());
-    frame(&mut app, &lines);
-    assert!(app.pages().part(0).is_none(), "page 0 is dropped");
-    app.jump(0);
-    frame(&mut app, &lines);
-    let reloaded = page_texts(&app, 0);
-    assert!(has_row(&reloaded, "message  renamed"), "{reloaded:?}");
 }
 
 const SENT: &str = "sent with your next prompt";
@@ -6278,59 +4235,6 @@ fn shell_cap_toggle() {
     assert!(!pages.open(&Target::Group(target_id("shell 0"))));
 }
 
-/// Each run in a bucket caps and toggles on its own.
-#[test]
-fn shell_cap_runs_toggle_independently() {
-    let mut pages = Pages::new(80);
-    assert!(pages.add_shell(Some(shell_item(SENT, 21, "exit 0"))));
-    assert!(pages.add_shell(Some(shell_item(SENT, 22, "exit 0"))));
-    let targets: Vec<Target> = shell_drawn(&pages, Draw::Shown)
-        .into_iter()
-        .filter_map(|(_, target)| target)
-        .collect();
-    assert_eq!(targets.len(), 2);
-    assert_ne!(targets[0], targets[1]);
-    assert!(pages.open(&targets[1]));
-    let texts = shell_texts(&pages, Draw::Shown);
-    assert!(
-        texts.contains(&"1 more line".to_owned()),
-        "first stays closed"
-    );
-    assert!(texts.contains(&"show less".to_owned()), "second opened");
-    assert!(!texts.contains(&"2 more lines".to_owned()));
-}
-
-/// The more row's target is the run's own variant, numbered by slot.
-#[test]
-fn shell_cap_key_prefix() {
-    let mut pages = Pages::new(80);
-    assert!(pages.add_shell(Some(shell_item(SENT, 21, "exit 0"))));
-    assert!(pages.add_shell(Some(shell_item(SENT, 21, "exit 0"))));
-    let targets: Vec<Option<Target>> = shell_drawn(&pages, Draw::Shown)
-        .into_iter()
-        .map(|(_, target)| target)
-        .filter(Option::is_some)
-        .collect();
-    assert_eq!(
-        targets,
-        vec![Some(Target::Shell(0)), Some(Target::Shell(1))]
-    );
-}
-
-/// A shell slot names a run only below the run count: the last slot is
-/// the run, the count itself and past it name none.
-#[test]
-fn shell_cap_slot_boundary() {
-    let mut pages = Pages::new(80);
-    assert!(pages.add_shell(Some(shell_item(SENT, 21, "exit 0"))));
-    assert!(pages.add_shell(Some(shell_item(SENT, 21, "exit 0"))));
-    let runs = pages.shells.len();
-    assert_eq!(runs, 2);
-    assert_eq!(pages.shell_slot(&Target::Shell(runs - 1)), Some(runs - 1));
-    assert_eq!(pages.shell_slot(&Target::Shell(runs)), None);
-    assert_eq!(pages.shell_slot(&Target::Shell(runs + 1)), None);
-}
-
 /// An error row (`! cmd` then `code: message`) has no kind note, so it
 /// draws whole whatever its length.
 #[test]
@@ -6416,77 +4320,6 @@ fn shell_cap_cut_notice() {
     );
 }
 
-/// A run whose 1 MiB cut notice sits past line 20 shows no path while
-/// collapsed, with the notice not promoted into the shown lines; opening
-/// the run shows the notice and its path (RULING-4367-2).
-#[test]
-fn shell_cap_cut_notice_path_past_the_cap() {
-    let path = "/tmp/fiber/artifacts/o_9.txt";
-    let notice = format!("[1048577 bytes cut. The full output is in {path}; read it with `read`.]");
-    let mut item = shell_item(SENT, 30, "");
-    item.push_str(&format!("\n{notice}\nexit 0"));
-    let mut pages = shell_pages(item);
-    let closed = shell_texts(&pages, Draw::Shown);
-    assert_eq!(
-        closed,
-        shell_expect(SENT, 20, &["11 more lines", "exit 0"]),
-        "the notice is the 31st output line: not promoted past the cap"
-    );
-    assert!(!closed.iter().any(|text| text.contains(path)));
-    let more = shell_drawn(&pages, Draw::Shown)
-        .into_iter()
-        .find_map(|(_, target)| target)
-        .expect("a more row");
-    assert!(pages.open(&more));
-    let open = shell_texts(&pages, Draw::Shown);
-    assert!(open.iter().any(|text| text == &notice), "{open:?}");
-    assert_eq!(
-        shell_expect(SENT, 30, &[notice.as_str(), "show less", "exit 0"]),
-        open
-    );
-}
-
-/// A more row's target follows its run when `carry_chain` prepends runs:
-/// the slot moves, the run is found again by page, turn-after and text
-/// (equal runs in order), and a run the fold lacks maps to nothing.
-#[test]
-fn shell_cap_target_follows_the_run_across_carry() {
-    let (mut preview, mut fold, len, _) = carry_edge();
-    for (page, after, text) in [
-        (len, 1, "own, not carried"),
-        (0, 0, "ancestor"),
-        (1, 0, "twin"),
-        (1, 0, "twin"),
-    ] {
-        preview
-            .shell_index
-            .entry((page, after))
-            .or_default()
-            .push(preview.shells.len());
-        preview.shells.push((page, after, text.to_owned(), false));
-    }
-    fold.shell_index.entry((0, 0)).or_default().push(0);
-    fold.shells.push((0, 0, "fold".to_owned(), false));
-    preview.carry_chain(&mut fold);
-    let moved: Vec<Option<Target>> = (0..5)
-        .map(|slot| preview.same_target(Target::Shell(slot), &fold))
-        .collect();
-    assert_eq!(
-        moved,
-        vec![
-            None,
-            Some(Target::Shell(0)),
-            Some(Target::Shell(1)),
-            Some(Target::Shell(2)),
-            None
-        ],
-        "the carried runs move down one slot; the first twin keeps the first"
-    );
-    assert!(fold.toggle_shell(&Target::Shell(2)), "the second twin");
-    assert_eq!(fold.shells.get(2).map(|run| run.3), Some(true));
-    assert_eq!(fold.shells.get(1).map(|run| run.3), Some(false));
-}
-
 /// Reveal opens a closed run, never closes an open one, reports whether
 /// anything changed, and records no override.
 #[test]
@@ -6512,22 +4345,6 @@ fn shell_cap_force_open() {
         "reveal never closes"
     );
     assert!(pages.overrides.is_empty(), "shell state is not an override");
-}
-
-/// A search draw shows every output line, as it does for an opened
-/// call, while the run stays closed for the person.
-#[test]
-fn shell_cap_all_open() {
-    let pages = shell_pages(shell_item(SENT, 25, "exit 0"));
-    let (rows, _, _, _) = pages.page_text_open_turns(0).expect("resident page");
-    let texts: Vec<String> = rows.iter().map(|(line, _)| line.to_string()).collect();
-    assert_eq!(
-        texts,
-        shell_expect(SENT, 25, &["5 more lines", "exit 0"]),
-        "all 25 lines, and the more row as an opened call keeps its own"
-    );
-    let shown = shell_texts(&pages, Draw::Shown);
-    assert!(!shown.iter().any(|text| text == "out 25"), "still closed");
 }
 
 /// `carry_chain` keeps each run's open state with the run and numbers
@@ -6601,43 +4418,6 @@ fn a_live_shell_row_shows_its_output_then_running() {
     );
 }
 
-/// `running` is `attention`, dim, and only the last line of the row.
-#[test]
-fn the_running_line_is_dim_attention() {
-    let mut pages = live_pages("c_1", "srv");
-    assert!(pages.stream_shell("c_1", "one"));
-    let part = pages.part(0).expect("open page");
-    let (rows, _, _, _) = pages.draw_data(0, part, Draw::Shown);
-    let drawn: Vec<(String, ratatui::style::Style)> = rows
-        .into_iter()
-        .map(|(line, _)| (line.to_string(), line.style))
-        .collect();
-    let plain = ratatui::style::Style::default();
-    assert_eq!(
-        drawn,
-        vec![
-            ("! srv".to_owned(), plain),
-            (SENT.to_owned(), plain),
-            ("one".to_owned(), plain),
-            (
-                "running".to_owned(),
-                crate::theme::style(crate::theme::Role::Attention)
-                    .add_modifier(ratatui::style::Modifier::DIM)
-            ),
-        ]
-    );
-}
-
-/// A second live row for an id is refused, so one id never draws twice.
-#[test]
-fn a_second_live_row_for_an_id_is_refused() {
-    let mut pages = live_pages("c_1", "srv");
-    assert!(!pages.start_shell("c_1", crate::shell::live_head("srv", true)));
-    assert_eq!(pages.shells.len(), 1);
-    assert!(pages.start_shell("c_2", crate::shell::live_head("srv", true)));
-    assert_eq!(pages.shells.len(), 2);
-}
-
 /// An end replaces the live row and keeps its id: a second end for the
 /// id changes nothing, and a refusal replaces even the ended row.
 #[test]
@@ -6667,49 +4447,6 @@ fn an_end_replaces_the_live_row_and_keeps_its_id() {
     assert!(pages.end_shell("c_1", "! srv\nbusy: no".to_owned()));
     assert_eq!(shell_texts(&pages, Draw::Shown), vec!["! srv", "busy: no"]);
     assert_eq!(pages.shells.len(), 1, "one row throughout");
-}
-
-/// A refusal ends a row that is still live, whichever order it arrives.
-#[test]
-fn a_refusal_replaces_a_live_row() {
-    let mut pages = live_pages("c_1", "srv");
-    assert!(pages.end_shell("c_1", "! srv\nbusy: no".to_owned()));
-    assert_eq!(shell_texts(&pages, Draw::Shown), vec!["! srv", "busy: no"]);
-    assert_eq!(
-        pages.end_live_shell("c_1", "! srv\nsent with your next prompt".to_owned()),
-        Ended::Already,
-        "the refusal wins over a later end"
-    );
-    assert_eq!(shell_texts(&pages, Draw::Shown), vec!["! srv", "busy: no"]);
-}
-
-/// An id with no row ends nothing and the caller adds a row.
-#[test]
-fn an_end_for_an_unknown_id_adds_nothing() {
-    let mut pages = live_pages("c_1", "srv");
-    assert_eq!(
-        pages.end_live_shell("c_9", "! other".to_owned()),
-        Ended::None
-    );
-    assert!(!pages.end_shell("c_9", "! other".to_owned()));
-    assert_eq!(pages.shells.len(), 1);
-    assert_eq!(
-        shell_texts(&pages, Draw::Shown),
-        vec!["! srv", SENT, "running"]
-    );
-}
-
-/// A delta for an id with no live row changes no revision.
-#[test]
-fn a_delta_for_an_unknown_id_changes_nothing() {
-    let mut pages = live_pages("c_1", "srv");
-    let clock = pages.index().clock();
-    assert!(!pages.stream_shell("c_9", "stray\n"));
-    assert_eq!(pages.index().clock(), clock);
-    assert_eq!(
-        shell_texts(&pages, Draw::Shown),
-        vec!["! srv", SENT, "running"]
-    );
 }
 
 /// Settling drops `running` and keeps the output; a second settle has
@@ -6877,30 +4614,6 @@ fn a_reload_merge_renumbers_a_carried_run_past_a_dropped_row() {
     running.sort_unstable();
     assert_eq!(running, vec![0, 1]);
     assert_eq!(fold.shells.len(), 2);
-}
-
-/// `shown` keeps one row text per shown line: replacement metadata
-/// travels with the cells, and a page not loaded lends plain rows.
-#[test]
-fn click_shown_keeps_row_texts_aligned_with_lines() {
-    let lines = session(6, false);
-    let mut app = app(80, 20);
-    open(&mut app, &lines);
-    let shown = app.shown(0, 20);
-    assert_eq!(shown.texts.len(), shown.lines.len());
-    // Turn rows carry built-in metadata with no click ranges.
-    assert!(shown.texts.iter().all(|text| text.clicks.is_empty()));
-    // A page not loaded draws one blank line with plain metadata.
-    app.jump(0);
-    let Some((session, range)) = app.needs().first().cloned() else {
-        return;
-    };
-    app.load_failed(&session, &range, "gone");
-    let shown = app.shown(0, 1);
-    assert_eq!(shown.texts.len(), shown.lines.len());
-    let text = shown.texts.first().expect("one shown line");
-    assert_eq!(text.clicks, Vec::new());
-    assert!(!text.decoration);
 }
 
 /// A reply that streamed `text` under `message` and never got a

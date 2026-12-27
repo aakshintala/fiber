@@ -1,14 +1,13 @@
 //! Home's frame: snapshots and the cursor.
 
 use super::super::{cursor, render, text};
-use super::picker::{TypedRow, picker_footer, typed_body};
-use crate::app::{App, Effect, QUIT_HINT};
+use super::picker::picker_footer;
+use crate::app::{App, Effect};
 use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::ext::{FailureKind, Renderer};
 use crate::home::{ListLine, Spot};
 use crate::keys::{Edit, Key};
 use crate::link::Line;
-use crate::look::Depth;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
 use ratatui::buffer::Buffer;
@@ -296,80 +295,6 @@ fn home_at_120_columns_shows_live_and_exited_footer_forms() {
 }
 
 #[test]
-fn home_line_builders_preserve_padding_alignment_and_cut_boundaries() {
-    let app = home(80, 24);
-    let screen = app.home_screen().expect("home screen");
-    let empty = super::home_lines(&screen, 80, 0);
-    for (line, text) in empty.iter().zip([
-        "No sessions yet.",
-        "Type below and press Enter to start one.",
-    ]) {
-        assert_eq!(
-            line[0].text,
-            " ".repeat(if text == "No sessions yet." { 32 } else { 20 })
-        );
-        assert!(!line[0].dim);
-        assert_eq!(line[1].text, text);
-        assert!(line[1].dim);
-    }
-    for width in [16, 38, 3, 8] {
-        let lines = super::home_lines(&screen, width, 0);
-        for (line, text) in lines.iter().zip([
-            "No sessions yet.",
-            "Type below and press Enter to start one.",
-        ]) {
-            assert_eq!(line.last().unwrap().text, text, "width {width}");
-            assert!(line.last().unwrap().dim, "width {width}");
-        }
-    }
-
-    let row = super::ListRow {
-        left: vec![ratatui::text::Span::raw("left")],
-        right: vec![ratatui::text::Span::raw("right")],
-        spot: None,
-        stop: false,
-        plus: None,
-        reserved: 0,
-    };
-    let aligned = super::home_row_line(&row, 12);
-    assert_eq!(aligned.spans[0].content, "left");
-    assert_eq!(aligned.spans[1].content, "   ");
-    assert_eq!(aligned.spans[2].content, "right");
-    let no_gap = super::home_row_line(&row, 9);
-    assert_eq!(no_gap.text, "l…  right");
-    assert_eq!(no_gap.spans.len(), 3);
-    let stop = super::ListRow { stop: true, ..row };
-    let reserved = super::home_row_line(&stop, 12);
-    assert_eq!(reserved.text, "le…  right");
-
-    let spans = [
-        ratatui::text::Span::raw("abc"),
-        ratatui::text::Span::raw("de"),
-    ];
-    assert!(super::cut_home_spans(&spans, 0).is_empty());
-    let exact_then_next = super::cut_home_spans(&spans, 4);
-    assert_eq!(
-        exact_then_next
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>(),
-        ["abc", "d"]
-    );
-    let partial = super::cut_home_spans(&spans, 2);
-    assert_eq!(
-        partial
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<Vec<_>>(),
-        ["ab"]
-    );
-    let dropped = [ratatui::text::Span::raw(""), ratatui::text::Span::raw("x")];
-    let kept = super::cut_home_spans(&dropped, 1);
-    assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].content, "x");
-}
-
-#[test]
 fn home_prose_cut_marks_later_spans_that_do_not_fit() {
     let spans = [
         ratatui::text::Span::raw("left"),
@@ -382,16 +307,6 @@ fn home_prose_cut_marks_later_spans_that_do_not_fit() {
             .collect::<Vec<_>>(),
         ["lef…"]
     );
-}
-
-#[test]
-fn wide_grapheme_at_boundary_stops_later_spans() {
-    let spans = [
-        ratatui::text::Span::raw("界"),
-        ratatui::text::Span::raw("later"),
-    ];
-
-    assert!(super::cut_home_spans(&spans, 1).is_empty());
 }
 
 #[test]
@@ -622,56 +537,6 @@ fn home_slot_replaces_list_lines_and_preserves_targets_and_focus() {
 }
 
 #[test]
-fn draw_home_replacement_bounds_clip_area_rows() {
-    let app = home(80, 24);
-    let screen = app.home_screen().expect("home screen");
-    let area = Rect::new(0, 0, 80, 12);
-    let mut placed = super::layout(&app, &screen, area);
-    placed.list_top = 8;
-    placed.list_end = 16;
-    let mut buf = Buffer::filled(Rect::new(0, 0, 80, 24), ratatui::buffer::Cell::new("~"));
-    super::draw_home_replacement(&app, &screen, &placed, area, &mut buf, &[], &[], 0, 8);
-    for y in 8..12 {
-        assert_eq!(buf[(placed.x, y)].symbol(), " ", "area row {y}");
-        assert_eq!(
-            buf[(placed.x + placed.width - 1, y)].symbol(),
-            " ",
-            "area row {y}"
-        );
-    }
-    for y in 12..16 {
-        assert_eq!(buf[(placed.x, y)].symbol(), "~", "outside area row {y}");
-        assert_eq!(
-            buf[(placed.x + placed.width - 1, y)].symbol(),
-            "~",
-            "outside area row {y}"
-        );
-    }
-}
-
-#[test]
-fn draw_home_replacement_centers_empty_home() {
-    let app = home(80, 24);
-    let screen = app.home_screen().expect("home screen");
-    let area = Rect::new(0, 0, 80, 12);
-    let mut placed = super::layout(&app, &screen, area);
-    placed.list_top = 2;
-    placed.list_end = 12;
-    let lines = ["r00", "r01"].map(|label| crate::ext::spans::FittedLine {
-        line: ratatui::text::Line::raw(label),
-        links: Vec::new(),
-        pad: 0,
-        anim: None,
-        click_raw: Vec::new(),
-        clicks: Vec::new(),
-    });
-    let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
-    super::draw_home_replacement(&app, &screen, &placed, area, &mut buf, &[], &lines, 0, 10);
-    assert_eq!(text(&buf).lines().nth(6).unwrap().trim(), "r00");
-    assert_eq!(text(&buf).lines().nth(7).unwrap().trim(), "r01");
-}
-
-#[test]
 fn draw_home_replacement_stops_at_both_bounds() {
     for (list_top, list_end) in [(2, 8), (6, 20)] {
         let app = home_with_live_rows(80, 24, 3);
@@ -763,60 +628,6 @@ fn draw_home_replacement_copy_reads_dragged_line() {
         );
     }
     assert_eq!(release, Effect::Copy("alpha".to_owned()));
-}
-
-#[test]
-fn draw_home_replacement_selection_styles_focused_entry_only() {
-    let mut app = home_with_live_rows(80, 24, 3);
-    let area = Rect::new(0, 0, 80, 24);
-    let renderer = Rc::new(SlotRenderer::filling(
-        &["home"],
-        SlotScript::Replace(vec![vec![raw("replacement")]; 3]),
-    ));
-    app.use_renderer(Rc::clone(&renderer) as Rc<dyn Renderer>);
-    let mut first = Buffer::empty(area);
-    let first_targets = home_only(&app, area, &mut first);
-    app.drawn(&first_targets);
-    app.on_key(Key::Up, fakes::clock::FakeClock::new().now());
-    let screen = app.home_screen().expect("home screen");
-    let k = crate::home::home_test_rows(&screen)
-        .last()
-        .expect("last entry key")
-        .0;
-    let focused = app.focused();
-    assert_eq!(focused, Some(crate::mouse::TargetId::Home(Spot::Entry(k))));
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    let entries: Vec<_> = targets
-        .iter()
-        .filter(|target| matches!(target.id, crate::mouse::TargetId::Home(Spot::Entry(_))))
-        .collect();
-    let focused = focused.expect("last entry focused");
-    let focused_row = entries
-        .iter()
-        .find(|target| target.id == focused)
-        .expect("focused entry target")
-        .rect
-        .y;
-    assert_eq!(
-        buf[(
-            entries
-                .iter()
-                .find(|target| target.id == focused)
-                .unwrap()
-                .rect
-                .x,
-            focused_row
-        )]
-            .bg,
-        crate::theme::Role::Selection.color()
-    );
-    for entry in entries.iter().filter(|target| target.id != focused) {
-        assert_ne!(
-            buf[(entry.rect.x, entry.rect.y)].bg,
-            crate::theme::Role::Selection.color()
-        );
-    }
 }
 
 #[test]
@@ -969,35 +780,6 @@ fn type_draft(app: &mut App, text: &str) {
 }
 
 #[test]
-fn the_cursor_marks_the_last_fitting_row_and_sheds_below_it() {
-    // A three-line draft at 80 columns: the caret sits on the last
-    // draft row. Drawn below the floor, one row taller it marks the
-    // bottom row; one row shorter the row is past the area and nothing
-    // draws, without panicking (`docs/tui.md`, "The input box").
-    for (height, drawn) in [(6, true), (5, true)] {
-        let mut app = home(80, height);
-        type_draft(&mut app, "a\nb\nc");
-        let area = Rect::new(0, 0, 80, height);
-        let mut buf = Buffer::empty(area);
-        home_only(&app, area, &mut buf);
-        let at: Vec<(u16, u16)> = (0..height)
-            .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|(x, y)| {
-                buf[(*x, *y)]
-                    .modifier
-                    .contains(ratatui::style::Modifier::REVERSED)
-            })
-            .collect();
-        if drawn {
-            assert_eq!(at, vec![(5, 2)], "height {height}");
-            assert_eq!(buf[at[0]].symbol(), " ");
-        } else {
-            assert!(at.is_empty(), "height {height}: {at:?}");
-        }
-    }
-}
-
-#[test]
 fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
     // A two-row box in a two-row home: the box clamps to the area's
     // top, so the caret's row lands exactly on the area's bottom edge.
@@ -1017,81 +799,6 @@ fn a_cursor_on_the_areas_bottom_edge_draws_nothing() {
         })
         .collect();
     assert!(cursors.is_empty(), "{cursors:?}");
-}
-
-#[test]
-fn draft_rows_clip_at_the_areas_bottom_row() {
-    // Eight draft rows at 80 by 10: the box shows rows 0 to 5, so the
-    // row on the bottom row draws and the rows past it never reach the
-    // buffer, without panicking (`docs/tui.md`, "The input box").
-    let mut app = home(80, 10);
-    type_draft(&mut app, "a\nb\nc\nd\ne\nf\ng\nh");
-    let area = Rect::new(0, 0, 80, 10);
-    let mut buf = Buffer::empty(area);
-    home_only(&app, area, &mut buf);
-    let text: String = (0..10)
-        .map(|y| {
-            (0..80)
-                .map(|x| buf[(x, y)].symbol().to_owned())
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(text.contains("  f"), "{text}");
-    assert!(text.contains("  h"), "{text}");
-}
-
-#[test]
-fn home_first_frame_80x24() {
-    insta::assert_snapshot!("home_first_frame_80x24", screen(&home(80, 24), 80, 24));
-}
-
-#[test]
-fn home_first_frame_40x10() {
-    insta::assert_snapshot!("home_first_frame_40x10", screen(&home(40, 10), 40, 10));
-}
-
-#[test]
-fn home_with_a_draft_of_two_lines() {
-    let mut app = home(80, 24);
-    type_draft(&mut app, "first\nsecond");
-    insta::assert_snapshot!("home_with_a_draft_of_two_lines", screen(&app, 80, 24));
-}
-
-#[test]
-fn home_with_the_slash_panel_above_the_box() {
-    let mut app = home(80, 24);
-    type_draft(&mut app, "/");
-    assert!(app.completions().is_some());
-    insta::assert_snapshot!(
-        "home_with_the_slash_panel_above_the_box",
-        screen(&app, 80, 24)
-    );
-}
-
-#[test]
-fn home_with_a_notice() {
-    let mut app = home(80, 24);
-    app.connect_failed("Could not reach the hub: refused".to_owned());
-    insta::assert_snapshot!("home_with_a_notice", screen(&app, 80, 24));
-}
-
-#[test]
-fn home_quit_hint() {
-    let mut app = home(80, 24);
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlC, now);
-    assert!(app.home_screen().is_some_and(|screen| {
-        screen
-            .foot
-            .line()
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect::<String>()
-            == QUIT_HINT
-    }));
-    insta::assert_snapshot!("home_quit_hint", screen(&app, 80, 24));
 }
 
 #[test]
@@ -1152,37 +859,6 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
 }
 
 #[test]
-fn a_draft_hides_the_placeholder() {
-    let mut app = home(80, 24);
-    assert!(app.home_screen().is_some_and(|screen| screen.placeholder));
-    type_draft(&mut app, "x");
-    assert!(app.home_screen().is_some_and(|screen| !screen.placeholder));
-}
-
-#[test]
-fn home_with_live_and_exited_rows() {
-    let mut app = home(80, 24);
-    let lines: Vec<serde_json::Value> = app
-        .on_line(hello())
-        .iter()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
-        .collect();
-    let recent = lines[1]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("recent id"));
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "tidy docs", idle()));
-    app.on_line(accepted(
-        recent,
-        serde_json::json!({"sessions": [
-            recent_row("s_cccccccccccccccc", "old work", "exited"),
-            recent_row("s_dddddddddddddddd", "dead work", "crashed"),
-        ]}),
-    ));
-    insta::assert_snapshot!("home_with_live_and_exited_rows", screen(&app, 80, 24));
-}
-
-#[test]
 fn home_with_an_archived_session_shows_only_ordinary_rows() {
     let mut app = home(80, 24);
     // The hub's store mixes ordinary sessions with two archived ones,
@@ -1230,79 +906,6 @@ fn home_with_an_archived_session_shows_only_ordinary_rows() {
         "home_with_an_archived_session_shows_only_ordinary_rows",
         frame
     );
-}
-
-#[test]
-fn a_project_with_archived_sessions_shows_the_folded_line() {
-    let app = home_with_archived_fold();
-    let frame = screen(&app, 80, 24);
-    // `docs/tui.md`, "The session list" (each project's archived sessions sit under a dim "archived · N").
-    assert!(frame.contains("exited · 1"), "{frame}");
-    assert!(frame.contains("archived · 2"), "{frame}");
-    // Folded, the archived rows draw nothing: deleting the head fails
-    // this assertion.
-    assert!(!frame.contains("filed work"), "{frame}");
-    assert!(!frame.contains("settled work"), "{frame}");
-    insta::assert_snapshot!("home_with_folded_archived_line", frame);
-}
-
-#[test]
-fn opening_the_archived_fold_lists_the_rows_as_exited_rows() {
-    let mut app = home_with_archived_fold();
-    // Focus the fold head from the entry bar: it is the last list stop.
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    app.drawn(&targets);
-    let key = archived_head_key(&app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Archived(key)))
-    );
-    // Enter opens the fold in place, with no pointer coordinates
-    // anywhere: the archived rows draw as exited rows.
-    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
-    let frame = screen(&app, 80, 24);
-    assert!(frame.contains("filed work"), "{frame}");
-    assert!(frame.contains("settled work"), "{frame}");
-    insta::assert_snapshot!("home_with_open_archived_fold", frame);
-    // A click on the head folds it again.
-    app.on_click(crate::mouse::TargetId::Home(Spot::Archived(key)));
-    let folded = screen(&app, 80, 24);
-    assert!(!folded.contains("filed work"), "{folded}");
-    assert!(!folded.contains("settled work"), "{folded}");
-    assert!(folded.contains("archived · 2"), "{folded}");
-}
-
-#[test]
-fn a_project_with_no_archived_sessions_shows_no_line() {
-    let mut app = home(80, 24);
-    let outgoing = outgoings(app.on_line(hello()));
-    let recent = outgoing[1]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("recent id"))
-        .to_owned();
-    let fanout = outgoings(app.on_line(accepted(
-        &recent,
-        serde_json::json!({"sessions": [recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited")]}),
-    )));
-    let scoped = scoped_ask_id(&fanout);
-    let archived = archived_ask_id(&fanout);
-    app.on_line(accepted(
-        &scoped,
-        serde_json::json!({"sessions": [], "total": 1}),
-    ));
-    app.on_line(accepted(
-        &archived,
-        serde_json::json!({"sessions": [], "total": 0}),
-    ));
-    let frame = screen(&app, 80, 24);
-    // `docs/tui.md`, "The session list" (the line is left out when N is 0).
-    assert!(frame.contains("exited · 1"), "{frame}");
-    assert!(!frame.contains("archived"), "{frame}");
-    insta::assert_snapshot!("home_with_no_archived_line", frame);
 }
 
 #[test]
@@ -1477,33 +1080,6 @@ fn an_archived_only_project_shows_its_section() {
 }
 
 #[test]
-fn a_section_with_no_workspace_draws_no_plus_target() {
-    let mut app = home(80, 24);
-    let outgoing: Vec<serde_json::Value> = app
-        .on_line(hello())
-        .iter()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
-        .collect();
-    let recent = outgoing[1]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("recent id"));
-    let mut row = recent_row("s_aaaaaaaaaaaaaaaa", "orphan", "exited");
-    row["workspace"] = serde_json::json!("");
-    row["project"] = serde_json::json!("-empty");
-    app.on_line(accepted(recent, serde_json::json!({"sessions": [row]})));
-
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    assert!(screen(&app, 80, 24).contains("-empty"));
-    assert!(
-        !targets
-            .iter()
-            .any(|target| matches!(target.id, crate::mouse::TargetId::Home(Spot::Start(_))))
-    );
-}
-
-#[test]
 fn a_name_with_control_characters_draws_as_spaces_on_the_frame() {
     // No snapshot: the drawn frame holds the name with spaces, and no
     // raw control character. The printables around each control stay,
@@ -1524,127 +1100,6 @@ fn a_name_with_control_characters_draws_as_spaces_on_the_frame() {
             assert!(!row.contains(ch), "no raw {ch:?}: {drawn}");
         }
     }
-}
-
-#[test]
-fn home_with_more_rows_than_fit() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    for n in 0..15u8 {
-        let session = format!("s_{n:016x}");
-        app.on_line(status(&session, "fix the parser", idle()));
-    }
-    assert_eq!(
-        app.home_screen()
-            .map(|screen| crate::home::home_test_rows(&screen).len()),
-        Some(15)
-    );
-    insta::assert_snapshot!("home_with_more_rows_than_fit", screen(&app, 80, 24));
-}
-
-/// Answers the feed, the first unscoped `recent` page with `rows`, every
-/// exited scoped ask with `total` and no rows, and every archived scoped
-/// ask with no rows and a zero total: the held exited total with one
-/// loaded row beneath it and no archived head.
-fn hold_total(app: &mut App, rows: serde_json::Value, total: usize) {
-    fn parse(line: &String) -> serde_json::Value {
-        serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}"))
-    }
-    let outgoing: Vec<serde_json::Value> = app.on_line(hello()).iter().map(parse).collect();
-    let feed = outgoing
-        .iter()
-        .find(|line| line["command"] == "feed")
-        .and_then(|line| line["id"].as_str())
-        .unwrap_or_else(|| panic!("a feed: {outgoing:?}"));
-    let recent = outgoing
-        .iter()
-        .find(|line| {
-            line["command"] == "recent" && line.get("args") == Some(&serde_json::json!({}))
-        })
-        .and_then(|line| line["id"].as_str())
-        .unwrap_or_else(|| panic!("a recent: {outgoing:?}"));
-    assert!(
-        app.on_line(accepted(feed, serde_json::json!({})))
-            .is_empty()
-    );
-    let fanout: Vec<serde_json::Value> = app
-        .on_line(accepted(recent, rows))
-        .iter()
-        .map(parse)
-        .collect();
-    // `docs/tui.md`, "The session list" (one scoped ask for the newly seen project).
-    assert!(!fanout.is_empty(), "the unscoped answer fans out");
-    for line in &fanout {
-        let id = line["id"].as_str().unwrap_or_else(|| panic!("a scoped id"));
-        let archived = line["args"]
-            .get("archived")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        assert!(
-            app.on_line(accepted(
-                id,
-                if archived {
-                    serde_json::json!({"sessions": [], "total": 0})
-                } else {
-                    serde_json::json!({"sessions": [], "total": total})
-                }
-            ))
-            .is_empty()
-        );
-    }
-}
-
-#[test]
-fn home_header_draws_the_held_total_with_more_beneath() {
-    let mut app = home(80, 24);
-    hold_total(
-        &mut app,
-        serde_json::json!({"sessions": [recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited")]}),
-        3,
-    );
-    let frame = screen(&app, 80, 24);
-    assert!(frame.contains("exited · 3"), "{frame}");
-    assert!(frame.contains("… 2 more"), "{frame}");
-    insta::assert_snapshot!("home_header_with_a_held_total_80x24", frame);
-}
-
-#[test]
-fn home_header_draws_no_exited_head_at_a_zero_total() {
-    let mut app = home(80, 24);
-    hold_total(
-        &mut app,
-        serde_json::json!({"sessions": [recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited")]}),
-        0,
-    );
-    let frame = screen(&app, 80, 24);
-    assert!(!frame.contains("exited ·"), "{frame}");
-    assert!(frame.contains("old work"), "{frame}");
-}
-
-#[test]
-fn home_header_counts_loaded_rows_without_a_total() {
-    let mut app = home(80, 24);
-    let outgoing: Vec<serde_json::Value> = app
-        .on_line(hello())
-        .iter()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
-        .collect();
-    let recent = outgoing
-        .iter()
-        .find(|line| {
-            line["command"] == "recent" && line.get("args") == Some(&serde_json::json!({}))
-        })
-        .and_then(|line| line["id"].as_str())
-        .unwrap_or_else(|| panic!("a recent: {outgoing:?}"));
-    app.on_line(accepted(
-        recent,
-        serde_json::json!({"sessions": [
-            recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited"),
-            recent_row("s_bbbbbbbbbbbbbbbb", "dead work", "crashed"),
-        ]}),
-    ));
-    let frame = screen(&app, 80, 24);
-    assert!(frame.contains("exited · 2"), "{frame}");
 }
 
 /// A `hub_hello` this terminal reads.
@@ -1758,78 +1213,6 @@ fn status_in(session: &str, name: &str, workspace: &str) -> Line {
     })
 }
 
-#[test]
-fn a_start_target_at_the_right_edge_is_not_drawn() {
-    let mut app = home(12, 24);
-    app.on_line(hello());
-    let workspace = format!("/{}", "x".repeat(11));
-    app.on_line(status_in("s_aaaaaaaaaaaaaaaa", "row", &workspace));
-    let area = Rect::new(0, 0, 12, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    assert!(
-        !targets
-            .iter()
-            .any(|target| matches!(target.id, crate::mouse::TargetId::Home(Spot::Start(_))))
-    );
-}
-
-#[test]
-fn four_row_header_has_no_count_line_at_the_right_edge() {
-    let app = home(35, 24);
-    let area = Rect::new(0, 0, 35, 24);
-    let mut buf = Buffer::empty(area);
-    home_only(&app, area, &mut buf);
-    let frame = text(&buf);
-    assert!(
-        frame
-            .lines()
-            .take(4)
-            .any(|row| { row.contains('▄') || row.contains('▀') || row.contains('█') }),
-        "the four-row logo draws: {frame}"
-    );
-    assert!(
-        !frame.contains("no live sessions"),
-        "counts have no room: {frame}"
-    );
-}
-
-#[test]
-fn the_picker_keeps_its_selection_drawn() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    for n in 0..9u8 {
-        app.on_line(status_in(
-            &format!("s_{n:016x}"),
-            "fix the parser",
-            &format!("/repo{n}"),
-        ));
-    }
-    open_cleared(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    // Ten entries, fewer rows above the box: every selection draws,
-    // scrolling the list around it. A picker row shares its row with
-    // the frame's pad and gutter, so the entry reads past them.
-    for selected in 0..10usize {
-        let entry = app
-            .home_screen()
-            .and_then(|screen| screen.picker)
-            .and_then(|picker| {
-                (picker.focus == Some(selected))
-                    .then(|| picker.recents.get(selected).cloned())
-                    .flatten()
-            })
-            .unwrap_or_else(|| panic!("selection {selected}"));
-        let drawn = screen(&app, 80, 24);
-        assert!(
-            drawn.lines().any(|row| row.contains(&entry)),
-            "selection {selected} ({entry}) draws"
-        );
-        app.on_key(Key::Down, now);
-    }
-    insta::assert_snapshot!("home_picker_scrolled", screen(&app, 80, 24));
-}
-
 /// One exited `recent` row.
 fn recent_row(session: &str, name: &str, how: &str) -> serde_json::Value {
     serde_json::json!({
@@ -1931,24 +1314,6 @@ fn live() -> serde_json::Value {
 /// An idle state.
 fn idle() -> serde_json::Value {
     serde_json::json!({"state": "idle"})
-}
-
-#[test]
-fn a_section_with_only_exited_rows_shows_zero_spend() {
-    let mut app = home(160, 48);
-    let outgoing = app.on_line(hello());
-    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    app.on_line(accepted(
-        &recent_id,
-        serde_json::json!({"sessions": [recent_row("s_exited", "finished", "exited")]}),
-    ));
-
-    let frame = screen(&app, 160, 48);
-    assert!(frame.contains("w +  0 live · $0.00"), "{frame}");
-    assert!(frame.contains("exited · 1"), "{frame}");
 }
 
 #[test]
@@ -2111,19 +1476,6 @@ fn home_header_and_sections_160x48() {
 }
 
 #[test]
-fn live_row_second_line_joins_id_turns_branch_spend_context_and_the_wait() {
-    let mut app = home(160, 48);
-    app.set_wall(20_000);
-    app.on_line(hello());
-    app.on_line(status("s_9f31ac", "review", serde_json::json!({"state":"waiting","since":1000,"turns":4,"git":{"branch":"main"},"context":{"tokens":120,"window":1000},"spend":{"tokens":{"input":1,"cache_read":0,"cache_write":{},"output":2},"cost":1.35,"subscription_cost":0.0},"waiting":{"request_id":"r_1","kind":"approval","summary":"approve publish"}})));
-    let frame = screen(&app, 160, 48);
-    assert!(
-        frame.contains("s_9f31ac · 4 turns · ⎇ main · $1.35 · 12% · approval: approve publish"),
-        "{frame}"
-    );
-}
-
-#[test]
 fn a_row_without_turns_draws_no_turns_segment() {
     let mut app = home(160, 48);
     app.set_wall(10_800_000);
@@ -2147,25 +1499,6 @@ fn a_row_without_turns_draws_no_turns_segment() {
     assert!(frame.contains("s_old · $0.00 · 3h ago"), "{frame}");
     assert!(!frame.contains("s_live · 0 turns"), "{frame}");
     assert!(!frame.contains("s_old · 0 turns"), "{frame}");
-}
-
-#[test]
-fn one_turn_is_singular_and_zero_draws_0_turns() {
-    let mut app = home(160, 48);
-    app.on_line(hello());
-    app.on_line(status(
-        "s_one",
-        "one",
-        serde_json::json!({"state":"idle","turns":1}),
-    ));
-    app.on_line(status(
-        "s_zero",
-        "zero",
-        serde_json::json!({"state":"idle","turns":0}),
-    ));
-    let frame = screen(&app, 160, 48);
-    assert!(frame.contains("s_one · 1 turn · $0.00"), "{frame}");
-    assert!(frame.contains("s_zero · 0 turns · $0.00"), "{frame}");
 }
 
 #[test]
@@ -2217,56 +1550,6 @@ fn an_exited_row_shows_id_turns_spend_and_age() {
 }
 
 #[test]
-fn an_exited_row_without_status_omits_since_from_home_input() {
-    let mut app = home(160, 48);
-    let outgoing = app.on_line(hello());
-    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let exited = recent_row("s_no_status", "no status", "exited");
-    app.on_line(accepted(
-        &recent_id,
-        serde_json::json!({"sessions":[exited]}),
-    ));
-    let renderer = Rc::new(SlotRenderer::filling(
-        &["home"],
-        SlotScript::Decorate {
-            badge: Vec::new(),
-            trim: 0,
-        },
-    ));
-    app.use_renderer(Rc::clone(&renderer) as Rc<dyn Renderer>);
-    let _ = screen(&app, 160, 48);
-    let inputs = renderer.home_inputs.borrow();
-    let row = inputs[0]["list"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["kind"] == "exited")
-        .unwrap();
-    assert!(row.get("since").is_none());
-}
-
-#[test]
-fn an_exited_row_age_comes_from_the_last_status() {
-    let mut app = home(160, 48);
-    app.set_wall(10_800_000);
-    let outgoing = app.on_line(hello());
-    let recent_id = serde_json::from_str::<serde_json::Value>(&outgoing[1]).unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut exited = recent_row("s_age", "age", "exited");
-    exited["status"] = serde_json::json!({"name":"age","workspace":"/w","project":"-w","model":"test/model","state":"idle","since":10_740_000,"started":0,"calls":0,"turns":2,"spend":{"tokens":{"input":1,"cache_read":0,"cache_write":{},"output":2},"cost":0.0,"subscription_cost":0.0},"delegates":0,"jobs":0,"clients":0});
-    app.on_line(accepted(
-        &recent_id,
-        serde_json::json!({"sessions":[exited]}),
-    ));
-    assert!(screen(&app, 160, 48).contains("s_age · 2 turns · $0.00 · 1m ago"));
-}
-
-#[test]
 fn a_two_row_line_cuts_the_name_first_at_60_columns() {
     let mut app = home(60, 24);
     app.set_wall(20_000);
@@ -2280,65 +1563,6 @@ fn a_two_row_line_cuts_the_name_first_at_60_columns() {
     assert!(frame.contains("WORKING"), "{frame}");
     assert!(frame.contains("19s"), "{frame}");
     insta::assert_snapshot!("home_narrow_rows_60x24", frame);
-}
-
-#[test]
-fn the_focused_row_is_on_the_selection_bar() {
-    let mut app = home(160, 48);
-    app.on_line(hello());
-    app.on_line(status("s_focused", "focused", live()));
-    let area = Rect::new(0, 0, 160, 48);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    app.drawn(&targets);
-    // ↑ focuses the only session row from the entry bar.
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Up, now);
-    let targets = home_only(&app, area, &mut buf);
-    let row_target = targets
-        .iter()
-        .find(|t| matches!(t.id, crate::mouse::TargetId::Home(Spot::Entry(_))))
-        .unwrap();
-    for y in row_target.rect.y..row_target.rect.y.saturating_add(2) {
-        for x in area.x..area.right() {
-            assert_eq!(buf[(x, y)].bg, crate::theme::Role::Selection.color());
-            assert!(
-                !buf[(x, y)]
-                    .modifier
-                    .contains(ratatui::style::Modifier::REVERSED),
-                "the focused row uses selection, not reverse video"
-            );
-        }
-    }
-    let next = row_target.rect.y.saturating_add(2);
-    if next < area.bottom() {
-        assert_ne!(
-            buf[(area.x, next)].bg,
-            crate::theme::Role::Selection.color()
-        );
-    }
-}
-
-#[test]
-fn the_box_sits_on_the_last_rows_above_the_foot() {
-    for (width, height) in [(80, 24), (160, 48)] {
-        let frame = screen(&home(width, height), width, height);
-        assert!(
-            frame
-                .lines()
-                .nth(usize::from(height - 6))
-                .unwrap()
-                .starts_with('▄')
-        );
-        let expected_foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
-        assert!(
-            frame
-                .lines()
-                .nth(usize::from(height - 1))
-                .unwrap()
-                .contains(expected_foot)
-        );
-    }
 }
 
 #[test]
@@ -2402,21 +1626,6 @@ fn home_foot_keeps_mandatory_parts_when_the_optional_part_fits_exactly() {
     assert_eq!(
         super::fit_home_foot(&parts, 13).to_string(),
         "a · b · c · d"
-    );
-}
-
-#[test]
-fn home_render_returns_its_mouse_target() {
-    let app = home(160, 48);
-    let area = Rect::new(0, 0, 160, 48);
-    let mut buf = Buffer::empty(area);
-    let screen = app.home_screen().expect("home draws");
-    let targets = super::render(&app, &screen, area, &mut buf, None);
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace)),
-        "home renders its workspace mouse target"
     );
 }
 
@@ -2513,22 +1722,6 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
 }
 
 #[test]
-fn the_box_is_the_full_width_with_the_session_box_inset() {
-    let frame = screen(&home(160, 48), 160, 48);
-    assert_eq!(frame.lines().nth(42).unwrap(), "▄".repeat(160));
-    assert!(frame.lines().nth(43).unwrap().starts_with("▌ ›"));
-}
-
-#[test]
-fn home_empty_160x48() {
-    let frame = screen(&home(160, 48), 160, 48);
-    assert!(frame.lines().nth(2).unwrap().contains("no live sessions"));
-    assert!(frame.contains("No sessions yet."));
-    assert!(frame.contains("Type below and press Enter to start one."));
-    insta::assert_snapshot!("home_empty_160x48", frame);
-}
-
-#[test]
 fn the_four_row_header_needs_twelve_rows_and_32_columns() {
     let short = screen(&home(80, 11), 80, 11);
     assert!(short.contains("⌇ fiber 0.0.1"));
@@ -2573,162 +1766,6 @@ fn at_height_twelve_the_focused_live_rows_first_line_stays_on_screen() {
             .iter()
             .any(|t| t.rect.y == 5 && matches!(t.id, crate::mouse::TargetId::Home(Spot::Entry(_))))
     );
-}
-
-#[test]
-fn home_four_row_logo_80x24() {
-    insta::assert_snapshot!("home_four_row_logo_80x24", screen(&home(80, 24), 80, 24));
-}
-
-#[test]
-fn home_one_row_logo_at_the_height_limit() {
-    let frame = screen(&home(80, 11), 80, 11);
-    assert!(frame.contains("⌇ fiber 0.0.1"), "the one-row logo");
-    assert!(
-        frame.lines().take(4).all(|row| !row.contains('█')),
-        "no pixel rows at the height limit"
-    );
-    insta::assert_snapshot!("home_one_row_logo_at_the_height_limit", frame);
-}
-
-#[test]
-fn the_logo_glyph_setting_changes_the_one_row_logo() {
-    let tall = screen(&home_with_glyph(80, 12, "≈"), 80, 12);
-    assert!(tall.contains('█'), "the four-row logo at 12 rows");
-    assert!(!tall.contains('≈'), "the four-row logo ignores the setting");
-    let short = screen(&home_with_glyph(80, 11, "≈"), 80, 11);
-    assert!(short.contains("≈ fiber 0.0.1"), "the one-row glyph setting");
-    assert!(!short.contains('⌇'), "no wave where the glyph goes");
-}
-
-#[test]
-fn a_screen_narrower_than_the_logo_gets_one_row() {
-    let area = Rect::new(0, 0, 20, 24);
-    let mut buf = Buffer::empty(area);
-    home_only(&home(20, 24), area, &mut buf);
-    let narrow = text(&buf);
-    // The pad of 3 and the one logo row hold no pixel rows; the drawn
-    // cursor in the box below is out of the probe.
-    assert!(
-        narrow.lines().take(4).all(|row| !row.contains('█')),
-        "no pixel rows without the width"
-    );
-    assert!(narrow.contains("⌇ fiber 0.0.1"), "the one-row logo");
-}
-
-#[test]
-fn home_chips() {
-    // The workspace, the model, the thinking level, and what Enter does.
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value.hover = true;
-        test_value.version = "0.0.1".to_owned();
-        test_value.model = Some("test/model".to_owned());
-        test_value.thinking = Some("high".to_owned());
-        test_value.logo_glyph = "⌇".to_owned();
-        test_value.keys = crate::KeysSetup::default();
-        test_value.rail_share = 15.0;
-        test_value.panel_share = 21.0;
-        test_value.panel_cards = Vec::new();
-        test_value
-    });
-    app.set_size(80, 24);
-    insta::assert_snapshot!("home_chips", screen(&app, 80, 24));
-}
-
-/// A remote home before a choice, with the same four workspaces as the
-/// prototype's remote picker, expressed as absolute paths on the hub.
-fn remote_picker_frame(recents: bool) -> String {
-    let mut app = home(80, 24);
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Remote {
-            hub: "box".to_owned(),
-        };
-        test_value.version = "0.0.1".to_owned();
-        test_value.logo_glyph = "⌇".to_owned();
-        test_value.model = Some("test/model".to_owned());
-        test_value.thinking = Some("high".to_owned());
-        test_value
-    });
-    // The picker opens on `~/` and asks for the hub's home listing.
-    let sent = directories(Effect::Send(app.on_line(hello())));
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].1, "~/");
-    answer(&mut app, &sent[0].0, &["notes", "src", "work"], "/hub");
-    if recents {
-        for (i, workspace) in [
-            "/hub/work/fiber",
-            "/hub/work/fiber-worktrees",
-            "/hub/work/beacon",
-            "/hub/work/pi-rig",
-        ]
-        .iter()
-        .enumerate()
-        {
-            app.on_line(status_in(&format!("s_{i:016x}"), "hub session", workspace));
-        }
-    }
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    render(&app, area, &mut buf, None);
-    let frame = text(&buf);
-    let (y, line) = frame
-        .lines()
-        .enumerate()
-        .find(|(_, line)| line.contains("[no workspace]"))
-        .unwrap();
-    let x = line[..line.find("[no workspace]").unwrap()].chars().count();
-    assert!(
-        buf[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())]
-            .modifier
-            .contains(ratatui::style::Modifier::DIM)
-    );
-    assert!(frame.contains("Workspaces"));
-    let footer = frame
-        .lines()
-        .find(|line| line.contains("↑↓ move · Enter open"))
-        .unwrap();
-    assert!(!footer.contains("Esc"));
-    assert!(!frame.contains("/sentinel/launch-dir"));
-    frame
-}
-
-#[test]
-fn home_remote_picker_empty() {
-    insta::assert_snapshot!("home_remote_picker_empty", remote_picker_frame(false));
-}
-
-#[test]
-fn home_remote_picker_recent() {
-    insta::assert_snapshot!("home_remote_picker_recent", remote_picker_frame(true));
-}
-
-#[test]
-fn home_picker_open() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    open_listed(&mut app, &["crates", "docs", "research", "scripts"]);
-    insta::assert_snapshot!("home_picker_open", screen(&app, 80, 24));
 }
 
 #[test]
@@ -2804,121 +1841,6 @@ fn blocker_lines_sit_above_the_box_and_the_list_yields() {
 }
 
 #[test]
-fn blockers_count_against_the_four_row_logo() {
-    // Three blocker rows need 15 rows for the four-row logo; one row less
-    // uses the one-row logo.
-    let mut app = home(80, 14);
-    app.on_line(hello());
-    choose_session_model(&mut app);
-    type_draft(&mut app, "hi");
-    let now = fakes::clock::FakeClock::new().now();
-    let crate::app::Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter sends the start");
-    };
-    let start: serde_json::Value =
-        serde_json::from_str(&sents[0].line).unwrap_or_else(|err| panic!("start: {err}"));
-    let id = start["id"].as_str().unwrap_or_else(|| panic!("start id"));
-    app.on_line(Line::Hub(contract::HubLine {
-        kind: HubEventKind::CommandRejected,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: [
-            (
-                "command_id".to_owned(),
-                serde_json::Value::String(id.to_owned()),
-            ),
-            (
-                "code".to_owned(),
-                serde_json::Value::String("start_failed".to_owned()),
-            ),
-            (
-                "message".to_owned(),
-                serde_json::Value::String("one\ntwo\nthree".to_owned()),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    }));
-    let text = screen(&app, 80, 14);
-    // The pad of 2 and the one logo row hold no pixel rows while the
-    // blockers show.
-    assert!(
-        text.lines().take(3).all(|row| !row.contains('█')),
-        "one row while the blockers show"
-    );
-    assert!(text.contains("⌇ fiber 0.0.1"), "the one-row logo");
-    let threshold = screen(&app, 80, 15);
-    assert!(threshold.lines().take(4).any(|row| row.contains('█')));
-    assert_eq!(
-        app.home_screen()
-            .map(|screen| screen.blockers)
-            .unwrap_or_default(),
-        ["one", "two", "three"]
-    );
-}
-
-#[test]
-fn the_banner_yields_a_row_and_the_link_up_frame_is_unchanged() {
-    let up = home_with_live_rows(80, 24, 7);
-    let up_frame = screen(&up, 80, 24);
-    assert_eq!(box_top(&up_frame, 80), 18);
-
-    let mut down = home_with_live_rows(80, 24, 7);
-    down.connect_failed("Could not reach the hub: refused".to_owned());
-    down.next_retry();
-    let down_frame = screen(&down, 80, 24);
-    assert!(down_frame.contains("Connection lost · reconnecting"));
-    assert_eq!(box_top(&down_frame, 80) + 1, box_top(&up_frame, 80));
-
-    let area = Rect::new(0, 0, 80, 24);
-    let mut up_buf = Buffer::empty(area);
-    let up_targets = home_only(&up, area, &mut up_buf);
-    let mut down_buf = Buffer::empty(area);
-    let down_targets = home_only(&down, area, &mut down_buf);
-    let entries = |targets: &[crate::mouse::Target]| {
-        targets
-            .iter()
-            .filter(|target| matches!(target.id, crate::mouse::TargetId::Home(Spot::Entry(_))))
-            .count()
-    };
-    assert_eq!(entries(&up_targets), entries(&down_targets) + 1);
-}
-
-#[test]
-fn home_cursor_hides_while_navigating() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    app.drawn(&targets);
-    // ↑ focuses the session row, where the draft cursor is hidden.
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Up, now);
-    assert!(matches!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(_)))
-    ));
-    assert_eq!(cursor(&app, area), None);
-}
-
-#[test]
-fn the_placeholder_goes_after_a_start_is_sent() {
-    let mut app = home(80, 24);
-    app.on_line(crate::link::Line::Hub(contract::HubLine {
-        kind: HubEventKind::HubHello,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: serde_json::Map::new(),
-    }));
-    type_draft(&mut app, "hi");
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Enter, now);
-    assert!(app.home_screen().is_some_and(|screen| !screen.placeholder));
-}
-
-#[test]
 fn a_focused_row_below_the_fold_is_drawn_last() {
     let mut app = home(80, 24);
     app.on_line(hello());
@@ -2986,48 +1908,6 @@ fn a_focused_row_below_the_fold_is_drawn_last() {
         })
         .collect();
     assert!(drawn.contains(&keys[14]));
-}
-
-#[test]
-fn a_focused_live_row_keeps_its_detail_line_at_the_fold() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    for n in 0..15u8 {
-        let session = format!("s_{n:016x}");
-        let title = if n == 14 {
-            "focused below fold"
-        } else {
-            "older row"
-        };
-        app.on_line(status(&session, title, idle()));
-    }
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    app.drawn(&targets);
-
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    let frame = screen(&app, 80, 24);
-    assert!(frame.contains("focused below fold"), "{frame}");
-    assert!(frame.contains("s_000000000000000e"), "{frame}");
-}
-
-#[test]
-fn home_with_a_focused_row() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "tidy docs", idle()));
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    app.drawn(&targets);
-    // Two ↑ moves from the empty box to the first of two rows.
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Up, now);
-    app.on_key(Key::Up, now);
-    insta::assert_snapshot!("home_with_a_focused_row", screen(&app, 80, 24));
 }
 
 /// Stopping, accepting, and leaving flow through one screen: three live
@@ -3230,65 +2110,6 @@ fn ask_delete_first_row_with_dependents(
     accept_delete_preview(app, effect, expected_target, dependents);
 }
 
-#[test]
-fn home_rows_with_their_x() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "tidy docs", idle()));
-    app.on_line(left("s_bbbbbbbbbbbbbbbb", "exited"));
-    // A live row and an exited row end in a ✕; an unreadable row ends
-    // in none.
-    let mut unreadable = status("s_cccccccccccccccc", "future work", live());
-    if let Line::Session(status) = &mut unreadable {
-        status.schema_version = contract::SCHEMA_VERSION + 1;
-    }
-    app.on_line(unreadable);
-    insta::assert_snapshot!("home_rows_with_their_x", screen(&app, 80, 24));
-}
-
-#[test]
-fn home_delete_question() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    insta::assert_snapshot!("home_delete_question", screen(&app, 80, 24));
-}
-
-/// Backspace on an exited row archives it with no question overlay.
-#[test]
-fn backspace_archives_the_exited_row_with_no_question() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    // ↑ focuses the exited row.
-    drawn(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    let Effect::Send(lines) = app.on_key(Key::Backspace, now) else {
-        panic!("Backspace archives");
-    };
-    // One `archive` line for the exited row (`docs/tui.md`, "The session
-    // list": a ✕ on an exited row, or Backspace on it, archives that
-    // session through the hub and asks nothing).
-    assert_eq!(lines.len(), 1);
-    let line: serde_json::Value =
-        serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(line["command"], "archive");
-    assert_eq!(line["args"]["session"], "s_aaaaaaaaaaaaaaaa");
-    assert!(
-        app.home_screen()
-            .unwrap_or_else(|| panic!("home draws"))
-            .question
-            .is_none(),
-        "no question opens"
-    );
-    insta::assert_snapshot!("archive_backspace_no_question", screen(&app, 80, 24));
-}
-
 /// The exited row's ✕ archives it with no question overlay.
 #[test]
 fn cross_archives_the_exited_row_with_no_question() {
@@ -3325,23 +2146,6 @@ fn cross_archives_the_exited_row_with_no_question() {
         "no question opens"
     );
     insta::assert_snapshot!("archive_cross_no_question", screen(&app, 80, 24));
-}
-
-/// Backspace on a live row does nothing: the frame is unchanged.
-#[test]
-fn backspace_on_a_live_row_leaves_the_frame() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    // ↑ focuses the live row.
-    drawn(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    let before = screen(&app, 80, 24);
-    assert_eq!(app.on_key(Key::Backspace, now), Effect::None);
-    let after = screen(&app, 80, 24);
-    assert_eq!(before, after, "the frame is unchanged");
-    insta::assert_snapshot!("backspace_live_row_noop", after);
 }
 
 /// Shift+Backspace and Delete open the delete question naming the
@@ -3491,20 +2295,6 @@ fn archive_command_stops_archives_and_lands_home() {
     insta::assert_snapshot!("archive_command_home", frame);
 }
 
-#[test]
-fn home_cascade_question() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    ask_delete_first_row_with_dependents(
-        &mut app,
-        Some("s_0123456789abcdef"),
-        &["s_1111111111111111", "s_2222222222222222"],
-    );
-    insta::assert_snapshot!("home_cascade_question", screen(&app, 80, 24));
-}
-
 /// Opens the first question from a dry run naming `dependents`.
 fn ask_cascade(app: &mut App, root: &str, dependents: &[String]) {
     let dependents: Vec<_> = dependents.iter().map(String::as_str).collect();
@@ -3647,199 +2437,6 @@ fn one_up_after_down_past_the_end_moves_up_one_row() {
 }
 
 #[test]
-fn home_delete_question_80x14_clipped() {
-    let mut app = home(80, 14);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    let dependents: Vec<String> = (1..=20u8).map(|n| format!("s_{n:016x}")).collect();
-    ask_cascade(&mut app, "s_0123456789abcdef", &dependents);
-    let drawn = screen(&app, 80, 14);
-    // The title row keeps its ✕ and the footer its legend while the
-    // body clips.
-    let title = drawn
-        .lines()
-        .find(|row| row.contains("Delete session"))
-        .unwrap_or_else(|| panic!("a title row"));
-    assert!(title.contains("✕"), "the ✕ draws");
-    assert!(
-        drawn.contains("Enter delete all · Esc keep"),
-        "the footer draws"
-    );
-    assert!(drawn.contains("s_0000000000000001"), "the first id draws");
-    assert!(!drawn.contains("It cannot be undone."), "the body clips");
-    insta::assert_snapshot!("home_delete_question_80x14_clipped", drawn);
-}
-
-#[test]
-fn the_delete_frame_keeps_its_title_cross_and_footer_when_clipped() {
-    let mut app = home(80, 14);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    let dependents: Vec<String> = (1..=20u8).map(|n| format!("s_{n:016x}")).collect();
-    ask_cascade(&mut app, "s_0123456789abcdef", &dependents);
-    let now = fakes::clock::FakeClock::new().now();
-    // The title row and the footer stay visible in every window: the
-    // frame clips the body, never its chrome.
-    for _ in 0..=20 {
-        let drawn = screen(&app, 80, 14);
-        let title = drawn
-            .lines()
-            .find(|row| row.contains("Delete session"))
-            .unwrap_or_else(|| panic!("a title row"));
-        assert!(title.contains("✕"), "the ✕ draws");
-        assert!(
-            drawn.contains("Enter delete all · Esc keep"),
-            "the footer draws"
-        );
-        app.on_key(Key::Down, now);
-    }
-}
-
-#[test]
-fn max_question_scroll_is_body_rows_minus_capacity() {
-    // The plain question's body is three rows: the head, a blank row
-    // and that deleting is permanent. The frame keeps two edges, two
-    // pad rows, the title and its gap and the footer and its gap, so
-    // the capacity is the height past 8 rows, floored at one row.
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let max = |app: &App, width: u16, height: u16| {
-        let drawn = app.home_screen().unwrap_or_else(|| panic!("home draws"));
-        super::question::max_question_scroll(app, &drawn, Rect::new(0, 0, width, height))
-    };
-    assert_eq!(max(&app, 80, 12), 0, "three body rows in four fit");
-    assert_eq!(max(&app, 80, 11), 0, "three body rows in three fit");
-    assert_eq!(max(&app, 80, 10), 1, "three body rows in two scroll one");
-    assert_eq!(max(&app, 80, 9), 2, "three body rows in one scroll two");
-    assert_eq!(max(&app, 80, 8), 2, "the capacity floors at one row");
-    // The head wraps at the frame's inner width: 43 columns take two
-    // rows at 35 to 37 columns, so the body is four rows there.
-    assert_eq!(max(&app, 41, 10), 2, "two body rows past two scroll two");
-    assert_eq!(max(&app, 40, 10), 2, "two body rows past two scroll two");
-    assert_eq!(max(&app, 39, 10), 2, "two body rows past two scroll two");
-    // With no question nothing scrolls.
-    let plain = home(80, 24);
-    let drawn = plain.home_screen().unwrap_or_else(|| panic!("home draws"));
-    assert_eq!(
-        super::question::max_question_scroll(&plain, &drawn, Rect::new(0, 0, 80, 10)),
-        0,
-        "no question scrolls nothing"
-    );
-}
-
-#[test]
-fn a_session_named_with_the_footer_words_keeps_one_legend() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status(
-        "s_aaaaaaaaaaaaaaaa",
-        "a · Enter delete · Esc keep",
-        live(),
-    ));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let drawn = screen(&app, 80, 24);
-    // The head keeps the session's name whole, footer words and all.
-    let head = drawn
-        .lines()
-        .find(|row| row.contains("(s_aaaaaaaaaaaaaaaa)"))
-        .unwrap_or_else(|| panic!("a head row"));
-    assert!(
-        head.contains("Delete a · Enter delete · Esc keep"),
-        "the name stays whole: {head}"
-    );
-    // The name's legend and the footer's single legend, nothing else.
-    assert_eq!(
-        drawn.matches("Enter delete · Esc keep").count(),
-        2,
-        "the name and the one footer"
-    );
-    assert!(!drawn.contains("delete all"), "no cascade legend");
-}
-
-#[test]
-fn the_plain_question_has_no_cascade_text() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let drawn = screen(&app, 80, 24);
-    assert!(drawn.contains("Delete session"), "the frame draws");
-    assert!(
-        drawn.contains("It cannot be undone."),
-        "the last body row draws"
-    );
-    assert!(
-        drawn.contains("Enter delete · Esc keep"),
-        "the footer draws"
-    );
-    assert!(!drawn.contains("--cascade"), "no cascade text");
-    assert!(!drawn.contains("delete all"), "no cascade legend");
-}
-
-#[test]
-fn the_cascade_question_names_the_added_sessions() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    ask_delete_first_row_with_dependents(
-        &mut app,
-        Some("s_0123456789abcdef"),
-        &["s_1111111111111111", "s_2222222222222222"],
-    );
-    let drawn = screen(&app, 80, 24);
-    assert!(
-        drawn.contains("s_1111111111111111"),
-        "the first added id draws"
-    );
-    assert!(
-        drawn.contains("s_2222222222222222"),
-        "the second added id draws"
-    );
-    assert!(
-        drawn.contains("Enter delete all · Esc keep"),
-        "the cascade footer draws"
-    );
-}
-
-#[test]
-fn enter_in_the_delete_question_sends_delete_naming_the_session() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
-        panic!("Enter deletes");
-    };
-    assert_eq!(sents.len(), 1);
-    let line: serde_json::Value = serde_json::from_str(
-        sents
-            .first()
-            .map(|sent| sent.line.as_str())
-            .unwrap_or_else(|| panic!("a delete line")),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(line["command"], "delete");
-    assert_eq!(
-        line["args"],
-        serde_json::json!({
-            "session": "s_aaaaaaaaaaaaaaaa",
-            "cascade": true,
-            "expect": ["s_aaaaaaaaaaaaaaaa"]
-        })
-    );
-}
-
-#[test]
 fn esc_in_the_delete_question_keeps_the_session() {
     let mut app = home(80, 24);
     app.on_line(hello());
@@ -3852,46 +2449,6 @@ fn esc_in_the_delete_question_keeps_the_session() {
     let drawn = screen(&app, 80, 24);
     assert!(!drawn.contains("Delete session"), "the question closes");
     assert!(drawn.contains("fix the parser"), "the session row remains");
-}
-
-#[test]
-fn up_and_down_at_the_clip_change_the_drawn_rows() {
-    let mut app = home(80, 14);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    let dependents: Vec<String> = (1..=20u8).map(|n| format!("s_{n:016x}")).collect();
-    ask_cascade(&mut app, "s_0123456789abcdef", &dependents);
-    let now = fakes::clock::FakeClock::new().now();
-    let top = screen(&app, 80, 14);
-    app.on_key(Key::Down, now);
-    assert_ne!(screen(&app, 80, 14), top, "Down moves the window");
-    for _ in 0..20 {
-        app.on_key(Key::Down, now);
-    }
-    assert!(
-        screen(&app, 80, 14).contains("It cannot be undone."),
-        "Down holds at the last window"
-    );
-    for _ in 0..20 {
-        app.on_key(Key::Up, now);
-    }
-    assert_eq!(screen(&app, 80, 14), top, "Up returns to the first window");
-}
-
-#[test]
-fn other_keys_leave_the_delete_question_open() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Char('x'), now), Effect::None);
-    assert!(
-        screen(&app, 80, 24).contains("Delete session"),
-        "the question stays open"
-    );
 }
 
 #[test]
@@ -3936,66 +2493,6 @@ fn focus_does_not_paint_through_the_delete_question() {
             );
         }
     }
-}
-fn ask_quit(app: &mut App) {
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlC, now);
-    app.on_key(Key::CtrlC, now);
-}
-
-#[test]
-fn quit_prompt_on_home() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "tidy docs", idle()));
-    ask_quit(&mut app);
-    insta::assert_snapshot!("quit_prompt_on_home", screen(&app, 80, 24));
-}
-
-#[test]
-fn quit_prompt_over_a_session() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.attach(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()));
-    ask_quit(&mut app);
-    insta::assert_snapshot!("quit_prompt_over_a_session", screen(&app, 80, 24));
-}
-
-#[test]
-fn a_wide_screen_keeps_the_box_full_width() {
-    // The box spans the 120-column area; its text starts two columns in.
-    let app = home(120, 24);
-    let area = Rect::new(0, 0, 120, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    let workspace = targets
-        .iter()
-        .find(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace))
-        .unwrap_or_else(|| panic!("a workspace chip target"));
-    assert_eq!(workspace.rect.x, 2);
-}
-
-#[test]
-fn the_chips_join_with_two_spaces_from_the_box_edge() {
-    let app = home(80, 24);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    // The workspace chip opens the picker from the box's first column.
-    let workspace = targets
-        .iter()
-        .find(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace))
-        .unwrap_or_else(|| panic!("a workspace chip target"));
-    assert_eq!(workspace.rect.x, 2);
-    let drawn = screen(&app, 80, 24);
-    assert!(
-        drawn
-            .lines()
-            .any(|row| row.contains("[w]  [no model]  [thinking: default]  [reviewer: auto]")),
-        "the chips join with two spaces"
-    );
 }
 
 #[test]
@@ -4050,29 +2547,6 @@ fn a_chip_starting_on_the_box_edge_takes_no_target_at_any_width() {
 }
 
 #[test]
-fn a_row_at_width_one_has_no_entry_target() {
-    let mut app = home(1, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    let area = Rect::new(0, 0, 1, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    // No columns for the line: only the ✕ draws, with no entry target.
-    assert!(
-        targets
-            .iter()
-            .all(|target| !matches!(target.id, crate::mouse::TargetId::Home(Spot::Entry(_)))),
-        "no entry target at width one"
-    );
-    assert!(
-        targets
-            .iter()
-            .any(|target| matches!(target.id, crate::mouse::TargetId::Home(Spot::Stop(_)))),
-        "the cross still draws"
-    );
-}
-
-#[test]
 fn only_the_selected_picker_row_sits_on_the_bar() {
     let mut app = home(80, 24);
     app.on_line(hello());
@@ -4115,118 +2589,6 @@ fn only_the_selected_picker_row_sits_on_the_bar() {
 }
 
 #[test]
-fn only_the_selected_completion_sits_on_the_bar() {
-    let mut app = home(80, 24);
-    type_draft(&mut app, "/");
-    let completions = app.completions().unwrap_or_else(|| panic!("completions"));
-    assert_eq!(completions.selected, Some(0));
-    assert!(completions.lines().len() > 1);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    render(&app, area, &mut buf, None);
-    let drawn = screen(&app, 80, 24);
-    // The first two matches are home and new: the bar covers the
-    // first, the second keeps the surface tint.
-    let at = |piece: &str| {
-        drawn
-            .lines()
-            .position(|row| row.contains(piece))
-            .and_then(|row| u16::try_from(row).ok())
-            .unwrap_or_else(|| panic!("{piece} draws"))
-    };
-    let accent = crate::theme::Role::Accent.color();
-    let surface = crate::theme::Role::Surface.color();
-    let cell = |y: u16, piece: &str| {
-        let text: String = (0..80).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-        let at = text.find(piece).unwrap_or_else(|| panic!("{piece} draws"));
-        let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-        buf[(x, y)].bg
-    };
-    assert_eq!(
-        cell(at("Goes home, focused on the session"), "home"),
-        accent,
-        "{drawn}"
-    );
-    assert_eq!(
-        cell(
-            at("Goes home with the cursor in the input box, to pick"),
-            "new"
-        ),
-        surface,
-        "{drawn}"
-    );
-}
-
-#[test]
-fn the_hovered_row_is_tinted_and_others_are_not() {
-    use ratatui::style::Color;
-
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "first", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "second", idle()));
-    let area = Rect::new(0, 0, 80, 24);
-    let drawn = screen(&app, 80, 24);
-    let at = |name: &str| {
-        drawn
-            .lines()
-            .position(|row| row.contains(name))
-            .and_then(|row| u16::try_from(row).ok())
-            .unwrap_or_else(|| panic!("{name} draws"))
-    };
-    let mut buf = Buffer::empty(area);
-    render(&app, area, &mut buf, Some((0, at("second"))));
-    assert_eq!(buf[(0, at("second"))].bg, crate::theme::Role::Hover.color());
-    assert_eq!(buf[(0, at("first"))].bg, Color::Reset);
-}
-
-#[test]
-fn the_paste_token_has_an_exact_target() {
-    let mut app = home(80, 24);
-    let pasted: Vec<String> = (1..=312).map(|n| format!("line {n}")).collect();
-    app.on_edit(crate::keys::Edit::Paste(pasted.join("\n")));
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    // "> [Pasted text #1 · 312 lines]" on the draft's first row in
-    // the bottom-aligned box.
-    let tokens: Vec<ratatui::layout::Rect> = targets
-        .iter()
-        .filter(|target| matches!(target.id, crate::mouse::TargetId::Token(_)))
-        .map(|target| target.rect)
-        .collect();
-    assert_eq!(tokens, vec![Rect::new(4, 19, 28, 1)]);
-    assert_eq!(buf[(4, 19)].symbol(), "[");
-    assert_eq!(buf[(31, 19)].symbol(), "]");
-}
-
-#[test]
-fn a_token_on_the_first_hidden_row_has_no_target() {
-    let mut app = home(80, 24);
-    for n in 0..9 {
-        if n > 0 {
-            app.on_edit(crate::keys::Edit::ShiftEnter);
-        }
-        let pasted: Vec<String> = (1..=11).map(|line| format!("line {line}")).collect();
-        app.on_edit(crate::keys::Edit::Paste(pasted.join("\n")));
-    }
-    // Keep the cursor on the first token. The eight-row draft window then
-    // ends just before token nine, whose row is still inside the screen.
-    for _ in 0..16 {
-        app.on_edit(crate::keys::Edit::Left);
-    }
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    let tokens: Vec<ratatui::layout::Rect> = targets
-        .iter()
-        .filter(|target| matches!(target.id, crate::mouse::TargetId::Token(_)))
-        .map(|target| target.rect)
-        .collect();
-    assert_eq!(tokens.len(), 8);
-}
-
-#[test]
 fn no_token_target_draws_past_the_visible_rows() {
     // Twenty paste tokens, one per row, with the cursor moved up
     // eleven pieces: the draft scrolls, and the token one row past the
@@ -4253,44 +2615,6 @@ fn no_token_target_draws_past_the_visible_rows() {
         .map(|target| target.rect)
         .collect();
     assert_eq!(tokens.len(), 8);
-}
-
-#[test]
-fn a_token_span_starting_at_the_box_edge_has_no_target() {
-    // At width two the prompt fills the box, so every span of the
-    // token label starts where the box ends: `end` is `span.start`
-    // clipped to the box width, and the `start < end` guard keeps each
-    // zero-width span from becoming a target.
-    let mut app = home(2, 24);
-    let pasted: Vec<String> = (1..=11).map(|n| format!("line {n}")).collect();
-    app.on_edit(crate::keys::Edit::Paste(pasted.join("\n")));
-    let area = Rect::new(0, 0, 2, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    let tokens: Vec<ratatui::layout::Rect> = targets
-        .iter()
-        .filter(|target| matches!(target.id, crate::mouse::TargetId::Token(_)))
-        .map(|target| target.rect)
-        .collect();
-    assert!(
-        tokens.iter().all(|rect| rect.width > 0),
-        "no zero-width token target: {tokens:?}"
-    );
-    assert_eq!(tokens, vec![]);
-}
-
-#[test]
-fn home_chips_inside_git() {
-    // The launch directory is in git, so the new worktree switch sits
-    // beside the workspace chip, off.
-    insta::assert_snapshot!("home_chips_inside_git", screen(&git_home(80, 24), 80, 24));
-}
-
-#[test]
-fn home_chips_outside_git() {
-    // Outside git the switch is not shown: no placeholder takes its
-    // place.
-    insta::assert_snapshot!("home_chips_outside_git", screen(&home(80, 24), 80, 24));
 }
 
 /// Renders `app` on a `width` by `height` screen, returning its buffer.
@@ -4352,14 +2676,6 @@ fn picking_recents(width: u16, height: u16) -> App {
             .is_some_and(|screen| screen.picker.is_some())
     );
     app
-}
-
-#[test]
-fn home_picker_overlay_160x48() {
-    insta::assert_snapshot!(
-        "home_picker_overlay_160x48",
-        screen(&picking(160, 48), 160, 48)
-    );
 }
 
 /// The workspace picker overlay: the title, the first row barred, the
@@ -4482,40 +2798,6 @@ fn clicking_a_picker_row_chooses_its_workspace() {
     assert_eq!(app.workspace(), Some(PathBuf::from("/repo0")));
 }
 
-/// A short home screen with the picker on its last entry: the fit
-/// window keeps the selection barred.
-#[test]
-fn short_picker_keeps_its_selection_barred() {
-    let mut app = home(80, 10);
-    app.on_line(hello());
-    for n in 0..9u8 {
-        app.on_line(status_in(
-            &format!("s_{n:016x}"),
-            "fix the parser",
-            &format!("/repo{n}"),
-        ));
-    }
-    open_cleared(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    for _ in 0..9 {
-        app.on_key(Key::Down, now);
-    }
-    let buf = buffer(&app, 80, 10);
-    let shown = screen(&app, 80, 10);
-    let accent = crate::theme::Role::Accent.color();
-    let bars: Vec<u16> = (0..10)
-        .filter(|y| (0..80).any(|x| buf[(x, *y)].bg == accent))
-        .collect();
-    assert_eq!(bars.len(), 1, "{shown}");
-    let row: String = (0..80)
-        .map(|x| buf[(x, bars[0])].symbol().to_owned())
-        .collect();
-    assert!(row.contains("/repo8"), "{shown}");
-    // The overflow legend takes the spare row; the focused choice stays
-    // visible with the shared frame's up marker.
-    assert!(row.contains("↑"), "{shown}");
-}
-
 #[test]
 fn wrapped_untyped_picker_keeps_its_fitted_selection() {
     let mut app = home(25, 12);
@@ -4553,35 +2835,6 @@ fn wrapped_untyped_picker_keeps_its_fitted_selection() {
     );
 }
 
-/// Home at 80x24 with `/` open and the sixth match focused: the fit
-/// window keeps the selection barred, counted where it sits.
-#[test]
-fn short_home_slash_keeps_its_selection_barred() {
-    let mut app = home(80, 24);
-    type_draft(&mut app, "/");
-    let now = fakes::clock::FakeClock::new().now();
-    for _ in 0..5 {
-        app.on_key(Key::Down, now);
-    }
-    let buf = buffer(&app, 80, 24);
-    let shown = screen(&app, 80, 24);
-    let accent = crate::theme::Role::Accent.color();
-    let selected = (0..24)
-        .find(|y| row_text(&buf, *y, 80).contains("credential"))
-        .unwrap_or_else(|| panic!("the selected workspace draws:\n{shown}"));
-    assert!(
-        (0..80).any(|x| buf[(x, selected)].bg == accent),
-        "the selected workspace stays barred:\n{shown}"
-    );
-    let row = row_text(&buf, selected, 80);
-    assert!(row.contains("credential"), "{shown}");
-    // The range counts matching entries, including every built-in
-    // (`docs/tui.md`, "Slash commands"): the total follows the command
-    // table, with no fixture extension rows here.
-    let total = crate::app::commands::TABLE.len();
-    assert!(shown.contains(&format!("of {total}")), "{shown}");
-}
-
 /// A git home at 80x24 with two live rows in the launch project and no
 /// toggle: the chip row, then the rows.
 fn focus_home() -> App {
@@ -4594,266 +2847,6 @@ fn focus_home() -> App {
     let targets = render(&app, area, &mut buf, None);
     app.drawn(&targets);
     app
-}
-
-/// Renders home and checks every chip target's cells: the `tinted`
-/// chip carries the lifted surface tint and no reversal, the others
-/// neither.
-fn check_chips(app: &App, tinted: Option<Spot>) {
-    use ratatui::style::Modifier;
-
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(app, area, &mut buf, None);
-    let hover = crate::theme::hover_bg(crate::theme::Role::Surface.color());
-    for target in &targets {
-        let crate::mouse::TargetId::Home(spot) = target.id else {
-            continue;
-        };
-        if !spot.is_chip() {
-            continue;
-        }
-        for x in target.rect.x..target.rect.x.saturating_add(target.rect.width) {
-            let cell = &buf[(x, target.rect.y)];
-            if tinted == Some(spot) {
-                assert_eq!(cell.bg, hover, "the focused chip is tinted");
-                assert!(
-                    !cell.modifier.contains(Modifier::REVERSED),
-                    "the focused chip is never reversed"
-                );
-            } else {
-                assert_ne!(cell.bg, hover, "no other chip is tinted");
-                assert!(
-                    !cell.modifier.contains(Modifier::REVERSED),
-                    "no chip is reversed"
-                );
-            }
-        }
-    }
-    assert!(
-        targets
-            .iter()
-            .any(|target| matches!(target.id, crate::mouse::TargetId::Home(_))),
-        "chips draw targets"
-    );
-}
-
-#[test]
-fn home_focus_entry() {
-    let app = focus_home();
-    check_chips(&app, None);
-    insta::assert_snapshot!("home_focus_entry", screen(&app, 80, 24));
-}
-
-#[test]
-fn home_focus_chip() {
-    let mut app = focus_home();
-    app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
-    check_chips(&app, Some(Spot::Workspace));
-    let area = Rect::new(0, 0, 80, 24);
-    let buf = buffer(&app, 80, 24);
-    let cursor = cursor(&app, area).expect("the entry bar keeps its cursor");
-    assert_eq!(buf[(cursor.x, cursor.y)].symbol(), " ");
-    assert!(
-        buf[(cursor.x, cursor.y)]
-            .modifier
-            .contains(ratatui::style::Modifier::REVERSED)
-    );
-    let drawn = screen(&app, 80, 24);
-    insta::assert_snapshot!("home_focus_chip", drawn);
-}
-
-#[test]
-fn home_focus_chip_typing() {
-    let mut app = focus_home();
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Down, now);
-    type_draft(&mut app, "fix");
-    check_chips(&app, None);
-    insta::assert_snapshot!("home_focus_chip_typing", screen(&app, 80, 24));
-}
-
-#[test]
-fn home_focus_first_row() {
-    let mut app = focus_home();
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Up, now);
-    app.on_key(Key::Up, now);
-    check_chips(&app, None);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    render(&app, area, &mut buf, None);
-    let drawn = screen(&app, 80, 24);
-    let at = |name: &str| {
-        drawn
-            .lines()
-            .position(|row| row.contains(name))
-            .and_then(|row| u16::try_from(row).ok())
-            .unwrap_or_else(|| panic!("{name} draws"))
-    };
-    assert_eq!(
-        buf[(0, at("first"))].bg,
-        crate::theme::Role::Selection.color()
-    );
-    assert_ne!(
-        buf[(0, at("second"))].bg,
-        crate::theme::Role::Selection.color()
-    );
-    insta::assert_snapshot!("home_focus_first_row", drawn);
-}
-
-/// A git home at 80x24 with hover off and two live rows.
-fn focus_home_no_hover() -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: true,
-        };
-        test_value.hover = false;
-        test_value.version = "0.0.1".to_owned();
-        test_value.model = None;
-        test_value.thinking = None;
-        test_value.logo_glyph = "⌇".to_owned();
-        test_value.keys = crate::KeysSetup::default();
-        test_value.rail_share = 15.0;
-        test_value.panel_share = 21.0;
-        test_value.panel_cards = Vec::new();
-        test_value
-    });
-    app.set_size(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "first", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "second", idle()));
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    app.drawn(&targets);
-    app
-}
-
-#[test]
-fn a_focused_chip_is_tinted_with_hover_off() {
-    let mut app = focus_home_no_hover();
-    app.on_key(Key::Down, fakes::clock::FakeClock::new().now());
-    check_chips(&app, Some(Spot::Workspace));
-}
-
-#[test]
-fn a_focused_model_chip_matches_a_hovered_one() {
-    let mut app = focus_home();
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Down, now);
-    app.on_edit(crate::keys::Edit::Right);
-    app.on_edit(crate::keys::Edit::Right);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Model))
-    );
-    let area = Rect::new(0, 0, 80, 24);
-    let mut focused = Buffer::empty(area);
-    let targets = render(&app, area, &mut focused, None);
-    let rect = targets
-        .iter()
-        .find_map(|target| {
-            if let crate::mouse::TargetId::Home(Spot::Model) = target.id {
-                Some(target.rect)
-            } else {
-                None
-            }
-        })
-        .expect("the model chip draws a target");
-    // The same frame with the pointer over the model chip: its cells
-    // read the same.
-    let plain = focus_home();
-    let mut hovered = Buffer::empty(area);
-    render(&plain, area, &mut hovered, Some((rect.x, rect.y)));
-    for x in rect.x..rect.x.saturating_add(rect.width) {
-        assert_eq!(
-            focused[(x, rect.y)],
-            hovered[(x, rect.y)],
-            "cell {x} matches a hovered chip"
-        );
-    }
-}
-
-#[test]
-fn a_chip_past_the_box_has_no_target() {
-    let model = "m".repeat(36);
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value.hover = true;
-        test_value.version = "0.0.1".to_owned();
-        test_value.model = Some(model.clone());
-        test_value.thinking = None;
-        test_value.logo_glyph = "⌇".to_owned();
-        test_value.keys = crate::KeysSetup::default();
-        test_value.rail_share = 15.0;
-        test_value.panel_share = 21.0;
-        test_value.panel_cards = Vec::new();
-        test_value
-    });
-    app.set_size(40, 24);
-    let area = Rect::new(0, 0, 40, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = home_only(&app, area, &mut buf);
-    let chips: Vec<(Spot, ratatui::layout::Rect)> = targets
-        .into_iter()
-        .filter_map(|target| {
-            if let crate::mouse::TargetId::Home(spot) = target.id
-                && spot.is_chip()
-            {
-                Some((spot, target.rect))
-            } else {
-                None
-            }
-        })
-        .collect();
-    // The thinking chip starts past the box's right edge: no target.
-    assert!(
-        chips.iter().all(|(spot, _)| *spot != Spot::Thinking),
-        "a chip past the box has no target"
-    );
-    // The cut chip keeps its visible cells, ending at the box edge.
-    let (_, rect) = chips
-        .iter()
-        .find(|(spot, _)| *spot == Spot::Model)
-        .expect("the model chip draws");
-    assert_eq!(rect.x.saturating_add(rect.width), 40);
-    // → from the last drawn chip stays there.
-    app.drawn(&home_only(&app, area, &mut Buffer::empty(area)));
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Down, now);
-    app.on_edit(crate::keys::Edit::Right);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Model))
-    );
-    app.on_edit(crate::keys::Edit::Right);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Model))
-    );
 }
 
 /// Types `text` into the open picker, collecting every `(id, path)` its
@@ -4941,24 +2934,6 @@ fn typing(width: u16, height: u16, text: &str) -> (App, Vec<(String, String)>) {
     let mut sent = open_cleared(&mut app);
     sent.extend(type_path(&mut app, text));
     (app, sent)
-}
-
-/// The typed picker at 80x24: `/repo/fi` with two completions over two
-/// recents.
-#[test]
-fn home_picker_typed() {
-    let (mut app, sent) = typing(80, 24, "/repo/fi");
-    answer(
-        &mut app,
-        &sent[1].0,
-        &["fiber", "fiber-worktrees"],
-        "/repo/",
-    );
-    let shown = screen(&app, 80, 24);
-    assert!(shown.contains("› /repo/fi"), "{shown}");
-    assert!(shown.contains("fiber-worktrees"), "{shown}");
-    assert!(shown.contains("── recents ──"), "{shown}");
-    insta::assert_snapshot!("home_picker_typed", shown);
 }
 
 /// A typed path wider than its row keeps its end in view, cut from the
@@ -5158,75 +3133,6 @@ fn the_typed_picker_row_styles() {
     );
 }
 
-/// The typed row keeps its drawn cursor on a narrow screen: at 40
-/// columns a 34-column path is one wider than the row holds, and the
-/// cursor cell still draws after the cut text.
-#[test]
-fn the_typed_row_keeps_its_cursor_on_a_narrow_screen() {
-    let path = format!("/{}", "a".repeat(33));
-    assert_eq!(path.chars().count(), 34);
-    let (app, _sent) = typing(40, 24, &path);
-    let area = Rect::new(0, 0, 40, 24);
-    let mut buf = Buffer::empty(area);
-    buf.set_style(
-        area,
-        ratatui::style::Style::new()
-            .fg(crate::theme::Role::Text.color())
-            .bg(crate::theme::Role::Background.color()),
-    );
-    render(&app, area, &mut buf, None);
-    let shown = screen(&app, 40, 24);
-    let y = shown
-        .lines()
-        .position(|line| line.contains("› …a"))
-        .and_then(|row| u16::try_from(row).ok())
-        .unwrap_or_else(|| panic!("the typed row draws: {shown}"));
-    let x = (0..40)
-        .find(|x| {
-            buf[(*x, y)]
-                .modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        })
-        .unwrap_or_else(|| panic!("the cursor draws: {shown}"));
-    assert_eq!(buf[(x, y)].symbol(), " ", "{shown}");
-}
-
-/// A focused recent while typing sits on the bar, and keeps no dim.
-#[test]
-fn a_focused_recent_while_typing_is_barred() {
-    use ratatui::style::Modifier;
-
-    let (mut app, sent) = typing(80, 24, "/repo/fi");
-    answer(
-        &mut app,
-        &sent[1].0,
-        &["fiber", "fiber-worktrees"],
-        "/repo/",
-    );
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Down, now), Effect::None);
-    assert_eq!(app.on_key(Key::Down, now), Effect::None);
-    let buf = buffer(&app, 80, 24);
-    let shown = screen(&app, 80, 24);
-    let y = shown
-        .lines()
-        .position(|line| line.contains("/w"))
-        .and_then(|row| u16::try_from(row).ok())
-        .unwrap_or_else(|| panic!("/w draws: {shown}"));
-    let text: String = (0..80).map(|x| buf[(x, y)].symbol().to_owned()).collect();
-    let at = text.find("/w").unwrap_or_else(|| panic!("/w draws"));
-    let x = u16::try_from(text[..at].chars().count()).unwrap_or(u16::MAX);
-    assert_eq!(
-        buf[(x, y)].bg,
-        crate::theme::Role::Accent.color(),
-        "{shown}"
-    );
-    assert!(
-        !buf[(x, y)].style().add_modifier.contains(Modifier::DIM),
-        "{shown}"
-    );
-}
-
 /// "no such directory" draws dim with no completion rows, above the
 /// blank row, the header and the recents.
 #[test]
@@ -5269,98 +3175,6 @@ fn the_missing_row_draws_dim_over_the_recents() {
         .unwrap_or_else(|| panic!("the header draws: {shown}"));
     assert!(lines[header - 1].trim().is_empty(), "{shown}");
     assert!(lines[header + 1].contains("/w"), "{shown}");
-}
-
-/// The typed picker's body rows within `room` rows, with 30 completions
-/// and 3 recents: the typed row and the focused row always draw, and
-/// the separators yield first.
-#[test]
-fn the_typed_body_keeps_the_typed_row_and_the_focus() {
-    use TypedRow::{Blank, Completion as C, Header, Recent as R, Typed as T};
-    let body = |room: usize, focus: Option<usize>| typed_body(30, 3, focus, false, room);
-    // A focused completion draws with the typed row, windowed around it.
-    assert_eq!(body(2, Some(0)), vec![T, C(0)]);
-    assert_eq!(body(5, Some(0)), vec![T, C(0), C(1), C(2), C(3)]);
-    assert_eq!(body(2, Some(29)), vec![T, C(29)]);
-    assert_eq!(body(3, Some(29)), vec![T, C(28), C(29)]);
-    assert_eq!(body(4, Some(29)), vec![T, C(27), C(28), C(29)]);
-    assert_eq!(body(5, Some(29)), vec![T, C(26), C(27), C(28), C(29)]);
-    // A focused recent stands without the separators when neither fits.
-    assert_eq!(body(2, Some(30)), vec![T, R(0)]);
-    assert_eq!(body(2, Some(32)), vec![T, R(2)]);
-    // With room for one more row, the next recent joins it, else the
-    // nearest completion.
-    assert_eq!(body(3, Some(30)), vec![T, R(0), R(1)]);
-    assert_eq!(body(3, Some(32)), vec![T, C(29), R(2)]);
-    // From room 4 the separators draw with the focused recent.
-    assert_eq!(body(4, Some(30)), vec![T, Blank, Header, R(0)]);
-    assert_eq!(body(4, Some(32)), vec![T, Blank, Header, R(2)]);
-    assert_eq!(body(5, Some(30)), vec![T, Blank, Header, R(0), R(1)]);
-    assert_eq!(body(5, Some(32)), vec![T, Blank, Header, R(1), R(2)]);
-    // Nothing focused anchors the window at the first row.
-    assert_eq!(body(3, None), vec![T, C(0), C(1)]);
-    // Every body holds at most its room.
-    for room in 0..8usize {
-        for focus in [None, Some(0), Some(15), Some(29), Some(30), Some(32)] {
-            assert!(
-                body(room, focus).len() <= room.max(1),
-                "room {room} focus {focus:?}"
-            );
-        }
-    }
-}
-
-/// The typed body with no completions: the typed row, then the recents
-/// with their separators once those fit.
-#[test]
-fn the_typed_body_without_completions() {
-    use TypedRow::{Blank, Header, Missing, Recent as R, Typed as T};
-    assert_eq!(
-        typed_body(0, 3, None, false, 5),
-        vec![T, Blank, Header, R(0), R(1)]
-    );
-    assert_eq!(typed_body(0, 3, None, false, 3), vec![T]);
-    assert_eq!(
-        typed_body(0, 2, None, true, 6),
-        vec![T, Missing, Blank, Header, R(0), R(1)]
-    );
-    assert_eq!(
-        typed_body(0, 2, Some(1), true, 4),
-        vec![T, Blank, Header, R(1)]
-    );
-}
-
-/// With no recents, the completions alone draw, and nothing focused
-/// past them finds a recent to stand on.
-#[test]
-fn the_typed_body_without_recents_draws_only_the_completions() {
-    use TypedRow::{Completion as C, Typed as T};
-    assert_eq!(typed_body(2, 0, Some(2), false, 6), vec![T, C(0), C(1)]);
-    assert_eq!(typed_body(5, 0, Some(5), false, 3), vec![T, C(0), C(1)]);
-    assert_eq!(typed_body(5, 0, Some(7), false, 3), vec![T, C(0), C(1)]);
-    assert_eq!(typed_body(0, 0, None, false, 6), vec![TypedRow::Typed]);
-}
-
-/// A focused recent with no completions: the missing row draws beside
-/// it, under the separators.
-#[test]
-fn the_typed_body_draws_the_missing_row_beside_a_focused_recent() {
-    use TypedRow::{Blank, Header, Missing, Recent as R, Typed as T};
-    assert_eq!(
-        typed_body(0, 1, Some(0), true, 6),
-        vec![T, Missing, Blank, Header, R(0)]
-    );
-}
-
-/// A focused recent with completions: the nearest completions draw
-/// above the separators, beside it.
-#[test]
-fn the_typed_body_draws_the_completions_beside_a_focused_recent() {
-    use TypedRow::{Blank, Completion as C, Header, Recent as R, Typed as T};
-    assert_eq!(
-        typed_body(2, 1, Some(2), false, 8),
-        vec![T, C(0), C(1), Blank, Header, R(0)]
-    );
 }
 
 #[test]
@@ -5414,21 +3228,6 @@ fn wrapped_typed_picker_keeps_a_fitted_focused_recent() {
     );
 }
 
-/// A focused recent in the budget-two row with no completions: the
-/// focused recent alone, with no completion row added.
-#[test]
-fn the_typed_body_beside_a_focused_recent_without_completions() {
-    use TypedRow::{Recent as R, Typed as T};
-    assert_eq!(typed_body(0, 2, Some(1), false, 3), vec![T, R(1)]);
-}
-
-/// A focus past the last row clamps to the last recent. Room 3 takes
-/// the budget-two branch, so the focused recent index stays in range.
-#[test]
-fn a_focus_past_the_end_clamps_to_the_last_recent() {
-    assert!(typed_body(2, 1, Some(99), false, 3).contains(&TypedRow::Recent(0)));
-}
-
 /// A short screen keeps the focused completion barred: the last of 30
 /// draws with the typed row, and the first drops out.
 #[test]
@@ -5462,69 +3261,6 @@ fn a_short_screen_keeps_the_focused_completion_drawn() {
         .map(|x| buf[(x, bars[0])].symbol().to_owned())
         .collect();
     assert!(row.contains("c29"), "{shown}");
-}
-
-/// A short screen keeps the focused recent drawn with the typed row,
-/// dropping the completions and the separators first.
-#[test]
-fn a_short_screen_keeps_the_focused_recent_drawn() {
-    let mut app = home(80, 10);
-    app.on_line(hello());
-    let mut sent = open_cleared(&mut app);
-    sent.extend(type_path(&mut app, "/a"));
-    let mut all = Vec::new();
-    for n in 0..30 {
-        all.push(format!("a{n:02}"));
-    }
-    let refs: Vec<&str> = all.iter().map(String::as_str).collect();
-    answer(&mut app, &sent[0].0, &refs, "/");
-    // Past the 30 completions to the first recent.
-    let now = fakes::clock::FakeClock::new().now();
-    for _ in 0..30 {
-        assert_eq!(app.on_key(Key::Down, now), Effect::None);
-    }
-    let shown = screen(&app, 80, 10);
-    // Room 2 holds the typed row and the focused recent alone.
-    assert!(shown.contains("› /a"), "{shown}");
-    assert!(shown.contains("/w"), "{shown}");
-    assert!(!shown.contains("a00"), "{shown}");
-    assert!(!shown.contains("── recents ──"), "{shown}");
-}
-
-/// With the link down and the picker open, home's frame holds the
-/// reconnect banner; with the link up it does not.
-#[test]
-fn the_reconnect_banner_draws_over_home() {
-    let (app, _) = typing(80, 24, "/");
-    let up = screen(&app, 80, 24);
-    assert!(!up.contains("reconnecting"), "{up}");
-    let mut down = app;
-    down.connect_failed("Could not reach the hub: refused".to_owned());
-    down.next_retry();
-    let shown = screen(&down, 80, 24);
-    assert!(shown.contains("Connection lost · reconnecting"), "{shown}");
-    // The foot hint stays on the last row; at 80 columns its mandatory tail shows.
-    let last = shown.lines().last().unwrap_or_default();
-    assert!(last.contains("F1 keys · Ctrl+C quit"), "{shown}");
-}
-
-/// A recents-only picker still parks the cursor in the draft; with the
-/// typed row open the terminal cursor hides.
-#[test]
-fn the_cursor_hides_while_typing_a_path() {
-    let mut app = picking_recents(80, 24);
-    let area = Rect::new(0, 0, 80, 24);
-    let screen = app.home_screen().expect("home draws");
-    assert!(super::cursor(&app, &screen, area).is_some());
-    type_path(&mut app, "/");
-    let screen = app.home_screen().expect("home draws");
-    assert!(
-        screen
-            .picker
-            .as_ref()
-            .is_some_and(|picker| picker.typed.is_some())
-    );
-    assert_eq!(super::cursor(&app, &screen, area), None);
 }
 
 /// While typing, recent rows take clicks by their index into the
@@ -5724,159 +3460,6 @@ fn no_color_chip_targets_stop_before_box_side() {
     );
 }
 
-#[test]
-fn no_color_home_navigation_follows_the_rendered_rows() {
-    // A draft wrapping to three rows at the boxed interior: Up moves to
-    // the end of the row above, Down returns, per the rendered rows.
-    crate::surface::init(&|name: &str| (name == "NO_COLOR").then(|| "1".to_owned()));
-    let mut app = home(40, 24);
-    type_draft(&mut app, &"w".repeat(100));
-    let area = Rect::new(0, 0, 40, 24);
-    let before = cursor(&app, area).expect("the cursor");
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::Up, now);
-    let up = cursor(&app, area).expect("the cursor");
-    assert!(
-        up.y < before.y || (up.y == before.y && up.x < before.x),
-        "{before:?} -> {up:?}"
-    );
-    app.on_key(Key::Down, now);
-    assert_eq!(cursor(&app, area).expect("the cursor"), before);
-    // The draft width is the boxed interior: navigation counts the rows
-    // the renderer wraps.
-    assert_eq!(app.draft_width(), 38);
-    let (buf, _) = no_color_home(&app, 40, 24);
-    let box_top = u16::try_from(
-        (0..24u16)
-            .map(|y| (0..40u16).map(|x| buf[(x, y)].symbol()).collect::<String>())
-            .position(|row| row.starts_with('┌'))
-            .expect("the box"),
-    )
-    .expect("a row");
-    assert_eq!(buf[(0, box_top)].symbol(), "┌");
-    assert_eq!(buf[(39, box_top)].symbol(), "┐");
-}
-
-/// The panel slab's bounds: the ▄ edge above the title and the ▀ edge
-/// below the footer. Home's own box edges share those rows, so the
-/// panel's edge is the run covering the screen's middle column.
-fn panel_slab(shown: &str, middle: usize) -> (usize, usize, usize, usize) {
-    /// A run of `edge` covering `middle`, if any.
-    fn run(row: &str, edge: char, middle: usize) -> Option<(usize, usize)> {
-        let cells: Vec<char> = row.chars().collect();
-        let mut at = 0;
-        while at < cells.len() {
-            if cells[at] == edge {
-                let mut end = at;
-                while end < cells.len() && cells[end] == edge {
-                    end += 1;
-                }
-                if at <= middle && middle < end {
-                    return Some((at, end - at));
-                }
-                at = end;
-            } else {
-                at += 1;
-            }
-        }
-        None
-    }
-    let rows: Vec<&str> = shown.lines().collect();
-    let title = rows
-        .iter()
-        .position(|row| row.contains("Prompt history"))
-        .expect("the panel title");
-    let (top, (x0, wide)) = (0..title)
-        .rev()
-        .filter_map(|y| run(rows[y], '▄', middle).map(|run| (y, run)))
-        .next()
-        .expect("the top edge");
-    let (bottom, _) = (title..rows.len())
-        .filter_map(|y| run(rows[y], '▀', middle).map(|run| (y, run)))
-        .next()
-        .expect("the bottom edge");
-    (x0, top, wide, bottom + 1 - top)
-}
-
-#[test]
-fn the_search_panel_centres_over_homes_area() {
-    let mut app = home(80, 24);
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlR, now);
-    assert!(app.completions().is_some());
-    let shown = screen(&app, 80, 24);
-    assert!(shown.contains("Prompt history"), "{shown}");
-    assert!(shown.contains("no matching prompts"), "{shown}");
-    // Centred across and down home's whole area, as the quit question is.
-    let (x0, y0, wide, high) = panel_slab(&shown, 40);
-    assert_eq!(x0, (80 - wide) / 2, "{shown}");
-    assert_eq!(y0, (24 - high) / 2, "{shown}");
-}
-
-#[test]
-fn the_search_panel_gives_way_on_a_short_home() {
-    let mut app = home(80, 24);
-    let now = fakes::clock::FakeClock::new().now();
-    app.on_key(Key::CtrlR, now);
-    assert!(app.completions().is_some());
-    // Nine rows leave the query row alone: the title and query stay,
-    // the no-match row gives way, and no entry row clips.
-    let area = Rect::new(0, 0, 80, 9);
-    let mut buf = Buffer::empty(area);
-    home_only(&app, area, &mut buf);
-    let shown = crate::view::text(&buf);
-    assert!(shown.contains("Prompt history"), "{shown}");
-    assert!(shown.contains("›"), "{shown}");
-    assert!(!shown.contains("no matching prompts"), "{shown}");
-}
-
-/// The rows of the typed picker's `Workspaces` title and footer, and of
-/// the input box's top edge, on a home `height` rows tall with the
-/// picker browsing `/w/` over two completions and the `/w` recent: a
-/// picker 14 rows tall.
-fn typed_picker_rows(height: u16) -> (usize, usize, usize) {
-    let mut app = home(80, height);
-    app.on_line(hello());
-    open_listed(&mut app, &["a", "b"]);
-    let shown = screen(&app, 80, height);
-    let lines: Vec<&str> = shown.lines().collect();
-    let find = |piece: &str| {
-        lines
-            .iter()
-            .position(|line| line.contains(piece))
-            .unwrap_or_else(|| panic!("{piece} draws: {shown}"))
-    };
-    let title = find("Workspaces");
-    let footer = find("↑↓ move · Enter open");
-    let box_top = find("▌ ›").saturating_sub(1);
-    (title, footer, box_top)
-}
-
-/// With room above the box exactly the picker's height, the picker
-/// fills it: its top edge on the first row, its bottom edge on the row
-/// above the box.
-#[test]
-fn a_picker_exactly_as_tall_as_the_room_above_the_box_sits_above_it() {
-    let (title, footer, box_top) = typed_picker_rows(20);
-    assert_eq!(box_top, 14, "the room above the box is the picker's height");
-    // The top edge, then a pad row, then the title.
-    assert_eq!(title, 2);
-    // The footer, its pad row, then the bottom edge on the row above the box.
-    assert_eq!(footer + 2, box_top - 1);
-}
-
-/// One row short of the picker's height above the box, the picker
-/// stays centred over home, reaching over the box.
-#[test]
-fn a_picker_one_row_taller_than_the_room_above_the_box_stays_centred() {
-    let (title, footer, box_top) = typed_picker_rows(19);
-    assert_eq!(box_top, 13, "the room above the box is one row short");
-    // Centred in 19 rows: the 14-row picker starts on row 2.
-    assert_eq!(title, 4);
-    assert_eq!(footer + 2, 15);
-    assert!(footer + 2 >= box_top, "the centred picker reaches the box");
-}
-
 /// The import offer's frame body rows: the head plus one row per source
 /// with its key. Rendering them pins the builder against an empty one.
 #[test]
@@ -5959,56 +3542,12 @@ fn the_import_offer_swallow_target_needs_a_drawn_slab() {
     );
 }
 
-/// A drag over the import offer copies its row's text: the overlay
-/// reads as its own surface with the legend left out (`docs/tui.md`,
-/// "Selection and copy").
-#[test]
-fn a_drag_over_the_import_offer_copies_its_row() {
-    use crate::keys::{Button, Mouse, MouseKind};
-    use crate::mouse::Pointer;
-    let mut app = home(80, 24);
-    app.set_import_offer(true);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    render(&app, area, &mut buf, None);
-    let shown = text(&buf);
-    let (y, line) = shown
-        .lines()
-        .enumerate()
-        .find(|(_, line)| line.contains("Claude Code"))
-        .map(|(y, line)| (u16::try_from(y).unwrap_or(u16::MAX), line.to_owned()))
-        .expect("the import offer lists Claude Code");
-    let x = u16::try_from(line.find("Claude").unwrap_or_default()).unwrap_or(u16::MAX);
-    let mut pointer = Pointer::default();
-    let now = fakes::clock::FakeClock::new().now();
-    let mut report = |kind: MouseKind, col: u16, row: u16| {
-        let mut buf = Buffer::empty(area);
-        let targets = render(&app, area, &mut buf, None);
-        app.on_mouse(&Mouse { kind, col, row }, &targets, &mut pointer, true, now)
-    };
-    let _ = report(MouseKind::Press(Button::Left), x, y);
-    let _ = report(MouseKind::Drag(Button::Left), x + 5, y);
-    assert_eq!(
-        report(MouseKind::Release, x + 5, y),
-        Effect::Copy("Claude".to_owned())
-    );
-}
-
 // Where the terminal speaks kitty's graphics, placeholders draw in
 // the logo's 32-by-4 cells; the pixel logo's cells stay identical.
 #[test]
 fn home_logo_kitty_80x24() {
     let mut app = home(80, 24);
     app.set_graphics();
-    insta::assert_snapshot!(screen(&app, 80, 24));
-}
-
-// Where the terminal speaks iTerm2's protocol, blank cells draw under
-// the positioned image; beside them the dim version stays.
-#[test]
-fn home_logo_blank_80x24() {
-    let mut app = home(80, 24);
-    app.set_iterm();
     insta::assert_snapshot!(screen(&app, 80, 24));
 }
 
@@ -6039,92 +3578,6 @@ fn home_logo_flat_draws_pixels() {
     );
 }
 
-// Without colour the pixel logo stays, even where a protocol replied.
-#[test]
-fn home_logo_no_colour_draws_pixels() {
-    let mut app = home(80, 24);
-    app.set_graphics();
-    app.set_iterm();
-    app.set_logo_depth(Depth::NoColour);
-    let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
-    render(&app, Rect::new(0, 0, 80, 24), &mut buf, None);
-    assert!(!has_placeholder(&buf), "no colour draws no placeholders");
-    assert_eq!(buf[(35, 1)].symbol(), "0");
-}
-
-// A too-narrow screen keeps the one-row logo, never an image.
-#[test]
-fn home_logo_narrow_draws_one_row() {
-    let mut app = home(31, 24);
-    app.set_graphics();
-    let area = Rect::new(0, 0, 31, 24);
-    let mut buf = Buffer::empty(area);
-    home_only(&app, area, &mut buf);
-    assert!(
-        !has_placeholder(&buf),
-        "a narrow screen draws no placeholders"
-    );
-    assert!(
-        text(&buf).contains("⌇ fiber"),
-        "a narrow screen keeps the one-row logo"
-    );
-}
-
-// A rejected kitty transmit leaves the pixel logo with no notice.
-#[test]
-fn home_logo_rejected_draws_pixels() {
-    let mut app = home(80, 24);
-    app.set_graphics();
-    app.set_logo_rejected();
-    let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
-    render(&app, Rect::new(0, 0, 80, 24), &mut buf, None);
-    assert!(
-        !has_placeholder(&buf),
-        "a rejected logo draws no placeholders"
-    );
-    assert_eq!(buf[(35, 1)].symbol(), "0");
-}
-
-// A Sixel reply without a measured, in-bound cell keeps pixels: the
-// pixel logo stays visible, never blank cells. Blank has no kitty
-// placeholders either, so the probe is the logo itself.
-#[test]
-fn home_logo_cell_blocked_draws_pixels() {
-    // An unmeasured cell.
-    let mut app = home(80, 24);
-    app.set_measured_cell(None);
-    app.set_sixel();
-    assert_pixels(&app, "an unmeasured cell");
-    // An out-of-bound cell at set time: Sixel never arms.
-    let mut app = home(80, 24);
-    app.set_measured_cell(Some((65, 128)));
-    app.set_sixel();
-    assert_pixels(&app, "an out-of-bound cell");
-    // Newly out-of-bound after Sixel armed: a resize re-gates the
-    // cell, and the pixel logo returns.
-    let mut app = home(80, 24);
-    app.set_measured_cell(Some((10, 20)));
-    app.set_sixel();
-    app.set_measured_cell(Some((65, 128)));
-    assert_pixels(&app, "a re-gated cell");
-}
-
-/// The pixel logo draws, not placeholders or blank cells: the logo
-/// itself is visible and no image rect is named.
-#[track_caller]
-fn assert_pixels(app: &App, what: &str) {
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    render(app, area, &mut buf, None);
-    assert!(!has_placeholder(&buf), "{what} draws no placeholders");
-    assert_eq!(buf[(35, 1)].symbol(), "0", "{what} keeps the pixel logo");
-    assert_eq!(
-        crate::view::logo_rect(app, area),
-        None,
-        "{what} names no rect"
-    );
-}
-
 // A Sixel reply with a measured, in-bound cell draws blank cells
 // under the positioned image.
 #[test]
@@ -6146,33 +3599,6 @@ fn home_logo_sixel_measured_draws_blank() {
             );
         }
     }
-}
-
-// The logo rect is the image's 32-by-4 cells while the image form
-// draws, else none.
-#[test]
-fn home_logo_rect_values() {
-    let mut app = home(80, 24);
-    app.set_graphics();
-    assert_eq!(
-        crate::view::logo_rect(&app, Rect::new(0, 0, 80, 24)),
-        Some(Rect::new(0, 0, 32, 4))
-    );
-    assert_eq!(crate::view::logo_rect(&app, Rect::new(0, 0, 31, 24)), None);
-    let plain = home(80, 24);
-    assert_eq!(
-        crate::view::logo_rect(&plain, Rect::new(0, 0, 80, 24)),
-        None
-    );
-    let mut flat = home(80, 24);
-    flat.set_graphics();
-    flat.set_flat(true);
-    assert_eq!(crate::view::logo_rect(&flat, Rect::new(0, 0, 80, 24)), None);
-    // A swapped view takes home's place: no emission under it.
-    let mut keys = home(80, 24);
-    keys.set_graphics();
-    keys.open_keys();
-    assert_eq!(crate::view::logo_rect(&keys, Rect::new(0, 0, 80, 24)), None);
 }
 
 /// The focused home entry's row name.

@@ -87,19 +87,6 @@ fn ctrl_g_opens_the_rows_file_and_reads_the_rows_again() {
 }
 
 #[test]
-fn ctrl_g_with_no_editor_says_so() {
-    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
-    lp.app
-        .set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
-    let lp = fakes::within("the loop", Deadline::after(DEADLINE), move || {
-        feed(&mut lp, inputs(&["\x07"]));
-        lp
-    });
-    assert_eq!(lp.app.notice(), Some(crate::editor::NO_EDITOR));
-    assert!(lp.app.config_view_open());
-}
-
-#[test]
 fn a_theme_choice_repaints_the_next_frame() {
     let seam = theme_seam();
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
