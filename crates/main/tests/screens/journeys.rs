@@ -30,7 +30,7 @@ use support::journey::{
     shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
-    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
+    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, focus_notice, until_hub_exits,
 };
 use support::{PIXEL, PIXEL_BASE64, Setup, TRUECOLOUR, write_json};
 
@@ -1728,6 +1728,63 @@ fn the_working_line_shows_mcp_startup_progress() {
         "the primary screen with the resume line",
         |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
     );
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The notice walk starting below the notice: between the opening's
+/// notices and `turn_started` no turn item is drawn, so Shift+Tab lands on
+/// the working line's interrupt, under the notice row. A held
+/// `session_start` hook keeps the session there.
+#[test]
+fn the_notice_walk_climbs_from_the_working_line() {
+    let setup = Setup::new();
+    let model = ProviderServer::start([stalled()]).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    let body = "---\nname: dup\ndescription: dup skill.\n---\ndup does things.\n";
+    for root in [setup.workspace(), setup.root.path().to_path_buf()] {
+        let skill = root.join(".agents/skills/dup");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), body).unwrap();
+    }
+    let release = setup.root.path().join("release");
+    fakes::fifo(&release);
+    let mut hold = fakes::Hold::on(&release, release.to_str().unwrap());
+    let source = setup.root.path().join("holdstart");
+    fs::create_dir_all(&source).unwrap();
+    write_json(
+        &source.join("extension.json"),
+        &json!({"name": "holdstart", "version": "v0.0.0", "fiber": "0.0.0", "api": 1}),
+    );
+    fs::write(
+        source.join("init.lua"),
+        format!(
+            "fiber.hook('session_start', {{ timeout = 60000, on_failure = 'non-blocking', \
+             run = function() host.exec('/bin/sh', {{ '-c', 'read -r _ < \"$1\"', 'sh', '{}' }}) end }})\n",
+            release.display()
+        ),
+    )
+    .unwrap();
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(source),
+        "0.0.0",
+        None,
+    );
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt_mark = run.write(b"say hi\r");
+    run.wait_screen(prompt_mark, "the notice above the held start", |screen| {
+        shows(screen, "is shadowed") && shows(screen, "Esc to interrupt")
+    });
+    focus_notice(&mut run, "is shadowed");
+    hold.release().write_all(b"go\n").unwrap();
+    hold.stand_down(setup.deadline.cleanup_phase());
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the primary screen", |screen| {
+        !screen.alternate_screen && shows(screen, "fiber resume")
+    });
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
