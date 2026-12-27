@@ -2,7 +2,7 @@
 //! a command, a hook and a timer call the session's model through the
 //! injected [`HostModel`], and every attempt's line reaches the inbox.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};

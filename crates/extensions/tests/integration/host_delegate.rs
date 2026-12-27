@@ -2,7 +2,7 @@
 //! and "The delegate run call"): commands start two delegates, the session
 //! releases one's id, and only the still-bound completion runs its `run`.
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, Mutex, mpsc};

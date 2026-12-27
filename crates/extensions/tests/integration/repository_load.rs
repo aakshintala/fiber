@@ -13,7 +13,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-mod common;
+use crate::common;
 use common::set_source_mtime;
 
 use std::collections::BTreeSet;

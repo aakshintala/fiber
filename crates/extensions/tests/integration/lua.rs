@@ -3,7 +3,7 @@
 //! "Loading, and cost when nothing is loaded" and "When an extension
 //! misbehaves").
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::num::NonZeroUsize;

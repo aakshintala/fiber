@@ -1,7 +1,7 @@
 //! A session's hooks under their timeouts, on the fake clock
 //! (`docs/extensions.md`, "When a hook fails" and "How an extension runs").
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -1519,7 +1519,7 @@ fn in_child(name: &str) {
 #[test]
 fn kill_every_group_stops_a_hook_parked_on_a_long_exec() {
     if std::env::var_os(CHILD).is_none() {
-        in_child("kill_every_group_stops_a_hook_parked_on_a_long_exec");
+        in_child("lua_hooks::kill_every_group_stops_a_hook_parked_on_a_long_exec");
         return;
     }
     let setup = Setup::new();

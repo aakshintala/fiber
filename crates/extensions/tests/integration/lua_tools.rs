@@ -8,7 +8,7 @@
     reason = "test code"
 )]
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::collections::BTreeMap;

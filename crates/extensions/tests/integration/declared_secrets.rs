@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
 #![allow(clippy::expect_used, reason = "test helpers; a failure is the test's")]
 
-mod common;
+use crate::common;
 
 use common::write_record;
 use fakes::MUST_SUCCEED_WITHIN;

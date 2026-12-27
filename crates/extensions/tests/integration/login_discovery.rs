@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
 #![allow(clippy::panic, reason = "test helpers; a hang is the test's failure")]
 
-mod common;
+use crate::common;
 
 use fakes::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, mpsc};
