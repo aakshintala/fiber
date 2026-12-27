@@ -254,6 +254,29 @@ pub(crate) fn deferrals(config: &Config, notices: &mut Vec<Notice>) -> r#loop::D
 #[path = "deferrals_tests.rs"]
 mod deferrals_tests;
 
+#[cfg(test)]
+#[path = "tool_modes_tests.rs"]
+mod tool_modes_tests;
+
+/// `tools_default` and each `tools."<name>".mode` (`docs/configuration.md`,
+/// "Keys"): a name's own mode is kept apart from the default, so it wins
+/// whichever layer set either.
+pub(crate) fn tool_modes(config: &Config) -> r#loop::ToolModes {
+    let merged = config.merged(None);
+    let mut modes = r#loop::ToolModes {
+        default_off: merged.get("tools_default").and_then(Value::as_str) == Some("off"),
+        ..r#loop::ToolModes::default()
+    };
+    if let Some(Value::Object(tools)) = merged.get("tools") {
+        for (name, entry) in tools {
+            if let Some(mode) = entry.get("mode").and_then(Value::as_str) {
+                modes.tools.insert(name.clone(), mode == "on");
+            }
+        }
+    }
+    modes
+}
+
 /// Re-reads `skills.disabled` at each turn start, with the check for
 /// added and removed skills (`docs/configuration.md`, "When Fiber reads
 /// configuration"): loads the configuration as at session start, `-c`

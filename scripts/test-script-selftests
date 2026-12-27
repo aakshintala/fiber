@@ -1,101 +1,165 @@
 #!/bin/bash
+# The script self-tests (`docs/ci.md`, "Script self-tests").
+#
+# Usage: scripts/test-script-selftests [--base REV] [--jobs N]
+#
+#   --base REV  skip them all unless the change from the merge base with REV
+#               touches `scripts/` or an entry of
+#               `scripts/script-selftest-inputs`; a run on main never skips
+#   --jobs N    run at most N at a time (default: one per CPU)
+#
+# Without --base they all run. Needs the system bash of macOS: no `wait -n`.
 set -euo pipefail
 
+base=
+jobs=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --base) base=$2; shift 2 ;;
+    --jobs) jobs=$2; shift 2 ;;
+    *) echo "usage: scripts/test-script-selftests [--base REV] [--jobs N]" >&2; exit 2 ;;
+  esac
+done
+[ -n "$jobs" ] || jobs=$(getconf _NPROCESSORS_ONLN)
+case $jobs in
+  ''|*[!0-9]*|0) echo "test-script-selftests: --jobs takes a positive number, not $jobs" >&2; exit 2 ;;
+esac
+
+# Succeeds when the change from $base needs the self-tests. Anything it cannot
+# work out needs them.
+needed() {
+  local merge_base changed untracked file pattern word added
+  [ -n "$base" ] || return 0
+  [ "${GITHUB_REF-}" != refs/heads/main ] || return 0
+  [ "$(git branch --show-current)" != main ] || return 0
+  merge_base=$(git merge-base "$base" HEAD) || return 0
+  # --no-renames: a file moved away from an input still names the input.
+  changed=$(git -c core.quotePath=false diff --no-renames --name-only "$merge_base") || return 0
+  untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard) || return 0
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    case $file in scripts/*) return 0 ;; esac
+    while read -r pattern word; do
+      case $pattern in ''|'#'*) continue ;; esac
+      # shellcheck disable=SC2254 # the entry is a pattern
+      case $file in
+        $pattern) ;;
+        *) continue ;;
+      esac
+      [ -n "$word" ] || return 0
+      if grep -qxF -- "$file" <<<"$untracked"; then
+        added=$(cat -- "$file")
+      else
+        added=$(git diff --no-renames -U0 "$merge_base" -- "$file" | sed -n '/^+++ /d; s/^+//p') || return 0
+      fi
+      case $added in *"$word"*) return 0 ;; esac
+    done <scripts/script-selftest-inputs
+  done <<<"$changed
+$untracked"
+  return 1
+}
+
+# The reviewer-eval drift check runs code compiled from the crates, more of
+# them than can usefully be listed, so it runs on any change under `crates/`
+# even when the self-tests are skipped.
+if ! needed; then
+  echo "== script self-tests: skipped (the change from $base touches no script and no input of one)"
+  merge_base=$(git merge-base "$base" HEAD)
+  # --quiet exits 1 on a difference.
+  if ! git diff --quiet "$merge_base" -- crates ||
+    [ -n "$(git ls-files --others --exclude-standard -- crates)" ]; then
+    echo "== reviewer-eval drift check"
+    scripts/check-reviewer-eval
+  fi
+  exit 0
+fi
+
+# These read the machine's process table, so nothing runs beside them.
+alone=(leak-scan measure-process-tree)
+
+units=()
 for test_name in \
-  leak-scan \
   look-diff \
   flaky-tests \
   check-rules-by-path \
+  check-scans \
+  check-keep-going \
+  check-phases \
   flake-report \
   retry-filter \
   release-publish-reachability \
   release-pack \
   release-stamp-version \
   stress-plan \
+  touched-retries-step \
   journey-report \
+  mutants-new-code \
   mutants-rotation \
   mutants-shard-finish \
+  mutants-sample \
   no-lfs \
   session-search-lockfile \
   bug-red \
   class-data \
-  measure-process-tree \
   models-catalog-pr-filter \
   nightly-install-smoke \
   nightly-update-fixture \
   install-candidate \
-  install
+  install \
+  script-selftest-selection \
+  reviewer-eval-drift
 do
-  echo "== $test_name self-test"
-  /bin/bash "scripts/test-$test_name"
+  units+=("$test_name")
 done
+units+=(ci-failure-collector)
 
-echo "== ci-failure-collector self-test"
-python3 scripts/test-ci-failure-collector.py
-
-echo "== reviewer-eval-drift-bite self-test"
-reviewer_eval_tmp=$(mktemp -d)
-reviewer_eval_check_tmp=
-cleanup_reviewer_eval() {
-  rm -rf "$reviewer_eval_tmp"
-  if [ -n "$reviewer_eval_check_tmp" ]; then
-    rm -rf "$reviewer_eval_check_tmp"
-  fi
+run_unit() {
+  echo "== $1 self-test"
+  case $1 in
+    ci-failure-collector) python3 scripts/test-ci-failure-collector.py ;;
+    *) /bin/bash "scripts/test-$1" ;;
+  esac
 }
-trap cleanup_reviewer_eval EXIT
-reviewer_eval_calls=crates/loop/tests/fixtures/reviewer_eval/calls.jsonl
-reviewer_eval_tampered="$reviewer_eval_tmp/tampered.jsonl"
-reviewer_eval_unaltered="$reviewer_eval_tmp/unaltered.jsonl"
-cp "$reviewer_eval_calls" "$reviewer_eval_tampered"
-cp "$reviewer_eval_calls" "$reviewer_eval_unaltered"
-python3 - "$reviewer_eval_tampered" <<'PY'
-from pathlib import Path
-import sys
 
-path = Path(sys.argv[1])
-contents = path.read_bytes()
-if not contents.startswith(b"{"):
-    raise SystemExit("reviewer-eval-drift-bite: calls.jsonl does not start with an object")
-path.write_bytes(b"[" + contents[1:])
-PY
-reviewer_eval_check_tmp=$(mktemp -d)
-if TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_eval_tampered" >"$reviewer_eval_tmp/tampered.out" 2>&1; then
-  cat "$reviewer_eval_tmp/tampered.out" >&2
-  echo "reviewer-eval-drift-bite: checker accepted a one-byte drift" >&2
-  exit 1
-fi
-if ! grep -Fq 'check-reviewer-eval: calls.jsonl drift; rerun ' "$reviewer_eval_tmp/tampered.out"; then
-  cat "$reviewer_eval_tmp/tampered.out" >&2
-  echo "reviewer-eval-drift-bite: checker failed without reporting calls.jsonl drift" >&2
-  exit 1
-fi
-if ! TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_eval_unaltered" >"$reviewer_eval_tmp/unaltered.out" 2>&1; then
-  cat "$reviewer_eval_tmp/unaltered.out" >&2
-  echo "reviewer-eval-drift-bite: checker rejected the unaltered copy" >&2
-  exit 1
-fi
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+failed=()
 
-# The recipe must run the example from where cargo built it. A fake cargo puts a
-# recording wrapper around the binary built above into a separate target directory.
-reviewer_eval_target="$reviewer_eval_tmp/target"
-reviewer_eval_bin="$reviewer_eval_tmp/bin"
-reviewer_eval_ran="$reviewer_eval_tmp/ran"
-reviewer_eval_built=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)/debug/examples/review
-mkdir -p "$reviewer_eval_bin" "$reviewer_eval_target/debug/examples"
-printf '#!/bin/sh\nexit 0\n' >"$reviewer_eval_bin/cargo"
-cat >"$reviewer_eval_target/debug/examples/review" <<SH
-#!/bin/sh
-echo "\$1" >>"$reviewer_eval_ran"
-exec "$reviewer_eval_built" "\$@"
-SH
-chmod +x "$reviewer_eval_bin/cargo" "$reviewer_eval_target/debug/examples/review"
-if ! PATH="$reviewer_eval_bin:$PATH" CARGO_TARGET_DIR="$reviewer_eval_target" TMPDIR="$reviewer_eval_check_tmp" \
-  scripts/check-reviewer-eval >"$reviewer_eval_tmp/target.out" 2>&1 ||
-  [ "$(cat "$reviewer_eval_ran" 2>/dev/null)" != $'--synthetic\n--scan' ]; then
-  cat "$reviewer_eval_tmp/target.out" >&2
-  echo "reviewer-eval-drift-bite: recipe did not run the example from CARGO_TARGET_DIR" >&2
+# run_pool N UNIT...: runs the units, at most N at a time, and prints each
+# one's whole output when it finishes.
+run_pool() {
+  local limit=$1 next=0 active=0 i
+  local queue=() pids=()
+  shift
+  queue=("$@")
+  while [ "$next" -lt "${#queue[@]}" ] || [ "$active" -gt 0 ]; do
+    while [ "$next" -lt "${#queue[@]}" ] && [ "$active" -lt "$limit" ]; do
+      # Not under `||` or `if`, which would turn `set -e` off inside the test.
+      (run_unit "${queue[next]}") >"$logs/${queue[next]}" 2>&1 &
+      pids[next]=$!
+      next=$((next + 1))
+      active=$((active + 1))
+    done
+    sleep 0.1
+    for ((i = 0; i < next; i++)); do
+      [ -n "${pids[i]}" ] || continue
+      if kill -0 "${pids[i]}" 2>/dev/null; then continue; fi
+      if wait "${pids[i]}"; then
+        cat "$logs/${queue[i]}"
+      else
+        cat "$logs/${queue[i]}"
+        echo "== ${queue[i]} self-test failed"
+        failed+=("${queue[i]}")
+      fi
+      pids[i]=
+      active=$((active - 1))
+    done
+  done
+}
+
+run_pool 1 "${alone[@]}"
+run_pool "$jobs" "${units[@]}"
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "test-script-selftests: failed: ${failed[*]}" >&2
   exit 1
 fi
-
-echo "== reviewer-eval drift check"
-scripts/check-reviewer-eval

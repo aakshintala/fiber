@@ -516,7 +516,7 @@ fn prepare_out(out: &Path) -> Result<(), String> {
 }
 
 /// The newest stable tag and the newest nightly tag in `git tag --list`.
-fn select(tags: &str) -> (Option<String>, Option<String>) {
+pub(crate) fn select(tags: &str) -> (Option<String>, Option<String>) {
     let mut stable: Option<(String, [u64; 3])> = None;
     let mut nightly: Option<(String, ([u64; 3], u64))> = None;
     for line in tags.lines() {
@@ -586,7 +586,7 @@ fn parse_nightly(tag: &str) -> Option<([u64; 3], u64)> {
 }
 
 /// Runs `git args` in `root` and returns its standard output.
-fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let output = Command::new("git")
         .args(args)
         .current_dir(root)

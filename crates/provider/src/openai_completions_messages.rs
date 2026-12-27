@@ -76,7 +76,15 @@ pub(crate) fn messages(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value
     // to cover that message.
     let mut pending: Vec<crate::images::Encoded> = Vec::new();
     let mut last_tool = None;
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     for (index, input) in request.conversation.iter().enumerate() {
+        if let Some(names) = &names
+            && push_as_text(&mut out, endpoint, request, input, names)
+        {
+            waiting = None;
+            ends.push(out.len());
+            continue;
+        }
         match input {
             Input::User { text, images } => {
                 waiting = None;
@@ -218,6 +226,62 @@ pub(crate) fn messages(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value
         }
     }
     out.into_iter().map(Value::Object).collect()
+}
+
+/// Pushes a call or result as plain messages, for a request that declares
+/// no tool: a call joins its assistant message's `content`, a result is a
+/// user message. `false` for any other input, which is left alone.
+fn push_as_text(
+    out: &mut Vec<Map<String, Value>>,
+    endpoint: &Endpoint,
+    request: &ModelRequest,
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+) -> bool {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let (line, images, pdfs) = match input {
+        Input::ToolCall { call, model, .. } => {
+            let mut line = crate::wire::call_line(model, &call.name, &call.arguments);
+            let mut m = take_assistant(out, &[]);
+            if let Some(Value::String(before)) = m.get("content") {
+                line = format!("{before}\n{line}");
+            }
+            m.insert("content".into(), json!(line));
+            out.push(m);
+            return true;
+        }
+        Input::ToolSearchResult { action_id, loaded } => (
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[][..],
+            &[][..],
+        ),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => (
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images.as_slice(),
+            pdfs.as_slice(),
+        ),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => return false,
+    };
+    let prepared = crate::images::prepare(
+        &line,
+        images,
+        pdfs,
+        &request.media,
+        endpoint.text_only,
+        crate::images::PdfForm::Pages,
+    );
+    out.push(message(user_content(prepared)));
+    true
 }
 
 /// A bare `{"extra_content": ...}` carrier, waiting for the tool call it

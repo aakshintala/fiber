@@ -362,6 +362,13 @@ impl App {
             }
             _ => return None,
         };
+        // The child still appears in the list: it only stops taking over the
+        // screen of a person who went elsewhere.
+        if *waiting == Waiting::Fork && self.switching.fork_left() {
+            self.settle_fork(&accepted.command_id.0);
+            self.switch_abandoned(&accepted.command_id.0);
+            return Some(Vec::new());
+        }
         let lines = match waiting {
             Waiting::RewindSend => self.open_rewound_session(new),
             Waiting::Fork => {
@@ -459,6 +466,7 @@ impl App {
             Command::Rewind(RewindArgs::AtEnd),
         );
         self.outbox.wait(&id, Waiting::Fork);
+        self.switching.fork_from(&serving);
         self.switch_sent(&id, serving, Switch::Fork);
         Effect::Send(vec![line])
     }
@@ -485,6 +493,11 @@ impl App {
     /// any other code. Both the session and hub refusal paths settle
     /// through here, so retrying sends again either way.
     fn settle_fork_refusal(&mut self, id: &str, code: &ErrorCode, message: &str) {
+        // A resent copy of a fork still running: its answer may yet come.
+        if *code == ErrorCode::DuplicateCommand {
+            self.switch_unanswered(id);
+            return;
+        }
         self.settle_fork(id);
         self.switch_failed(id);
         if *code == ErrorCode::NotStepBoundary {
@@ -500,6 +513,11 @@ impl App {
     /// The connection ended: the pending `history` drops, and its late
     /// answer folds nowhere.
     pub(in crate::app) fn rewind_lost(&mut self) {
+        // The hub's `fork` is not resent: the hub would make a second child.
+        for id in self.outbox.written_hub_forks() {
+            self.settle_fork(&id);
+            self.notice_unanswered();
+        }
         self.outbox.forget(&Waiting::RewindHistory);
         self.rewind.fold.abort_wait();
     }

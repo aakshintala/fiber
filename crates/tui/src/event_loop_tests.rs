@@ -1883,6 +1883,54 @@ fn ctrl_g_puts_the_editors_text_in_the_draft_and_the_loop_reads_on() {
     crate::term::restore();
 }
 
+/// Each Ctrl+G on a paste token opens the editor and returns: the token
+/// holds the editor's lines and no more, and the cursor is at the draft's
+/// end, where the next key types.
+#[test]
+fn ctrl_g_on_a_paste_token_again_and_again_adds_no_line_and_ends_at_the_draft_end() {
+    let pair = open();
+    // The watcher drains what the terminal is sent, so no write blocks.
+    let _frames = watch(&pair.main, Vec::new());
+    crate::term::setup(&pair.slave, true).unwrap_or_else(|err| panic!("setup: {err}"));
+    let tty = pair
+        .slave
+        .try_clone()
+        .unwrap_or_else(|err| panic!("dup: {err}"));
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
+    // The editor adds one line, ended as editors end a file.
+    let (editor, var) = fake_editor("printf 'x\\n' >> \"$1\"\n");
+    lp.var = var;
+    let pasted = "l\n".repeat(11);
+    let paste = format!("\x1b[200~{pasted}\x1b[201~");
+    let left = "\x1b[D";
+    // Type after the token, step back beside it, edit it, then type.
+    let inputs = [
+        paste.as_str(),
+        "a",
+        left,
+        "\x07",
+        "b",
+        left,
+        left,
+        "\x07",
+        "c",
+    ]
+    .map(|bytes| Input::Bytes(bytes.as_bytes().to_vec()));
+    let (code, draft) = fakes::within("the loop", Deadline::after(DEADLINE), move || {
+        let (tx, rx) = mpsc::channel();
+        for input in inputs {
+            tx.send(input).unwrap_or_else(|err| panic!("send: {err}"));
+        }
+        drop(tx);
+        let code = lp.run(&rx);
+        (code, lp.app.input().expand())
+    });
+    assert_eq!(code.expect("editor returns the terminal"), 0);
+    assert_eq!(draft, format!("{pasted}x\nx\nabc"));
+    editor.assert_gone();
+    crate::term::restore();
+}
+
 /// A shutdown signal while the editor runs quits with 128 plus its
 /// number: the blocked editor is acknowledged first, so the raise cannot
 /// land before the wait is active. The handover takes the terminal back,

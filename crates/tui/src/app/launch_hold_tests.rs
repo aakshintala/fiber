@@ -527,3 +527,16 @@ fn a_first_run_holds_the_message_instead_of_opening_the_login() {
     assert_eq!(app.draft(), "");
     assert_message(&open_idle(&mut app), "prompt", "resume please");
 }
+
+#[test]
+fn a_message_after_new_before_the_hello_does_not_go_to_the_named_session() {
+    let mut app = resuming();
+    let _ = enter(&mut app, "/new");
+    let _ = enter(&mut app, "for a new session");
+    let lines = parsed(&app.on_line(hello()));
+    assert!(
+        !lines.iter().any(|line| line["session_id"] == SESSION),
+        "{lines:?}"
+    );
+    assert_eq!(app.session(), None);
+}

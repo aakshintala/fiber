@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub(super) const BINARY_TESTS: &str = "main";
 const TEST_RUNNERS: [&str; 2] = ["ubuntu-24.04-arm", "macos-26"];
 const MACOS_TEST_RUNNERS: [&str; 1] = ["macos-26"];
+/// `docs/ci.md`: the pull request label that asks for the macOS bug-red leg.
+const MACOS_PROOF_LABEL: &str = "macos-proof";
 /// `docs/ci.md`: the most mutants one shard tests, measured from CI runs.
 const MUTANTS_PER_SHARD: u64 = 15;
 /// `docs/ci.md`: the most shards one run starts.
@@ -283,7 +285,19 @@ pub(crate) fn plan(
         ("test_linux", test),
         ("test", !pr && test),
         ("mutants", shards > 0),
+        // The collector and the Linux leg; the macOS leg is `bug_red_macos`.
         ("bug_red", pr && code && bug),
+        // Here only the label asks; `plan_with_changed_paths` adds the diff's
+        // reasons.
+        (
+            "bug_red_macos",
+            pr && code
+                && bug
+                && mutants
+                    .labels
+                    .iter()
+                    .any(|label| label == MACOS_PROOF_LABEL),
+        ),
         // The post-merge backstop stresses what the push touched; pull
         // requests never run it (`docs/ci.md`).
         ("stress", !pr && test),
@@ -364,28 +378,59 @@ pub(crate) fn budget_breach_section(body: &str) -> bool {
     in_section && base && head
 }
 
-/// Add the pull-request-only macOS selections from the head paths and their
-/// current contents. On pull requests `clippy_macos` needs a present file
-/// containing `target_os`; the macOS leg of `test` also runs for a present
-/// `.rs` path containing `worktree`. Non-pull-request selection stays
-/// unchanged (`docs/ci.md`, "On every pull request that changes code").
+/// Whether the unified diff adds or removes a line containing `target_os`.
+/// Headers and context lines do not count.
+pub(crate) fn changes_target_os_line(diff: &[u8]) -> bool {
+    let mut in_hunk = false;
+    for line in diff.split(|byte| *byte == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            in_hunk = false;
+        } else if line.starts_with(b"@@") {
+            in_hunk = true;
+        } else if in_hunk && matches!(line.first(), Some(b'+' | b'-')) && contains_target_os(line) {
+            return true;
+        }
+    }
+    false
+}
+
+fn contains_target_os(bytes: &[u8]) -> bool {
+    bytes
+        .windows(b"target_os".len())
+        .any(|window| window == b"target_os")
+}
+
+/// Add the pull-request-only macOS selections from the head paths, their
+/// current contents, and `target_os_line`, whether the diff adds or removes a
+/// line containing `target_os`. On pull requests `clippy_macos` needs a
+/// present file containing `target_os`; the macOS leg of `test` and
+/// `bug_red_macos` need such a line or a present `.rs` path containing
+/// `worktree`. Non-pull-request selection stays unchanged (`docs/ci.md`, "On
+/// every pull request that changes code").
 pub(crate) fn plan_with_changed_paths(
     mut plan: Plan,
     pull_request: bool,
     changed_paths: &[ChangedPath],
+    target_os_line: bool,
 ) -> Plan {
-    let clippy_macos = pull_request && changed_paths.iter().any(|entry| {
-        matches!(&entry.state, PathState::Present(Some(contents)) if contents.windows(b"target_os".len()).any(|window| window == b"target_os"))
-    });
+    let clippy_macos = pull_request
+        && changed_paths.iter().any(|entry| {
+            matches!(&entry.state, PathState::Present(Some(contents)) if contains_target_os(contents))
+        });
     // Git worktree code behaves differently on macOS without saying
     // `target_os`.
-    let test_macos = clippy_macos
-        || pull_request
-            && changed_paths.iter().any(|entry| {
+    let test_macos = pull_request
+        && (target_os_line
+            || changed_paths.iter().any(|entry| {
                 entry.path.ends_with(".rs")
                     && entry.path.contains("worktree")
                     && matches!(entry.state, PathState::Present(_))
-            });
+            }));
+    // A `bug_red` the budget breach exemption dropped takes both legs with it.
+    let bug_red = plan.jobs.get("bug_red") == Some(&true);
+    let labelled = plan.jobs.get("bug_red_macos") == Some(&true);
+    plan.jobs
+        .insert("bug_red_macos", bug_red && (labelled || test_macos));
     if pull_request {
         plan.jobs
             .entry("test")
@@ -418,6 +463,49 @@ pub(crate) fn plan_with_changed_paths(
     plan.jobs
         .insert("scripts_self_test_macos", scripts_self_test_macos);
     plan
+}
+
+/// On a pull request that runs no `test_linux`, a changed path listed in
+/// `scripts/script-selftest-inputs` selects `lint`, which then runs the
+/// script self-tests (`docs/ci.md`, "Script self-tests"). `inputs` is the
+/// list's text. An entry with a second word names test files under
+/// `crates/`, which select their crate's tests, so it is not read here.
+pub(crate) fn plan_with_selftest_inputs(
+    mut plan: Plan,
+    pull_request: bool,
+    paths: &[String],
+    inputs: &str,
+) -> Plan {
+    let listed = |path: &str| {
+        inputs.lines().any(|line| {
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next()) {
+                (Some(pattern), None) => !pattern.starts_with('#') && star_match(pattern, path),
+                _ => false,
+            }
+        })
+    };
+    if pull_request
+        && plan.jobs.get("test_linux") != Some(&true)
+        && paths.iter().any(|path| listed(path))
+    {
+        plan.jobs.insert("lint", true);
+    }
+    plan
+}
+
+/// Whether `path` matches `pattern`, where each `*` matches any text,
+/// `/` included.
+fn star_match(pattern: &str, path: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == path,
+        Some((head, tail)) => path.strip_prefix(head).is_some_and(|rest| {
+            rest.char_indices()
+                .map(|(at, _)| at)
+                .chain([rest.len()])
+                .any(|at| rest.get(at..).is_some_and(|end| star_match(tail, end)))
+        }),
+    }
 }
 
 /// What the rerun at the base commit says about one test that failed at

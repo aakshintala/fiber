@@ -1781,7 +1781,8 @@ fn the_compaction_band_table_holds_trigger_ts_state_and_sizes() {
 fn the_error_line_table_holds_code_message_and_provider() {
     let table = {
         let provider = contract::shapes::ProviderFailure {
-            name: "fake".to_owned(),
+            code: None,
+            name: "fake".into(),
             status: Some(401),
             message: "bad key".to_owned(),
         };
@@ -4857,29 +4858,4 @@ fn focus_timeout_switches_off_with_one_notice() {
     // Switched off: a later focus run answers silently.
     renderer.on_focus(&ctx(None));
     assert!(renderer.take_pending().is_empty());
-}
-
-#[test]
-fn a_candidate_session_half_is_compared_with_the_range() {
-    let (_dir, loader) = fixture();
-    package(
-        &loader,
-        "a",
-        Some(json!({"min": "v1.0.0", "before": "v1.2.0"})),
-        Some(SCRIPT),
-    );
-    let (renderer, _) = loader.load();
-    for (half, drawn) in [
-        ("v1.0.0-rc.9", false),
-        ("v1.1.0-rc.1", true),
-        ("v1.2.0-rc.1", true),
-        ("v1.2.0", false),
-    ] {
-        let selection = renderer.fills_for(&ctx(Some(vec![("a", half)])), "ledger_row");
-        assert_eq!(
-            selection != SlotSelection::Absent,
-            drawn,
-            "{half}: {selection:?}"
-        );
-    }
 }

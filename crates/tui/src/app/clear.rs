@@ -29,6 +29,18 @@ struct ClearPending {
 pub(super) struct Clear {
     /// The start awaiting its answer.
     pending: Option<ClearPending>,
+    /// What a `start` lost with the connection was built from: a `/clear`
+    /// before the reopened session replays it again.
+    lost: Option<Lost>,
+}
+
+/// The session a lost clear `start` left on screen, with its status and
+/// credential state.
+#[derive(Debug)]
+struct Lost {
+    old: SessionId,
+    status: contract::events::SessionStatus,
+    credential: Option<Option<String>>,
 }
 
 impl App {
@@ -49,7 +61,9 @@ impl App {
         };
         // With no status folded yet the terminal names nothing: keep
         // the draft for the retry once the first status lands.
-        let Some(status) = self.panel_state.status().cloned() else {
+        let lost = self.clear.lost.as_ref().filter(|lost| lost.old == session);
+        let folded = self.panel_state.status();
+        let Some(status) = folded.or(lost.map(|lost| &lost.status)).cloned() else {
             return Effect::None;
         };
         // A wait holds the polite close: ask first, in the overlay, and
@@ -91,7 +105,11 @@ impl App {
         let credential = self
             .panel_state
             .clear_credential()
-            .map(|credential| credential.map(str::to_owned));
+            .map(|credential| credential.map(str::to_owned))
+            .or_else(|| {
+                let lost = self.clear.lost.take().filter(|lost| lost.old == old);
+                lost.and_then(|lost| lost.credential)
+            });
         if let Some(Some(label)) = credential.as_ref() {
             let provider = status.model.split('/').next().unwrap_or(&status.model);
             overrides.push(format!("providers.\"{provider}\".credential={label}"));
@@ -218,6 +236,32 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// The connection ended: a written clear `start` is a hub command, not
+    /// resent, so it settles as unanswered. One never written settles with
+    /// its failed write instead.
+    pub(super) fn clear_link_lost(&mut self) {
+        let written = self
+            .outbox
+            .tags()
+            .find(|(id, owner)| {
+                **owner == super::outbox::Waiting::ClearStart && self.outbox.start_written(id)
+            })
+            .map(|(id, _)| id.to_owned());
+        let Some(id) = written else {
+            return;
+        };
+        self.clear.lost = self.clear.pending.as_ref().and_then(|pending| {
+            Some(Lost {
+                old: pending.old.clone(),
+                status: self.panel_state.status()?.clone(),
+                credential: pending.credential.clone(),
+            })
+        });
+        if self.settle_clear_start(&id) {
+            self.notice_unanswered();
+        }
     }
 
     /// Settles the clear-staged start without its refusal notice when
