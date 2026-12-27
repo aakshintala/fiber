@@ -330,6 +330,20 @@ case $1/$2 in
 esac
 GH
 chmod +x "$tmp/bin/gh"
+
+# A Mac has shasum but no sha256sum. The rest of the run keeps every other
+# tool of the host's PATH, so only the missing command is hidden.
+mkdir -p "$tmp/no-sha256sum"
+while IFS= read -r dir; do
+  [ -d "$dir" ] || continue
+  for tool in "$dir"/*; do
+    name=${tool##*/}
+    [ -f "$tool" ] && [ -x "$tool" ] && [ "$name" != sha256sum ] || continue
+    [ -e "$tmp/no-sha256sum/$name" ] || [ -L "$tmp/no-sha256sum/$name" ] || ln -s "$tool" "$tmp/no-sha256sum/$name"
+  done
+done < <(printf '%s\n' "$PATH" | tr ':' '\n')
+PATH="$tmp/bin:$tmp/no-sha256sum"
+export PATH
 setup_repository
 
 # The release version comes from the merge tree (1.2.3), while the source
