@@ -1,6 +1,7 @@
 # Testing with fakes
 
 How model calls are tested, and the fakes, extension tests, jigs and live calls that stand in for the outside world. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Model calls
 
