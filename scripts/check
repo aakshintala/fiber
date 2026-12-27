@@ -434,7 +434,6 @@ set_nextest_args() {
 run_partition() {
   local dir=$results/partition-$partition_index
   local junit=$repo_root/target/nextest/${NEXTEST_PROFILE:-default}/junit.xml
-  rm -rf "$dir"
   mkdir -p "$dir"
   echo "partition=$partition" >"$dir/result.txt"
   result_file=$dir/result.txt
@@ -467,6 +466,10 @@ if [ "$scans_only" = 1 ]; then
   run_scans
   exit $?
 fi
+
+# A rerun that stops before its tests, in the preflight say, must not leave
+# the earlier run's result for --merge to pass on.
+if [ -n "$partition" ]; then rm -rf "$results/partition-$partition_index"; fi
 
 # The preflight runs before any build step and before the log exists: a
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence

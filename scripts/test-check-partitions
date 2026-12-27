@@ -25,7 +25,7 @@ cp scripts/check scripts/partition-results scripts/flaky-tests "$repo/scripts/"
 cp .config/nextest.toml "$repo/.config/"
 cat >"$repo/scripts/check-resources" <<'SH'
 #!/bin/bash
-[ "$1" != preflight ] || echo "scratch space adequate"
+[ "$1" != preflight ] || { echo "scratch space adequate"; exit "${FIXTURE_PREFLIGHT:-0}"; }
 SH
 # The scan has its own self-test; here it says whether it ran, and leaks on demand.
 cat >"$repo/scripts/leak-scan" <<'SH'
@@ -263,6 +263,14 @@ check --merge red-leaked
 expect 1 "the merge with a failed test and a leak"
 says "partition $index failed its leak scan (exit 1)"
 [ ! -e "$work/red-leaked/head-failures.txt" ] || fail "a leak beside a failed test wrote head-failures.txt"
+
+# A rerun refused by the preflight leaves no earlier result to merge.
+cp -R "$work/good" "$work/refused"
+FIXTURE_PREFLIGHT=75 check --partition 2/3 --archive-file tests.tar.zst --results refused
+expect 75 "a partition the preflight refused"
+check --merge refused
+expect 1 "the merge after a refused rerun"
+says 'partition 2 is missing'
 
 # More partitions than tests: the empty ones still count as run.
 partitions many $((total + 1))
