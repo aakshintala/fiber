@@ -9,6 +9,12 @@ device, each of those needs covering.
 Colours, spacing, scrolling feel and exact wording are not listed, unless the
 wording tells someone something untrue.
 
+A start-to-finish test drives the real program, not its parts: a screen test
+for the terminal (`docs/testing.md`, "Journeys"), or a binary-level test
+(`docs/testing.md`, "Levels") for the command line, `fiber ask` and another
+device. It walks one path from start to end and checks what the person or
+script is told at each step.
+
 ## Real harm if it breaks
 
 Test every odd case we can think of, each at the fastest level that can show
@@ -39,7 +45,9 @@ connected. Small tests that guard against this harm stay.
 
 ## You're stuck if it breaks
 
-One start-to-finish test each.
+One start-to-finish test for each way the thing can be done: in the terminal,
+on the command line, through `fiber ask` and from another device, as the
+opening paragraph says.
 
 - **Install, set up and start Fiber.** If it breaks: you can't begin.
 - **Send a message and get an answer.** If it breaks: nothing works.

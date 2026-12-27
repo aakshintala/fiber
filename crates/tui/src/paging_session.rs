@@ -125,7 +125,9 @@ impl Log {
 /// Words, `len` characters of them.
 fn words(len: usize, seed: usize) -> String {
     let source = "the session log holds every durable line and the terminal pages it by seq ";
-    source.chars().cycle().skip(seed).take(len).collect()
+    // The text repeats, so skip less than one copy: `skip` walks every char.
+    let start = seed % source.len();
+    source.chars().cycle().skip(start).take(len).collect()
 }
 
 /// One long row of text, about 70 characters. The row is fixed so building

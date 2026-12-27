@@ -147,7 +147,8 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the
   whole run. A file under `research/tui-prototype/` is an exception: it
-  selects `lint`, which checks the prototype, and no tests. A file a crate
+  selects `lint`, which checks the prototype, and no tests. A script
+  self-test's input selects `lint` too ("Script self-tests"). A file a crate
   compiles in is another exception, below. A file
   under `providers/` or `extensions/` is the last exception: it runs the
   package readers, below, even when it is Markdown.
@@ -240,6 +241,27 @@ survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
 second role's agreement.
 
+## Script self-tests
+
+`scripts/check` runs the self-tests of our own scripts through
+`scripts/test-script-selftests --base REV`, except in `--scans` and, unless
+the diff is docs only and selects no crate, `--shared-only`. They all run when the change from the merge base with REV touches
+`scripts/` or a file a self-test reads outside it, and otherwise none does.
+`scripts/script-selftest-inputs` lists those files; a self-test that starts
+reading another file adds it there, and one whose inputs cannot be listed runs
+on every change. The reviewer-eval drift check runs code compiled from more
+crates than can usefully be listed, so it also runs, alone, on any change under
+`crates/`. On a pull request that runs no `test_linux`, a changed file in the
+list selects `lint`, which runs them. They all run on `main`, so a missing entry shows there, and whenever
+there is no base to compare with; `scripts/check` then runs them before
+selection, which fails.
+
+The self-tests run at the same time, at most as many as the check's thread
+count, or one per CPU where the check keeps the runner's own count. Each one's
+output is printed whole when it finishes, and any failure fails the run.
+`leak-scan` and `measure-process-tree` read the machine's process table, so
+each runs alone, before the rest.
+
 ## On every pull request that changes code
 
 On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
@@ -274,6 +296,11 @@ Each job:
 - scans for processes the tests leaked, failing with their PIDs and commands
   (`docs/testing.md`, "Running tests")
 - reports how many tests ran
+- prints each phase's seconds as `== time: <phase> <n>s`, and all of them
+  again before the pass or fail line, on success and on failure; the test
+  build and the test run are separate phases
+- runs the extension tests with the `fiber` the test build made when the
+  selection includes `main`
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -287,7 +314,8 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. Before it, the job runs
+arm64 with the runner's system `/bin/bash`, all of them ("Script
+self-tests"). Before it, the job runs
 `cargo fetch --locked` for `research/session-search`, so the offline clean in
 the session-search lockfile self-test finds its registry index; the job restores
 no Cargo cache. This is the same entry point that
@@ -532,15 +560,25 @@ On Linux x86_64 alone:
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
   counts those mutants and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants, such as one that touches no listed file,
+  most 16; Selection also lists every planned round-robin shard and compares
+  their sorted concatenation with the full list, including duplicates, failing
+  if they differ. A diff with no mutants, such as one that touches no listed file,
   starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
   round-robin, so every shard holds the same mix of crates and
-  the count alone sets its size. Past 240 mutants the cap makes shards larger,
-  and their time limit grows with them ("Job time limits"). Two pull requests at the cap
-  leave 8 of the 40 jobs for everything else.
+  the count alone sets its size. At most 8 shards of one pull request run at
+  once, leaving 32 of the account's 40 job slots for other work. A pull request
+  with 9 to 16 shards runs in two waves: ignoring queueing, the added delay is
+  the time until a first-wave shard finishes (about one shard duration if they
+  finish together), instead of all shards starting at once. Past 240 mutants
+  the cap makes shards larger, and their time limit grows with them ("Job time
+  limits"). The mutation step sets `CARGO_PROFILE_DEV_DEBUG=0` to reduce
+  repeated builds and linking while retaining dev-profile debug assertions and
+  the same tests. This differs from the shared build cache's debug information,
+  so the first build may rebuild cached artifacts. The 15-minute target is not
+  yet measured with this setting.
   Mutants run under nextest's `mutants` profile (`.cargo/mutants.toml`),
   which stops every running test at the first failure. A mutant that makes
   one test hang until its deadline is then caught by a faster test, not
@@ -822,7 +860,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
@@ -1143,6 +1181,34 @@ front page and the nightly's docs. Nothing else hosts Fiber's documentation.
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
 regenerates it and fails when the committed copy differs.
+
+## Sampled breaking edits of the agent loop
+
+`.github/workflows/loop-test-sample.yml` compares what the original tests of
+`crates/loop` and the smaller set (`research/loop-test-cut/README.md`) catch.
+It starts only on a pull request that changes
+`research/loop-test-cut/mutants/request.json`, which names the base commit, the
+seed and the number of edits. It reads the repository with `contents: read`,
+uses no secret, gates no merge, and a newer run of the same pull request cancels
+the older one.
+
+The list job rebuilds the smaller set with `cut.py`, which fails the job when
+the tree hash is wrong. It takes the full `cargo mutants --list` of
+`crates/loop` in both trees, draws the sample from the base list with the seed,
+and uploads the lists, the sample and the rebuilt crate.
+`scripts/mutants-sample` matches each sampled edit to the smaller tree by its
+change and its place in the function, not its line. An edit without exactly one
+match is reported as unmatched and runs against the original tests only.
+
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
+profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
+line per edit and set: caught, missed, timeout or does not build, with its build
+and test seconds. A missed edit does not fail the job. Each shard uploads those
+lines and both `mutants.out` directories, even when it fails. The unedited
+runs record their build and run times in the job summary and an artifact.
 
 ## Manually dispatched workflows
 
