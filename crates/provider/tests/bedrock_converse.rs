@@ -140,6 +140,14 @@ fn png(path: &str) -> ImageRef {
     }
 }
 
+/// A request that declares a tool, so its history keeps its own blocks.
+fn declaring() -> ModelRequest {
+    ModelRequest {
+        tools: vec![tool("read", "Reads.")],
+        ..harness::request()
+    }
+}
+
 fn tool(name: &str, description: &str) -> ToolDefinition {
     ToolDefinition {
         name: name.into(),
@@ -448,7 +456,7 @@ fn a_conversation_renders_as_converse_blocks_with_images_beside_their_results() 
         ])
         .into(),
         media: harness::media(&[("i.png", b"abcd")]),
-        ..harness::request()
+        ..declaring()
     };
     let body = body_of(endpoint, &request);
     assert_eq!(
@@ -496,7 +504,7 @@ fn an_id_whose_last_nine_are_not_letters_and_digits_is_replayed_as_its_action_id
             result("a_00000000000000a3", "three", false, Vec::new()),
         ])
         .into(),
-        ..harness::request()
+        ..declaring()
     };
     let body = body_of(endpoint, &request);
     let ids = |role: usize, key: &str| -> Vec<Value> {
@@ -536,7 +544,7 @@ fn a_pdfs_rendered_pages_ride_beside_its_result_and_a_text_only_model_gets_lines
         ])
         .into(),
         media: harness::media(&[("p.pdf", b"%PDF"), ("p-1.png", b"abcd")]),
-        ..harness::request()
+        ..declaring()
     };
     let body = body_of(endpoint, &request);
     assert_eq!(
@@ -585,7 +593,7 @@ fn cache_points_follow_text_where_anthropics_markers_go_on_a_model_that_declares
         ])
         .into(),
         previous_end: Some(2),
-        ..harness::request()
+        ..declaring()
     };
     // The previous request ended on the reply's text: marked. The new end
     // is a tool result, which takes no marker.
@@ -748,7 +756,7 @@ fn an_assistant_part_with_no_words_sends_no_text_block() {
             result("a_1", "contents", false, Vec::new()),
         ])
         .into(),
-        ..harness::request()
+        ..declaring()
     };
     let body = body_of(endpoint, &request);
     assert_eq!(
@@ -1111,7 +1119,7 @@ fn replayed_tool_use(arguments: Value, provider_id: Option<&str>) -> (Value, Val
             result("a_1", "contents", false, Vec::new()),
         ]
         .into(),
-        ..harness::request()
+        ..declaring()
     };
     let body = body_of(endpoint, &request);
     let mut blocks = Vec::new();

@@ -54,7 +54,7 @@ pub(crate) enum ShellError {
     #[error("Background jobs are not available in this session.")]
     NoJobs,
     /// The command is a bare wait a background mode should run.
-    #[error("{}", bare_wait_message(command))]
+    #[error("{}", bare_wait_message(command, true))]
     BareWait {
         /// The refused command, quoted verbatim in the refusal.
         command: String,
@@ -181,12 +181,18 @@ pub(crate) fn output_write_line(
 /// What a bare-wait refusal says: the refused command quoted verbatim, a
 /// background rewrite of that same command, and a monitor `until` snippet
 /// naming the check command when the command holds one, with the deadline
-/// rule the monitor runs under (`docs/tools.md`, "Background jobs").
-fn bare_wait_message(command: &str) -> String {
+/// rule the monitor runs under (`docs/tools.md`, "Background jobs"). With
+/// `jobs` off, `jobs_on` is false and the `jobs wait` clause is not written.
+pub(crate) fn bare_wait_message(command: &str, jobs_on: bool) -> String {
+    let wait = if jobs_on {
+        ", then wait for it with `jobs wait`"
+    } else {
+        ""
+    };
     let check = usable_check(command).unwrap_or_else(|| CHECK_PLACEHOLDER.to_owned());
     format!(
         "`{command}` waits with `sleep` for 25 seconds or more, so it never started. \
-         Run it in the background instead: call `shell` again with `run_in_background: true` and the command `{command}`, then wait for it with `jobs wait`. \
+         Run it in the background instead: call `shell` again with `run_in_background: true` and the command `{command}`{wait}. \
          To wait for a condition instead, start a monitor with `monitor: true` and a command like `until {check}; do sleep 5; done`; \
          every monitor has a deadline, 5 minutes ({} ms) by default, at most 30 minutes ({} ms), and at most 10 minutes ({} ms) in a non-interactive run.",
         crate::shell::DEFAULT_DEADLINE_MS,

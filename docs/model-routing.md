@@ -498,9 +498,9 @@ signed reasoning block (`research/bedrock-converse-probe`).
   for `auto`, Converse's default, and for `none`, which Converse lacks; `any`
   sends `{any: {}}`, and a tool's name `{tool: {name}}`.
 - A request whose messages hold a `toolUse` or `toolResult` block and that
-  has no `toolConfig` answered 400. Fiber's requests without tools hold
-  neither: the reviewer, a note request and an extension's `host.model` call
-  send text.
+  has no `toolConfig` answered 400. When no tools are declared, Fiber sends
+  past calls and results as text naming the tool, arguments and result. The
+  reviewer, a note request and an extension's `host.model` call also send text.
 - A Mistral model reads the last nine characters of a replayed `toolUseId`,
   and refuses them unless they are letters and digits. An id Bedrock issued
   passes, and so does an action id; another provider's id, such as

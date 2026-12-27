@@ -48,9 +48,63 @@ scan_leaks=0
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
 # Set in partition mode: the EXIT trap records the leak scan's status and the
-# exit status there, after the scan, so a record without one is a partition that never finished.
+# exit status there, after the scan, so a record without one is a partition that
+# never finished.
 result_file=
-trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ -n "$result_file" ]; then echo "leak=$leak_rc" >>"$result_file"; echo "exit=$rc" >>"$result_file"; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
+# Each phase prints its seconds when the next begins, and the EXIT trap
+# prints them all again, so a failed run says where its time went too.
+phase_name=
+phase_start=0
+phase_times=
+phase_end() {
+  [ -n "$phase_name" ] || return 0
+  local seconds=$((SECONDS - phase_start))
+  echo "== time: $phase_name ${seconds}s"
+  phase_times="$phase_times  $phase_name ${seconds}s"$'\n'
+  phase_name=
+}
+phase() {
+  phase_end
+  phase_name=$1
+  phase_start=$SECONDS
+}
+on_exit() {
+  if [ $rc -eq 0 ]; then rm -f "$log"; fi
+  phase_end
+  if [ "$scan_leaks" = 1 ]; then
+    phase "leak scan"
+    echo "== leak scan"
+    if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then
+      :
+    else
+      leak_rc=$?
+      echo "scripts/check: leaked processes (exit $leak_rc)" >&2
+      if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi
+    fi
+    phase_end
+  fi
+  if [ -n "$result_file" ]; then
+    echo "leak=$leak_rc" >>"$result_file"
+    echo "exit=$rc" >>"$result_file"
+  fi
+  if [ -n "$phase_times" ]; then
+    echo "== phase times (total ${SECONDS}s)"
+    printf '%s' "$phase_times"
+  fi
+  if [ $rc -eq 0 ]; then
+    echo "scripts/check: PASS"
+  else
+    [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"
+    if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi
+    if [ -n "$resource_cause" ]; then
+      echo "scripts/check: FAIL (exit $rc): $resource_cause"
+    else
+      echo "scripts/check: FAIL (exit $rc)"
+    fi
+  fi
+  exit $rc
+}
+trap 'rc=$?; on_exit' EXIT
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
@@ -402,16 +456,13 @@ start_leak_scan() {
   scan_leaks=1
 }
 
-# Sets nextest_args, the options every test run shares.
-set_nextest_args() {
-  # One timing flake must not hide the other tests' results: a failed run
-  # reports every failure, so a rerun is not needed to see them.
-  nextest_args=(--no-fail-fast --status-level fail --final-status-level flaky)
-  # One thread per CPU the host has free, from the load when the run
-  # starts: a loaded host runs fewer tests at once rather than starving
-  # each of them. CI runners keep their own counts.
-  # A partition takes nextest's own count too: counting from the load needs
-  # xtask, which the archive does not hold.
+# One thread per CPU the host has free, from the load when the run starts: a
+# loaded host runs fewer tests at once rather than starving each of them. CI
+# runners keep their own counts, and `threads` stays empty. A partition keeps
+# nextest's own count too: counting from the load needs xtask, which the
+# archive does not hold.
+threads=
+count_threads() {
   if [ -n "${GITHUB_ACTIONS-}" ]; then
     echo "== nextest threads: keeping the runner's own count (GITHUB_ACTIONS is set)"
   elif [ -n "$partition" ]; then
@@ -425,8 +476,15 @@ set_nextest_args() {
     fi
     threads=$(cargo xtask threads "$cpus" "$load")
     echo "== nextest threads: $threads ($cpus cpus, load $load)"
-    nextest_args+=(--test-threads "$threads")
   fi
+}
+
+# Sets nextest_args, the options every test run shares.
+set_nextest_args() {
+  # One timing flake must not hide the other tests' results: a failed run
+  # reports every failure, so a rerun is not needed to see them.
+  nextest_args=(--no-fail-fast --status-level fail --final-status-level flaky)
+  if [ -n "$threads" ]; then nextest_args+=(--test-threads "$threads"); fi
 }
 
 # Runs one part of an archived test build and records it for --merge. It
@@ -434,6 +492,7 @@ set_nextest_args() {
 run_partition() {
   local dir=$results/partition-$partition_index
   local junit=$repo_root/target/nextest/${NEXTEST_PROFILE:-default}/junit.xml
+  phase "test run"
   mkdir -p "$dir"
   echo "partition=$partition" >"$dir/result.txt"
   result_file=$dir/result.txt
@@ -449,6 +508,7 @@ run_partition() {
   echo "selected=$selected" >>"$result_file"
   # A JUnit file from an earlier run must not pass for this one's.
   rm -f "$junit"
+  count_threads
   set_nextest_args
   echo "== cargo nextest run, partition $partition"
   # A small selection can leave a partition with no tests; --merge fails a
@@ -462,7 +522,17 @@ run_partition() {
   : >"$log"
 }
 
+# The script self-tests, which skip themselves when the change from the base
+# cannot affect them (`docs/ci.md`, "Script self-tests").
+run_script_selftests() {
+  phase self-tests
+  local args=(--base "$base")
+  if [ -n "$threads" ]; then args+=(--jobs "$threads"); fi
+  /bin/bash scripts/test-script-selftests "${args[@]}" || exit $?
+}
+
 if [ "$scans_only" = 1 ]; then
+  phase "rules checks"
   run_scans
   exit $?
 fi
@@ -474,6 +544,7 @@ if [ -n "$partition" ]; then rm -rf "$results/partition-$partition_index"; fi
 # The preflight runs before any build step and before the log exists: a
 # refusal exits here, so no build step ran. On exit 75 the refusal sentence
 # becomes the FAIL line's cause; any other preflight failure keeps its code.
+phase selection
 if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
 if [ -n "$partition" ]; then
   log=$(mktemp)
@@ -491,6 +562,12 @@ log=$(mktemp)
 # ends; a cold xtask build shows no progress until it finishes. A pass
 # truncates the log, so a later failure cannot mislabel this output as its
 # own. step_failed turns a killed compile or link step into exit 75.
+# With no base to compare with, every self-test runs. Selection needs the base
+# and fails below, so they run first.
+if ! git merge-base "$base" HEAD >/dev/null 2>&1; then
+  count_threads
+  run_script_selftests
+fi
 select_args=(--base "$base")
 if [ "$rules" = 1 ]; then select_args+=(--rules-by-path); fi
 if selection=$(cargo xtask select "${select_args[@]}" 2>"$log"); then step_rc=0; else step_rc=$?; fi
@@ -508,6 +585,7 @@ echo "== extension cases: ${extension_packages:-none}"
 
 if [ "$rules" = 1 ]; then
   # rules-by-path: start
+  phase "rules checks"
   if [ "$mode" = docs ]; then
     run_scans docs
   else
@@ -522,8 +600,11 @@ if [ "$rules" = 1 ]; then
     build_step cargo test --manifest-path "$prototype/Cargo.toml"
   fi
   # An empty or docs-only diff runs check-docs alone unless it includes the
-  # separately documented non-workspace tui prototype checks above.
+  # separately documented non-workspace tui prototype checks above, or an
+  # input of a script self-test.
   if [ "$mode" = docs ]; then
+    count_threads
+    run_script_selftests
     exit 0
   fi
   changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
@@ -531,11 +612,8 @@ if [ "$rules" = 1 ]; then
     echo "== reviewer-eval drift"
     scripts/check-reviewer-eval
   fi
-  scripts_touched=0
-  if grep -q "^scripts/" <<<"$changed"; then
-    scripts_touched=1
-  fi
   if [ -n "$packages" ]; then
+    phase lint
     for spec in $package_specs; do
       crate=${spec%%@*}
       echo "== $crate: cargo fmt --check"
@@ -549,6 +627,7 @@ if [ "$rules" = 1 ]; then
       fi
     done
 
+    phase "test selection"
     echo "== select changed-module and changed-test cases"
     if test_selection=$(cargo xtask rules-tests --base "$base" 2>"$log"); then
       step_rc=0
@@ -569,6 +648,7 @@ if [ "$rules" = 1 ]; then
         extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
       esac
     done <<<"$test_selection"
+    phase "example build"
     if [ "$process_fixture_tests" = 1 ]; then
       # ProcessFixture tests require the process-extension example.
       echo "== build fakes process-extension example"
@@ -586,6 +666,13 @@ if [ "$rules" = 1 ]; then
         *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
       esac
     done <<<"$test_selection"
+    phase "test build"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run --no-run"
+      build_step cargo nextest run --no-run -p "$spec"
+    done <<<"$test_selection"
+    phase "test run"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       echo "== $spec: cargo nextest run (selected tests)"
@@ -622,9 +709,8 @@ if [ "$rules" = 1 ]; then
       done
     done <<<"$test_selection"
   fi
-  if [ "$scripts_touched" = 1 ]; then
-    /bin/bash scripts/test-script-selftests || exit $?
-  fi
+  count_threads
+  run_script_selftests
   # rules-by-path: end
   exit 0
 fi
@@ -671,6 +757,7 @@ if [ -n "$archive_out" ]; then
 fi
 
 if [ "$scope" != platform ]; then
+  phase "rules checks"
   if [ "$mode" = docs ]; then
     if [ "$scope" = all ]; then run_scans docs-full; else run_scans docs; fi
   else
@@ -732,43 +819,65 @@ if [ "$scope" != platform ]; then
   fi
 fi
 
+# `--shared-only` leaves the self-tests to `--platform-only`, except for a
+# docs diff with no crate to test, which CI gives to `lint` alone.
+if [ "$scope" != shared ] || { [ "$mode" = docs ] && [ -z "$packages" ]; }; then
+  count_threads
+  run_script_selftests
+fi
+
 if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
-  /bin/bash scripts/test-script-selftests || exit $?
+  phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   start_leak_scan
   # nextest builds the fakes library as a dev dependency but not its
   # example; ProcessFixture::example_path starts that example, so build
   # it for every selection, since any crate's tests may use ProcessFixture.
+  phase "example build"
   echo "== build the process-extension example"
   build_step cargo build -q -p fakes --example process-extension
   set_nextest_args
+  phase "test build"
+  echo "== cargo nextest run --no-run"
+  build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
+  phase "test run"
   echo "== cargo nextest run"
   if cargo nextest run "${nextest_args[@]}" --cargo-quiet "${package_spec_args[@]}" 2>&1 | tee "$log"; then :; else step_rc=$?; step_failed "$step_rc"; fi
   nextest=$(count '[0-9]+ tests? run')
   : > "$log"
   case " $packages " in
     *" main "*)
+      phase "leak probe"
       echo "== leak probe"
-      scripts/test-leak-probe
+      scripts/test-leak-probe "${package_spec_args[@]}"
       ;;
   esac
   if [ -n "$extension_packages" ]; then
-    # The binary builds once here, wrapped so a killed link fails 75; the
-    # loop below only runs it.
-    echo "== fiber extension build"
-    build_step cargo build -q -p main --bin fiber
+    phase "extension build and tests"
+    # A selection with main has built the binary with its tests, and a
+    # `--bin` build would compile it again without their features. Otherwise
+    # it builds here, wrapped so a killed link fails 75.
+    case " $packages " in
+      *" main "*) ;;
+      *)
+        echo "== fiber extension build"
+        build_step cargo build -q -p main --bin fiber
+        ;;
+    esac
+    target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+    # Cargo puts a build for a named target under that target's directory.
+    fiber_bin=$target_dir${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber
     echo "== fiber extension test"
-    # cargo run builds the binary and runs it from Cargo's own target
-    # directory, so no path is read back from cargo metadata.
     for package in $extension_packages; do
       echo "== fiber extension test $package"
-      cargo run -q -p main --bin fiber -- extension test "$package"
+      "$fiber_bin" extension test "$package"
     done
   fi
   # A crate with no library has no doc-tests, and cargo refuses to look.
   doctests=0
   if [ -n "$library_specs" ]; then
+    phase "doc tests"
     library_spec_args=()
     for p in $library_specs; do library_spec_args+=(-p "$p"); done
     echo "== cargo test --doc"

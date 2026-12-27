@@ -7,6 +7,11 @@ Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a
 
 Nextest writes a JUnit report for default-profile runs to `target/nextest/default/junit.xml`.
 
+Dev and test builds compile every dependency at `opt-level = 3` and Fiber's
+own crates unoptimised (`Cargo.toml`, `[profile.dev.package."*"]`): tests that
+search, parse or lay out text spend most of their time in dependencies, and an
+edit still rebuilds Fiber's crates as fast as before.
+
 
 Tests run under cargo-nextest. Each test runs in its own process and is killed
 past its timeout. `cargo test` is not a substitute: it runs a crate's tests as
@@ -46,7 +51,8 @@ caller's, and a hub a test starts gets no `SHELL`, so it uses its
 inherited environment (`docs/invocation.md`, "A session's environment").
 When the full run's selection includes `main`, `scripts/test-leak-probe` leaks a
 process through the shell tool under `fiber ask`, with its own nonce, and
-requires the scan to name its PID.
+requires the scan to name its PID. The probe names the same packages as the
+test build and picks its binary with a filterset, so it reuses that build.
 Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
 the leak probe.
 Each test partition (`docs/ci.md`, "Test partitions") runs the leak scan, not
