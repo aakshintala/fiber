@@ -650,8 +650,9 @@ fn a_rewound_loop_leaves_off_a_tool_its_parent_did_not_declare() {
     );
 }
 
-#[test]
-fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
+/// What a rewind sends for a past search when the parent's latest build
+/// deferred nothing, with or without the search declared in it.
+fn past_search_after_rewind(keep_search: bool) -> Vec<String> {
     let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
     let search_ran = Arc::clone(&ran);
     let factory: ToolSearchFactory = Arc::new(move |_, _| {
@@ -672,8 +673,7 @@ fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
         .build();
     parent.inbox.send(prompt()).unwrap();
     parent.looped.turn().unwrap();
-    // The parent's latest build, as with `tool_search` off: no search
-    // declared and nothing deferred.
+    // The parent's latest build, edited to defer nothing.
     let mut latest = log::read(&parent.dir)
         .unwrap()
         .iter()
@@ -682,7 +682,9 @@ fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
             _ => None,
         })
         .unwrap();
-    latest.tools.retain(|tool| tool.name != "tool_search");
+    latest
+        .tools
+        .retain(|tool| keep_search || tool.name != "tool_search");
     latest
         .tools
         .iter_mut()
@@ -695,13 +697,13 @@ fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
     let (mut looped, inbox) = rewound(
         &parent,
         tools(),
-        modes(false, &[("tool_search", false)]),
+        modes(false, &[("tool_search", keep_search)]),
         Arc::new(Deferring(Arc::clone(&inner))),
         Some(factory),
     );
     inbox.send(prompt()).unwrap();
     looped.turn().unwrap();
-    let results: Vec<String> = inner.requests()[0]
+    inner.requests()[0]
         .conversation
         .iter()
         .filter_map(|input| match input {
@@ -712,11 +714,40 @@ fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
             | contract::provider::Input::ToolCall { .. }
             | contract::provider::Input::ToolSearchResult { .. } => None,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn a_rewind_of_a_build_without_tool_search_keeps_past_searches_as_text() {
     assert_eq!(
-        results,
+        past_search_after_rewind(false),
         [contract::provider::loaded_text(&["later".to_owned()])]
     );
+}
+
+/// A declared search means the build had deferral, so its deferred set,
+/// though empty, still filters past searches.
+#[test]
+fn a_rewind_of_a_build_with_tool_search_and_nothing_deferred_matches_nothing() {
+    assert_eq!(
+        past_search_after_rewind(true),
+        [contract::provider::NO_MATCH]
+    );
+}
+
+#[test]
+fn a_resumed_log_declares_only_the_tools_of_its_latest_build() {
+    let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let parent = parent(
+        vec![
+            Arc::new(Fake::new("read", &ran)),
+            Arc::new(Fake::new("write", &ran)),
+        ],
+        modes(false, &[("read", false)]),
+    );
+    let folded = crate::resume::resumed(&parent.dir).unwrap();
+    assert!(folded.declares("write"));
+    assert!(!folded.declares("read"));
 }
 
 #[test]
