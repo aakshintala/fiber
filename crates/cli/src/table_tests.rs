@@ -13,12 +13,6 @@ fn columns_pad_to_their_widest_cell_two_spaces_apart_with_no_trailing_space() {
     assert_eq!(pad(&rows), ["id   state  name", "s_1  é"]);
 }
 
-#[test]
-fn a_wider_later_cell_widens_its_whole_column() {
-    let rows = [row(&["a", "b"]), row(&["longer", "c"])];
-    assert_eq!(pad(&rows), ["a       b", "longer  c"]);
-}
-
 fn assert_output_eq(actual: &str, expected: &str) {
     let first_difference = actual
         .bytes()

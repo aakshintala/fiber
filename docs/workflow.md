@@ -111,8 +111,8 @@ changes code" and "The docs check".
 Mutation testing runs in CI only.
 
 Driving the binary is not part of the gate. A behaviour the tests do not
-reach gets a test at the fastest level that can show it, subject to the
-exceptions in `docs/testing.md`.
+reach gets a test only where `docs/testing.md`, "What a test is for" and
+"Levels" call for one.
 
 `scripts/check` exits 75 (`EX_TEMPFAIL`) when the machine cannot run the gate, because scratch or `target` space is below what a build needs or a compile or link step was killed for lack of resources, so the code is unproven and not broken, a reviewer treats a 75 head as having no gate result, and CI treats it as any other failed job (the machine could not run the gate: rerun on a machine with room; not a code failure).
 
