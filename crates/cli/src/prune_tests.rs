@@ -780,24 +780,6 @@ fn neither_yes_nor_a_terminal_is_a_usage_error_with_no_scan_and_no_connect() {
 }
 
 #[test]
-fn dry_run_with_no_terminal_is_fine() {
-    let setup = Setup::new();
-    setup.session("s_00000000000000a1", None, 0);
-    let mut hub = FakeHub::accept_all();
-    let (out, _, got) = run_prune(
-        &setup,
-        &mut hub,
-        &args(Some("30d"), false, true, false),
-        false,
-        false,
-        &mut Unread,
-    );
-    got.unwrap();
-    assert!(out.contains("would free"), "{out}");
-    assert_eq!(hub.connects, 0);
-}
-
-#[test]
 fn a_declined_answer_deletes_nothing() {
     let setup = Setup::new();
     setup.session("s_00000000000000a1", None, 0);

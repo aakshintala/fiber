@@ -124,14 +124,22 @@ jobs:
     # The list resolves workspace metadata but runs no tests; the bound is
     # generous because scheduled cold-run history is not available.
     timeout-minutes: 30
+    # actions: read finds the last run that finished its new-code shards.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.rotation.outputs.matrix }}
+      new_count: ${{ steps.new_code.outputs.count }}
+      new_matrix: ${{ steps.new_code.outputs.matrix }}
+      new_range: ${{ steps.new_code.outputs.range }}
     steps:
       - name: Checkout scheduled SHA
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Install the toolchain
         timeout-minutes: 10
@@ -158,22 +166,31 @@ jobs:
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
           echo "Mutants: $count; rotation: $rotation." >>"$GITHUB_STEP_SUMMARY"
 
-  mutants:
-    name: Mutants (day ${{ matrix.day }} shard ${{ matrix.shard }}/${{ matrix.total }})
+      - name: Plan the new code's shards
+        id: new_code
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/mutants-new-code plan >>"$GITHUB_OUTPUT"
+
+  new_code:
+    name: Mutants (new code shard ${{ matrix.shard }}/${{ matrix.total }})
     needs: [baseline, list]
+    if: needs.list.outputs.new_count != '0'
     runs-on: ubuntu-24.04
-    # Generous initial bound for whole-workspace mutation testing with no scheduled cold-run history.
+    # As the rotation's shards: at most about 160 mutants.
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      max-parallel: 16
-      matrix: ${{ fromJSON(needs.list.outputs.matrix) }}
-    steps:
-      - name: Checkout scheduled SHA
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.list.outputs.new_matrix) }}
+    steps: &shard-steps
+      - name: Checkout the shard's commit
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ matrix.ref || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Install the toolchain
         timeout-minutes: 10
@@ -198,16 +215,25 @@ jobs:
       - *older-build
       - *older-save
       - *older-export
-      - name: List and run workspace mutants
+      - name: List and run the shard's mutants
         timeout-minutes: 300
         env:
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ matrix.total }}
           ROTATION_DAY: ${{ matrix.day }}
+          KIND: ${{ matrix.kind }}
+          BASE: ${{ matrix.base }}
         run: |
-          mutant_list="$RUNNER_TEMP/mutants-scheduled-day$ROTATION_DAY-$SHARD-of-$TOTAL.txt"
-          cargo mutants --workspace --test-tool nextest --shard "$SHARD/$TOTAL" --sharding round-robin --list >"$mutant_list"
-          echo "Rotation day $ROTATION_DAY, shard $SHARD of $TOTAL (--shard $SHARD/$TOTAL, round-robin)." >>"$GITHUB_STEP_SUMMARY"
+          mutant_list="$RUNNER_TEMP/mutants-scheduled-$SHARD-of-$TOTAL.txt"
+          diff_args=()
+          if [ "$KIND" = new ]; then
+            git diff "$BASE" HEAD >"$RUNNER_TEMP/new-code.patch"
+            diff_args=(--in-diff "$RUNNER_TEMP/new-code.patch")
+            echo "New code, shard $SHARD of $TOTAL (--shard $SHARD/$TOTAL, round-robin)." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "Rotation day $ROTATION_DAY, shard $SHARD of $TOTAL (--shard $SHARD/$TOTAL, round-robin)." >>"$GITHUB_STEP_SUMMARY"
+          fi
+          cargo mutants --workspace --test-tool nextest "${diff_args[@]}" --shard "$SHARD/$TOTAL" --sharding round-robin --list >"$mutant_list"
           if [ ! -s "$mutant_list" ]; then
             echo "no mutants in shard $SHARD"
             exit 0
@@ -232,6 +258,7 @@ jobs:
           cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
           mutant_args=(
             --workspace
+            "${diff_args[@]}"
             --in-place
             --test-tool nextest
             --baseline=skip
@@ -263,6 +290,55 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-scheduled-day${{ matrix.day }}-shard${{ matrix.shard }}-of${{ matrix.total }}
+          name: mutants-scheduled-${{ matrix.kind == 'new' && 'new' || format('day{0}', matrix.day) }}-shard${{ matrix.shard }}-of${{ matrix.total }}
           path: mutants.out
           if-no-files-found: ignore
+
+  mutants:
+    name: Mutants (day ${{ matrix.day }} shard ${{ matrix.shard }}/${{ matrix.total }})
+    # After the new code's shards, whatever their result, so the two never
+    # hold more than 6 machines between them.
+    needs: [baseline, list, new_code]
+    if: "!cancelled() && needs.baseline.result == 'success' && needs.list.result == 'success'"
+    runs-on: ubuntu-24.04
+    # Generous initial bound for whole-workspace mutation testing with no scheduled cold-run history.
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.list.outputs.matrix) }}
+    steps: *shard-steps
+
+  new_code_report:
+    name: New code report
+    needs: [list, new_code]
+    if: "!cancelled() && needs.list.result == 'success'"
+    runs-on: ubuntu-24.04
+    # Reads the shards' results and builds nothing.
+    timeout-minutes: 10
+    steps:
+      - name: Checkout scheduled SHA
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download the new code's results
+        if: needs.list.outputs.new_count != '0'
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-scheduled-new-*
+          path: ${{ runner.temp }}/new-code-results
+      - name: Report, and keep where the next night starts
+        env:
+          RANGE: ${{ needs.list.outputs.new_range }}
+          RESULT: ${{ needs.new_code.result }}
+        run: scripts/mutants-new-code report "$RUNNER_TEMP/new-code-results" "$RANGE" "$RESULT"
+      - name: Upload the next night's start
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-new-code-state
+          path: new-code-state/state.json
+          if-no-files-found: ignore
+          retention-days: 90

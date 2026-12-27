@@ -2,11 +2,12 @@
 # The gate (`docs/workflow.md`, "The gate"). Runs the checks `docs/ci.md`,
 # "Selection", chooses for the diff.
 #
-# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path]
+# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
 #        scripts/check --release-publish-reachability [WORKFLOW]
 #
 #   --base REV       compare against the merge base with REV (default origin/main);
 #                    uncommitted and untracked files count as changed
+#   --scans          source scans only; optionally select scan:<name> entries
 #   --rules-by-path  only the "Rules by path" checks (`docs/workflow.md`)
 #   --platform-only  only clippy, nextest and doc-tests: what CI runs on
 #                    every platform
@@ -22,6 +23,7 @@ log=
 # The resource-exhaustion cause for the FAIL line: set by the preflight and
 # by step_failed when classify matches, empty otherwise.
 resource_cause=
+failed_scans=()
 rc=0
 # Set inside the EXIT trap below; initialised here so shellcheck sees the
 # assignment (the trap string is the only other place it is set).
@@ -33,7 +35,56 @@ scan_leaks=0
 # processes owned by the user with ppid 1 that started after this time.
 check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
-trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
+# Each phase prints its seconds when the next begins, and the EXIT trap
+# prints them all again, so a failed run says where its time went too.
+phase_name=
+phase_start=0
+phase_times=
+phase_end() {
+  [ -n "$phase_name" ] || return 0
+  local seconds=$((SECONDS - phase_start))
+  echo "== time: $phase_name ${seconds}s"
+  phase_times="$phase_times  $phase_name ${seconds}s"$'\n'
+  phase_name=
+}
+phase() {
+  phase_end
+  phase_name=$1
+  phase_start=$SECONDS
+}
+on_exit() {
+  if [ $rc -eq 0 ]; then rm -f "$log"; fi
+  phase_end
+  if [ "$scan_leaks" = 1 ]; then
+    phase "leak scan"
+    echo "== leak scan"
+    if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then
+      :
+    else
+      leak_rc=$?
+      echo "scripts/check: leaked processes (exit $leak_rc)" >&2
+      if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi
+    fi
+    phase_end
+  fi
+  if [ -n "$phase_times" ]; then
+    echo "== phase times (total ${SECONDS}s)"
+    printf '%s' "$phase_times"
+  fi
+  if [ $rc -eq 0 ]; then
+    echo "scripts/check: PASS"
+  else
+    [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"
+    if [ ${#failed_scans[@]} -gt 0 ]; then echo "scripts/check: failed: ${failed_scans[*]}"; fi
+    if [ -n "$resource_cause" ]; then
+      echo "scripts/check: FAIL (exit $rc): $resource_cause"
+    else
+      echo "scripts/check: FAIL (exit $rc)"
+    fi
+  fi
+  exit $rc
+}
+trap 'rc=$?; on_exit' EXIT
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
@@ -41,6 +92,8 @@ cd "$repo_root"
 base=origin/main
 scope=all
 rules=0
+scans_only=0
+requested_scans=()
 release_check_only=0
 release_workflow=$repo_root/.github/workflows/release.yml
 while [ $# -gt 0 ]; do
@@ -49,6 +102,8 @@ while [ $# -gt 0 ]; do
     --platform-only) scope=platform; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
+    --scans) scans_only=1; shift ;;
+    scan:*) requested_scans+=("$1"); shift ;;
     --release-publish-reachability)
       release_check_only=1
       shift
@@ -57,6 +112,23 @@ while [ $# -gt 0 ]; do
     *) sed -n '5,17p' "$0" >&2; exit 2 ;;
   esac
 done
+scan_names=(docs signal-sites spawn-sites support-tests compiled-in image-isolation
+  tui-isolation crate-edges preserve-order session-paths fiber-home-paths
+  loop-tool-names must-succeed budget-bounds narrating-comments screen-ratchet
+  kinds-ratchet census-ratchet stale-wait-ratchet unsafe-table dependency-list)
+if [ "$scans_only" = 1 ] && { [ "$rules" = 1 ] || [ "$scope" != all ] || [ "$release_check_only" = 1 ]; }; then
+  echo "scripts/check: --scans cannot be combined with another mode" >&2; exit 2
+fi
+if [ ${#requested_scans[@]} -gt 0 ] && [ "$scans_only" != 1 ]; then
+  echo "scripts/check: scan names require --scans" >&2; exit 2
+fi
+if [ ${#requested_scans[@]} -gt 0 ]; then
+  for requested in "${requested_scans[@]}"; do
+    known=0
+    for name in "${scan_names[@]}"; do [ "$requested" != "scan:$name" ] || known=1; done
+    if [ "$known" = 0 ]; then echo "scripts/check: unknown scan: $requested" >&2; exit 2; fi
+  done
+fi
 if [ "$release_check_only" = 1 ]; then
   cargo xtask release-publish-reachability "$release_workflow"
   exit $?
@@ -67,266 +139,27 @@ if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { ex
   exit 1
 fi
 
-# A compile or link step, wrapped: the pipeline status is the step's (tee
-# exits 0, and pipefail keeps cargo's), so a pass truncates the shared log
-# and a failure classifies the output. Runs in the main shell, so a failure
-# exits the script. Defined beside count would run too late: the select step
-# below already calls step_failed.
-build_step() {
-  if "$@" 2>&1 | tee "$log"; then : >"$log"; else step_rc=$?; step_failed "$step_rc"; fi
-}
-
-# The failure branch of a wrapped step: classify turns a killed compile or
-# link step into exit 75 and keeps the cause for the FAIL line, and every
-# other failure keeps the step's code. The substitution is an if condition,
-# so set -e cannot pre-empt it.
-step_failed() {
-  if resource_cause=$(scripts/check-resources classify "$log"); then
-    resource_cause=
-    exit "$1"
-  else
-    classify_rc=$?
-  fi
-  if [ "$classify_rc" -eq 75 ]; then
-    exit 75
-  else
-    resource_cause=
-    exit "$1"
-  fi
-}
-
-# The preflight runs before any build step and before the log exists: a
-# refusal exits here, so no build step ran. On exit 75 the refusal sentence
-# becomes the FAIL line's cause; any other preflight failure keeps its code.
-if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
-if [ -d "$repo_root/.github/workflows" ]; then
-  echo "== release publish reachability"
-  cargo xtask release-publish-reachability "$release_workflow"
-fi
-
-log=$(mktemp)
-
-# The select step's stderr goes to the log and is replayed after the step
-# ends; a cold xtask build shows no progress until it finishes. A pass
-# truncates the log, so a later failure cannot mislabel this output as its
-# own. step_failed turns a killed compile or link step into exit 75.
-select_args=(--base "$base")
-if [ "$rules" = 1 ]; then select_args+=(--rules-by-path); fi
-if selection=$(cargo xtask select "${select_args[@]}" 2>"$log"); then step_rc=0; else step_rc=$?; fi
-cat "$log" >&2
-if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
-: >"$log"
-value() { sed -n "s/^$1=//p" <<<"$selection"; }
-mode=$(value mode)
-packages=$(value packages)
-package_specs=$(value package_specs)
-library_specs=$(value library_specs)
-extension_packages=$(value extension_packages)
-echo "== selection: $mode; crates: ${packages:-none}"
-echo "== extension cases: ${extension_packages:-none}"
-
-if [ "$rules" = 1 ]; then
-  # rules-by-path: start
-  echo "== docs check"
-  scripts/check-docs
-  prototype=research/tui-prototype
-  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
-  if grep -q "^$prototype/" <<<"$changed"; then
-    echo "== tui-prototype: cargo fmt --check, cargo clippy, cargo test"
-    cargo fmt --check --manifest-path "$prototype/Cargo.toml"
-    build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
-    build_step cargo test --manifest-path "$prototype/Cargo.toml"
-  fi
-  # An empty or docs-only diff runs check-docs alone unless it includes the
-  # separately documented non-workspace tui prototype checks above.
-  if [ "$mode" = docs ]; then
-    exit 0
-  fi
-  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
-  if grep -Eq '^(crates/loop/tests/fixtures/reviewer_eval/|crates/loop/examples/review[.]rs$|crates/loop/tests/support/review[.]rs$|scripts/check-reviewer-eval$)' <<<"$changed"; then
-    echo "== reviewer-eval drift"
-    scripts/check-reviewer-eval
-  fi
-  scripts_touched=0
-  if grep -q "^scripts/" <<<"$changed"; then
-    scripts_touched=1
-  fi
-  if [ -n "$packages" ]; then
-    for spec in $package_specs; do
-      crate=${spec%%@*}
-      echo "== $crate: cargo fmt --check"
-      cargo fmt --check -p "$crate"
-      if [ "$crate" = main ]; then
-        echo "== $crate: cargo clippy --bins --tests"
-        build_step cargo clippy -p "$spec" --bins --tests -- -D warnings
-      else
-        echo "== $crate: cargo clippy --all-targets"
-        build_step cargo clippy -p "$spec" --all-targets -- -D warnings
-      fi
-    done
-
-    echo "== select changed-module and changed-test cases"
-    if test_selection=$(cargo xtask rules-tests --base "$base" 2>"$log"); then
-      step_rc=0
-    else
-      step_rc=$?
+# One list drives full, rules-by-path and scan-only runs. ShellCheck and
+# cargo-about remain in the full check: they require separately installed tools.
+run_scans() {
+  local name requested selected scan_rc
+  for name in "${scan_names[@]}"; do
+    if [ "${1-}" = docs ] && [ "$name" != docs ]; then continue; fi
+    if [ "${1-}" = docs-full ] && [ "$name" != docs ] && [ "$name" != unsafe-table ] && [ "$name" != dependency-list ]; then continue; fi
+    if [ "$scope" = shared ] && { [ "$name" = unsafe-table ] || [ "$name" = dependency-list ]; }; then continue; fi
+    selected=1
+    if [ ${#requested_scans[@]} -gt 0 ]; then
+      selected=0
+      for requested in "${requested_scans[@]}"; do [ "$requested" != "scan:$name" ] || selected=1; done
     fi
-    cat "$log" >&2
-    if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
-    : >"$log"
-
-    process_fixture_tests=0
-    main_tests=0
-    while IFS=$'\t' read -r spec filter; do
-      [ -n "$spec" ] || continue
-      [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
-      case "$spec" in
-        main|main@*) process_fixture_tests=1; main_tests=1 ;;
-        extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
-      esac
-    done <<<"$test_selection"
-    if [ "$process_fixture_tests" = 1 ]; then
-      # ProcessFixture tests require the process-extension example.
-      echo "== build fakes process-extension example"
-      build_step cargo build -p fakes --example process-extension
-    fi
-    if [ "$main_tests" = 1 ]; then
-      # `main`'s tests run jigs, whose examples must be newer than their sources.
-      echo "== build main examples"
-      build_step cargo build -p main --examples
-    fi
-    while IFS=$'\t' read -r spec filter; do
-      [ -n "$spec" ] || continue
-      case "$spec" in
-        main|main@*) ;;
-        *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
-      esac
-    done <<<"$test_selection"
-    while IFS=$'\t' read -r spec filter; do
-      [ -n "$spec" ] || continue
-      echo "== $spec: cargo nextest run (selected tests)"
-      chunks=()
-      if ((${#filter} <= 20000)); then
-        chunks=("$filter")
-      else
-        # Each filter term is an independent branch of the generated union.
-        # A 20,000-character cap stays below Linux MAX_ARG_STRLEN even for
-        # four-byte UTF-8 characters, with room for argument metadata.
-        local_filter=$filter
-        chunk=
-        while [[ -n "$local_filter" ]]; do
-          if [[ "$local_filter" == *' | '* ]]; then
-            term=${local_filter%%' | '*}
-            local_filter=${local_filter#*' | '}
-          else
-            term=$local_filter
-            local_filter=
-          fi
-          if [[ -n "$chunk" ]] && ((${#chunk} + ${#term} + 3 > 20000)); then
-            chunks+=("$chunk")
-            chunk=$term
-          elif [[ -n "$chunk" ]]; then
-            chunk+=" | $term"
-          else
-            chunk=$term
-          fi
-        done
-        if [[ -n "$chunk" ]]; then chunks+=("$chunk"); fi
-      fi
-      for chunk in "${chunks[@]}"; do
-        build_step cargo nextest run -p "$spec" -E "$chunk"
-      done
-    done <<<"$test_selection"
-  fi
-  if [ "$scripts_touched" = 1 ]; then
-    /bin/bash scripts/test-script-selftests || exit $?
-  fi
-  # rules-by-path: end
-  exit 0
-fi
-
-# cargo fmt only matches a bare name among workspace members. The other
-# commands below resolve `-p` against the whole dependency graph, so they
-# need a spec that still names one package once a workspace crate shares a
-# name with a dependency (`docs/ci.md`, "Selection").
-package_args=()
-for p in $packages; do package_args+=(-p "$p"); done
-package_spec_args=()
-for p in $package_specs; do package_spec_args+=(-p "$p"); done
-
-# Sums the numbers in every match of $1 in the last command's output, with
-# colour codes removed (CI sets CARGO_TERM_COLOR=always). No match is an error.
-count() {
-  local matches
-  matches=$(sed $'s/\033\\[[0-9;]*m//g' "$log" | grep -oE "$1") || {
-    echo "scripts/check: no \"$1\" in the output, so the test count is unknown" >&2
-    return 1
-  }
-  grep -oE '[0-9]+' <<<"$matches" | awk '{ s += $1 } END { print s + 0 }'
-}
-
-if [ "$scope" != platform ]; then
-  echo "== docs check"
-  scripts/check-docs
-  if [ "$scope" = all ]; then
-    echo "== unsafe table, dependency list"
-    cargo xtask unsafe-table
-    cargo xtask dependency-list
-  fi
-  # research/tui-prototype is not a workspace member, so nothing else here lints
-  # it, and a diff that touches only research/ is mode docs. It has its own
-  # manifest and target directory; lint it when the diff touches it
-  # (`docs/ci.md`, "On every pull request that changes code").
-  prototype=research/tui-prototype
-  if { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } | grep -q "^$prototype/"; then
-    echo "== tui-prototype: cargo fmt --check, cargo clippy"
-    cargo fmt --check --manifest-path "$prototype/Cargo.toml"
-    build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
-  fi
-  if [ "$mode" != docs ]; then
-    if [ ${#package_args[@]} -gt 0 ]; then
-      echo "== cargo fmt --check"
-      cargo fmt --check "${package_args[@]}"
-    fi
-    echo "== signal and spawn sites, compiled-in list, image and tui isolation, crate edges, preserve-order"
-    cargo xtask signal-sites
-    cargo xtask spawn-sites
-    cargo xtask support-tests
-    cargo xtask compiled-in
-    cargo xtask image-isolation
-    cargo xtask tui-isolation
-    cargo xtask crate-edges
-    cargo xtask preserve-order
-    echo "== architecture rules 3, 4 and 5"
-    cargo xtask session-paths
-    cargo xtask fiber-home-paths
-    cargo xtask loop-tool-names
-    echo "== must-succeed bounds"
-    cargo xtask must-succeed
-    echo "== budget bounds"
-    cargo xtask budget-bounds --base "$base"
-    echo "== narrating comments"
-    cargo xtask narrating-comments --base "$base"
-    echo "== grid-read ratchet"
-    # A grid read outside a wait observes a frame no wait settled, so the
-    # frame it compares can differ from the waited one
-    # (`docs/testing/screens.md`, "Screens"). Each file under
-    # crates/main/tests/ holds at most its inline maximum of unmarked
-    # grid-read lines (`.screen()`, `.cell(`, `.contents`, `.rows`), and a
-    # file missing from the list holds none: a line inside a `wait_screen`
-    # call's span is the wait's own check, while the literal text
-    # `// settled:` on the read line or the line before it exempts a read,
-    # even inside a string literal, since the count is a conservative
-    # upper bound. `crates/main/tests/support/` is outside the rule,
-    # and a `.screen` field access (as in `login.rs`) is not a call. A
-    # `mouse <path> <maximum>` line caps that file's mouse-event lines
-    # (`[<0;`, `[<3;`, `[<32;`, `[<35;` press, release, drag and motion
-    # reports) outside the frame-locked click helper the same way, and a
-    # file missing from the mouse entries holds none; wheel reports stay
-    # outside the count. Read detection, wait-span tracking, comment
-    # recognition and the per-file comparison live in
-    # `cargo xtask screen-ratchet` (`docs/testing.md`, "Levels").
-    cargo xtask screen-ratchet <<'EOF'
+    [ "$selected" = 1 ] || continue
+    echo "== scan:$name"
+    scan_rc=0
+    case "$name" in
+      docs) scripts/check-docs || scan_rc=$? ;;
+      budget-bounds|narrating-comments) cargo xtask "$name" --base "$base" || scan_rc=$? ;;
+      screen-ratchet)
+        cargo xtask screen-ratchet <<'EOF' || scan_rc=$?
 crates/main/tests/commands/change_workspace.rs 1
 crates/main/tests/commands/changed_files_editor.rs 4
 crates/main/tests/commands/clear.rs 2
@@ -407,19 +240,12 @@ mouse crates/main/tests/screens/inline_images.rs 1
 mouse crates/main/tests/screens/pinned_call_row.rs 1
 mouse crates/main/tests/screens/wheel_scroll.rs 1
 EOF
-    echo "== kinds ratchet"
-    cargo xtask kinds-ratchet --max 238 --support-max 36
-    echo "== census ratchet"
-    # String-typed closed-set sites (ticket #3982): each production file
-    # under crates/ holds at most its inline count of the census pattern
-    # (`kind: String`, `code: String` / `code: &str`, `.kind.as_str(`-style
-    # calls, `.kind == "`-style compares, `["kind"]`-style indexes and
-    # `.get("kind")`-style lookups, for kind, code, view and format). A file
-    # whose count rises fails; lowering a count is always free, and a file
-    # missing from the list holds none. Detection and the per-file
-    # comparison live in `cargo xtask census-ratchet`
-    # (`docs/code-quality.md`, "Types").
-    cargo xtask census-ratchet <<'EOF'
+        ;;
+      kinds-ratchet)
+        cargo xtask kinds-ratchet --max 238 --support-max 36 || scan_rc=$?
+        ;;
+      census-ratchet)
+        cargo xtask census-ratchet <<'EOF' || scan_rc=$?
 crates/bench/examples/bench/attach.rs 3
 crates/bench/examples/bench/busy.rs 1
 crates/bench/examples/bench/debug.rs 1
@@ -509,20 +335,263 @@ crates/tui/src/remote/decode.rs 2
 crates/tui/src/remote/login.rs 1
 crates/tui/src/view/notice_rows.rs 5
 EOF
-    echo "== stale-wait ratchet"
-    # A stale wait answers from the fold's replay instead of the live
-    # stream. Each file under crates/main/tests/ holds at most its inline
-    # maximum of stale-wait occurrences — a full subscribe on a session
-    # that can replay, then the test's action, then an unbounded wait for
-    # that action's event, plus the kept `recv_reply`, `fn subscribe(`
-    # and `fn subscribe_full(` spellings — and the table stays empty:
-    # a new occurrence fails, and so does a file the table does not name.
-    # Each occurrence counts even inside a string literal or a block
-    # comment, while a line whose trimmed start is a `//` comment never
-    # counts. Occurrence detection and the per-file comparison live in
-    # `cargo xtask stale-wait-ratchet`.
-    cargo xtask stale-wait-ratchet <<'EOF'
+        ;;
+      stale-wait-ratchet)
+        cargo xtask stale-wait-ratchet <<'EOF' || scan_rc=$?
 EOF
+        ;;
+      *) cargo xtask "$name" || scan_rc=$? ;;
+    esac
+    if [ "$scan_rc" -ne 0 ]; then
+      echo "scripts/check: scan:$name failed (exit $scan_rc)" >&2
+      failed_scans+=("scan:$name")
+    fi
+  done
+  [ ${#failed_scans[@]} -eq 0 ]
+}
+
+# A compile or link step, wrapped: the pipeline status is the step's (tee
+# exits 0, and pipefail keeps cargo's), so a pass truncates the shared log
+# and a failure classifies the output. Runs in the main shell, so a failure
+# exits the script. Defined beside count would run too late: the select step
+# below already calls step_failed.
+build_step() {
+  if "$@" 2>&1 | tee "$log"; then : >"$log"; else step_rc=$?; step_failed "$step_rc"; fi
+}
+
+# The failure branch of a wrapped step: classify turns a killed compile or
+# link step into exit 75 and keeps the cause for the FAIL line, and every
+# other failure keeps the step's code. The substitution is an if condition,
+# so set -e cannot pre-empt it.
+step_failed() {
+  if resource_cause=$(scripts/check-resources classify "$log"); then
+    resource_cause=
+    exit "$1"
+  else
+    classify_rc=$?
+  fi
+  if [ "$classify_rc" -eq 75 ]; then
+    exit 75
+  else
+    resource_cause=
+    exit "$1"
+  fi
+}
+
+if [ "$scans_only" = 1 ]; then
+  phase "rules checks"
+  run_scans
+  exit $?
+fi
+
+# The preflight runs before any build step and before the log exists: a
+# refusal exits here, so no build step ran. On exit 75 the refusal sentence
+# becomes the FAIL line's cause; any other preflight failure keeps its code.
+phase selection
+if pre=$(scripts/check-resources preflight); then echo "== preflight: $pre"; else pre_rc=$?; [ "$pre_rc" -ne 75 ] || resource_cause=$pre; exit "$pre_rc"; fi
+if [ -d "$repo_root/.github/workflows" ]; then
+  echo "== release publish reachability"
+  cargo xtask release-publish-reachability "$release_workflow"
+fi
+
+log=$(mktemp)
+
+# The select step's stderr goes to the log and is replayed after the step
+# ends; a cold xtask build shows no progress until it finishes. A pass
+# truncates the log, so a later failure cannot mislabel this output as its
+# own. step_failed turns a killed compile or link step into exit 75.
+select_args=(--base "$base")
+if [ "$rules" = 1 ]; then select_args+=(--rules-by-path); fi
+if selection=$(cargo xtask select "${select_args[@]}" 2>"$log"); then step_rc=0; else step_rc=$?; fi
+cat "$log" >&2
+if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
+: >"$log"
+value() { sed -n "s/^$1=//p" <<<"$selection"; }
+mode=$(value mode)
+packages=$(value packages)
+package_specs=$(value package_specs)
+library_specs=$(value library_specs)
+extension_packages=$(value extension_packages)
+echo "== selection: $mode; crates: ${packages:-none}"
+echo "== extension cases: ${extension_packages:-none}"
+
+if [ "$rules" = 1 ]; then
+  # rules-by-path: start
+  phase "rules checks"
+  if [ "$mode" = docs ]; then
+    run_scans docs
+  else
+    run_scans
+  fi
+  prototype=research/tui-prototype
+  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
+  if grep -q "^$prototype/" <<<"$changed"; then
+    echo "== tui-prototype: cargo fmt --check, cargo clippy, cargo test"
+    cargo fmt --check --manifest-path "$prototype/Cargo.toml"
+    build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
+    build_step cargo test --manifest-path "$prototype/Cargo.toml"
+  fi
+  # An empty or docs-only diff runs check-docs alone unless it includes the
+  # separately documented non-workspace tui prototype checks above.
+  if [ "$mode" = docs ]; then
+    exit 0
+  fi
+  changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
+  if grep -Eq '^(crates/loop/tests/fixtures/reviewer_eval/|crates/loop/examples/review[.]rs$|crates/loop/tests/support/review[.]rs$|scripts/check-reviewer-eval$)' <<<"$changed"; then
+    echo "== reviewer-eval drift"
+    scripts/check-reviewer-eval
+  fi
+  scripts_touched=0
+  if grep -q "^scripts/" <<<"$changed"; then
+    scripts_touched=1
+  fi
+  if [ -n "$packages" ]; then
+    phase lint
+    for spec in $package_specs; do
+      crate=${spec%%@*}
+      echo "== $crate: cargo fmt --check"
+      cargo fmt --check -p "$crate"
+      if [ "$crate" = main ]; then
+        echo "== $crate: cargo clippy --bins --tests"
+        build_step cargo clippy -p "$spec" --bins --tests -- -D warnings
+      else
+        echo "== $crate: cargo clippy --all-targets"
+        build_step cargo clippy -p "$spec" --all-targets -- -D warnings
+      fi
+    done
+
+    phase "test selection"
+    echo "== select changed-module and changed-test cases"
+    if test_selection=$(cargo xtask rules-tests --base "$base" 2>"$log"); then
+      step_rc=0
+    else
+      step_rc=$?
+    fi
+    cat "$log" >&2
+    if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
+    : >"$log"
+
+    process_fixture_tests=0
+    main_tests=0
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
+      case "$spec" in
+        main|main@*) process_fixture_tests=1; main_tests=1 ;;
+        extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
+      esac
+    done <<<"$test_selection"
+    phase "example build"
+    if [ "$process_fixture_tests" = 1 ]; then
+      # ProcessFixture tests require the process-extension example.
+      echo "== build fakes process-extension example"
+      build_step cargo build -p fakes --example process-extension
+    fi
+    if [ "$main_tests" = 1 ]; then
+      # `main`'s tests run jigs, whose examples must be newer than their sources.
+      echo "== build main examples"
+      build_step cargo build -p main --examples
+    fi
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      case "$spec" in
+        main|main@*) ;;
+        *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
+      esac
+    done <<<"$test_selection"
+    phase "test build"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run --no-run"
+      build_step cargo nextest run --no-run -p "$spec"
+    done <<<"$test_selection"
+    phase "test run"
+    while IFS=$'\t' read -r spec filter; do
+      [ -n "$spec" ] || continue
+      echo "== $spec: cargo nextest run (selected tests)"
+      chunks=()
+      if ((${#filter} <= 20000)); then
+        chunks=("$filter")
+      else
+        # Each filter term is an independent branch of the generated union.
+        # A 20,000-character cap stays below Linux MAX_ARG_STRLEN even for
+        # four-byte UTF-8 characters, with room for argument metadata.
+        local_filter=$filter
+        chunk=
+        while [[ -n "$local_filter" ]]; do
+          if [[ "$local_filter" == *' | '* ]]; then
+            term=${local_filter%%' | '*}
+            local_filter=${local_filter#*' | '}
+          else
+            term=$local_filter
+            local_filter=
+          fi
+          if [[ -n "$chunk" ]] && ((${#chunk} + ${#term} + 3 > 20000)); then
+            chunks+=("$chunk")
+            chunk=$term
+          elif [[ -n "$chunk" ]]; then
+            chunk+=" | $term"
+          else
+            chunk=$term
+          fi
+        done
+        if [[ -n "$chunk" ]]; then chunks+=("$chunk"); fi
+      fi
+      for chunk in "${chunks[@]}"; do
+        build_step cargo nextest run -p "$spec" -E "$chunk"
+      done
+    done <<<"$test_selection"
+  fi
+  if [ "$scripts_touched" = 1 ]; then
+    phase self-tests
+    /bin/bash scripts/test-script-selftests || exit $?
+  fi
+  # rules-by-path: end
+  exit 0
+fi
+
+# cargo fmt only matches a bare name among workspace members. The other
+# commands below resolve `-p` against the whole dependency graph, so they
+# need a spec that still names one package once a workspace crate shares a
+# name with a dependency (`docs/ci.md`, "Selection").
+package_args=()
+for p in $packages; do package_args+=(-p "$p"); done
+package_spec_args=()
+for p in $package_specs; do package_spec_args+=(-p "$p"); done
+
+# Sums the numbers in every match of $1 in the last command's output, with
+# colour codes removed (CI sets CARGO_TERM_COLOR=always). No match is an error.
+count() {
+  local matches
+  matches=$(sed $'s/\033\\[[0-9;]*m//g' "$log" | grep -oE "$1") || {
+    echo "scripts/check: no \"$1\" in the output, so the test count is unknown" >&2
+    return 1
+  }
+  grep -oE '[0-9]+' <<<"$matches" | awk '{ s += $1 } END { print s + 0 }'
+}
+
+if [ "$scope" != platform ]; then
+  phase "rules checks"
+  if [ "$mode" = docs ]; then
+    if [ "$scope" = all ]; then run_scans docs-full; else run_scans docs; fi
+  else
+    run_scans
+  fi
+  # research/tui-prototype is not a workspace member, so nothing else here lints
+  # it, and a diff that touches only research/ is mode docs. It has its own
+  # manifest and target directory; lint it when the diff touches it
+  # (`docs/ci.md`, "On every pull request that changes code").
+  prototype=research/tui-prototype
+  if { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } | grep -q "^$prototype/"; then
+    echo "== tui-prototype: cargo fmt --check, cargo clippy"
+    cargo fmt --check --manifest-path "$prototype/Cargo.toml"
+    build_step cargo clippy --all-targets --manifest-path "$prototype/Cargo.toml" -- -D warnings
+  fi
+  if [ "$mode" != docs ]; then
+    if [ ${#package_args[@]} -gt 0 ]; then
+      echo "== cargo fmt --check"
+      cargo fmt --check "${package_args[@]}"
+    fi
     # CI runs this on Linux x86_64 alone (docs/ci.md), where CI installs the
     # pinned ShellCheck 0.11.0 release and verifies its SHA-256, so a missing
     # one fails rather than skips.
@@ -565,7 +634,9 @@ EOF
 fi
 
 if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
+  phase self-tests
   /bin/bash scripts/test-script-selftests || exit $?
+  phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   # A per-run nonce in the environment: every descendant inherits it, so
@@ -581,6 +652,7 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   # nextest builds the fakes library as a dev dependency but not its
   # example; ProcessFixture::example_path starts that example, so build
   # it for every selection, since any crate's tests may use ProcessFixture.
+  phase "example build"
   echo "== build the process-extension example"
   build_step cargo build -q -p fakes --example process-extension
   # One thread per CPU the host has free, from the load when the run
@@ -600,6 +672,10 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
     threads=$(cargo xtask threads "$cpus" "$load")
     echo "== nextest threads: $threads ($cpus cpus, load $load)"
   fi
+  phase "test build"
+  echo "== cargo nextest run --no-run"
+  build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
+  phase "test run"
   echo "== cargo nextest run"
   # One timing flake must not hide the other tests' results: a failed run
   # reports every failure, so a rerun is not needed to see them.
@@ -612,26 +688,36 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   : > "$log"
   case " $packages " in
     *" main "*)
+      phase "leak probe"
       echo "== leak probe"
-      scripts/test-leak-probe
+      scripts/test-leak-probe "${package_spec_args[@]}"
       ;;
   esac
   if [ -n "$extension_packages" ]; then
-    # The binary builds once here, wrapped so a killed link fails 75; the
-    # loop below only runs it.
-    echo "== fiber extension build"
-    build_step cargo build -q -p main --bin fiber
+    phase "extension build and tests"
+    # A selection with main has built the binary with its tests, and a
+    # `--bin` build would compile it again without their features. Otherwise
+    # it builds here, wrapped so a killed link fails 75.
+    case " $packages " in
+      *" main "*) ;;
+      *)
+        echo "== fiber extension build"
+        build_step cargo build -q -p main --bin fiber
+        ;;
+    esac
+    target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
+    # Cargo puts a build for a named target under that target's directory.
+    fiber_bin=$target_dir${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber
     echo "== fiber extension test"
-    # cargo run builds the binary and runs it from Cargo's own target
-    # directory, so no path is read back from cargo metadata.
     for package in $extension_packages; do
       echo "== fiber extension test $package"
-      cargo run -q -p main --bin fiber -- extension test "$package"
+      "$fiber_bin" extension test "$package"
     done
   fi
   # A crate with no library has no doc-tests, and cargo refuses to look.
   doctests=0
   if [ -n "$library_specs" ]; then
+    phase "doc tests"
     library_spec_args=()
     for p in $library_specs; do library_spec_args+=(-p "$p"); done
     echo "== cargo test --doc"

@@ -761,11 +761,11 @@ this stage is never read as prose.
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
 connection, a connection or read that timed out, or a stream that ended early)
-is sent once more before it counts as a failure. The wait before it is
-`retry.initial_delay_ms`, or the wait the provider asked for when that is
-longer. A wait over
-`retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
-retries at most once, and not at all when `retry.attempts` is 0.
+is retried up to `retry.attempts` times per stage before it counts as a
+failure. The wait starts at `retry.initial_delay_ms` and doubles with each
+retry; a longer wait requested by the provider is kept. A wait over
+`retry.max_delay_ms` is not waited, and the failure counts at once. When
+`retry.attempts` is 0 there are no retries.
 
 There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
@@ -794,15 +794,16 @@ to the model. Settings offers it as "No limit".
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), a timeout, a second-stage verdict still
+after its retries ("Its verdict"), a timeout, a second-stage verdict still
 unreadable on that second ask, a missing credential: each escalates to a human,
 and blocks where no answer is possible ("Headless"). An unreadable first stage
 instead goes to the second stage; only its `allow` runs the call. There is no
 path on this page where an error results in an action running.
 
 A call denied that way has no verdict, and the model is not told the reviewer
-blocked it. Its result says that the review failed, with the reason, that
-nobody judged the call and it did not run, not to work around it, and to report
+blocked it. Its result says that the review failed, with the reason, Fiber's
+failure code and the provider's code when supplied, but not the provider's free
+text. It says that nobody judged the call and it did not run, not to work around it, and to report
 the failure if the task needs the call.
 
 ## Remembering a decision

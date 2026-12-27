@@ -111,8 +111,8 @@ changes code" and "The docs check".
 Mutation testing runs in CI only.
 
 Driving the binary is not part of the gate. A behaviour the tests do not
-reach gets a test: a binary-level test for the JSON lines, a screen test for
-what the terminal shows (`docs/testing.md`).
+reach gets a test only where `docs/testing.md`, "What a test is for" and
+"Levels" call for one.
 
 `scripts/check` exits 75 (`EX_TEMPFAIL`) when the machine cannot run the gate, because scratch or `target` space is below what a build needs or a compile or link step was killed for lack of resources, so the code is unproven and not broken, a reviewer treats a 75 head as having no gate result, and CI treats it as any other failed job (the machine could not run the gate: rerun on a machine with room; not a code failure).
 
@@ -140,15 +140,19 @@ those.
     run that selects `main` tests comes after `cargo build -p main
     --examples`, with the same environment variables, because a jig older
     than its sources is refused (`docs/testing/fakes.md`, "Jigs").
-  - Nothing else: the `cargo xtask` checks, the full suite and the
-    benchmarks run in CI.
+  - The full suite and benchmarks run in CI.
+- As the last step before the job ends, run `scripts/check --scans` to catch
+  source scan failures without building workspace crates other than xtask.
 - Mutation testing runs in CI only, never locally: a mutant that turns a
-  process-group id into 1 signals every process the user owns. It runs the
-  mutated crate's tests alone ("Proving a test bites" in `docs/testing.md`),
-  so new code needs tests in its own crate; binary-level tests in `main` do
-  not cover another crate. Before it pushes, a lane names the test that catches
-  each function and comparison its diff changes, and writes the missing ones
-  ("Proving a test bites" in `docs/testing/mutants.md`).
+  process-group id into 1 signals every process the user owns. On a pull
+  request it covers the listed files (`docs/ci.md`, "The listed files") and
+  runs the mutated crate's tests alone ("Proving a test bites" in
+  `docs/testing.md`), so new code in a listed file needs tests in its own
+  crate; binary-level tests in `main` do not cover another crate. Before it
+  pushes, a lane names the test that catches each function and comparison its
+  diff changes in a listed file, and writes the missing ones ("Proving a test
+  bites" in `docs/testing/mutants.md`). Elsewhere a test in another package
+  counts.
 - A pull request for a `bug` ticket lays out its red commit as "The pull
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
@@ -254,11 +258,14 @@ run with `fiber` built from that tree, isolated from untouched cases. A refused
 case, failed package install or provider data check that prevents cases from
 running is not proof. Case steps have a 60-second deadline; a case child or
 isolated package run that exceeds it counts as a failure. CI runs
-the red commit's new and changed tests on Linux x86_64
-and macOS arm64. Both legs must build; at least one test must fail on at
-least one leg. A test may pass or have no match on the other leg. The head
-must pass every new and changed test on both platforms
-(`docs/testing.md`, "Proving a test bites"). `scripts/bug-red BASE` runs
+the red commit's new and changed tests on Linux x86_64, and also on macOS
+arm64 when `docs/ci.md`, "On every pull request that changes code", selects
+that leg. A bug whose test fails only on macOS asks for it with the label
+`macos-proof`; without it the proof fails. Each leg that runs must build; at
+least one test must fail on at least one of them. A test may pass or have no
+match on the other leg. The head must pass every new and changed test on both
+platforms: before merge where the pull request runs them, otherwise on the run
+on `main` after the merge (`docs/testing.md`, "Proving a test bites"). `scripts/bug-red BASE` runs
 the local check; CI uses `--report` on each platform and `--collect` to make
 the single required check. The squash merge still lands one commit. A pull
 request whose every changed file is a docs file, as "Selection" defines it,
@@ -353,7 +360,8 @@ lists each such doc line with the test that proves it, at the level
 pull request checks every listed line has its test. A line left without one
 keeps the build ticket open.
 
-The review is posted on the pull request as a comment. Each finding is
+The review is posted on the pull request as a comment. A finding asking for a
+test names the fault that no present test catches. Each finding is
 either fixed, and the fix's diff reviewed again, or answered in a reply that
 cites evidence: a test, a doc line, a command's output. A finding that the
 diff's own behaviour is wrong is fixed in the same pull request; a follow-up
