@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# The self-test for scripts/mutants-new-code, on a throwaway repository with
+# stand-ins for `gh` and `cargo`: where each night starts, the 8-shard cap
+# and its carry-over, and the report and saved state.
+set -euo pipefail
+script=$(git rev-parse --show-toplevel)/scripts/mutants-new-code
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin" "$tmp/repo" "$tmp/run"
+
+fail() {
+  echo "scripts/test-mutants-new-code: $1" >&2
+  exit 1
+}
+
+cat >"$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+[ -z "${GH_FAILS:-}" ] || exit 1
+case "$1 $2" in
+  'run download')
+    while [ "$1" != -D ]; do shift; done
+    printf '%s\n' "$STATE" >"$2/state.json" ;;
+  *artifacts*) if [ -n "${STATE:-}" ]; then echo '{"artifacts":[{"expired":false}]}'; else echo '{"artifacts":[]}'; fi ;;
+  *) echo '{"workflow_runs":[{"id":9},{"id":8}]}' ;;
+esac
+SH
+cat >"$tmp/bin/cargo" <<'SH'
+#!/usr/bin/env bash
+for ((i = 0; i < EDITS; i++)); do echo "crates/log/src/a.rs:$i:1: replace a"; done
+SH
+chmod +x "$tmp/bin/gh" "$tmp/bin/cargo"
+export PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=9 RUNNER_TEMP="$tmp/run"
+export GITHUB_STEP_SUMMARY="$tmp/summary" EDITS=3
+
+cd "$tmp/repo"
+git init -q .
+commit() { # <file> <age in seconds>
+  mkdir -p "$(dirname "$1")"
+  echo "$1" >>"$1"
+  git add -A
+  GIT_COMMITTER_DATE="@$(($(date +%s) - $2)) +0000" \
+    git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm "$1"
+  git rev-parse HEAD
+}
+old=$(commit a 900000)
+before_list=$(commit b 800000)
+commit xtask/mutants-paths.txt 700000 >/dev/null
+recent=$(commit c 500000)
+tonight=$(commit d 60)
+
+plan() {
+  : >"$GITHUB_STEP_SUMMARY"
+  "$script" plan >"$tmp/out" || fail "plan exited $?"
+}
+range() { sed -n 's/^range=//p' "$tmp/out" | jq -r "$1"; }
+shards() { sed -n 's/^matrix=//p' "$tmp/out" | jq -c '[.include[].shard]'; }
+
+STATE='' plan
+[ "$(range .base)" = "$before_list" ] || fail "the first run does not start before the listed files"
+[ "$(range .head)" = "$tonight" ] || fail "the first run does not end tonight"
+
+STATE="{\"base\":\"$recent\"}" plan
+[ "$(range .base)" = "$recent" ] || fail "a later run does not start at the last finished commit"
+
+GH_FAILS=1 plan
+[ "$(range .base)" = "$recent" ] || fail "a failed lookup does not take the last 48 hours"
+grep -q 'lookup.*failed.*48 hours' "$GITHUB_STEP_SUMMARY" || fail "the fallback is not in the summary"
+
+# 1600 edits are 10 shards of 160: 8 tonight, 320 left.
+EDITS=1600 STATE="{\"base\":\"$old\"}" plan
+[ "$(shards)" = '[0,1,2,3,4,5,6,7]' ] || fail "cap: shards $(shards)"
+grep -q '1280 run tonight, 320 left' "$GITHUB_STEP_SUMMARY" || fail "cap summary: $(cat "$GITHUB_STEP_SUMMARY")"
+capped=$(range tojson)
+
+# The state after a capped night keeps the range, and the next night runs the
+# rest of it at its own head.
+"$script" report "$tmp/none" "$capped" success
+saved=$(cat new-code-state/state.json)
+[ "$saved" = "{\"base\":\"$old\",\"head\":\"$tonight\",\"next\":8}" ] || fail "capped state: $saved"
+later=$(commit e 30)
+EDITS=1600 STATE=$saved plan
+[ "$(range .head)" = "$tonight" ] || fail "the carried range moved its head"
+[ "$(shards)" = '[8,9]' ] || fail "carried shards $(shards)"
+[ "$(range .left)" = 0 ] || fail "carried range has $(range .left) left"
+rm -rf new-code-state "$tmp/run/new-code-tree"
+"$script" report "$tmp/none" "$(range tojson)" success
+[ "$(cat new-code-state/state.json)" = "{\"base\":\"$tonight\"}" ] || fail "finished range state"
+[ "$later" != "$tonight" ] || fail "no later commit"
+
+# A failed shard saves nothing.
+rm -rf new-code-state
+"$script" report "$tmp/none" "$capped" failure
+[ ! -e new-code-state ] || fail "a failed shard saved state"
+
+mkdir -p "$tmp/results/one" "$tmp/results/two"
+echo 'crates/log/src/a.rs:1:2: replace a: b' >"$tmp/results/one/caught.txt"
+echo 'crates/log/src/a.rs:7:2: replace a: b' >"$tmp/results/one/missed.txt"
+echo 'xtask/src/b.rs:3:2: replace c' >"$tmp/results/two/timeout.txt"
+: >"$GITHUB_STEP_SUMMARY"
+"$script" report "$tmp/results" "$capped" success
+for line in '| log | 2 | 1 | 1 | 0 | 0 |' '| xtask | 1 | 0 | 0 | 1 | 0 |' \
+  '- crates/log/src/a.rs:7' '320 edits left for later nights.'; do
+  grep -qxF -- "$line" "$GITHUB_STEP_SUMMARY" || fail "report lacks '$line': $(cat "$GITHUB_STEP_SUMMARY")"
+done

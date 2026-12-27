@@ -27,11 +27,13 @@ opens.
 
 ## Levels
 
-Tests sit at three levels. Each proves something the others cannot.
+Tests sit at three levels. Test each behaviour once, at the fastest level
+that can show it. A second test needs a fault only it can catch. The mutation
+check's same-crate requirement remains as described in
+`docs/testing/mutants.md`, and security boundaries retain the binary-level
+rule below.
 
 - **Inside a crate.** Tests beside the code may call private functions freely.
-  Every behaviour a crate exposes also has at least one test through its public
-  API, so the wiring between helpers is tested, not just the helpers.
 - **Across crates.** The loop runs with test tools and a test provider plugged
   into its seams, exactly as an extension would plug in. These tests prove turn
   and step behaviour without a binary or a network.
@@ -41,10 +43,9 @@ Tests sit at three levels. Each proves something the others cannot.
   what a consumer reads: the JSON lines and the session directory left
   behind. Driving a session by hand is the `connect` jig ("Jigs").
 
-A test at a higher level proves the wiring and one path per promise. It does
-not repeat a branch case that a lower-level test pins with the same event
-kinds and fields. A private-function test is deleted when a public-API test
-kills the same mutants.
+A higher-level test is warranted when it catches a fault, such as broken
+wiring, that no present test catches. When a change makes an older test
+redundant, delete it in the same pull request.
 
 CI wiring has no Rust test of its own: a workflow step, or a script only CI
 runs, is proven by the pull request's own CI run exercising it, and the pull
@@ -79,12 +80,11 @@ a file an extension writes, is tested at binary level in `crates/main/tests`.
 
 ## What a test asserts
 
-A test asserts on what a consumer sees, as `docs/events.md` rules: "the lines
-and the file left behind". Code no consumer sees is tested through its crate's
-public API.
+A test asserts the behaviour under test as a consumer can observe it, as
+`docs/events.md` rules: "the lines and the file left behind".
 
-Every promise a `docs/<area>.md` page makes is tested at the level where a
-consumer observes it. A security boundary, such as the credential deny or a
+Every promise a `docs/<area>.md` page makes is tested once, at the fastest
+level where the promise shows. A security boundary, such as the credential deny or a
 permission denial, is tested at binary level: the call is refused, it never
 starts, and no protected bytes reach the output or an artifact.
 
@@ -327,8 +327,9 @@ In `docs/testing/running.md`.
 
 ## What a change ships with
 
-- **Any change:** the mutation check passes, and every behaviour a crate
-  exposes has a public-API test.
+- **Any change:** the mutation check passes, and each behaviour is tested once
+  at the fastest level that can show it. A second test needs a fault only it
+  can catch.
 - **A bug fix:** a test that reproduces the report at the level it was
   observed and fails on the code before the fix, which CI checks. A bug seen on screen gets a
   screen test; a bug in the JSON lines gets a binary-level test. A race
