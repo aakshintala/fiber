@@ -145,7 +145,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `hub.default` | none | no | On a client, the name of the hub in `hubs` it uses without `--hub`; Fiber refuses a name that is not in the global `hubs` map. Unset, it uses the local hub. |
 | `hubs."<name>".address` | none | no | On a client, a hub's address: `ws://`, `wss://`, or `unix:` and a socket path (`docs/invocation.md`, "Several hubs"). The device token is in `credentials/hubs/<name>`, never here. |
 | `session.idle_exit_ms` | 1800000 (30 minutes) | no | How long a session stays running with no turn, no jobs and no cache warming, whoever is connected (`docs/invocation.md`, "Lifecycle"). |
-| `session.keep_exited` | 10 | no | How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all (`docs/invocation.md`, "Archiving"). |
+| `session.keep_exited` | 10 | no | How many exited sessions each project keeps on home before the hub archives the older ones; 0 keeps them all (`docs/invocation.md`, "Archiving"). A hub reads it once, when it starts, so a change applies when the hub starts again, not on `/reload`. |
 | `reviewer.enabled` | `true` | no | Whether the reviewer judges calls that reach step 7. When false, those calls are allowed without a model request after the earlier permission checks (`docs/permissions.md`, "The order a call is judged in"). The person can set it in global configuration or with `-c reviewer.enabled=false`; repositories cannot set it. |
 | `reviewer.model` | none | no | The reviewer's model: when set it wins, else the provider's saved pick, else the package default. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `reviewer.context` | none | no | The person's notes about their environment, in prose, which the reviewer reads after its fixed instructions; the global and per-project values are both read, the project's winning where they conflict (`docs/permissions.md`, "What the person tells it"). Only Fiber home's global and per-project files set it; `-c` is ignored with a `notice`. |
@@ -170,7 +170,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `skills.disabled` | `[]` | no | Names of skills switched off: left out of the listing, refused by the `skill` tool and not expanded by `/name`. The project's list and the global list both apply. The terminal's `/skills` view writes it (`docs/system-prompt.md`, "Skills"). |
 | `web_search.backend` | the one installed | no | The search backend `web_search` uses when more than one is installed (`docs/tools.md`, "Web fetch and web search"). |
 | `shell.read_only."<command>".flags` | none | no | Adds a command to the shell classifier's read-only list, with the flags it may take and stay read-only, such as `["--json", "-p"]`. `<command>` is a command name, optionally followed by a subcommand path, such as `"gh pr view"` (`docs/tools.md`, "Shell", "Effects", and "Search", "Other command-line tools"). |
-| `sandbox.enabled` | false | no | Whether shell calls run inside the opt-in OS sandbox on Linux and macOS (`docs/sandbox.md`). Set in global config or with `-c`; a repository's project config cannot turn the sandbox on. |
+| `sandbox.enabled` | false | no | Whether shell calls run inside the opt-in OS sandbox on Linux and macOS (`docs/sandbox.md`). Set in global config or with `-c`; a repository's project config cannot turn the sandbox on. Fiber home's `projects/<key>/config.json` is the person's own file, not a repository's, so it can. |
 | `sandbox.allow_write` | `[]` | no | Extra paths a confined call may write, such as `["~/.pi/agent"]`, as a list of strings. Person-only, like every `sandbox.*` key. |
 | `sandbox.deny_read` | `[]` | no | Extra paths a confined call may not read, such as `["~/extra-secret"]`, as a list of strings. Person-only, like every `sandbox.*` key. Existing resolved credential paths merge into the same deny set. |
 | `diagnostics.level` | `"info"` | no | How much the diagnostic logs record: `"info"` or `"debug"` (`docs/state.md`, "What each part holds", says what each level writes). Only Fiber home's `config.json` sets it; a project's file or `-c` is ignored with a `notice`. A process reads it when it starts. Timing `startup.config` starts from one monotonic read taken before the configuration is read; at `"info"` that read is the only extra cost. |
@@ -499,7 +499,7 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. The `fiber config set` command never touches the network. It checks
+came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
 it writes anything.

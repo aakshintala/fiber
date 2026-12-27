@@ -223,7 +223,9 @@ it applies to every call. It covers every effect — a read, a
 write, anything — not only reads. A path touches the credential directory
 when it is the directory, sits inside it, or contains it: a recursive read
 of Fiber home, `$HOME` or `/` reads every stored key, so a call declaring
-one of them is refused too, `ls ~` and `cd ~ && ls project` included. It refuses, the same way, every tool call
+one of them is refused too, `ls ~` and `cd ~ && ls project` included. A
+declared path carries no depth, so a plain `ls ~`, which lists one level, is
+refused like a recursive read. It refuses, the same way, every tool call
 whose declared paths touch the resolved path of a configured `file`
 credential source.
 
@@ -968,7 +970,9 @@ for it to answer ("Supervised sessions").
 A reviewer escalation with no answer possible is a block, and the run continues
 under the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
-permissions it was not given. No answer is possible in a
+permissions it was not given. Either limit ends the turn, whichever is reached
+first: `reviewer.block_limits.consecutive` or, unless it is 0,
+`reviewer.block_limits.session`. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
 a session that has been sent `close`, and a session case run with `attended: false`
 (`docs/extensions.md`, "Testing a tool that executes").

@@ -92,8 +92,9 @@ box stay there. With an empty box, a `1` or `2` pressed before the hub connects
 still imports once it does, so an early answer is never lost. Esc puts the offer
 aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
-import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
-`fiber import` first, writes the receipt, and the offer never shows again.
+import runs (`docs/configuration.md`, "Importing"). The offer shows on each
+launch until an import completes, from the offer or from `fiber import`; that
+writes the receipt, and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -200,7 +201,7 @@ the missing steps itself, in this order, each one only if it is not done:
    `docs/model-routing.md`). Once the login's last step saves, the overlay
    closes and the model picker opens ("The model picker"), with no row
    chosen for the person. Saving writes the config default.
-3. **The import offer** shows on home as above, once.
+3. **The import offer** shows on home as above, until an import completes.
 
 A login opened this way closes when its last step saves. A `/login` the
 person typed goes back to the provider list as described in "Logging in".
@@ -1778,7 +1779,8 @@ so a stalled hub can't freeze the screen or input.
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
   Text streamed before Esc interrupts the turn remains in the transcript and can
-  be reached by scrolling or PageUp. The conversation follows new output and
+  be reached by scrolling or PageUp, until the session is reopened
+  (`docs/events.md`). The conversation follows new output and
   pauses when the person scrolls up. The
   mouse wheel over the conversation scrolls it 3 rows a step, a starting
   point, not a measurement; PageUp and PageDown page it ("Keys"). The
