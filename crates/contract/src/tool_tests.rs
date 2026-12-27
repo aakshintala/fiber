@@ -178,6 +178,21 @@ fn replacing_a_matching_ending_changes_the_error_and_the_first_text_part() {
 }
 
 #[test]
+fn replacing_an_ending_preserves_a_refusal_without_a_trailing_newline() {
+    // `docs/tools.md`, "Which tools the model sees": remove Fiber's advice,
+    // leaving the rest of the refusal unchanged.
+    let mut output = refusal("Refused. Read it first.");
+    output.content = vec![ContentPart::Text {
+        text: "Refused. Read it first.".into(),
+    }];
+    replace_ending(&mut output, " Read it first.", "");
+    assert_eq!(output.error.as_ref().unwrap().message, "Refused.");
+    assert_eq!(output.content, vec![ContentPart::Text {
+        text: "Refused.".into(),
+    }]);
+}
+
+#[test]
 fn replacing_an_ending_that_does_not_match_changes_nothing() {
     let mut output = refusal("Read it first. The file changed.");
     replace_ending(&mut output, "Read it first.", "Look again.");
