@@ -1778,16 +1778,16 @@ fn package_wait(
     mut command: std::process::Command,
     deadline: ::support::deadline::Deadline,
 ) -> Result<Output, String> {
+    use contract::clock::Clock;
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
     use std::sync::mpsc;
-    use std::time::Instant;
 
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let pid = child.id();
     let watchdog = fakes::Watchdog::group(pid);
-    let start = Instant::now();
+    let start = fakes::clock::SystemClock.now();
     let lines = Arc::new(Mutex::new(Vec::new()));
     let mut readers = Vec::new();
     for (name, pipe) in [
@@ -1804,7 +1804,13 @@ fn package_wait(
         readers.push(std::thread::spawn(move || {
             for line in BufReader::new(pipe).split(b'\n') {
                 match line {
-                    Ok(line) => lines.lock().unwrap().push((start.elapsed(), name, line)),
+                    Ok(line) => lines.lock().unwrap().push((
+                        fakes::clock::SystemClock
+                            .now()
+                            .saturating_duration_since(start),
+                        name,
+                        line,
+                    )),
                     Err(_) => break,
                 }
             }
@@ -1812,7 +1818,10 @@ fn package_wait(
     }
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(child.wait());
+        assert!(
+            tx.send(child.wait()).is_ok(),
+            "package wait receiver dropped"
+        );
     });
     let status = match deadline.recv(&rx) {
         Ok(status) => status.unwrap(),
@@ -1830,13 +1839,20 @@ fn package_wait(
                     )
                 })
                 .collect::<String>();
-            let _ = fakes::kill_group(pid, "KILL");
+            let kill = fakes::kill_group(pid, "KILL");
             let cleanup = ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
-            let _ = cleanup.recv(&rx);
+            let reaped = cleanup.recv(&rx);
             let emptied = fakes::group_empties(pid, cleanup);
             watchdog.stand_down(cleanup);
+            let mut cleanup_errors = String::new();
+            if !matches!(kill, Ok(true)) {
+                cleanup_errors.push_str(&format!("kill group: {kill:?}\n"));
+            }
+            if !matches!(reaped, Ok(Ok(_))) {
+                cleanup_errors.push_str(&format!("reap child: {reaped:?}\n"));
+            }
             return Err(format!(
-                "package test timed out (group emptied: {emptied})\n{captured}{snapshot}"
+                "package test timed out (group emptied: {emptied})\n{captured}{snapshot}{cleanup_errors}"
             ));
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!("package wait thread disconnected"),
@@ -1865,7 +1881,6 @@ fn package_wait(
 }
 
 fn package_process_snapshot(root: u32) -> String {
-    use std::fmt::Write;
     use std::process::Command;
     let mut report = String::new();
     let listing = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output();
@@ -1888,10 +1903,10 @@ fn package_process_snapshot(root: u32) -> String {
             index += 1;
         }
     } else {
-        let _ = writeln!(report, "could not list descendants: {listing:?}");
+        report.push_str(&format!("could not list descendants: {listing:?}\n"));
     }
     for pid in pids {
-        let _ = writeln!(report, "process {pid} and threads:");
+        report.push_str(&format!("process {pid} and threads:\n"));
         #[cfg(target_os = "linux")]
         let args = [
             "-L",
@@ -1912,26 +1927,24 @@ fn package_process_snapshot(root: u32) -> String {
         .map(str::to_owned);
         match Command::new("ps").args(args).output() {
             Ok(output) => {
-                let _ = writeln!(
-                    report,
-                    "{}{}",
+                report.push_str(&format!(
+                    "{}{}\n",
                     String::from_utf8_lossy(&output.stdout),
                     String::from_utf8_lossy(&output.stderr)
-                );
+                ));
             }
             Err(error) => {
-                let _ = writeln!(report, "ps failed: {error}");
+                report.push_str(&format!("ps failed: {error}\n"));
             }
         }
     }
     #[cfg(target_os = "linux")]
     for resource in ["cpu", "io", "memory"] {
-        let _ = writeln!(
-            report,
-            "/proc/pressure/{resource}:\n{}",
+        report.push_str(&format!(
+            "/proc/pressure/{resource}:\n{}\n",
             std::fs::read_to_string(format!("/proc/pressure/{resource}"))
                 .unwrap_or_else(|error| error.to_string())
-        );
+        ));
     }
     report
 }
@@ -1947,7 +1960,6 @@ fn package_timeout_reports_output_and_processes() {
         ::support::deadline::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     )
     .unwrap_err();
-    eprintln!("{report}");
     assert!(report.contains("stdout: case-started"), "{report}");
     assert!(report.contains("stderr: problem"), "{report}");
     assert!(report.matches("process ").count() >= 2, "{report}");
