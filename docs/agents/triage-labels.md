@@ -29,4 +29,4 @@ Every new ticket gets three things when it is filed:
 - one `area:` label, naming the `docs/<area>.md` page the ticket implements;
 - one milestone.
 
-For the current names, run `gh label list` (the `area:` labels) and read the repo's milestones with `gh api repos/:owner/:repo/milestones`. This page does not copy either list, so it does not go stale when one changes.
+For the current names, run `gh label list --limit 1000` (the `area:` labels) and read the repo's open milestones with `gh api --paginate repos/:owner/:repo/milestones`. Both limits are needed: `gh label list` and the milestones API return only one page (30 items) by default. This page does not copy either list, so it does not go stale when one changes.
