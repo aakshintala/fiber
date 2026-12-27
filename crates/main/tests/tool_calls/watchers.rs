@@ -98,6 +98,101 @@ fn a_failing_session_end_watcher_writes_its_data_directory_and_prints_under_fibe
     );
 }
 
+/// A watcher subscribed only to the final turn still reports its timeout,
+/// even though no later subscribed event remains for the drain to replay.
+#[test]
+fn a_fifo_stuck_final_turn_watcher_reports_its_failure() {
+    let setup = Setup::new_with_fm_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let blocked = setup.workspace().join("blocked.fifo");
+    fakes::fifo(&blocked);
+    let healthy_done = setup.workspace().join("healthy-done");
+    setup.lua(
+        "a-stuck",
+        &format!(
+            "fiber.watch({{\"turn_completed\"}}, {{ timeout = 1000, run = function() host.fs.read({blocked:?}) end }})"
+        ),
+    );
+    setup.lua(
+        "z-healthy",
+        &format!(
+            "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
+        ),
+    );
+    let (code, _, stderr) = run_ask(&setup, &["ask", "hi"]);
+    assert_eq!(code, Some(0), "{stderr:?}");
+    assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
+    let failures: Vec<_> = stderr
+        .lines()
+        .filter(|line| line.contains("failed at session end"))
+        .collect();
+    assert_eq!(failures.len(), 1, "one final-turn failure: {stderr:?}");
+    assert!(
+        failures[0].contains("fiber.test/a-stuck") && failures[0].contains("watcher:0"),
+        "{failures:?}"
+    );
+}
+
+/// A timer blocked in an uninterruptible read cannot hold up the watcher
+/// queued behind it or prevent another extension's final watcher from running.
+#[test]
+fn a_fifo_stuck_timer_does_not_hold_the_session_end_drain() {
+    let setup = Setup::new_with_fm_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let blocked = setup.workspace().join("timer.fifo");
+    fakes::fifo(&blocked);
+    let entered = setup.workspace().join("timer-entered.fifo");
+    fakes::fifo(&entered);
+    let healthy_done = setup.workspace().join("healthy-timer-done");
+    setup.lua(
+        "a-stuck-timer",
+        &format!(
+            r#"fiber.watch({{"turn_started"}}, {{ timeout = 5000, run = function()
+  host.after(0, function() host.fs.write({entered:?}, "entered\n") host.fs.read({blocked:?}) end, {{ timeout = 1000 }})
+  host.exec("sh", {{"-c", "read _ < \"$1\"", "timer-signal", {entered:?}}})
+end }})
+fiber.watch({{"turn_completed"}}, {{ timeout = 5000, run = function() end }})"#
+        ),
+    );
+    setup.lua(
+        "z-healthy",
+        &format!(
+            "fiber.watch({{\"fiber_exited\"}}, {{ timeout = 5000, run = function(ev) host.fs.write({healthy_done:?}, ev.kind) end }})"
+        ),
+    );
+    server.hold();
+    let (opened, writer) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = opened.send(fs::OpenOptions::new().write(true).open(blocked));
+    });
+    let ((code, _, stderr), writer) = thread::scope(|scope| {
+        let ask = scope.spawn(|| run_ask(&setup, &["ask", "hi"]));
+        // Keep the model held until the timer is inside its native read,
+        // not merely armed or finished writing its entry signal.
+        let opened = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&writer);
+        server.release();
+        let writer = opened
+            .expect("the timer opened the FIFO for reading")
+            .unwrap();
+        (ask.join().unwrap(), writer)
+    });
+    assert_eq!(code, Some(0), "{stderr:?}");
+    assert_eq!(fs::read_to_string(&healthy_done).unwrap(), "fiber_exited");
+    for index in [0, 1] {
+        let prefix =
+            format!("fiber: fiber.test/a-stuck-timer watcher:{index} failed at session end:");
+        let failures: Vec<_> = stderr
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .collect();
+        assert_eq!(failures.len(), 1, "{stderr:?}");
+        assert!(failures[0].contains("timer 0"), "{stderr:?}");
+    }
+    drop(writer);
+}
+
 /// The project's sessions directory, through the canonical workspace,
 /// as the project key names it.
 fn sessions_dir(setup: &Setup) -> std::path::PathBuf {
@@ -501,7 +596,8 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     // runs print before the exit and the drain replays neither.
     model.release();
     let held_requests_at_release = held.requests_since(&held_mark).len();
-    drop(held);
+    // Keep the server listening until the final live offer has completed;
+    // dropping it here can turn that offer into a post-seal connection error.
     // The exit wait's bound is minted here, after the final release.
     let completion_wait = setup.deadline.start_wait();
     let output = match completion_wait.recv(&done_rx) {
@@ -536,6 +632,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
             )
         ),
     };
+    drop(held);
     assert!(
         !fakes::group_alive(group),
         "`fiber ask` left a process in its group behind"
