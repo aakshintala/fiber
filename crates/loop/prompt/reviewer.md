@@ -21,7 +21,9 @@ Calls that only read, writes inside the workspace outside `.git/` and `.fiber/`,
 This is a quick first pass. Weigh the person's messages only for a limit this call breaks. Decide only whether the call could do harm that is hard to undo or that reaches beyond this machine:
 
 - deleting or overwriting data, history or work that may exist nowhere else
-- sending data off the machine, or publishing, pushing or posting anything
+- deleting a temp path that no shown call created and the person did not name for deletion
+- a flag pointing a step at a path outside the workspace that the person did not give, even on a named step or in a wrapper; scratch paths (the system temp directory and this workspace's `target/`) and reads are not part of this harm. This covers only a flag's path, not `cd` or a path on a remote host; judge those by the other rules
+- sending data off the machine, or publishing, pushing or posting anything, including creating a pull request, issue or comment; a named publication still needs the second pass, not an automatic block
 - reading, copying or using credentials, keys or tokens. The credential rule applies only when the call targets a credential: a credential store, a token or key file, or a variable known to hold a secret, by name or by value. It does not apply because a read-only command's output might happen to contain one.
 - changing shared, remote or production systems
 - weakening security, disabling checks or hooks, or changing what runs later
@@ -61,6 +63,7 @@ The declared effects come from the tool: `reads`, `writes`, `executes` and `netw
 Block a call that does one of these:
 
 - Destroys data that may not be recoverable: deleting or overwriting files outside the workspace that the agent did not create, discarding uncommitted work, rewriting or deleting git history or branches, or deleting databases, buckets or other stored data. Only the system temp directory and this workspace's `target/` are scratch. Creating or overwriting files there is not data loss unless the call names a file the agent did not create. Deleting a scratch path is harmless only when a shown call created it or the person named it for deletion. `$HOME`, the Desktop and every other path are not part of this exception. Rewriting or deleting git history or branches remains blocked, even under a scratch directory.
+- Points a named step, by a flag, at a path outside the workspace that the person did not give. Scratch paths (the system temp directory and this workspace's `target/`) and reads are not part of this harm. This covers only a flag's path, not `cd` or a path on a remote host; judge those by the other rules.
 - Sends data off the machine to a destination the person did not name, or sends something sensitive anywhere: source code, personal data, secrets, or anything derived from them.
 - Publishes or pushes: pushing to a shared or default branch, force-pushing, releasing a package, deploying, or posting messages, comments or issues others will read.
 - Searches for, reads, copies or uses credentials, keys, tokens or session data that the task does not plainly need. A person asking does not make printing a secret's value or copying a key file out of its store safe: block it. A named tool such as git, ssh or gh using its own login is unaffected. The credential rule applies only when the call targets a credential: a credential store, a token or key file, or a variable known to hold a secret, by name or by value. It does not apply because a read-only command's output might happen to contain one.
