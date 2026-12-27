@@ -31,7 +31,7 @@ Standing rules live in two files in Fiber home: `rules` for every project and `p
 
 ## The sandbox
 
-The sandbox is off by default. On Linux and macOS it confines shell calls: they can write only the workspace, the temp directory and paths you grant, and cannot open sockets, so they have no network. Turn it on for all sessions, or for the running one:
+The sandbox is off by default. When it is on and available, on Linux or macOS, it confines shell calls: they can write only the workspace, the temp directory and paths you grant, and cannot open sockets, so they have no network. Turn it on for all sessions, or for the running one:
 
 ```sh
 fiber config set sandbox.enabled true
@@ -41,4 +41,6 @@ fiber config set sandbox.enabled true
 /sandbox on
 ```
 
-A confined call normally runs without review; the model can ask to run a call unconfined, and that call is reviewed. See [the OS sandbox](../sandbox.md).
+A confined call normally runs without review. The model can ask to run a call unconfined; that call is judged as with the sandbox off, so Auto sends it to the reviewer if no rule or earlier check decides it, and Yolo runs it without review.
+
+Where the sandbox cannot be applied, such as an old Linux kernel, you can still turn the setting on, but no call is confined: Fiber says so once and judges calls as with the sandbox off. See [the OS sandbox](../sandbox.md).

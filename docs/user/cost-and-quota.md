@@ -13,7 +13,7 @@ fiber ask -c budget.usd=5 "Fix the failing test."
 
 The first command sets it in the global configuration, the second for one run. `/usage` shows what is left.
 
-When spending reaches the limit, Fiber sends no further model request and stops running delegates. The turn fails with code `budget_exceeded`; the terminal shows "The session reached its spending budget of $5.00 (budget.usd)."
+Once spending reaches the limit, Fiber sends no further model request. A request already in flight finishes, so spending can pass the limit; if its reply calls no tools, the turn can complete normally. When Fiber refuses a request, it stops running delegates and the turn fails with code `budget_exceeded`; the terminal shows "The session reached its spending budget of $5.00 (budget.usd)." A delegate whose spending takes the session to the limit also stops the running delegates at once.
 
 ## Continue with a higher limit
 
