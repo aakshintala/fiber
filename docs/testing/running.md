@@ -1,10 +1,16 @@
 # Running tests
 
 How the suite is run, and how a flaky test is worked. It is part of `docs/testing.md`.
+Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Running tests
 
 Nextest writes a JUnit report for default-profile runs to `target/nextest/default/junit.xml`.
+
+Dev and test builds compile every dependency at `opt-level = 3` and Fiber's
+own crates unoptimised (`Cargo.toml`, `[profile.dev.package."*"]`): tests that
+search, parse or lay out text spend most of their time in dependencies, and an
+edit still rebuilds Fiber's crates as fast as before.
 
 
 Tests run under cargo-nextest. Each test runs in its own process and is killed
@@ -23,7 +29,7 @@ watchdog, started beside Fiber, kills Fiber's process group when the test
 process dies. A shell test's fixtures stop themselves (a stop file, 120 s at most) and the test signals no process.
 A filter that matches no
 tests fails: nextest exits 4 with "no tests to run", where `cargo test` prints
-"0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)`: `scripts/check` reads the CPU count (`getconf _NPROCESSORS_ONLN`) and the one-minute load (`/proc/loadavg`, or `sysctl -n vm.loadavg` on macOS) and passes both to `cargo xtask threads <cpus> <load>`, which prints N. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
+"0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)`: `scripts/check` reads the CPU count (`getconf _NPROCESSORS_ONLN`) and the one-minute load (`/proc/loadavg`, or `sysctl -n vm.loadavg` on macOS) and passes both to `cargo xtask threads <cpus> <load>`, which prints N. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`. A partition run (`docs/ci.md`, "Test partitions") does the same on any host.
 
 The full `scripts/check` run exports `FIBER_CHECK_RUN`, and
 `scripts/leak-scan` fails that run when a process still carries it after the
@@ -45,8 +51,11 @@ caller's, and a hub a test starts gets no `SHELL`, so it uses its
 inherited environment (`docs/invocation.md`, "A session's environment").
 When the full run's selection includes `main`, `scripts/test-leak-probe` leaks a
 process through the shell tool under `fiber ask`, with its own nonce, and
-requires the scan to name its PID.
+requires the scan to name its PID. The probe names the same packages as the
+test build and picks its binary with a filterset, so it reuses that build.
 Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
+the leak probe.
+Each test partition (`docs/ci.md`, "Test partitions") runs the leak scan, not
 the leak probe.
 On macOS `ps` withholds the environment of some processes, such as
 `sh` and `sleep`, so the nonce scan cannot name them. After it the scan
@@ -153,7 +162,10 @@ issue's title is `Flaky tests: ` followed by the file's key: an area
 binary names its first test-module segment, the file, so
 `main::extension_host reviewer_setup::the_setup_saves` files
 `Flaky tests: main::reviewer_setup`. A root-level test in an area binary falls
-back to its binary title, as in `Flaky tests: main::extension_host`. A unit-test id
+back to its binary title, as in `Flaky tests: main::extension_host`.
+`extensions::integration` is keyed the same way, under the package: each module
+is a file, so `extensions::integration lua::case` gives
+`Flaky tests: extensions::lua`. A unit-test id
 is its module path without the test name or a trailing `tests` module,
 because inline `mod tests` lives in its parent's file. Its key appends that
 path to the binary: `extensions

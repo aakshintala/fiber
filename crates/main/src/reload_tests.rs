@@ -254,6 +254,7 @@ impl Fixture {
                 }
             }),
             replace: Arc::new(move |replacement| seen.lock().unwrap().push(replacement)),
+            built_in_off: Arc::new(|_| {}),
             commands_sync: Arc::new(move |rows| {
                 *synced.lock().unwrap() = rows.clone();
             }),
@@ -1257,6 +1258,78 @@ fn provider_reload_models_error_records_the_discovery_failure() {
     // The provider keeps its old list: the old reference resolves.
     let snapshot = fixture.delegates.resolve_snapshot();
     assert_eq!((snapshot.lookup)("fiber:fake/m"), Ok("fake/m".to_owned()));
+}
+
+#[test]
+fn a_refused_model_credential_is_a_reload_extension_failure() {
+    let fixture = Fixture::new();
+    // Codex, installed as its first-party package, with no model cache and
+    // a stored sign-in its `credential()` refuses. `models()` would succeed
+    // if it ran, so only the refusal can fail the lookup, and that failure
+    // must reach the reload's result as well as its notice.
+    let codex = "github.com/aakshintala/fiber/providers/codex";
+    let mut data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/providers/codex.json"
+    ))
+    .unwrap();
+    data["models"] = json!([]);
+    crate::test_support::install_extension(
+        &fixture.rig.home,
+        "extensions/codex",
+        serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap(),
+        &[("codex", data)],
+    );
+    std::fs::write(
+        fixture.rig.home.join("extensions/codex/providers/codex.lua"),
+        "fiber.provider(\"codex\", { credential = { timeout = 1000, run = function() error(\"sign-in refused\", 0) end }, models = { timeout = 1000, run = function() return {} end } })",
+    )
+    .unwrap();
+    config::store_credential(
+        &fixture.rig.home,
+        "codex",
+        "default",
+        &config::Secret::new("stored".to_owned()),
+    )
+    .unwrap();
+    let prepared = fixture.prepare();
+    // The refused lookup reaches the session as a notice naming Codex.
+    let notice = prepared
+        .notices
+        .iter()
+        .find(|notice| notice.extension.as_deref() == Some(codex))
+        .unwrap_or_else(|| panic!("no notice for codex in {:?}", prepared.notices));
+    let failures: Vec<_> = prepared
+        .extension_failures
+        .iter()
+        .filter(|failure| failure.provider == "codex")
+        .collect();
+    assert_eq!(
+        failures.len(),
+        1,
+        "codex's refused lookup is recorded once: {:?} for notice {notice:?}",
+        prepared.extension_failures
+    );
+    assert_eq!(failures[0].extension.as_deref(), Some(codex));
+    // The result and the notice agree on the code and the message.
+    assert_eq!(failures[0].error.code, notice.code);
+    assert_eq!(failures[0].error.message, notice.message);
+    // The expected failure is the refused credential, not a `models()` error:
+    // the code is `extension_failed` and the message is the credential
+    // refusal's own text (`Error::ModelCredential`).
+    assert_eq!(
+        failures[0].error.code,
+        contract::ErrorCode::ExtensionFailed,
+        "{:?}",
+        failures[0].error
+    );
+    assert!(
+        failures[0]
+            .error
+            .message
+            .contains("could not refresh the stored credential"),
+        "{}",
+        failures[0].error.message
+    );
 }
 
 #[test]
@@ -2657,6 +2730,7 @@ fn assemble(base: &State, started: mcp::Started) -> State {
         repository: Arc::clone(&base.repository),
         declare: Arc::clone(&base.declare),
         replace: Arc::clone(&base.replace),
+        built_in_off: Arc::clone(&base.built_in_off),
         commands_sync: Arc::clone(&base.commands_sync),
         drive: Arc::clone(&base.drive),
         model: Arc::clone(&base.model),

@@ -1,5 +1,23 @@
 use super::write_whole;
-use super::{DELIVERY_LIMIT, LINE_LIMIT, bound_lines};
+use super::{DELIVERY_LIMIT, LINE_LIMIT, bound_lines, bound_notice};
+
+#[test]
+fn replacing_a_missing_external_output_is_private() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::replacing_a_missing_external_output_is_private"
+    )) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let temp = fakes::TempDir::new("external-redact-private");
+    let path = temp.path().join("missing");
+    super::replace_external(&path, b"redacted").unwrap();
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
 
 #[test]
 fn delivery_artifact_directories_and_files_are_private() {
@@ -69,4 +87,25 @@ fn delivery_of_length(total: usize) -> String {
         remaining = remaining.saturating_sub(1);
     }
     lines.join("\n")
+}
+
+#[test]
+fn a_replaced_notice_over_the_cap_names_read_only_when_read_is_on() {
+    let home = fakes::TempDir::new("fiber-delivery-read-off");
+    let clock = fakes::clock::FakeClock::new();
+    let log = log::Log::create(
+        home.path(),
+        contract::SessionId::parse("s_05c85dd431fb8428").unwrap(),
+        clock,
+    )
+    .unwrap();
+    let id = contract::JobId("j_5e10c0ffee123456".into());
+    let replacement = "n".repeat(16_385);
+    for read_off in [true, false] {
+        log.set_read_off(read_off);
+        let cut = bound_notice(&log, &id, &replacement, "built");
+        assert!(cut.contains("[1 bytes cut."), "{read_off}");
+        assert!(cut.contains("j_5e10c0ffee123456-notice.txt"), "{read_off}");
+        assert_eq!(cut.contains("read it with"), !read_off, "{read_off}");
+    }
 }

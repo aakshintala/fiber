@@ -431,7 +431,7 @@ fn parts_inner(
         Arc::clone(&clock),
         process,
     )?;
-    let tightened = support::private_fs::normalize_startup_tree(&home)
+    let tightened = config::normalize_startup_tree(&home)
         .map_err(|error| failed(ErrorCode::IoFailed, error))?;
     startup_notices.extend(tightened.into_iter().map(|directory| Notice {
         code: ErrorCode::PermissionsTightened,
@@ -958,6 +958,7 @@ fn parts_inner(
     ));
     prompt.credential = crate::scripted::credential(model.provider, label);
     prompt.deferrals = patch.deferrals;
+    prompt.modes = patch.modes;
     prompt.cache_lifetime = patch.cache_lifetime;
     prompt.thinking = thinking;
     // The startup notices are written with the MCP notices, after
@@ -1192,6 +1193,7 @@ pub(crate) fn reload_inputs(
             extension_sections: extensions.sections(project),
             skills_disabled: config.union_list("skills.disabled"),
             deferrals: settings::deferrals(config, notices),
+            modes: settings::tool_modes(config),
             cache_lifetime: settings::cache_lifetime(config, reference),
         },
         r#loop::ReloadSettings {

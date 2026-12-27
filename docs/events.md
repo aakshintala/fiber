@@ -185,7 +185,7 @@ below names a shape from this section by its name.
 | `code` | string | yes | a stable label from `docs/errors.md`, "Registry"; an open set, and an unknown code is a generic failure |
 | `message` | string | yes | Fiber's own sentence, saying what to do when there is a fix |
 | `retry_after_ms` | integer | no | on a failed model call, the wait the provider asked for, in milliseconds |
-| `provider` | object | no | on a failed model call, or a Lua provider's `credential()` that failed at startup: `name` (string), `status` (integer, the HTTP status; absent when an extension provider's `credential()` or `sign()` failed) and `message` (string, the provider's own message) |
+| `provider` | object | no | on a failed model call, or a Lua provider's `credential()` that failed at startup: `name` (string), `status` (integer, the HTTP status; absent when an extension provider's `credential()` or `sign()` failed), `code` (optional string, the provider's own failure code) and `message` (string, the provider's own message) |
 
 ### `process`
 
@@ -1093,12 +1093,13 @@ Durable.
 | `trigger_at` | integer | no | the context size, in tokens, at which an automatic compaction runs (`docs/compaction.md`, "Automatic"); absent when automatic compaction is off |
 | `budget` | number | no | the session's `budget.usd` in US dollars, after every configuration layer and `-c` (`docs/loop.md`, "Spending budget"); absent when none is set |
 | `thinking` | string | no | the thinking level, where the model takes one (`docs/model-routing.md`, "Thinking") |
-| `tool_choice` | string | yes | the tool choice as sent |
+| `tool_choice` | string | yes | the session's tool choice. A request that declares no tool sends none (`docs/tools.md`, "Which tools the model sees") |
 | `cache_lifetime` | string | yes | `5m` or `1h` |
 | `credential` | string | no | the credential label every later request uses (`docs/model-routing.md`, "Which credential a session uses"); absent when the provider takes no credential |
 | `system_prompt` | string | yes | the system prompt text as sent |
 | `tools` | array | yes | each tool as sent: `name` (string), `registered_by` (string: `builtin` for Fiber's own tools, otherwise the name of the extension or MCP server that registered it), `deferred` (boolean) and `definition` (object, the definition in the protocol's own shape) |
 | `replaced` | array | no | each tool registered under a name already taken: `name` (string), `from` (string, the `registered_by` of the tool replaced) and `to` (string, the `registered_by` of the tool that replaced it); absent when no tool was replaced |
+| `built_in_off` | boolean | no | `true` when a built-in tool was off at the build (`docs/tools.md`, "Which tools the model sees"); a fork and a rewind list `/tools` by it; absent otherwise |
 
 #### `model_changed`
 
@@ -1622,7 +1623,7 @@ Every driver command is answered with exactly one of these, echoing its id
 |---|---|
 | `rewind` | `new_session_id` (string), the session that continues this one |
 | `change_workspace` | `new_session_id` (string), the session that continues this one |
-| `tools` | `tools`, an array with one object per declared tool: `name` (string), `source` (`builtin`, `extension` or `mcp`), `server` or `extension` (string, the tool's server or extension, when not built in), `tool` (string, the server's own name for the tool, when the source is `mcp`), `state` (`full`, `deferred` or `loaded`), `bytes` (integer) and `tokens` (integer, estimated, absent before the first request) (`docs/tools.md`, "Seeing the tools") |
+| `tools` | `built_in_off` (boolean, `true` when a built-in tool is off, absent otherwise) and `tools`, an array with one object per declared tool: `name` (string), `source` (`builtin`, `extension` or `mcp`), `server` or `extension` (string, the tool's server or extension, when not built in), `tool` (string, the server's own name for the tool, when the source is `mcp`), `state` (`full`, `deferred` or `loaded`), `bytes` (integer) and `tokens` (integer, estimated, absent before the first request) (`docs/tools.md`, "Seeing the tools") |
 | `hooks` | `hooks`, an array with one object per hook and watcher the session registered, hooks first in hook-point table order and run order, then watchers in registration order: for a hook `extension` (string, `hooks` for a declared entry), `entry` (string, only for a declared entry), `point` (string), `on_failure` (`blocking` or `non-blocking`) and `phase` (string, only when declared), with `kind` `hook`; for a watcher `extension` (string, `hooks` for a declared entry), `entry` (string, only for a declared entry) and `kinds` (array of strings), with `kind` `watcher` (`docs/invocation.md`, "What each command does") |
 | `mcp_servers` | `servers`, an array with one object per configured server: `name` (string), `layer` (string: `global`, `project` or `repository`), `state` (string: `not-started`, `ready`, `failed` or `needs-login`), `reason` (string, the failure's sentence, empty when the server did not fail), `tools` (integer, its tool count, absent while `not-started`), `approved` (boolean, false only on a repository's server nobody approved) and `auth_url` (string, the login URL, only while a login waits) (`docs/mcp.md`, "Servers, their state and the per-server commands") |
 | `commands` | `commands`, an array with one object per `/name` the session runs: `name` (string), `description` (string), `argument_hint` (string, the skill's `argument-hint` or an MCP prompt's arguments, absent when it has none) and `tag` (string: `skill`, `template`, the extension's name, or the MCP server's name) and `extension` (boolean, true on an extension's command, absent otherwise) (`docs/invocation.md`, "What each command does") |

@@ -378,16 +378,28 @@ fn a_timer_that_asks_and_expires_is_declined_the_same_way() {
         .unwrap(),
         "set"
     );
+    // The first due has only the scheduler parked. Later, an abandonment
+    // worker may also park on this clock; advances must follow the scheduler.
+    let scheduler = clock
+        .mark_parked(
+            clock.origin() + Duration::from_millis(50),
+            Deadline::after(MUST_SUCCEED_WITHIN),
+        )
+        .expect("the timer scheduler parks at its first due")
+        .threads()
+        .into_iter()
+        .next()
+        .expect("the timer scheduler thread");
     clock.advance_when_parked(
         Some(clock.origin() + Duration::from_millis(50)),
-        None,
+        Some(scheduler),
         Duration::from_millis(50),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
     let requested = interaction(&rx, &Deadline::after(MUST_SUCCEED_WITHIN));
     clock.advance_when_parked(
         Some(clock.origin() + Duration::from_millis(150)),
-        None,
+        Some(scheduler),
         Duration::from_millis(100),
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );

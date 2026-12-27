@@ -224,38 +224,14 @@ fn unwrap_verdict(verdict: &str) -> &str {
     verdict.strip_suffix('.').unwrap_or(verdict).trim()
 }
 
-/// Whether a failed reviewer request is sent once more before it counts
-/// as a failure (`docs/permissions.md`, "Its verdict"): only the first
-/// transient failure of a stage retries, delegating to the model-call
-/// policy with one attempt, so no new configuration key is needed. The
-/// `Fail` failure is the policy's, so an over-cap wait carries code
-/// `rate_limited`.
-///
-/// Retry behaviour is unchanged by the transport error codes: a transport
-/// `Timeout` and `TlsFailed` retry once through the model-call policy;
-/// `HttpError` and the callback deadline (`should_retry` `Some(false)`) do
-/// not.
-///
-/// Producer audit: the only `Timeout` producers that reach this function are
-/// transport timeouts from the net and extension transports, including the
-/// extension `host.http` global bound, which reports `Timeout`. No
-/// production reviewer verdict-deadline `Timeout` exists (`reviewer.rs:509-539`,
-/// `retry.rs:331`, `reviewer.rs:1247`, `cancel.rs:205`).
+/// Apply the model-call retry policy to a failure within a reviewer stage.
 pub(crate) fn reviewer_retry(
     policy: &crate::Retry,
     failure: &Failure,
     should_retry: Option<bool>,
-    retried: bool,
+    retries: u32,
 ) -> crate::Decision {
-    if retried || policy.attempts == 0 {
-        return crate::Decision::Fail(failure.clone());
-    }
-    let once = crate::Retry {
-        attempts: 1,
-        initial: policy.initial,
-        max: policy.max,
-    };
-    once.decide(failure, should_retry, 0)
+    policy.decide(failure, should_retry, retries)
 }
 
 /// A reason whose last word is the opposite verdict word: the reply does
@@ -486,7 +462,7 @@ impl Loop {
         let mut note: Option<String> = None;
         let mut why = String::new();
         let mut last = String::new();
-        let mut retried = false;
+        let mut retries = 0;
         let mut reasked = false;
         // A budget already reached admits no stage and times nothing.
         if self.review_over_budget() {
@@ -546,9 +522,9 @@ impl Loop {
                     failure,
                     should_retry,
                     ..
-                }) => match reviewer_retry(&self.retry, &failure, should_retry, retried) {
+                }) => match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                     crate::Decision::Retry(delay) => {
-                        retried = true;
+                        retries += 1;
                         // A budget reached while the failure was in hand
                         // denies without waiting.
                         if self.review_over_budget() {
@@ -674,7 +650,17 @@ impl Loop {
             Escalation::ConsecutiveBlocks { .. } | Escalation::SessionBlocks { .. } => {
                 Refusal::Block
             }
-            Escalation::ReviewerFailed { .. } => Refusal::FailedReview,
+            Escalation::ReviewerFailed { error } => {
+                let mut codes = format!(" (code: {})", error.code.name());
+                if let Some(code) = error
+                    .provider
+                    .as_ref()
+                    .and_then(|provider| provider.code.as_deref())
+                {
+                    codes.push_str(&format!(" (provider code: {code:?})"));
+                }
+                Refusal::FailedReview(codes)
+            }
         };
         if self.no_answer_possible() {
             let completed = self.reviewer_deny(under, refusal, reason, reviewer)?;
@@ -1263,23 +1249,25 @@ impl Loop {
             DecidedBy::NoReviewer
         };
         self.no_reviewer_blocks |= reviewer.is_none();
+        // The chosen reason is both the resolved line's and the model's, so
+        // a headless run tells the model nobody can answer.
         let permission_reason =
             if reviewer.is_none() && self.no_answer_possible() && reason == NO_MODEL_MESSAGE {
                 NO_MODEL_HEADLESS_MESSAGE.to_owned()
             } else {
-                reason.clone()
+                reason
             };
         let mut line = resolved(
             None,
             Decision::Deny,
             decided_by,
-            Some(permission_reason),
+            Some(permission_reason.clone()),
             reviewer,
         );
         line.call = Some(reviewed_call(under));
         self.append(&Event::PermissionResolved(line), under.turn, Some(under.id))?;
         self.check_block_end();
-        Ok(refused(refusal, &reason))
+        Ok(refused(refusal, &permission_reason))
     }
 
     /// When either the session limit is reached, or the consecutive limit is
@@ -1634,12 +1622,11 @@ fn start_review_call(
 }
 
 /// Why the reviewer did not allow a call, which words what the model is told.
-#[derive(Clone, Copy)]
 enum Refusal {
     /// The reviewer gave a `block` verdict.
     Block,
-    /// The review failed, so no verdict was given.
-    FailedReview,
+    /// The review failed, so no verdict was given; carries its codes.
+    FailedReview(String),
 }
 
 /// The completion of a call the reviewer did not allow, for `reason`, which
@@ -1652,8 +1639,8 @@ fn refused(refusal: Refusal, reason: &str) -> Box<ToolCallCompleted> {
             "The reviewer blocked this call: {reason} Respect this boundary and find \
              another way to do the task. It did not run."
         ),
-        Refusal::FailedReview => format!(
-            "The review of this call failed: {reason} Nobody judged the call, and it did \
+        Refusal::FailedReview(codes) => format!(
+            "The review of this call failed: {reason}{codes} Nobody judged the call, and it did \
              not run. Do not work around it. Report the failure if the task needs this call."
         ),
     };

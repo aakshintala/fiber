@@ -16,13 +16,13 @@ bash research/harness-bench/run.sh --models codex/gpt-6-luna,openai/gpt-6-sol \
   --tasks install-token,ticket-refactor,fold-search,review-docs --runs 3 --out eval-results
 ```
 
-The kit has not been run live; the earlier results above are not results from this kit. Its tests use fakes and hand-written logs, and need no Docker, Harbor or pi: `python3 research/harness-bench/test_eval_kit.py`, `python3 research/harness-bench/test_eval_harnesses.py` and `python3 research/harness-bench/test_eval_tasks.py`. Container start-up, login inside a container and the network limit have not been run.
+The kit has been run live once, on one task; see [First live run](#first-live-run) for what it showed and what it did not test. The earlier results above are not results from this kit. Its tests use fakes and hand-written logs, and need no Docker, Harbor or pi: `python3 research/harness-bench/test_eval_kit.py`, `python3 research/harness-bench/test_eval_harnesses.py` and `python3 research/harness-bench/test_eval_tasks.py`.
 
 The two variables of interest are **model** and **tool setup**; compare setups within a harness and task, across repeated runs. The four small task snapshots come from Fiber tickets: `install-token` (#6084, bug fix), `ticket-refactor` (#6382, refactor), `fold-search` (#6504, search-heavy documentation correction), and `review-docs` (#6485, multi-file edit). They contain the relevant files at the ticket's starting revision rather than a full Fiber checkout. Each visible check is separate from its hidden verifier; a visible pass stops follow-ups but does not guarantee a hidden pass.
 
 - `--harnesses` takes a comma-separated list; without it both `pi` and `fiber` run. `--runs` defaults to 3; fewer than 3 finished runs cannot be compared reliably because they give too little evidence of run-to-run variation, and the summary marks them too few to compare.
 - The providers are one table in `eval_kit.py`: `codex` (subscription login), `openai` (`OPENAI_API_KEY`) and `anthropic` (`ANTHROPIC_API_KEY`). A cell gets only its provider's key and may reach only its provider's API host. An argument that holds a key's value is refused, as is a Claude subscription token in `ANTHROPIC_API_KEY`.
-- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a call that runs `eval-check`: a shell command where it is a command, not an argument or quoted text, or a code mode script with a quoted string that runs it by the same rule (in Fiber's Lua scripts, a long `[[...]]` string counts and a comment does not).
+- `eval_protocol.py` holds the stopping rule: at most 3 `Keep going.` turns, sent while the visible check's newest result is not a pass. Every task's check is the command `eval-check`, which prints `EVAL_CHECK: PASS` or `EVAL_CHECK: FAIL` on every exit. The line counts only from a call that runs `eval-check`: a shell command where it is a command, not an argument or quoted text. For a code mode script, Fiber's log records the script's inner calls, so the line counts only when one of them is a shell call that runs `eval-check`; a string given to `print` runs nothing. pi's session log is read only for the model's own calls and records no inner calls, so there a code mode script's quoted string counts by the shell rule, and `print("eval-check")` in a pi script ends the run. Where the quoted-string rule applies, a Lua script's long `[[...]]` string counts and a comment does not.
 - `--out` holds one file per finished cell and `results.md`. A rerun skips finished cells and retries failed ones.
 
 ### Harnesses and tool setups
@@ -31,7 +31,7 @@ A cell is one Harbor trial (`harbor run -p <task copy> --agent eval_harbor:<agen
 
 | Setup | pi 1.11.0, `settings.json` | Fiber |
 |---|---|---|
-| `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and no settings (`docs/extensions.md`, "A fresh install") |
+| `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and one setting, `reviewer.model`, set to the provider package's own `reviewer_model` with the provider prefix (`codex/gpt-6-luna`, `openai/gpt-6-luna`, `anthropic/claude-sonnet-5-5`), so the visible check's reviewer is on even when it is the model under test (`docs/permissions.md`, "The reviewer"; `docs/extensions.md`, "A fresh install") |
 | `bash-only` | `{"defaultTools": ["bash"]}` | unsupported |
 | `code-mode-only` | `{"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}` | unsupported |
 
@@ -48,7 +48,7 @@ An unsupported cell starts no container and is not a failure. `results.md` shows
 
 **Logins.** `openai` and `anthropic` keys come from `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` for both harnesses, never from a stored credential. The key is uploaded as a file that the harness's command sources, so it is in no argument. For `codex`, pi gets an `auth.json` holding only the `openai-codex` entry, and Fiber the one stored `codex` credential and its label. The logins are removed from the container before the hidden tests run, and their values are withheld from every log kept under `--out`. Only the provider's API host is reachable while the agent runs, so a Codex token that needs refreshing cannot be refreshed there; neither that nor the effect of an in-container refresh on the host's login has been checked.
 
-**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with its defaults: the reviewer is on, so its model calls are in Fiber's requests and tokens. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
+**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with the defaults plus the reviewer model the kit sets (see the `all-tools` row): the reviewer is on, so its model calls are in Fiber's requests and tokens. The kit names the reviewer because a package default equal to the session's model selects no reviewer, which left the visible check unable to run. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
 
 ### Adding a provider
 
@@ -56,7 +56,26 @@ Add one `Provider` row to `PROVIDERS` in `eval_kit.py`: the environment variable
 
 ### Cost per cell
 
-Unknown until the first live run. A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together.
+A cell is one model, harness, setup, task and run, so the number of cells is those five counts multiplied together. The first live run measured requests, input, cached and output tokens, tool calls, agent time and whether the agent ended done for five cells on one task, one run each, shown below. Its weekly OpenAI allowance reading, shown in whole percents, did not move across the first four cells or the rerun, so that run gives no allowance cost per cell.
+
+### First live run
+
+Task `install-token`, model `codex/gpt-6-luna`, one run per cell, kit at `dfadbbeb9898`, Linux with Docker and Harbor, pi 1.11.0, one Codex sign-in per harness kept only for evals. The Fiber cell was then rerun once at `1dce16a3191c` (Fiber 1.1.1), same task, model and setup. All five cells passed the hidden tests.
+
+| Harness, setup | Input | Cached | Output | Requests | Tool calls | Agent time | Ended done |
+|---|---|---|---|---|---|---|---|
+| Fiber, all-tools (before t-2191) | 8,637 | 67,952 | 1,547 | 10 | 6 | 47 s | no, 3 keep-going turns |
+| Fiber, all-tools (rerun, after t-2191) | 12,515 | 18,986 | 632 | 6 | 3 | 23.6 s | yes |
+| pi, all-tools | 5,451 | 15,222 | 434 | 5 | 4 | 18.2 s | yes |
+| pi, bash-only | 6,155 | 4,179 | 516 | 4 | 3 | 19.9 s | yes |
+| pi, code-mode-only | 6,309 | 14,034 | 397 | 4 | 3 | 17.2 s | yes |
+
+- The first Fiber cell is not comparable with pi's: no permission reviewer was selected, so the visible check was refused and the extra turns inflated its figures. t-2191 fixed this after the run. In the rerun the reviewer was asked once, about the visible check, and allowed it; there were no keep-going turns. Use the rerun as Fiber's figures and keep the first as the pre-fix run.
+- Fiber's requests and tokens include its reviewer's model calls; pi has no reviewer. One run per cell is too few to compare the harnesses or setups.
+- Neither the first four cells nor the rerun moved the weekly OpenAI allowance reading, which is shown in whole percents.
+- The two Fiber setups `bash-only` and `code-mode-only` are unsupported (see the table above), so they are not in this table.
+- Container start-up and sign-in inside a container worked. The network limit was not itself tested, and neither was a token refresh inside a container.
+- The earlier results above are not results from this kit.
 
 ### Reading the results
 

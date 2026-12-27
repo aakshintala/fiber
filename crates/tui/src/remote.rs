@@ -204,11 +204,18 @@ impl Remote {
     /// copied out before anything is sent: the mutex is never held across
     /// a wait. The picker's refresh rides as a word, one per level.
     fn models(&self, refresh: Refresh) -> Result<Catalogue, ConfigureError> {
+        self.models_as(refresh, false)
+    }
+    pub(crate) fn models_loop(&self, refresh: Refresh) -> Result<Catalogue, ConfigureError> {
+        self.models_as(refresh, true)
+    }
+    fn models_as(&self, refresh: Refresh, on_loop: bool) -> Result<Catalogue, ConfigureError> {
         let reading = support::lock(&self.reading).clone();
         // An empty stored workspace reads at the hub's global file, as a
         // cold read does: no empty path crosses into the hub.
         let workspace = match reading.as_deref() {
             Some(reading) if !reading.as_os_str().is_empty() => self.workspace_as(reading)?,
+            _ if on_loop => self.global_parent()?,
             _ => parent_of(self.hub_global_worker(&Cancel::default())?)?,
         };
         let word = match refresh {
@@ -216,6 +223,7 @@ impl Remote {
             Refresh::Stale => "stale",
             Refresh::Every => "every",
         };
+        let cancel = Cancel::default();
         let line = self
             .router
             .ask(
@@ -226,7 +234,11 @@ impl Remote {
                         ("refresh".into(), json!(word)),
                     ]),
                 }),
-                Caller::Worker(&Cancel::default()),
+                if on_loop {
+                    Caller::Loop
+                } else {
+                    Caller::Worker(&cancel)
+                },
             )
             .map_err(ask_error)?;
         decode_models(&decode::result(&line, "models")?).ok_or_else(|| decode::io_error("models"))
@@ -438,7 +450,7 @@ impl Remote {
             }))
             .map_err(ask_error)?;
         let epoch = pending.epoch();
-        let line = pending.wait().map_err(ask_error)?;
+        let line = self.router.wait_loop(pending).map_err(ask_error)?;
         let file = decode::file(&decode::result(&line, "global_file")?)
             .ok_or_else(|| decode::io_error("global_file"))?;
         // Every workspace is absolute (`docs/invocation.md`, "What the hub
@@ -830,6 +842,31 @@ impl Configure for Remote {
             Value::Object(args),
             Caller::Loop,
             decode::deleted,
+        )
+    }
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let mut args = Map::from_iter([
+            ("name".into(), json!(name)),
+            ("workspace".into(), json!(self.workspace(workspace)?)),
+        ]);
+        if let Some(label) = label {
+            drop(args.insert("label".into(), json!(label)));
+        }
+        self.call(
+            "delete_stored",
+            Value::Object(args),
+            Caller::Loop,
+            |value| {
+                Some((
+                    value.get("path")?.as_str()?.to_owned(),
+                    value.get("selection_note")?.as_bool()?,
+                ))
+            },
         )
     }
     fn store_key(

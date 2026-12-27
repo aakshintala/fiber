@@ -2106,7 +2106,8 @@ pub(crate) fn rejected(code: ErrorCode, message: &str) -> Answer {
 /// holding `workspace/` and `credentials/`, a `FakeClock`, a `Log` opened
 /// on session `s_77ceec1a9c3f6d4a`, and its `SessionStarted` line. Per-binary extras live
 /// in that binary's own `impl History` block.
-pub(crate) struct History {
+pub(crate) struct History<Tag = ()> {
+    marker: std::marker::PhantomData<Tag>,
     pub(crate) root: fakes::TempDir,
     pub(crate) dir: PathBuf,
     pub(crate) log: Arc<Log>,
@@ -2121,7 +2122,7 @@ pub(crate) struct History {
     pub(crate) history_len: usize,
 }
 
-impl History {
+impl<Tag> History<Tag> {
     /// A history answering `script`, with its `SessionStarted` line written.
     pub(crate) fn new(script: Vec<Scripted>) -> Self {
         let root = fakes::TempDir::new("fiber-history");
@@ -2142,6 +2143,7 @@ impl History {
         let dir = log.dir().to_path_buf();
         let (tx, rx) = mpsc::channel();
         let history = Self {
+            marker: std::marker::PhantomData,
             root,
             dir,
             log,

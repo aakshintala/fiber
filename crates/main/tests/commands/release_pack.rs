@@ -1115,7 +1115,7 @@ impl Release {
             serde_json::json!({
                 "name": format!("github.com/aakshintala/fiber/{kind}/{short}"),
                 "version": VERSION,
-                "fiber": VERSION,
+                "fiber": "0.0.0",
                 "api": 1,
             })
             .to_string()
@@ -1317,7 +1317,7 @@ fn install_sh_serves_the_target_and_refuses_a_mismatch() {
     let stale = serde_json::json!({
         "name": "github.com/aakshintala/fiber/extensions/memory",
         "version": "9.9.9",
-        "fiber": VERSION,
+        "fiber": "0.0.0",
         "api": 1,
     });
     fs::write(&manifest, stale.to_string()).unwrap();
@@ -1385,7 +1385,7 @@ fn the_recorded_full_sha_reinstalls_and_a_short_commit_is_refused() {
         serde_json::json!({
             "name": "github.com/aakshintala/fiber/extensions/memory",
             "version": VERSION,
-            "fiber": VERSION,
+            "fiber": "0.0.0",
             "api": 1,
         })
         .to_string(),
