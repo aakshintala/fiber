@@ -2,9 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{
-    Want, at_least, meets, minimum, moves_to, newest, newest_within, pick, root_meets, version_key,
-};
+use super::{Want, meets, newest, newest_within, pick, root_meets, version_key};
 use crate::Error;
 
 fn tags(list: &[&str]) -> Vec<String> {
@@ -13,7 +11,7 @@ fn tags(list: &[&str]) -> Vec<String> {
 
 fn wants(list: &[(&str, &str)]) -> BTreeMap<String, Want> {
     list.iter()
-        .map(|(a, b)| ((*a).to_owned(), Want::Declared((*b).to_owned())))
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
         .collect()
 }
 
@@ -21,8 +19,7 @@ const ALL: &[&str] = &["v1.0.0", "v1.2.0", "v1.4.0", "v1.9.0", "v2.0.0", "v2.3.0
 
 #[test]
 fn installed_short_version_remains_a_minimum() {
-    let installed =
-        BTreeMap::from([("your install".to_owned(), Want::Installed("1.2".to_owned()))]);
+    let installed = BTreeMap::from([("your install".to_owned(), "1.2".to_owned())]);
     assert!(meets("a", "v1.2.0", &installed).unwrap());
 }
 
@@ -570,155 +567,35 @@ fn major_conflict_keeps_its_existing_display_text() {
     );
 }
 
-/// The minimums of an extension installed at `have`, as an update states them.
-fn installed(have: &str) -> BTreeMap<String, Want> {
-    BTreeMap::from([("your install".to_owned(), Want::Installed(have.to_owned()))])
-}
-
-#[test]
-fn a_candidate_sorts_between_the_nightlies_and_the_stable_release_on_its_base() {
-    let ordered = [
-        "1.1.0",
-        "1.2.0-nightly.20261230",
-        "v1.2.0-rc.9",
-        "1.2.0-rc.10",
-        "1.2.0",
-        "1.2.1-nightly.20260101",
-        "1.2.1-rc.0",
-    ];
-    for pair in ordered.windows(2) {
-        assert!(
-            version_key(pair[0]).unwrap() < version_key(pair[1]).unwrap(),
-            "{pair:?}"
-        );
-    }
-    assert_eq!(
-        version_key("v1.2.0-rc.1").unwrap(),
-        version_key("1.2.0-rc.1").unwrap()
-    );
-}
-
-#[test]
-fn a_malformed_or_overflowing_candidate_number_is_refused() {
-    for text in [
-        "1.2.0-rc.",
-        "1.2.0-rc",
-        "1.2.0-rc.x",
-        "1.2.0-rc.+1",
-        "1.2.0-rc.-1",
-        "1.2.0-rc.1.2",
-        "1.2.0-rc.18446744073709551616",
-        "1.2-rc.1",
-        "1.2.0-nightly.20260101-rc.1",
-        "1.2.0-rc.1-nightly.20260101",
-    ] {
-        assert!(
-            matches!(version_key(text), Err(Error::BadVersion { .. })),
-            "{text}"
-        );
-    }
-    assert!(version_key("1.2.0-rc.18446744073709551615").is_ok());
-}
-
-#[test]
-fn a_candidate_is_no_declared_minimum_but_is_a_running_version() {
-    assert!(matches!(
-        minimum("1.2.0-rc.1"),
-        Err(Error::BadVersion { .. })
-    ));
-    assert!(matches!(
-        at_least("1.2.0-rc.1", "1.3.0"),
-        Err(Error::BadVersion { .. })
-    ));
-    assert!(at_least("1.1.0", "1.2.0-rc.1").unwrap());
-    assert!(at_least("1.2.0-nightly.20260101", "1.2.0-rc.1").unwrap());
-    assert!(!at_least("1.2.0", "1.2.0-rc.1").unwrap());
-    let w = wants(&[("a", "1.2.0-rc.1")]);
-    assert!(matches!(
-        pick("h", &w, &tags(&["v1.2.0"])),
-        Err(Error::BadVersion { .. })
-    ));
-}
-
-#[test]
-fn an_installed_candidate_is_met_by_itself_and_by_later_releases() {
-    let w = installed("v1.2.0-rc.2");
-    for have in ["v1.2.0-rc.2", "v1.2.0-rc.10", "v1.2.0"] {
-        assert!(meets("h", have, &w).unwrap(), "{have}");
-    }
-    for have in ["v1.2.0-rc.1", "v1.2.0-nightly.20261230", "v1.1.0"] {
-        assert!(!meets("h", have, &w).unwrap(), "{have}");
-    }
-    root_meets("h", "v1.2.0-rc.3", &w).unwrap();
-    assert!(matches!(
-        root_meets("h", "v2.0.0-rc.1", &w),
-        Err(Error::MajorConflict { .. })
-    ));
-    let err = root_meets("h", "v1.2.0-rc.1", &w).unwrap_err();
-    assert!(err.to_string().contains("v1.2.0-rc.2"), "{err}");
-}
-
 #[test]
 fn no_tag_search_picks_a_candidate() {
-    let all = tags(&["v1.1.0", "v1.2.0-nightly.20260101", "v1.2.0-rc.1"]);
-    for min in ["1.1", "1.2.0-nightly.20260101"] {
-        let w = wants(&[("a", min)]);
-        assert_ne!(pick("h", &w, &all).unwrap(), "v1.2.0-rc.1", "{min}");
-        assert_ne!(
-            newest_within("h", &w, &all).unwrap(),
-            "v1.2.0-rc.1",
-            "{min}"
-        );
-    }
-    assert_eq!(newest(&all).unwrap(), "v1.1.0");
+    let all = tags(&["v1.1.0", "candidate-1.2.0", "v1.2.0-rc.1"]);
+    assert_eq!(newest(&all).as_deref(), Some("v1.1.0"));
     assert_eq!(
         newest_within("h", &BTreeMap::new(), &all).unwrap(),
         "v1.1.0"
     );
-    // A candidate is the only tag that would do, so nothing does.
-    let w = wants(&[("a", "1.2.0-nightly.20260102")]);
-    assert!(matches!(pick("h", &w, &all), Err(Error::NoVersion { .. })));
-    assert!(matches!(
-        newest_within("h", &w, &all),
-        Err(Error::NoVersion { .. })
-    ));
-}
-
-#[test]
-fn only_an_installed_candidate_stays_when_a_search_finds_nothing_newer() {
-    let nothing = || Err(Error::NoTag { name: "h".into() });
-    let none = || {
-        Err(Error::NoVersion {
-            name: "h".into(),
-            needs: "1".into(),
-        })
-    };
-    let found = |tag: &str| Ok(tag.to_owned());
-    let candidate = "v1.2.0-rc.1";
-    assert_eq!(moves_to(candidate, nothing()).unwrap(), None);
-    assert_eq!(moves_to(candidate, none()).unwrap(), None);
-    assert_eq!(moves_to(candidate, found("v1.1.0")).unwrap(), None);
-    assert_eq!(
-        moves_to(candidate, found("v1.2.0")).unwrap().as_deref(),
-        Some("v1.2.0")
-    );
-    let other = Err(Error::StableNoRelease);
-    assert!(matches!(
-        moves_to(candidate, other),
-        Err(Error::StableNoRelease)
-    ));
-    for have in ["v1.2.0", "v1.2.0-nightly.20260101"] {
+    for min in ["1.1", "1.1.0-nightly.20260101"] {
+        let w = wants(&[("a", min)]);
+        assert_eq!(pick("h", &w, &all).unwrap(), "v1.1.0");
+        assert_eq!(newest_within("h", &w, &all).unwrap(), "v1.1.0");
+        let only_candidates = tags(&["candidate-1.2.0", "v1.2.0-rc.1"]);
+        assert_eq!(newest(&only_candidates), None);
         assert!(matches!(
-            moves_to(have, nothing()),
+            newest_within("h", &BTreeMap::new(), &only_candidates),
             Err(Error::NoTag { .. })
         ));
         assert!(matches!(
-            moves_to(have, none()),
+            pick("h", &w, &only_candidates),
             Err(Error::NoVersion { .. })
         ));
-        assert_eq!(
-            moves_to(have, found("v1.1.0")).unwrap().as_deref(),
-            Some("v1.1.0")
-        );
+        assert!(matches!(
+            newest_within("h", &w, &only_candidates),
+            Err(Error::NoVersion { .. })
+        ));
     }
+    assert!(matches!(
+        version_key("1.2.0-rc.1"),
+        Err(Error::BadVersion { .. })
+    ));
 }

@@ -1495,9 +1495,104 @@ fn keeper_crashed_socket_drops_an_overlong_line_and_keeps_running() {
 fn assert_test_group_empty(pgid: u32, watchdog: fakes::Watchdog) {
     assert!(
         fakes::group_empties(pgid, Deadline::after(Duration::from_secs(10))),
-        "the test reaps its shell job"
+        "the test reaps its shell job; remaining group {pgid}:\n{}",
+        test_group_report(pgid)
     );
     watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
+}
+
+/// Snapshot only after the wait fails; processes can leave while ps is running.
+fn test_group_report(pgid: u32) -> String {
+    let output = match std::process::Command::new("ps")
+        .args([
+            "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "stat=", "-o", "comm=",
+        ])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        Ok(output) => return format!("ps failed: {}", String::from_utf8_lossy(&output.stderr)),
+        Err(error) => return format!("could not run ps: {error}"),
+    };
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let mut report = String::new();
+    for line in listing.lines() {
+        let mut fields = line.split_whitespace();
+        if let (Some(pid), Some(ppid), Some(group), Some(state), Some(command)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) && group.parse::<u32>() == Ok(pgid)
+        {
+            report.push_str(&format!(
+                "pid={pid} ppid={ppid} state={state} command={command}\n"
+            ));
+        }
+    }
+    if report.is_empty() {
+        report.push_str("no members found in process snapshot");
+    }
+    report
+}
+
+#[test]
+fn group_report_shows_live_and_unreaped_members() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
+    use std::os::unix::process::CommandExt;
+
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .expect("start group member");
+    let pid = child.id();
+    let watchdog = fakes::Watchdog::group(pid);
+    let live = test_group_report(pid);
+    child.kill().expect("kill group member");
+    rustix::process::waitid(
+        WaitId::Pid(
+            Pid::from_raw(i32::try_from(pid).expect("child pid fits i32")).expect("child pid"),
+        ),
+        WaitIdOptions::EXITED.union(WaitIdOptions::NOWAIT),
+    )
+    .expect("wait for exit without reaping");
+    let zombie = test_group_report(pid);
+    child.wait().expect("reap group member");
+    watchdog.stand_down(Deadline::after(Duration::from_secs(10)));
+
+    let is_sleep = |state: &str| {
+        let Some((_, command)) = state.trim().split_once(" command=") else {
+            return false;
+        };
+        let command = command
+            .strip_prefix('(')
+            .and_then(|command| command.strip_suffix(')'))
+            .unwrap_or(command);
+        command.rsplit('/').next() == Some("sleep")
+    };
+    assert!(is_sleep("S command=/bin/sleep"));
+    assert!(is_sleep("Z command=(sleep)"));
+    assert!(!is_sleep("S command=/bin/not-sleep"));
+    assert!(!is_sleep("S command=<defunct>"));
+    // macOS ps can name an unreaped child only `<defunct>`.
+    let is_ended_sleep = |state: &str| {
+        is_sleep(state)
+            || state
+                .trim()
+                .split_once(" command=")
+                .is_some_and(|(_, command)| command == "<defunct>")
+    };
+    assert!(is_ended_sleep("Z< command=<defunct>\n"));
+    assert!(!is_ended_sleep("Z command=/bin/not-sleep"));
+
+    let prefix = format!("pid={pid} ppid={} state=", std::process::id());
+    let live_state = live.strip_prefix(&prefix).expect(&live);
+    assert!(!live_state.starts_with('Z'), "{live}");
+    assert!(is_sleep(live_state), "{live}");
+    let zombie_state = zombie.strip_prefix(&prefix).expect(&zombie);
+    assert!(zombie_state.starts_with('Z'), "{zombie}");
+    assert!(is_ended_sleep(zombie_state), "{zombie}");
 }
 
 /// Asserts the keeper asked no stop of the adopted `job` and left it alive.

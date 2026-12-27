@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        16_699,
-        0xdc96329a046288e8,
+        17_558,
+        0x49ec6dea3cdd48ae,
     );
 }
 
@@ -429,6 +429,7 @@ fn sent(name: &str, by: &str, deferred: bool, pad: usize) -> contract::events::S
 
 fn built(window: u64, tools: Vec<contract::events::SentTool>) -> contract::events::PreambleBuilt {
     contract::events::PreambleBuilt {
+        built_in_off: false,
         reason: contract::events::PreambleReason::Start,
         model: "m".into(),
         context_window: window,
@@ -1106,4 +1107,89 @@ fn build_leaves_hosted_tools_out_of_the_catalogue() {
             .collect::<Vec<_>>(),
         ["echo"]
     );
+}
+
+#[test]
+fn the_unattended_line_leaves_out_ask_user_when_it_is_off() {
+    let mut inputs = empty_inputs();
+    let on = system_prompt(&inputs, "m", true, &[]);
+    inputs.modes.tools.insert("ask_user".to_owned(), false);
+    let off = system_prompt(&inputs, "m", true, &[]);
+    assert!(
+        on.contains("in your final reply. Ask with `ask_user`"),
+        "{on}"
+    );
+    assert!(off.ends_with("in your final reply."), "{off}");
+    assert!(!off.contains("ask_user"), "{off}");
+}
+
+/// A built-in's stand-in for the pinned default preamble.
+struct Named(&'static str);
+
+impl contract::tool::Tool for Named {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        contract::provider::ToolDefinition {
+            name: self.0.into(),
+            description: format!("The {} tool.", self.0),
+            input_schema: serde_json::json!({"type": "object", "properties": {}}),
+            deferred: false,
+            hosted: None,
+        }
+    }
+
+    fn guidelines(&self) -> Option<String> {
+        Some(format!("Guideline for {}.", self.0))
+    }
+
+    fn effects(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
+        panic!("never called")
+    }
+
+    fn run(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+        _: &dyn contract::tool::Cancel,
+        _: &dyn contract::emit::Emit,
+    ) -> contract::tool::Output {
+        panic!("never called")
+    }
+}
+
+/// With no mode set, the assembled preamble is what it was before modes
+/// existed: the length and hash were taken from that build.
+#[test]
+fn the_default_preamble_bytes_are_unchanged() {
+    use std::sync::Arc;
+    let tools: Vec<Arc<dyn contract::tool::Tool>> =
+        ["ask_user", "codemode", "read", "shell", "skill", "write"]
+            .map(|name| Arc::new(Named(name)) as Arc<dyn contract::tool::Tool>)
+            .into();
+    let mut started = crate::test_world::Builder::new(vec![fakes::Scripted::text("done")])
+        .tools(tools)
+        .answerable(false)
+        .build();
+    started
+        .inbox
+        .send(contract::inbox::Delivery::Prompt(
+            contract::inbox::Message {
+                content: vec![contract::shapes::ContentPart::Text { text: "go".into() }],
+                sender: contract::shapes::Sender {
+                    origin: contract::shapes::Origin::Driver,
+                    command_id: Some(contract::CommandId("c_1".into())),
+                },
+            },
+            contract::inbox::Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+    started.looped.turn().unwrap();
+    let request = started.scripted_provider.requests().remove(0);
+    let bytes = serde_json::to_vec(&(&request.system_prompt, &request.tools)).unwrap();
+    assert!(
+        request.system_prompt.contains("Ask with `ask_user`"),
+        "the unattended line is in the pinned bytes"
+    );
+    pinned(&bytes, 2891, 0xacd8c74cdc1be657);
 }
