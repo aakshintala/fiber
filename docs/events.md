@@ -602,7 +602,7 @@ subscribes, at either level, is sent the latest.
 | `output_at` | integer | no | with `streaming` or `retrying`: when the model last sent output for the current request (text, reasoning or tool arguments), as `ts`; absent before the request's first output |
 | `tool_output_at` | integer | no | with `tool`: when the running tool last wrote output (`tool_call_delta`), as `ts`; absent before its first output |
 | `started` | integer | yes | when the session started, as `ts` |
-| `process_started` | integer | no | when the current process started, as the latest `fiber_started`'s `ts`; absent from writers that predate the field |
+| `process_started` | integer | no | a per-session process watermark: the greater of the latest `fiber_started`'s `ts` and the previous process watermark plus one; absent from writers that predate the field |
 | `calls` | integer | yes | tool calls the session has made so far |
 | `repeats` | integer | no | how many tool calls in a row, ending with the latest, had the same name and the same arguments; absent when it is 1 |
 | `turns` | integer | no | turns the session has started so far, the running one included; the usage view and the side panel show it (`docs/tui.md`); a client draws no turn count when it is absent |

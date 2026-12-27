@@ -47,6 +47,7 @@ fn row(key: u64, project: &str, workspace: &str, spend: f64, left: Option<Left>)
         clients: 0,
         note: None,
         status: None,
+        sent: 0,
     }
 }
 

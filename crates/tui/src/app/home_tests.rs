@@ -922,9 +922,6 @@ fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     assert_eq!(rows(&app), ["✗  fix the parser"]);
     let mut resumed = crate::app::testkit::status_with_state("s_aaaaaaaaaaaaaaaa", "idle");
     resumed.ts = 1;
-    resumed
-        .payload
-        .insert("process_started".to_owned(), json!(1));
     app.on_line(Line::Session(resumed));
     assert_eq!(rows(&app), ["✓  fix the parser"]);
 }
@@ -9702,6 +9699,24 @@ fn press_archive(app: &mut App) -> String {
 fn answered(app: &mut App, command: &str) {
     app.on_line(accepted(command, json!({})));
     drawn(app);
+}
+
+#[test]
+fn deleting_a_fold_key_selects_the_renamed_header_before_another_project() {
+    for (old_fold, new_fold) in [
+        (Spot::More(3), Spot::More(2)),
+        (Spot::Archived(3), Spot::Archived(2)),
+    ] {
+        let before = [
+            Spot::Entry(1),
+            Spot::Entry(2),
+            Spot::Entry(3),
+            old_fold,
+            Spot::Entry(4),
+        ];
+        let now = [Spot::Entry(1), Spot::Entry(2), new_fold, Spot::Entry(4)];
+        assert_eq!(super::renamed_fold_after_removal(&before, &now, 2), Some(2));
+    }
 }
 
 #[test]

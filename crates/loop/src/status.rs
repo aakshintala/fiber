@@ -638,7 +638,10 @@ impl Fold {
             // not running now. A pending approval stays: the resumed turn
             // finishes it.
             Event::FiberStarted(_) => {
-                self.process_started = Some(line.ts);
+                self.process_started = Some(
+                    self.process_started
+                        .map_or(line.ts, |previous| line.ts.max(previous.saturating_add(1))),
+                );
                 self.running_calls.clear();
                 self.tool_output_at = None;
                 self.retrying = false;

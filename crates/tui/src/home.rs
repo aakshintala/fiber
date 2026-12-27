@@ -977,6 +977,8 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// Its latest status; none for an unreadable row.
     pub(crate) status: Option<SessionStatus>,
+    /// Timestamp of the status envelope, or zero for recent rows.
+    pub(crate) sent: u64,
 }
 
 /// The session list: live rows in feed order, then exited rows newest
@@ -1191,6 +1193,11 @@ impl Sessions {
         if let Some(existing) = self.feed.iter_mut().find(|feed| feed.id == row.id) {
             if let (Some(left), Some(held)) = (existing.left, existing.status.as_ref())
                 && !row.status.as_ref().is_some_and(|new| match left {
+                    Left::Crashed
+                        if new.process_started.is_none() && held.process_started.is_none() =>
+                    {
+                        (new.since, row.sent) > (held.since, existing.sent)
+                    }
                     Left::Crashed => new.process_started > held.process_started,
                     Left::Exited => new.since > held.since,
                 })
@@ -1640,6 +1647,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
             clients: 0,
             note: None,
             status: None,
+            sent: envelope.ts,
         };
     };
     let (state, waiting) = state_of(&status.state);
@@ -1659,6 +1667,7 @@ pub(crate) fn from_status(envelope: &Envelope) -> Row {
         delegates: status.delegates,
         clients: status.clients,
         note: None,
+        sent: envelope.ts,
     }
 }
 
@@ -1732,6 +1741,7 @@ pub(crate) fn recent_rows(result: &Value) -> (Vec<Row>, Option<usize>) {
                         clients,
                         note: None,
                         status,
+                        sent: 0,
                     })
                 })
                 .collect()

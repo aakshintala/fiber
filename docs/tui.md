@@ -339,7 +339,9 @@ while the terminal was disconnected therefore disappears on the fresh answer.
 A crashed row accepts a status only from a process with a later `process_started`,
 regardless of its `since`: replay may restore a state older than the dead
 process's last retry. A late status from the crashed process does not clear
-CRASHED. Home and the rail use the same row state.
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens

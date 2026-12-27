@@ -36,6 +36,32 @@ use prompt::{Prompt, Questions};
 use recent::Recent;
 use workspace::Chooser;
 
+/// Finds a fold immediately after a deleted row when its borrowed key changed.
+pub(super) fn renamed_fold_after_removal(
+    before: &[Spot],
+    now: &[Spot],
+    at: usize,
+) -> Option<usize> {
+    let Spot::Entry(deleted) = *before.get(at)? else {
+        return None;
+    };
+    let fold = *before.get(at + 1)?;
+    if !matches!(fold, Spot::More(key) | Spot::Archived(key) if key == deleted) {
+        return None;
+    }
+    let position = before[..at]
+        .iter()
+        .rev()
+        .find_map(|stop| now.iter().position(|candidate| candidate == stop))
+        .map_or(0, |anchor| anchor + 1);
+    let candidate = *now.get(position)?;
+    matches!(
+        (fold, candidate),
+        (Spot::More(_), Spot::More(_)) | (Spot::Archived(_), Spot::Archived(_))
+    )
+    .then_some(position)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ListFocus {
     FirstStop,
@@ -1466,17 +1492,20 @@ impl App {
         // Fold headers borrow a session's key. Removing their first
         // session can therefore change the header's identity as well;
         // prefer a surviving successor over an anchor before the row.
-        let next = before
-            .iter()
-            .skip(at + 1)
-            .find_map(|stop| now.iter().position(|left| left == stop))
+        let next = renamed_fold_after_removal(&before, &now, at)
             .or_else(|| {
                 before
                     .iter()
-                    .take(at)
-                    .rev()
+                    .skip(at + 1)
                     .find_map(|stop| now.iter().position(|left| left == stop))
-                    .map(|anchor| anchor.saturating_add(1))
+                    .or_else(|| {
+                        before
+                            .iter()
+                            .take(at)
+                            .rev()
+                            .find_map(|stop| now.iter().position(|left| left == stop))
+                            .map(|anchor| anchor.saturating_add(1))
+                    })
             })
             .unwrap_or(0);
         self.focus = now

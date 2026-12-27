@@ -431,7 +431,7 @@ fn a_late_status_from_the_crashed_process_keeps_the_row_crashed() {
 }
 
 #[test]
-fn a_crashed_row_takes_an_equal_status_only_from_a_later_process() {
+fn a_crashed_row_takes_an_equal_status_only_from_a_later_line() {
     let mut sessions = Sessions::default();
     let id = "s_aaaaaaaaaaaaaaaa";
     let status = |since, ts| {
@@ -452,9 +452,21 @@ fn a_crashed_row_takes_an_equal_status_only_from_a_later_process() {
     // A status this terminal cannot read says nothing about a resume.
     sessions.status(from_status(&envelope(id, json!({"state": "idle"}))));
     assert_eq!(shown(&sessions), ["✗  fix the parser"]);
-    let mut resumed = status(9, 30);
-    resumed.status.as_mut().unwrap().process_started = Some(25);
-    sessions.status(resumed);
+    sessions.status(status(9, 30));
+    assert_eq!(shown(&sessions), ["✓  fix the parser"]);
+}
+
+#[test]
+fn an_older_writer_can_clear_a_crash_with_a_newer_since() {
+    let mut sessions = Sessions::default();
+    let id = "s_aaaaaaaaaaaaaaaa";
+    let mut held = envelope(id, json!({"state": "idle", "started": 0, "since": 9}));
+    held.ts = 20;
+    sessions.status(from_status(&held));
+    sessions.left(&SessionId(id.to_owned()), Left::Crashed);
+    let mut resumed = envelope(id, json!({"state": "idle", "started": 0, "since": 10}));
+    resumed.ts = 30;
+    sessions.status(from_status(&resumed));
     assert_eq!(shown(&sessions), ["✓  fix the parser"]);
 }
 
@@ -967,6 +979,7 @@ fn a_note_replaces_the_detail() {
         clients: 0,
         note: Some("held by another process".to_owned()),
         status: None,
+        sent: 0,
     };
     assert_eq!(
         line(&row, Some(PROJECT)),
@@ -992,6 +1005,7 @@ fn named(name: &str) -> Row {
         clients: 0,
         note: None,
         status: None,
+        sent: 0,
     }
 }
 

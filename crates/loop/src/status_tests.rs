@@ -65,6 +65,24 @@ fn process_start_tracks_fiber_started_without_changing_the_session_start() {
 }
 
 #[test]
+fn process_start_advances_when_the_clock_is_equal_or_moves_back() {
+    let mut w = world();
+    w.start();
+    let payload = json!({"version": "0.0.1", "resumed": true});
+    w.feed("fiber_started", None, &payload);
+    let first = w.status().process_started.unwrap();
+    w.ts = first;
+    w.feed("fiber_started", None, &payload);
+    assert_eq!(w.status().process_started, Some(first + 1));
+    w.ts = first - 1;
+    w.feed("fiber_started", None, &payload);
+    assert_eq!(w.status().process_started, Some(first + 2));
+    w.ts = first - 10;
+    w.feed("fiber_started", None, &payload);
+    assert_eq!(w.status().process_started, Some(first + 3));
+}
+
+#[test]
 fn progress_counts_requests_and_keeps_the_start_and_last_step() {
     let mut w = world();
     w.start();
