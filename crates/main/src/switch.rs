@@ -922,9 +922,12 @@ fn hosted(
     let tool = r#loop::capped(vec![("builtin".to_owned(), Arc::clone(&tool))], &now.caps)
         .pop()
         .map_or(tool, |(_, capped)| capped);
+    // An idle switch publishes this row before the next preamble build, so a
+    // switched-off tool is not listed here either (`docs/tui.md`, `/tools`).
+    let listed = crate::settings::tool_modes(&now.config).on("web_search");
     let applied = Box::new(move || {
         let name = info.name.clone();
-        declare(&name, Some(info));
+        declare(&name, listed.then_some(info));
     });
     Ok((r#loop::Hosted::Declare(tool), Some(applied)))
 }

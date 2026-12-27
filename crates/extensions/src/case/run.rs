@@ -35,6 +35,28 @@ const RUNNER_WAITS: WaitBounds = WaitBounds {
     close: CLOSE_WAIT,
 };
 
+/// [`RUNNER_WAITS`], with a debug build's `FIBER_ADVANCE_BOUND_MS` as the
+/// advance wait when it parses, so a test of an advance that is never
+/// reached need not sit out [`ADVANCE_WAIT`].
+#[cfg(debug_assertions)]
+fn runner_waits() -> WaitBounds {
+    let advance = std::env::var("FIBER_ADVANCE_BOUND_MS")
+        .ok()
+        .and_then(|text| text.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(ADVANCE_WAIT);
+    WaitBounds {
+        advance,
+        ..RUNNER_WAITS
+    }
+}
+
+/// [`RUNNER_WAITS`]: release builds read no override.
+#[cfg(not(debug_assertions))]
+fn runner_waits() -> WaitBounds {
+    RUNNER_WAITS
+}
+
 /// Inputs and results for one runner-only session case.
 pub struct CaseRun {
     name: String,
@@ -53,7 +75,7 @@ pub struct CaseRun {
 impl CaseRun {
     /// Builds the host script and manual clock for a parsed session case.
     pub fn new(case: SessionCase, process_clock: Arc<dyn Clock>) -> Arc<Self> {
-        Self::with_waits(case, process_clock, RUNNER_WAITS)
+        Self::with_waits(case, process_clock, runner_waits())
     }
 
     fn with_waits(

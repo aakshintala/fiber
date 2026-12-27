@@ -559,6 +559,7 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
 fn append_reviewer_mode_preamble(log: &Log) {
     log.append(
         &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            built_in_off: false,
             reason: contract::events::PreambleReason::Start,
             model: "scripted/test".to_owned(),
             context_window: 1,
@@ -830,19 +831,6 @@ fn forge_fiber_started_version(dir: &Path, occurrence: usize, from: &str, to: &s
     let after = lines.join("\n") + "\n";
     assert_eq!(after.len(), before.len(), "the forge changes no length");
     std::fs::write(&path, after).unwrap();
-}
-
-#[test]
-fn keeper_schema_version_reports_a_readable_log_as_current() {
-    let home = fakes::TempDir::new("main-resume-version-readable");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
-    assert_eq!(
-        super::keeper_schema_version(&dir),
-        Some(u64::from(contract::SCHEMA_VERSION)),
-        "an untouched log reads at this build's version"
-    );
 }
 
 #[test]

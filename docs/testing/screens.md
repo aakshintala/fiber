@@ -1,6 +1,7 @@
 # Testing screens
 
 How a terminal UI screen is tested. It is part of `docs/testing.md`.
+Which behaviour a screen test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
 ## Screens
 

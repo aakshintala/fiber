@@ -91,6 +91,9 @@ pub(crate) struct Shared {
     /// Set by shutdown: every wait ends stopped.
     pub(crate) stopping: AtomicBool,
     accept: Mutex<AcceptSlot>,
+    /// How long shutdown waits for the serving threads:
+    /// [`SHUTDOWN_WITHIN`] unless a test of a stuck one shortens it.
+    shutdown_within: Mutex<Duration>,
     /// True once the shutdown that took the accept handle joined it
     /// within the bound, or a shutdown ran on a server that never
     /// served: the only way a test sees a failed join after the drop.
@@ -486,6 +489,7 @@ impl HttpServer {
                 spawned: false,
                 handle: None,
             }),
+            shutdown_within: Mutex::new(SHUTDOWN_WITHIN),
             joined: AtomicBool::new(false),
             conns: Mutex::new(Vec::new()),
             wake: Mutex::new(0),
@@ -870,13 +874,20 @@ impl HttpServer {
                 true
             }
             Some(accept) => {
-                let joined = join_within(accept, SHUTDOWN_WITHIN);
+                let within = *lock(&self.shared.shutdown_within);
+                let joined = join_within(accept, within);
                 if joined {
                     self.shared.joined.store(true, Ordering::SeqCst);
                 }
                 joined
             }
         }
+    }
+
+    /// Bounds later shutdowns' wait for the serving threads, test-only.
+    #[cfg(test)]
+    pub(crate) fn test_shutdown_within(&self, within: Duration) {
+        *lock(&self.shared.shutdown_within) = within;
     }
 
     /// Receives every clock-wait acknowledgment from here on, test-only.
