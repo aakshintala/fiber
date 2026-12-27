@@ -452,14 +452,12 @@ fn codex_is_generated_from_the_snapshot() {
 }
 
 fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
-    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
-    assert_opencode_go_thinking_levels_from(&snapshot, id, levels);
+    assert_opencode_go_thinking_levels_from(include_bytes!("models-dev.json"), id, levels);
 }
 
-fn assert_opencode_go_thinking_levels_from(snapshot: &Path, id: &str, levels: &[&str]) {
+fn assert_opencode_go_thinking_levels_from(snapshot: &[u8], id: &str, levels: &[&str]) {
     let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
-    let mut catalog: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap();
+    let mut catalog: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
     catalog["opencode-go"]["models"][id] = serde_json::json!({
         "limit": {"context": 64000, "output": 8192},
         "modalities": {"input": ["text"], "output": ["text"]},
@@ -508,18 +506,14 @@ fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
 
 #[test]
 fn opencode_go_thinking_levels_work_when_snapshot_lacks_the_model() {
-    let dir = TempDir::new("xtask-models-dev-opencode-go-missing");
-    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
     let mut catalog: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap();
+        serde_json::from_slice(include_bytes!("models-dev.json")).unwrap();
     catalog["opencode-go"]["models"]
         .as_object_mut()
         .unwrap()
         .remove("subq-savant-1.4-free");
-    let snapshot = dir.path().join("missing.json");
-    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
     assert_opencode_go_thinking_levels_from(
-        &snapshot,
+        &serde_json::to_vec(&catalog).unwrap(),
         "subq-savant-1.4-free",
         &["low", "high", "max"],
     );
