@@ -173,16 +173,6 @@ pub fn extension_install(
 /// path. With no name, installed archive members and other installed
 /// extensions are planned together when any first-party archive member is
 /// installed.
-pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clock) -> i32 {
-    extension_update_with_bases(
-        name,
-        fiber_version,
-        None,
-        &ReleaseBases::production(),
-        clock,
-    )
-}
-
 struct ExtensionUpdateContext<'a> {
     fiber_version: &'a str,
     running_commit: Option<&'a str>,
@@ -193,7 +183,7 @@ struct ExtensionUpdateContext<'a> {
 }
 
 /// The release-base-aware `fiber extension update` entry used by `main` for
-/// its hidden fixture URL. Production callers use [`extension_update`].
+/// its hidden fixture URL.
 pub fn extension_update_with_bases(
     name: Option<&str>,
     fiber_version: &str,
