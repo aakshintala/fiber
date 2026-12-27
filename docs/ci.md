@@ -343,6 +343,49 @@ base that does not build, or whose test list fails, proves nothing old, so
 every head failure fails the pull request. Both files travel to the verdict
 as an artifact; a missing file fails closed there too.
 
+### Test partitions
+
+`scripts/check` can run the selected tests as several partitions, on several
+machines, from one build. No workflow uses these modes yet, and
+`scripts/check` with none of them still runs everything in one command.
+
+- `scripts/check --archive FILE [--base REV]` builds the selected crates'
+  tests and writes them to a nextest archive (`FILE` ends in `.tar.zst`),
+  with the examples the tests start. It runs no test. A selection with no
+  crate writes no archive and passes.
+- `scripts/check --partition N/M --archive-file FILE --results DIR` runs part
+  N of M from the archive and compiles no test. The archive unpacks into the
+  checkout's `target`, and a test starts `fiber` by the path it was built at,
+  so the checkout is the commit the archive was built from, at the same path
+  as on the building machine. `NEXTEST_PROFILE` applies as in a whole run, so
+  under `ci` a failed binary-level test retries once. The leak scan runs
+  after the tests, and a leak fails the partition. `DIR/partition-N` then
+  holds the partition's `junit.xml` and a `result.txt` with the partition, the
+  number of tests the whole selection has, the leak scan's exit code and the
+  run's exit code. nextest keeps its own thread count.
+- `scripts/check --merge DIR` finds every `result.txt` under `DIR` and joins
+  them (`scripts/partition-results`). It fails, naming each reason, when a
+  partition is missing, unfinished or failed, when a test ran in two
+  partitions, when the partitions disagree about the selected total, or when
+  the tests they ran do not add up to it. It prints how many tests ran.
+
+The merge writes to `DIR` what the steps after a whole run read:
+
+| File | Holds | Read by |
+|---|---|---|
+| `junit.xml` | every partition's test cases | the `junit` artifact |
+| `flaky-tests.txt` | the tests that passed on retry | `flake_decide`, `cargo xtask touched-retries` |
+| `collection-complete.txt` | `true` when the partitions add up, else `false` | `flake_decide`, the `touched_retries` step |
+| `head-failures.txt` | the failed tests' nextest ids | the comparison with the base, `mutants_eligible` |
+
+`head-failures.txt` can excuse a failed run, because a test that also fails at
+the base does not block. The merge leaves it out when the partitions do not
+add up, when a partition's leak scan failed, even beside a failed test, and
+when a partition failed with no failed test, so none of these can be excused.
+
+These modes run only the tests: the leak probe, the script self-tests, clippy,
+the extension cases and the doc-tests are not in them.
+
 ### The one-week trial
 
 For one week after this gate lands, count pull-request CI failures where

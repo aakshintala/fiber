@@ -330,10 +330,7 @@ fn a_background_refresh_of_one_pair_leaves_another_pair_alone() {
         .expose(),
         "late/1"
     );
-    assert_eq!(
-        timed.cached_token(&pair("timed", "soon")).unwrap().expose(),
-        "s1"
-    );
+    assert_eq!(timed.token(&pair("timed", "soon")).unwrap().expose(), "s1");
     server.release();
     let (done, refreshed) = mpsc::channel();
     let polling = Arc::clone(&timed);

@@ -1119,15 +1119,7 @@ fn a_held_fetch_never_holds_the_token_lock() {
         tokens.await_requests(1, Deadline::after(MUST_SUCCEED_WITHIN)),
         "the first fetch reaches the server"
     );
-    // The fetch is held, yet the cache reads return at once.
-    fakes::within(
-        "provider.cached_token",
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        {
-            let provider = Arc::clone(&provider);
-            move || provider.cached_token(&pair)
-        },
-    );
+    // The fetch is held, yet the signer's cache read returns at once.
     let signer = signer_of(&provider);
     fakes::within(
         "signer.credentials",

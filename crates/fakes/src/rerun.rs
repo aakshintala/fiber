@@ -47,7 +47,8 @@ const SCRUBBED: [&str; 8] = [
 /// As [`rerun_within`], with a 10 s bound.
 #[track_caller]
 pub fn rerun(test: &str, env: &[(&str, &str)]) -> Output {
-    rerun_bounded(test, env, CHILD_WITHIN, CHILD_WITHIN, |_| {})
+    let linger = half(CHILD_WITHIN);
+    rerun_bounded(test, env, CHILD_WITHIN, CHILD_WITHIN, linger, |_| {})
 }
 
 /// [`rerun`] with the caller's deadline on the child: a child that runs
@@ -66,7 +67,7 @@ pub fn rerun(test: &str, env: &[(&str, &str)]) -> Output {
 #[track_caller]
 pub fn rerun_within(test: &str, env: &[(&str, &str)], deadline: Deadline) -> Output {
     let within = deadline.left();
-    rerun_bounded(test, env, within, within, |_| {})
+    rerun_bounded(test, env, within, within, half(within), |_| {})
 }
 
 /// [`rerun_within`] with `prepare` run on the child's command before the
@@ -94,11 +95,14 @@ pub fn rerun_prepared(
     deadline: Deadline,
     prepare: impl FnOnce(&mut Command),
 ) -> Output {
-    rerun_bounded(test, env, deadline.left(), CHILD_WITHIN, prepare)
+    let linger = half(CHILD_WITHIN);
+    rerun_bounded(test, env, deadline.left(), CHILD_WITHIN, linger, prepare)
 }
 
 /// [`rerun_prepared`] with the exit bound and the cleanup bound set
 /// separately: a rerun waits at most `within + reap` on every path.
+/// `linger` is the share of `reap` an exited child's group gets to empty
+/// before it is killed.
 #[allow(
     clippy::panic,
     reason = "a child that cannot run means the test cannot proceed"
@@ -109,6 +113,7 @@ fn rerun_bounded(
     env: &[(&str, &str)],
     within: Duration,
     reap: Duration,
+    linger: Duration,
     prepare: impl FnOnce(&mut Command),
 ) -> Output {
     let exe = match std::env::current_exe() {
@@ -162,7 +167,7 @@ fn rerun_bounded(
     match Deadline::after(within).recv(&finished) {
         Ok(Ok(output)) => {
             let cleanup = Deadline::after(reap);
-            if crate::group_empties(group, Deadline::after(half(reap))) {
+            if crate::group_empties(group, Deadline::after(linger)) {
                 watchdog.stand_down(cleanup);
                 return output;
             }
