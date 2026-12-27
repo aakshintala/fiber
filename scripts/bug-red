@@ -13,7 +13,9 @@
 #        scripts/bug-red --collect LINUX_STATUS MACOS_STATUS
 #        (with optional LINUX_RESULT and MACOS_RESULT in the environment:
 #        each leg's needs.<job>.result, naming a leg that ended with no
-#        status, such as a cancelled leg)
+#        status, such as a cancelled leg; and MACOS_SELECTED=false when the
+#        selection did not choose the macOS leg, so the Linux leg alone
+#        decides. Any other value, or none, needs both legs.)
 # A pull request that changes only docs passes at once, with a message
 # saying so: the doc was wrong and the code was right, so no test can show
 # the bug. A red commit whose only test files belong to `test = false`
@@ -53,6 +55,14 @@ if [ "${1-}" = --collect ]; then
   # keeps the old missing-or-invalid path below.
   linux_result=${LINUX_RESULT-}
   macos_result=${MACOS_RESULT-}
+  if [ "${MACOS_SELECTED-}" = false ]; then
+    # The Linux status stands in for both legs below, so a test that fails
+    # only on macOS fails the proof until the leg is asked for.
+    echo "bug-red: the macOS leg was not selected, so the Linux leg decides; macos below repeats linux"
+    trap '[ "$?" -eq 0 ] || echo "bug-red: if the test fails only on macOS, add the label macos-proof to the pull request"' EXIT
+    macos_status=$linux_status
+    macos_result=$linux_result
+  fi
   empty_leg=false
   if [ -z "$linux_status" ] && [ -n "$linux_result" ]; then
     echo "bug-red: linux leg ended $linux_result with no result (linux=$linux_status, macos=$macos_status)"
