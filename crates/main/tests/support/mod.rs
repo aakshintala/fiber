@@ -3247,6 +3247,54 @@ impl Drop for KillGroup {
     }
 }
 
+/// A program that is not Fiber's: the same command line Fiber's own
+/// commands run, in a process group of its own.
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) struct Bystander(std::process::Child);
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+impl Bystander {
+    pub(crate) fn start() -> Self {
+        let child = std::process::Command::new("sleep")
+            .arg("600")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        Self(child)
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_running(&mut self, after: &str) {
+        let status = self.0.try_wait().unwrap();
+        assert!(status.is_none(), "{after} ended it: {status:?}");
+    }
+
+    /// Ends it, and checks that nothing had signalled it first: an
+    /// earlier signal still on its way would be the one it reports.
+    #[track_caller]
+    pub(crate) fn assert_untouched(mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        self.assert_running("the journey");
+        self.0.kill().unwrap();
+        assert_eq!(self.0.wait().unwrap().signal(), Some(9));
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
+
 pub(crate) fn expected(kinds: &[&str]) -> Vec<Value> {
     kinds.iter().map(|kind| json!({"kind": kind})).collect()
 }
