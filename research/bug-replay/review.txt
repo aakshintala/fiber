@@ -1,0 +1,101 @@
+# Pre-test review, in seeded order. harm|impact; omit uses an exclusion reason.
+1|stuck|A Gemini tool-calling turn fails with HTTP 400 on its follow-up request.
+2|real harm|A cancelled credential command leaves its child processes running.
+3|real harm|Hub installation gives no warning that logout will kill sessions and their work.
+4|real harm|Malformed hook configuration can silently bypass a blocking guard.
+5|minor|The help menu omits supported command flags.
+6|omit|The pull request says no production behavior changed; its added tests already pass without a fix.
+7|real harm|Other local users can read secrets and session files in insufficiently private state directories.
+8|real harm|The first message bypasses its nonblocking hook or a blocking hook leaves the terminal working forever.
+9|real harm|The terminal names the default model while the session runs a different model.
+10|real harm|Rewind says detached jobs stopped even though they continue running.
+11|stuck|Image and PDF reads fail merely because conversion takes longer than two seconds.
+12|stuck|Quota and billing failures are retried instead of being reported as quota exhaustion.
+13|real harm|A confined call can modify unprotected Git metadata or a shared extension-fetch directory.
+14|stuck|A rejected subscription is replayed on resume and prevents normal attachment.
+15|minor|Turning the mouse wheel does not scroll the conversation.
+16|minor|Device login silently asks for and stores a key for a provider without device login.
+17|minor|The cursor hides the character underneath it.
+18|real harm|The reviewer allows a system-guard override that the person never authorized.
+19|stuck|A terminal whose input reader could not start stays open but accepts no keys.
+20|stuck|Malformed model tool arguments poison later requests and make a saved session unusable.
+21|omit|The pull request retains screen coverage but makes no product fix for the reported missing history.
+22|stuck|A command already written before relay establishment fails waits forever without an answer.
+23|stuck|The model picker on a short terminal shows no models to choose.
+24|real harm|A failed installed process hook can commit state writes instead of rolling them back.
+25|stuck|A closed session cannot be reopened from the terminal until its hub restarts.
+26|minor|Unconfigured cloud providers flood headless startup errors with unrelated notices.
+27|stuck|On macOS a root-owned terminal ancestor causes every prompt to be refused.
+28|stuck|Device login copies only the code, leaving an SSH user unable to copy the full shortened URL.
+29|stuck|A successful manual first-run login is followed by another login instead of sending the prompt.
+30|minor|A repository credential override is ignored without the promised notice.
+31|real harm|Feedback completion can erase a newly typed draft and hide the report attachment instructions.
+32|stuck|A Lua tool declaring documented network hosts is rejected.
+33|minor|Clicking outside an overlay fails to close it and can activate controls underneath.
+34|minor|Configured tool-result byte limits are ignored.
+35|real harm|A command can read protected credentials by spelling their paths with tilde or environment variables.
+36|real harm|Close all reports sessions closed but leaves some idle or lets status requests resume them.
+37|real harm|A session says no reviewer is configured although it skipped a configured default matching the session model.
+38|stuck|A missing workspace creates an unusable rail card rather than explaining why resume is impossible.
+39|minor|Opening a finished delegate with no available replay shows a blank transcript without explanation.
+40|minor|Reopening a saved conversation takes substantially longer than the documented attachment budget.
+41|real harm|Login discovery checks a different stored key, making a newly entered bad key appear accepted.
+42|real harm|Changed-files totals contradict the Git hunks shown for those files.
+43|real harm|A fast detached command runs but reports launch failure and loses its output log on macOS.
+44|minor|A variation-selector emoji shifts the rest of its displayed row by a column.
+45|stuck|A partially interrupted session deletion leaves a directory that subsequent delete commands cannot remove.
+46|stuck|Delete or archive waits forever when the hub has not yet discovered the session.
+47|stuck|Connecting while a hub exits can fail before the hello instead of reconnecting.
+48|minor|The wheel scrolls the hidden conversation rather than the open tool-call view.
+49|real harm|A failed reviewer lookup incorrectly says that no reviewer model is set.
+50|stuck|Resuming after stop can refuse with a session lock still held by the old process.
+51|real harm|An extension can bind an OAuth callback port after its initiating call was cancelled.
+52|minor|Malformed HTML containing a repeated head tag loses visible text formatting or joins words.
+53|real harm|Tool rows show the original arguments rather than the hook-rewritten arguments that actually ran.
+54|stuck|Resume says a saved session does not exist when only its workspace was removed.
+55|stuck|A stuck Lua watcher can keep fiber ask alive after the session writes its exit event.
+56|real harm|A confined command can create a worktree mid-call and leave protected state changes behind.
+57|real harm|Confined commands can read device nodes other than the explicitly allowed devices.
+58|real harm|A session awaiting the person can lose its waiting title, leaving the work unnoticed.
+59|minor|A failed review omits the error code needed to diagnose the blocked command.
+60|real harm|Tool-call processes keep running during a keeper takeover lock wait after their session crashes.
+61|stuck|A live process extension cannot call tool, model or delegate host services.
+62|stuck|A repeated parent symlink incorrectly disables sandbox execution even without a symlink loop.
+63|omit|The issue concerns a release compilation failure, not behavior a person or fiber ask caller could observe in a built Fiber.
+64|minor|Deleting a settings search back to empty leaves the search layout open.
+65|real harm|A completed delegate is reported failed and its final deliverable is withheld.
+66|real harm|Failed or cancelled model calls lose their reported token usage from saved cost records.
+67|real harm|A resumed parent omits a completed delegate worktree from the reported completion.
+68|real harm|Stopping a session can signal a reused process group after the original session has been reaped.
+69|real harm|Resuming silently replaces the session thinking level with the configured default.
+70|real harm|Removing the memory extension without a terminal deletes the only copy of memory pages without confirmation.
+71|minor|A rejected OAuth refresh is reported as a credential lookup failure instead of an authentication rejection.
+72|real harm|A successfully resumed session is still labelled crashed until the next turn.
+73|stuck|An update from a pre-1.0 installation fails without telling the person the supported recovery route.
+74|real harm|Model and delegate lists advertise unavailable models from providers that are not logged in.
+75|minor|Rewind diagnostic failures omit the cause needed to distinguish lookup from spawn failure.
+76|stuck|Fork to continue into a writable folder still fails on the old unwritable worktrees directory.
+77|stuck|A role naming a bare scripted model cannot start its delegate.
+78|stuck|The reviewer refuses a requested restart because it does not recognize the session-owned detached process.
+79|stuck|Model discovery drops hosted-search capability so the model cannot use its provider search.
+80|real harm|Responses overwrites a lower configured output limit, allowing more output than requested.
+81|stuck|Bare fiber rejects the documented model and configuration flags instead of opening the terminal.
+82|stuck|A resume races the old session socket and incorrectly returns session not found.
+83|omit|The non-loop changes only adjust test fixtures; the compaction product fix is in crates/loop, which is outside this replay.
+84|real harm|A prompt sent just after fork runs in the old conversation and its reply disappears from the current view.
+85|real harm|A confined call can redirect protected-path restore through a swapped symlink and overwrite other files.
+86|real harm|An extension refresh reads the default provider credential instead of the session selected credential pair.
+87|minor|Text wrapping or truncation splits grapheme clusters and displays broken emoji.
+88|minor|A delayed first-run catalogue reply opens login over an unrelated screen.
+89|real harm|A read-only shell fast path can expose environment credentials through proc files.
+90|stuck|The picker offers speech and image models that cannot run a coding session.
+91|minor|Hovering a focused link removes its visible focus tint.
+92|minor|Terminating the terminal by signal leaves raw mode and the alternate screen active without resume instructions.
+93|minor|Unknown-model and unsupported-protocol errors omit the recovery instruction.
+94|minor|Rail cards lose the per-state colors that help distinguish session states.
+95|real harm|A configured writable root inside a denied credential tree allows writes into protected state.
+96|real harm|Permission records attribute budget denials and failed-review decisions to the wrong actor.
+97|stuck|First-party extension updates fail by name or clone the entire repository repeatedly instead of using the release.
+98|minor|A tool row with a six-digit step number exceeds the available screen width.
+99|stuck|Opening an ended delegate can leave its opening fold unfinished and disable scrolling or copy.
+100|stuck|A resumed session missing blocking hooks does not offer the installation needed to continue.

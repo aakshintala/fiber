@@ -1,0 +1,8 @@
+{
+  "base": "bfd6f8def85d39c3c17df254278ebd93a8d8285f",
+  "seed": 2456,
+  "baselines": {},
+  "attempts": [],
+  "dependent_scope": "Owning packages only; dependent package suites were not run within the replay time budget.",
+  "interruption": "nextest did not write a fresh JUnit report"
+}
