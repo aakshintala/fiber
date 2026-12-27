@@ -37,8 +37,16 @@ SemVer.
 
 ## Cutting a release
 
-A release is one pull request that changes the version in `Cargo.toml` and
-adds that version's section to `CHANGELOG.md`. Merging it releases it.
+A release comes in two steps, in this order:
+
+1. A pull request adds the version's section to `CHANGELOG.md` on `main`. It
+   changes nothing else. Merge it before the nightly is chosen.
+2. The release pull request changes the version in `Cargo.toml` and names the
+   selected commit: a nightly built from a commit at or after step 1's merge.
+   Merging it releases it.
+
+So the selected commit holds the section its binaries report. Stable preflight
+checks that it does (`docs/ci.md`, "Releases").
 
 Fiber's role gives the go for a minor or patch release, and the chief ratifies
 it. The owner gives the go for a major version.
@@ -82,11 +90,12 @@ QA, as follows:
 The go and release pull request above remain required; promotion is not
 automatic.
 
-The release pull request still sets the version and `CHANGELOG.md` section.
-It also names the source with a full commit SHA in
-`[package.metadata.release] commit` in `crates/main/Cargo.toml`. The selected
-commit supplies the binaries, tests, docs archive, extensions archive and
-benchmarks. The release tag points at that commit, and `fiber --version`
+The release pull request sets the version. It also names the source with a
+full commit SHA in `[package.metadata.release] commit` in
+`crates/main/Cargo.toml`. It may correct the version's `CHANGELOG.md` section,
+but the section itself is already on `main` (see "Cutting a release"). The
+selected commit supplies the binaries, tests, docs archive, extensions archive
+and benchmarks. The release tag points at that commit, and `fiber --version`
 reports it. The changelog section describes changes through the selected
 commit only.
 
@@ -96,8 +105,10 @@ that published the build. When the commit has more than one published build,
 the smoke that started last decides, so a later failed or running smoke
 refuses and a later pass clears an earlier failure. It also requires the selected
 SHA to exist, to be an ancestor of the release merge, and to have the same
-`.github/workflows/` tree as that merge. The workflow checks these conditions
-before any stable build (`docs/ci.md`, "Releases").
+`.github/workflows/` tree as that merge. The selected commit's `CHANGELOG.md`
+must hold a non-empty section for the version, since its binaries report it.
+The workflow checks these conditions before any stable build
+(`docs/ci.md`, "Releases").
 
 Do not merge a pull request that changes `.github/workflows/` between choosing
 the release commit and publishing. That change would make the selected commit

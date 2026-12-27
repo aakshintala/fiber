@@ -21,12 +21,12 @@ which runs at most 40 jobs at once and at most 5 macOS jobs at once, shared
 by every repository on the account. A pull request runs Linux x86_64 jobs
 (`lint` and `test_linux`, plus `bug_red_linux` on bug pull requests unless
 their body has a complete `## Budget breach` section) and macOS arm64 jobs
-(`bug_red_macos` on the same bug pull requests unless their body has a
-complete `## Budget breach` section, `clippy_macos` when its diff touches a
-file containing `target_os`, the macOS leg of `test` when changed-file head
-contents contain `target_os` or a changed `.rs` file present at head has
-`worktree` in its path, and `scripts_self_test_macos` when its diff
-touches `scripts/`; these jobs run on the macOS arm64 runner
+(the macOS leg of `test` when an added or removed line contains `target_os` or
+a changed `.rs` file present at head has `worktree` in its path,
+`bug_red_macos` on the same bug pull requests under that same condition or
+with the label `macos-proof`, `clippy_macos` when its diff touches a file
+containing `target_os`, and `scripts_self_test_macos` when its diff touches
+`scripts/`; these jobs run on the macOS arm64 runner
 ("On every pull request that changes code")). The `arm64_static_pie` job
 runs on Linux arm64 when the diff changes `.cargo/config.toml`, the root
 `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/ci.yml`,
@@ -47,12 +47,12 @@ reviewers judge the measurements. Draft and ready pull requests select
 the same jobs, except that a draft runs mutation testing only under the rule in
 "The merge gate". The Linux arm64 test leg, `stress` and `release` run only
 on the backstop, which is a push to `main`; the macOS arm64 test leg also
-runs there and runs on a pull request when changed-file head contents contain
+runs there and runs on a pull request when an added or removed line contains
 `target_os`, or when a changed file present at head has a path that ends in
 `.rs` and contains `worktree`. The selection then gives `test` a macOS-only
-runner list. A bug
-pull request uses a macOS job (`bug_red_macos`); a pull request whose diff
-touches a file containing `target_os` also uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
+runner list. A bug pull request uses a macOS job (`bug_red_macos`) under the
+same condition or with the label `macos-proof`; a pull request whose diff
+touches a file containing `target_os` uses `clippy_macos`. The 40-job cap is the one CI reaches: from 2026-10-07 to
 2026-10-09 every job that queued for more than 15 minutes waited while 38 or
 more jobs ran, and the macOS cap held jobs back for 85 of 3,250 queued
 minutes. A change that saves jobs, such as fewer mutants shards, shortens the
@@ -61,7 +61,7 @@ queue; one that saves only macOS jobs does not.
 Nightly releases run in their own concurrency group (`release-nightly` in
 `.github/workflows/release.yml`). A nightly may overlap a backstop run and
 waits for a 5-slot macOS cap slot like any other queued job. The group does not cover the whole cap. Pull-request macOS jobs
-(`bug_red_macos` and `clippy_macos`), stable push releases (the `release-push` group), manually
+(`test`, `bug_red_macos`, `clippy_macos` and `scripts_self_test_macos`), stable push releases (the `release-push` group), manually
 dispatched workflows, and other repositories on the account still use macOS
 slots beside a nightly.
 
@@ -131,6 +131,16 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 `main`").
 
 ## Selection
+
+`scripts/check --scans` runs the docs check and the shared source scan list
+without building workspace crates other than xtask and its dependencies. It
+accepts `--base REV` and optional `scan:<name>` arguments to run only named
+scans. It runs all selected scans even after a failure and reports their names
+on one `scripts/check: failed:` line. The full check uses the same list for
+code changes, as does `--rules-by-path`. The shared-only check skips
+`unsafe-table` and `dependency-list`, which CI's selection job runs instead.
+ShellCheck and cargo-about remain in the full check because they require
+separately installed tools.
 
 A pull request runs only what its diff can affect. `scripts/check-reviewer-eval` rebuilds and compares the committed reviewer-eval set when a diff touches `crates/loop/tests/fixtures/reviewer_eval/`, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 
@@ -217,6 +227,19 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 
 The selector has its own tests.
 
+## The listed files
+
+A pull request's mutation testing blocks a merge only for the files where a
+fault is dangerous: permissions and the command reviewer, saved sessions,
+crashes, cancelling and processes, and secrets. `xtask/mutants-paths.txt` lists
+them as `cargo mutants --file` globs, and `scripts/mutants-file-args` hands the
+same list to Selection and to every mutants shard. In a listed file a missed or
+timed-out mutant fails `CI`. A diff that touches none of them starts no shard.
+The scheduled run still mutates all code over its rotation and reports
+survivors elsewhere without asking for a test. An `xtask` test fails when a
+pattern matches no file. Taking a path off the list weakens a check and needs a
+second role's agreement.
+
 ## On every pull request that changes code
 
 On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
@@ -224,10 +247,11 @@ runs `scripts/check`, the gate CI applies (`docs/workflow.md`, "The gate").
 A pull request fails only on the tests it newly broke against its base. The
 Linux arm64 test leg of `test`, the release build and size check, and the
 stress run move to the post-merge run on `main` ("The backstop on `main`").
-When the changed-file head contents contain `target_os`, or a changed file
-present at head has a path that ends in `.rs` and contains `worktree`,
-selection gives `test` a macOS-only runner list. The path trigger is there
-because Git worktree code behaves differently on macOS without saying
+When an added or removed line contains `target_os`, or a changed file present
+at head has a path that ends in `.rs` and contains `worktree`, selection gives
+`test` a macOS-only runner list. A file that only holds `target_os` elsewhere,
+or a rename that changes no line, selects no macOS tests. The path trigger is
+there because Git worktree code behaves differently on macOS without saying
 `target_os`; it does not select `clippy_macos`. The pull request runs only that
 macOS arm64 combination, while the backstop runs both test legs. `test_linux` runs on the backstop too.
 Each job:
@@ -250,6 +274,11 @@ Each job:
 - scans for processes the tests leaked, failing with their PIDs and commands
   (`docs/testing.md`, "Running tests")
 - reports how many tests ran
+- prints each phase's seconds as `== time: <phase> <n>s`, and all of them
+  again before the pass or fail line, on success and on failure; the test
+  build and the test run are separate phases
+- runs the extension tests with the `fiber` the test build made when the
+  selection includes `main`
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -469,7 +498,8 @@ On Linux x86_64 alone:
 - cargo-deny's licence, source and ban checks
 - the built-in tool definitions within their byte budget, with each
   definition's size printed
-- mutation testing: `cargo-mutants --in-diff`, split across runners. It runs
+- mutation testing: `cargo-mutants --in-diff` on the listed files ("The listed
+  files"), split across runners. It runs
   on a ready pull request and on a draft pull request whose head branch starts
   with `yard/` or that carries the label `mutants`, never on a push to `main`;
   another unlabelled draft skips it, and adding the label starts a run. A ready
@@ -502,19 +532,30 @@ On Linux x86_64 alone:
   newest scenario log under `mutants.out/log/`. Each shard prints its mutant
   list before the run and uploads `mutants.out` as a shard-named artifact, even
   if the run fails.
-  Selection lists the diff's mutants (`cargo mutants --in-diff --list`) to its
+  Selection lists the diff's mutants in the listed files
+  (`cargo mutants --in-diff --file --list`) to its
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
-  counts the diff's mutants
-  (`cargo mutants --list`) and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants starts none. Recent runs (#1461, #1395)
+  counts those mutants and plans one shard per 15 of them, rounded up, at
+  most 16; Selection also lists every planned round-robin shard and compares
+  their sorted concatenation with the full list, including duplicates, failing
+  if they differ. A diff with no mutants, such as one that touches no listed file,
+  starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
   round-robin, so every shard holds the same mix of crates and
-  the count alone sets its size. Past 240 mutants the cap makes shards larger,
-  and their time limit grows with them ("Job time limits"). Two pull requests at the cap
-  leave 8 of the 40 jobs for everything else.
+  the count alone sets its size. At most 8 shards of one pull request run at
+  once, leaving 32 of the account's 40 job slots for other work. A pull request
+  with 9 to 16 shards runs in two waves: ignoring queueing, the added delay is
+  the time until a first-wave shard finishes (about one shard duration if they
+  finish together), instead of all shards starting at once. Past 240 mutants
+  the cap makes shards larger, and their time limit grows with them ("Job time
+  limits"). The mutation step sets `CARGO_PROFILE_DEV_DEBUG=0` to reduce
+  repeated builds and linking while retaining dev-profile debug assertions and
+  the same tests. This differs from the shared build cache's debug information,
+  so the first build may rebuild cached artifacts. The 15-minute target is not
+  yet measured with this setting.
   Mutants run under nextest's `mutants` profile (`.cargo/mutants.toml`),
   which stops every running test at the first failure. A mutant that makes
   one test hang until its deadline is then caught by a faster test, not
@@ -523,16 +564,42 @@ On Linux x86_64 alone:
   A separate workflow runs daily at 04:00 UTC against the scheduled commit,
   generating mutants across every workspace package. It runs one full-workspace
   nextest baseline under the `ci` profile, with the same retry as the test job
-  (a failed binary-level test retries once), then a list job counts the workspace
-  mutants and picks one rotation day's 16 shards, and the shards run once the
-  baseline passes. Each scheduled shard builds the test fakes `scripts/check`
+  (a failed binary-level test retries once), then a list job plans the new
+  code's shards ("New code first", below), counts the workspace mutants and
+  picks one rotation day's 16 shards. Once the baseline passes, the new code's
+  shards run, then the rotation's. Each scheduled shard builds the test fakes `scripts/check`
   builds, then runs the unmutated test
   `process_extension::tests::startup_captures_each_json_line_exactly` before
   `cargo mutants --in-place`. The test starts the process-extension fake, so
   the shard fails if the test cannot find it. Mutant logs can contain the
   missing-fake message even when the fake is built, so scheduled shards do not
-  search those logs. At most
-  16 shards run at once, and a concurrency group prevents scheduled runs from
+  search those logs.
+
+  **New code first.** The list job finds the last scheduled run whose new-code
+  shards all finished, from the `mutants-new-code-state` artifact that run
+  saved, and takes the diff from the commit it covered to tonight's commit.
+  The lookup needs `actions: read`, which only the list job holds. The edits in
+  that diff (`cargo mutants --in-diff`) run in shards of at most about 160, at
+  most 8 a night (1,280 edits), before the rotation. Edits past the cap are not
+  dropped: the state keeps the same two commits, and the following nights run
+  the next shards of that range, at its own head commit, until none are left;
+  only then does a night take newer merges. A night on which a new-code shard
+  fails saves no state, so the next starts from the same place. With no saved
+  state, the first run starts from the commit before the one that added
+  `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
+  needs, the run takes the last 48 hours of merges and its summary says so.
+  The list job's summary says how many edits are left. A later job's summary
+  gives, per package, the edits tried, caught, missed, timed out and unviable,
+  with each missed edit's file and line. Missed edits in ordinary code are
+  reported only, never filed as tickets.
+
+  At most
+  6 shards run at once, the rotation starting after the new code's, so the sweep holds at most 6 of the account's 40 Linux
+  machines and pull request jobs get theirs. At 16, the 26 December sweep held
+  16 machines, and Fiber's total peak that day was 30 (19 without the sweep),
+  so pull requests waited up to 15 minutes. The 16 shards of
+  that run took 38.4 machine hours: about 6.5 hours at 6 at once, against about
+  3 at 16. A concurrency group prevents scheduled runs from
   overlapping. The rotation covers the whole list over `days = max(1,
   ceil(count / 2560))` days, so each day runs 16 shards of at most about 160
   mutants:
@@ -548,22 +615,30 @@ On Linux x86_64 alone:
   Both baseline and shard jobs install zsh and fish for the completion tests.
   Each shard always uploads `mutants.out`, including survivors and logs. A
   shard that finishes with only missed and timed-out mutants is green: its job
-  summary lists each missed and each timed-out mutant's file and line. A mutant
+  summary lists each missed and each timed-out mutant's file and line in a
+  listed file, and counts the rest per package. A mutant
   times out when its test run passes the 120-second `--timeout`, either because
   it loops or because no test catches it before a slow suite runs that long.
   Any other failure, such as a failed preflight test or an out-of-memory kill,
-  is red. Survivors are filed after
-  each full rotation as per-crate "kill or exempt" tickets. The
+  is red. Survivors in listed files are filed after
+  each full rotation as per-crate "kill or exempt" tickets; elsewhere the
+  per-package counts are the whole report. The
   initial job limit is a generous 360 minutes because scheduled cold-run history
   is not available; each mutation step has a 300-minute limit. This report gates
   no pull request or merge.
 - for a pull request where any issue its body resolves is labelled
   `bug`, the tests its first commit, the red commit, adds or changes run
-  at the red commit on Linux x86_64 and macOS arm64. Each leg must build
-  the red commit. The check passes only when at least one test fails on at
-  least one leg; a test may pass or have no match on the other. Every test
-  the pull request adds or changes must pass at its head on both platforms.
-  The two red-test legs report nextest's status class, or `script-failed`
+  at the red commit on Linux x86_64, and also on macOS arm64 when an added or
+  removed line contains `target_os`, a changed `.rs` file present at head has
+  `worktree` in its path, or the pull request carries the label `macos-proof`.
+  Each leg that runs must build the red commit. The check passes only when at
+  least one test fails on at least one of them; a test may pass or have no
+  match on the other. Without the macOS leg the Linux leg alone decides, so a
+  bug whose test fails only on macOS fails the check until the label is added,
+  which starts a run. Every test the pull request adds or changes must pass at
+  its head on Linux x86_64, and on macOS arm64 too: before merge when the pull
+  request runs the macOS leg of `test`, otherwise on the backstop.
+  The red-test legs report nextest's status class, or `script-failed`
   when a red-commit script self-test fails before nextest. A passing self-test
   falls through to nextest, whose status remains authoritative. Added or
   changed JSON cases under `providers/*/tests/` and `extensions/*/tests/`
@@ -739,8 +814,8 @@ that has one ("On every pull request that changes code"). When `main` is quiet,
 that next backstop does not run until the next push, so a replaced commit has
 no backstop result or stored release binary until then.
 
-The backstop runs no mutants. Each pull request already tests its own diff
-("On every pull request that changes code"), and a second run on `main` would
+The backstop runs no mutants. Each pull request already tests its own diff's
+listed files ("On every pull request that changes code"), and a second run on `main` would
 repeat that cost.
 
 When lint, the tests or the release job fail, the backstop opens an issue, or
@@ -762,7 +837,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
@@ -845,8 +920,20 @@ missing evidence, a smoke with no start time, or evidence still unreadable
 after a few retries fails with a message naming which. A successful rerun
 clears an earlier failed attempt. The check adds no workflow permissions.
 
+The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
+release version, headed exactly `## <version>` (the form `/release-notes`
+reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
+in its own pull request before the nightly is chosen, so a release in the
+documented order meets this check (`docs/releasing.md`, "Cutting a release").
+The binaries report the notes from the selected source, while the publish step
+uses the merge's section, so a missing or empty section in the selected commit
+fails with a message naming the commit and the version. The check reads the
+file from the commit with no API request.
+
 A failed tag listing, malformed or pre-release version, a version decrease,
-or a missing `CHANGELOG.md` section also fails before a release builds. If the
+or a missing `CHANGELOG.md` section in the release merge also fails before a
+release builds, as does a missing or empty section in the selected commit (see
+below). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:
@@ -1071,6 +1158,34 @@ front page and the nightly's docs. Nothing else hosts Fiber's documentation.
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
 regenerates it and fails when the committed copy differs.
+
+## Sampled breaking edits of the agent loop
+
+`.github/workflows/loop-test-sample.yml` compares what the original tests of
+`crates/loop` and the smaller set (`research/loop-test-cut/README.md`) catch.
+It starts only on a pull request that changes
+`research/loop-test-cut/mutants/request.json`, which names the base commit, the
+seed and the number of edits. It reads the repository with `contents: read`,
+uses no secret, gates no merge, and a newer run of the same pull request cancels
+the older one.
+
+The list job rebuilds the smaller set with `cut.py`, which fails the job when
+the tree hash is wrong. It takes the full `cargo mutants --list` of
+`crates/loop` in both trees, draws the sample from the base list with the seed,
+and uploads the lists, the sample and the rebuilt crate.
+`scripts/mutants-sample` matches each sampled edit to the smaller tree by its
+change and its place in the function, not its line. An edit without exactly one
+match is reported as unmatched and runs against the original tests only.
+
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
+profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
+line per edit and set: caught, missed, timeout or does not build, with its build
+and test seconds. A missed edit does not fail the job. Each shard uploads those
+lines and both `mutants.out` directories, even when it fails. The unedited
+runs record their build and run times in the job summary and an artifact.
 
 ## Manually dispatched workflows
 

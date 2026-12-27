@@ -4403,3 +4403,65 @@ impl Renderer for OpeningCommand {
         crate::ext::HandlerResult::Handled(false)
     }
 }
+
+/// Picks a folder for the read-only source: the tracked hub `fork`,
+/// written.
+fn written_hub_fork(app: &mut App) -> String {
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let Effect::SendTracked(forks) = app.home_click(crate::home::Spot::Pick(0)) else {
+        panic!("the pick sends a tracked fork");
+    };
+    app.outbox.wrote(&forks[0].line);
+    forks[0].id.0.clone()
+}
+
+#[test]
+fn read_only_fork_unanswered_at_a_disconnect_is_not_sent_again() {
+    let mut app = attached();
+    let id = written_hub_fork(&mut app);
+    app.disconnected();
+    let lines = app.on_line(hub_line(
+        "hub_hello",
+        json!({"schema_version": contract::SCHEMA_VERSION}),
+    ));
+    assert!(
+        !lines.iter().any(|line| line.contains(&id)),
+        "the hub would make a second child: {lines:?}"
+    );
+    assert!(app.notices().into_iter().any(|line| matches!(
+        line,
+        crate::app::NoticeLine::Notice { text, .. }
+            if text == "No answer before the connection was lost."
+    )));
+    // The wait is over, so another pick sends.
+    written_hub_fork(&mut app);
+}
+
+#[test]
+fn read_only_fork_answered_after_leaving_and_reopening_does_not_move_there() {
+    let mut app = attached();
+    let id = written_hub_fork(&mut app);
+    app.attach(contract::SessionId("s_cccccccccccccccc".to_owned()));
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    let lines = app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": id, "result": {"session_id": NEW}}),
+    ));
+    assert_eq!(lines, Vec::<String>::new());
+    assert!(app.session().is_some_and(|session| session.0 == SESSION));
+}
+
+#[test]
+fn read_only_fork_answered_after_opening_another_session_does_not_move_there() {
+    let other = "s_cccccccccccccccc";
+    let mut app = attached();
+    let id = written_hub_fork(&mut app);
+    app.attach(contract::SessionId(other.to_owned()));
+    let lines = app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": id, "result": {"session_id": NEW}}),
+    ));
+    assert_eq!(lines, Vec::<String>::new());
+    assert!(app.session().is_some_and(|session| session.0 == other));
+}

@@ -10,7 +10,7 @@ expression: "snapshot_text(&setup, &grid, &[])"
    465
    466                                                                                                                           scripted/s.json
    467                                                                                                                           ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆│           —
-   468                                                                                                                           compacts at 400.0k           —
+   468                                                                                                                           compacts at 400k             —
    469                                                                                                                           tokens in / out          0 / 0
    470                                                                                                                           cache hits                   —
    471                                                                                                                           cache resets in     [duration]

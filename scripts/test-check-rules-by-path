@@ -146,6 +146,14 @@ has_call fmt --check -p main
 has_call clippy -p log@0.0.0 --all-targets -- -D warnings
 has_call clippy -p main@0.0.0 --bins --tests -- -D warnings
 has_call nextest run -p log@0.0.0 -E 'test(=log::cache::selected)'
+# `docs/ci.md`: the test build and the test run are timed apart.
+has_call nextest run --no-run -p log@0.0.0
+has_call nextest run --no-run -p main@0.0.0
+[ "$(sed -n 's/^== time: \(test [a-z ]*\) [0-9][0-9]*s$/\1/p' "$work/crates.out" | paste -sd, -)" = 'test selection,test build,test run' ] ||
+  fail "test build and test run were not timed apart"
+build_line=$(grep -n "$(printf 'CALL\tnextest\trun\t--no-run\t')" "$CARGO_TRACE" | cut -d: -f1 | tail -1)
+run_line=$(grep -n "$(printf 'CALL\tnextest\trun\t-p\t')" "$CARGO_TRACE" | cut -d: -f1 | head -1)
+[ "$build_line" -lt "$run_line" ] || fail "a selected test run preceded a test build"
 has_call nextest run -p main@0.0.0 -E 'test(=cache::tests::selected)'
 # `docs/testing/fakes.md`, "Jigs": build current jig binaries before selected tests.
 has_call build -p fakes --example process-extension
@@ -153,7 +161,7 @@ has_call build -p main --examples
 has_call build -p log@0.0.0 --examples
 # `docs/testing/fakes.md`, "Jigs": exactly one filtered command per selected package.
 # `docs/workflow.md`, "Rules by path".
-[ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
+[ "$(grep -Fc "$(printf 'CALL\tnextest\trun\t-p\t')" "$CARGO_TRACE")" -eq 2 ] || fail "expected one filtered test command per package"
 
 # `docs/testing/fakes.md`, "Jigs": the ordering loop verifies prerequisites precede tests.
 for prerequisite in \
@@ -175,17 +183,21 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     if not fields or fields[0] != "CALL":
         continue
     if len(fields) > 2 and fields[1] == "xtask" and fields[2] not in {
-        "select", "rules-tests", "check-docs", "ci-needs"
+        "select", "rules-tests", "check-docs", "ci-needs",
+        "signal-sites", "spawn-sites", "support-tests", "compiled-in",
+        "image-isolation", "tui-isolation", "crate-edges", "preserve-order",
+        "session-paths", "fiber-home-paths", "loop-tool-names", "must-succeed",
+        "budget-bounds", "narrating-comments", "screen-ratchet", "kinds-ratchet",
+        "census-ratchet", "stale-wait-ratchet", "unsafe-table", "dependency-list"
     }:
         raise SystemExit(f"rules-by-path ran an unrelated xtask check: {line}")
-    if len(fields) > 1 and fields[1] == "nextest" and "-E" not in fields:
+    if len(fields) > 1 and fields[1] == "nextest" and "-E" not in fields and "--no-run" not in fields:
         raise SystemExit(f"rules-by-path ran an unfiltered nextest suite: {line}")
 PY
-for name in signal-sites compiled-in crate-edges dependency-list image-isolation tui-isolation must-succeed; do
-  if grep -Fq "$(printf 'CALL\txtask\t%s\t' "$name")" "$CARGO_TRACE"; then
-    fail "rules-by-path ran cargo xtask $name"
-  fi
+for name in signal-sites compiled-in crate-edges image-isolation tui-isolation must-succeed; do
+  has_call xtask "$name"
 done
+for name in unsafe-table dependency-list; do has_call xtask "$name"; done
 if grep -Fq "$(printf 'CALL\ttest\t')" "$CARGO_TRACE"; then fail "rules-by-path ran cargo test"; fi
 if grep -Fq "$(printf 'CALL\tnextest\trun\t--all-targets\t')" "$CARGO_TRACE"; then
   fail "rules-by-path ran a whole-target nextest suite"
@@ -244,7 +256,7 @@ import sys
 filters = []
 for line in Path(sys.argv[1]).read_text().splitlines():
     fields = line.split("\t")
-    if len(fields) > 2 and fields[:3] == ["CALL", "nextest", "run"]:
+    if len(fields) > 2 and fields[:3] == ["CALL", "nextest", "run"] and "--no-run" not in fields:
         filters.append(fields[fields.index("-E") + 1])
 expected = [f"(package(log) & test(=selected_{i:04}))" for i in range(4000)]
 if len(filters) < 2:

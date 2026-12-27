@@ -3,6 +3,8 @@
 //! the terminal passes through one of these, so a new entry point has one
 //! place to sanitise.
 
+use std::ops::Range;
+
 use ratatui::style::Style;
 use ratatui::text::Span;
 
@@ -155,17 +157,23 @@ pub(crate) fn cut_left(text: &str, max: usize) -> String {
 /// A path cut from its left, keeping its last component whole when it fits.
 /// Parent components are kept from nearest to farthest while the ellipsis
 /// and separators fit; an oversized basename is cut at its end.
+pub(crate) fn cut_path(path: &str, max: usize) -> String {
+    cut_path_marked(path, max).0
+}
+
+/// `cut_path`, and the byte ranges of the "…" it added. A "…" the path
+/// already held is not among them, so a caller can tell decoration from text.
 // Exempt: at basename width == max, `cut` returns it unchanged; parent candidates and the final `…/` prefix cannot fit, including `/`, empty parents and max 0.
 #[cfg_attr(false, mutants::skip)]
-pub(crate) fn cut_path(path: &str, max: usize) -> String {
+pub(crate) fn cut_path_marked(path: &str, max: usize) -> (String, Vec<Range<usize>>) {
     if width(path) <= max {
-        return path.to_owned();
+        return (path.to_owned(), Vec::new());
     }
     let Some((parents, basename)) = path.rsplit_once('/') else {
-        return cut(path, max, "…");
+        return cut_marked(path, max);
     };
     if width(basename) > max {
-        return cut(basename, max, "…");
+        return cut_marked(basename, max);
     }
     let mut tail = basename.to_owned();
     for parent in parents.rsplit('/').filter(|part| !part.is_empty()) {
@@ -176,10 +184,26 @@ pub(crate) fn cut_path(path: &str, max: usize) -> String {
         tail = candidate;
     }
     if width(&tail).saturating_add(width("…/")) <= max {
-        format!("…/{tail}")
+        let mark = 0.."…".len();
+        ("…/".to_owned() + &tail, std::iter::once(mark).collect())
     } else {
-        tail
+        (tail, Vec::new())
     }
+}
+
+/// `cut(text, max, "…")`, and the byte range of the "…" it added at its end.
+fn cut_marked(text: &str, max: usize) -> (String, Vec<Range<usize>>) {
+    if width(text) <= max {
+        return (text.to_owned(), Vec::new());
+    }
+    let Some(room) = max.checked_sub(width("…")) else {
+        return (String::new(), Vec::new());
+    };
+    let mut out = cut_to(text, room);
+    let at = out.len();
+    out.push('…');
+    let end = out.len();
+    (out, std::iter::once(at..end).collect())
 }
 
 /// Prose cut at its last fitting word boundary, or mid-word when its

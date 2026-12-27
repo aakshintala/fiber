@@ -367,7 +367,10 @@ hub link is down.
 
 When the hub accepts the fork, the terminal opens the child. An accepted fork
 whose answer names no session shows a notice. While one fork waits for its
-answer, another pick sends nothing.
+answer, another pick sends nothing. The hub's `fork` is not resent: a dropped
+connection ends the wait with "No answer before the connection was lost.", and
+a child it made appears in the list. If the person has opened another session
+or gone home when the hub answers, the terminal does not switch.
 
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
@@ -1368,7 +1371,11 @@ install still running.
     Sessions, Advanced. The open tab is bold on an `accent` fill with the
     `background` colour for its text; the other tabs are dim. ←→ moves
     between tabs from any row, never changes a value, and wraps from the last tab to the first and back. The
-    view opens on Appearance.
+    view opens on Appearance. When the tabs are wider than the view, the row
+    wraps onto further rows, breaking only between tabs, so no tab is cut
+    across its width, and the list below gives up the rows. A frame too short
+    for every tab row and the list keeps the row with the open tab. An open
+    search keeps as many rows as the tabs, so the list does not move.
   - **Tabs:** each key with no `*` in its path belongs to exactly one tab,
     named in its `KEYS` entry, unless a screen row covers it: then that row
     draws it, and the key has no row of its own. Every `KEYS` entry has a
@@ -2083,7 +2090,9 @@ Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
 right-aligned. A long path in a notice is cut from the left, then within its
-last component if it must be, so the rest stays whole when it fits. Clicking a
+last component if it must be, so the rest stays whole when it fits. A path
+with a space in it runs to the last ": " after it, so the reason after that
+stays whole. Clicking a
 notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
@@ -2261,13 +2270,15 @@ count. The terminal holds one and sends it as the new session's first `prompt`.
 same rules while they wait for their answer. The notice then says the new
 session is still opening, or the session is still moving. A repeated `/clear`
 or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
-which is not resent, so a dropped connection ends that wait. A resent `/cd`
-refused `duplicate_command` stays pending, since its first answer may have
-gone with the lost connection: a held message goes back in the box with a
-notice, and Enter holds and sends nothing until the move answers or the
-session leaves. When a session the person has since left answers `/fork` or
+which is not resent, so a dropped connection ends that wait with "No answer
+before the connection was lost.", and another `/clear` sends a new one. A resent
+`/fork` or `/cd` refused `duplicate_command` stays pending, since the first copy
+may still be running, or its answer may have gone with the lost connection: a
+held message goes back in the box with a notice, and Enter holds and sends
+nothing until the command answers or the session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
-with a notice. `/rewind` needs no such rule: its view takes every Enter until
+with a notice. A fork does not switch the terminal once the person has left its
+session, even if they have opened that session again. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
 `fiber resume <id>` and `fiber continue` hold a message for the session they
@@ -2284,7 +2295,8 @@ never starts a session.
 - If the open is refused, the connection drops, the session opens read only or
   closes first, or the person leaves for home or another session, the held
   message is sent nowhere and goes back in the box by the rule above. After a
-  dropped connection the session opens again, and Enter holds again.
+  dropped connection the session opens again, and Enter holds again. A person
+  who leaves before the open goes out drops the open.
 - Text typed and not entered stays in the box when the session opens, or when
   its open is refused.
 
@@ -2727,7 +2739,8 @@ when set, else `$VISUAL` when set and not empty, else `$EDITOR`. The
 command runs on the person's terminal, so on a remote terminal it is the
 client's. With none of the three set, Ctrl+G opens nothing and shows the
 notice "No editor set. Choose one in /settings: Editor."; a click on it
-opens `/settings` with the Editor row focused.
+opens `/settings` with the Editor row focused. When the draft or a paste
+token comes back, the cursor is at the end of the draft.
 
 ### The input box
 
@@ -2903,9 +2916,13 @@ Each binding is one row over three columns that start at the same cell on
 every row: the area dim, the action with any condition dim in parentheses
 after it, and the keys dim, alternatives comma-separated and other paths
 after " · ". Each column wraps inside its own width. The first row is
-focused. When rows hide below, a dim ↓ takes the last shown row's gutter; a
+focused. When rows hide below, a dim ↓ takes the last shown row's gutter. A
+focused last row keeps its "›": the ↓ goes in the gutter of its last shown
+line, or, when it is one line and nothing hides above, the last line reads
+"↓ N more" dim; with one row for bindings only the focused row shows. A
 screen too short for them scrolls, and its last line reads "↑ 4 more · ↓ 12
-more" dim. The footer is "↑↓ move · ←→ tabs · Esc close".
+more" dim, which marks the rows below without a second mark. The footer is
+"↑↓ move · ←→ tabs · Esc close".
 
 Hints that name a key, on home, name the action's
 bound key from this table, leaving the key out when the action is unbound.

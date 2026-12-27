@@ -457,7 +457,9 @@ pub(crate) fn run_with(
     };
     spawn_hub(
         connect,
-        Feed::new(tx.clone(), terminal.hub.credits()).routed(Arc::clone(&router)),
+        Feed::new(tx.clone(), terminal.hub.credits())
+            .routed(Arc::clone(&router))
+            .with_diag(Arc::clone(&terminal.diag)),
         retry,
         Arc::clone(&terminal.clock),
     );

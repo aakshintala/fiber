@@ -18,6 +18,10 @@ use crate::format::{Kind, Kinds, count, dim, heading, kind, label, oneline, open
 use crate::rows::{RowText, Rows};
 use crate::theme::{Role, style};
 
+/// The status of a call that waits on the person (`docs/tui.md`, "Tool
+/// groups and the ledger").
+const WAITING_ON_YOU: &str = "waiting on you";
+
 /// Everything between two pieces of assistant text.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Group {
@@ -1057,11 +1061,16 @@ impl Group {
             None if call.has_started() => CallState::Running,
             None => CallState::Pending,
         };
+        // A call whose approval is open waits on the person. The status
+        // goes in `answer`, which replaces it, so a renderer's cache key
+        // sees the change.
+        let asking = call.asking && matches!(state, CallState::Pending | CallState::Running);
         let answer = call
             .asked
             .as_ref()
             .and_then(|asked| asked.suffix())
-            .map(|suffix| suffix.strip_prefix(" · ").unwrap_or(suffix));
+            .map(|suffix| suffix.strip_prefix(" · ").unwrap_or(suffix))
+            .or(asking.then_some(WAITING_ON_YOU));
         LedgerRow {
             name: &call.name,
             arguments: &call.arguments,
@@ -1126,10 +1135,14 @@ impl Group {
     /// A call's result: what the ledger row ends with (`docs/tui.md`,
     /// "Tool groups and the ledger"). An edit's counts are in the added
     /// and removed colours; every other result is dim, except a running
-    /// call and an ask waiting on the person, which are in `attention`.
+    /// call and one waiting on the person, which are in `attention`.
     fn builtin_result(&self, row: &LedgerRow<'_>) -> Vec<Span<'static>> {
-        // The person's answer to a form replaces the status.
+        // The person's answer to a form, or an open approval, replaces
+        // the status.
         if let Some(answer) = row.answer {
+            if answer == WAITING_ON_YOU {
+                return vec![Span::styled(WAITING_ON_YOU, style(Role::Attention))];
+            }
             return vec![dim_span(answer.to_owned())];
         }
         let completed = match row.state {
@@ -1138,7 +1151,7 @@ impl Group {
             }
             CallState::Pending | CallState::Running => {
                 if matches!(kind(row.name, row.arguments), Kind::Ask(_)) {
-                    return vec![Span::styled("waiting on you", style(Role::Attention))];
+                    return vec![Span::styled(WAITING_ON_YOU, style(Role::Attention))];
                 }
                 return vec![Span::styled("running", style(Role::Attention))];
             }

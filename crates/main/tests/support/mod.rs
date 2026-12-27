@@ -2682,10 +2682,21 @@ pub(crate) fn close_subscribed_session(socket: &Socket) {
 pub(crate) fn run_to_exit(
     deadline: Deadline,
     what: &str,
+    command: Command,
+) -> std::process::Output {
+    run_to_exit_noting(deadline, what, command, |_| {})
+}
+
+/// [`run_to_exit`] that hands the child's process id to `spawned`.
+pub(crate) fn run_to_exit_noting(
+    deadline: Deadline,
+    what: &str,
     mut command: Command,
+    spawned: impl FnOnce(u32),
 ) -> std::process::Output {
     let child = command.spawn().unwrap();
     let group = child.id();
+    spawned(group);
     let watchdog = Watchdog::group(group);
     let (done, finished) = mpsc::channel();
     thread::spawn(move || done.send(child.wait_with_output()).unwrap());
