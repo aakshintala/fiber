@@ -25,6 +25,8 @@ mod session_message;
 mod session_search;
 mod shell;
 mod skill;
+#[cfg(test)]
+mod test_off;
 mod tool_search;
 mod tool_util;
 mod web_fetch;

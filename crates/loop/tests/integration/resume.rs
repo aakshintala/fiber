@@ -1375,6 +1375,7 @@ fn resumed_returns_no_model_for_a_log_with_none() {
 
 fn preamble(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
+        built_in_off: false,
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -5590,6 +5591,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
 /// the one-hour one.
 fn preamble_with(credential: Option<&str>, lifetime: contract::events::CacheLifetime) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
+        built_in_off: false,
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,

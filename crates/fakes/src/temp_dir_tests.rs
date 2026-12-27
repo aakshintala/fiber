@@ -1119,3 +1119,11 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
         .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
         .unwrap_or_else(|| "panic".to_owned())
 }
+
+#[test]
+fn set_holders_within_replaces_the_drop_bound() {
+    let mut directory = TempDir::new("fakes-holders-bound");
+    assert_eq!(directory.holders_within, MUST_SUCCEED_WITHIN);
+    directory.set_holders_within(Duration::from_secs(2));
+    assert_eq!(directory.holders_within, Duration::from_secs(2));
+}

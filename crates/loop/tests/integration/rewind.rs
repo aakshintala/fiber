@@ -1336,6 +1336,7 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     .unwrap();
     a.append(
         &contract::events::Event::PreambleBuilt(PreambleBuilt {
+            built_in_off: false,
             reason: PreambleReason::Start,
             model: "fake/model-9".into(),
             context_window: fakes::CONTEXT_WINDOW,
@@ -4007,7 +4008,28 @@ fn a_rewound_session_before_a_compaction_ignores_it() {
 
 #[test]
 fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
-    let mut parent = Session::new(vec![Scripted::text("one"), Scripted::text("two")], None);
+    let tools: Vec<_> = ["before", "after"]
+        .into_iter()
+        .map(|name| {
+            let mut tool = TestTool::declaring(
+                name,
+                "Fetched.",
+                vec![contract::shapes::Effect::Network],
+                None,
+            );
+            tool.hosts = Some(vec![format!("https://{name}.test/")]);
+            Arc::new(tool)
+        })
+        .collect();
+    // A rewind runs the tools its parent declared.
+    let mut parent = Session::with_tools(
+        vec![Scripted::text("one"), Scripted::text("two")],
+        None,
+        tools
+            .iter()
+            .map(|tool| tool.clone() as Arc<dyn Tool>)
+            .collect(),
+    );
     parent
         .inbox
         .send(delivery("Read https://before.test/"))
@@ -4028,19 +4050,6 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
         )
         .unwrap(),
     );
-    let tools: Vec<_> = ["before", "after"]
-        .into_iter()
-        .map(|name| {
-            let mut tool = TestTool::declaring(
-                name,
-                "Fetched.",
-                vec![contract::shapes::Effect::Network],
-                None,
-            );
-            tool.hosts = Some(vec![format!("https://{name}.test/")]);
-            Arc::new(tool)
-        })
-        .collect();
     let provider = Arc::new(ScriptedProvider::new(vec![
         calls_reply("", &[("before", paris()), ("after", paris())]),
         Scripted::text("Done."),
