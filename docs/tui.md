@@ -332,6 +332,17 @@ each row.
 
 Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
+A crashed row accepts a status only from a process with a later `process_started`,
+regardless of its `since`: replay may restore a state older than the dead
+process's last retry. A late status from the crashed process does not clear
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
+
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
 read only: the hub replays its log (`docs/invocation.md`, "Lifecycle"), and
