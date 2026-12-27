@@ -8,6 +8,9 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+#[cfg(test)]
+use std::sync::MutexGuard;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 
@@ -16,6 +19,7 @@ use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::SessionStatus;
 use serde::{Deserialize, Serialize};
+use support::lock;
 
 /// The rows `recent` answers with per page.
 pub(crate) const RECENT_PAGE: usize = 50;
@@ -124,6 +128,36 @@ pub fn append(home: &Path, row: &RecentRow) -> io::Result<()> {
         .mode(0o600)
         .open(path(home))?;
     support::framing::write_line(&mut file, &bytes)
+}
+
+/// The rows of one home's `recent.jsonl`.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct RecentIndex {
+    home: PathBuf,
+    gate: Mutex<()>,
+}
+
+impl RecentIndex {
+    /// The index of `home`'s `recent.jsonl`.
+    pub fn new(home: &Path) -> Self {
+        Self {
+            home: home.to_path_buf(),
+            gate: Mutex::new(()),
+        }
+    }
+
+    /// Every row in file order, as [`read_all`] reads them.
+    pub fn rows(&self) -> Vec<RecentRow> {
+        let _reading = lock(&self.gate);
+        read_all(&self.home)
+    }
+
+    /// Tests only: holds every read back until the guard drops.
+    #[cfg(test)]
+    pub(crate) fn stall(&self) -> MutexGuard<'_, impl Sized + use<>> {
+        lock(&self.gate)
+    }
 }
 
 /// Every row in file order; a line that does not parse is skipped, and a

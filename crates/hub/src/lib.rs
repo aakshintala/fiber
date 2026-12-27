@@ -81,7 +81,7 @@ pub use crate::error::StartError;
 pub use crate::machine::{
     DeviceLogin, FileSearch, KeeperProbe, Machine, PruneFailure, PruneOutcome, ShowCode,
 };
-pub use crate::recent::{Left, RecentError, RecentRow, append, append_exited};
+pub use crate::recent::{Left, RecentError, RecentIndex, RecentRow, append, append_exited};
 pub use crate::spawn::{HUB_SESSION_MARKER, SpawnStarter};
 
 /// What the hub reads from the configuration when it starts.
