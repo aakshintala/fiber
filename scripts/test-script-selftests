@@ -92,8 +92,10 @@ for test_name in \
   stress-plan \
   touched-retries-step \
   journey-report \
+  mutants-new-code \
   mutants-rotation \
   mutants-shard-finish \
+  mutants-sample \
   no-lfs \
   session-search-lockfile \
   bug-red \

@@ -379,6 +379,16 @@ pub fn serve(
     });
     hub.diag
         .line(Severity::Info, None, "hub_started", "The hub started.");
+    // Who started this hub, read while the client that did still waits for
+    // it: a parent that has exited reads as the process that adopted it.
+    hub.diag.debug_event(
+        "hub_process",
+        "The hub's process and its parent.",
+        &serde_json::json!({
+            "pid": std::process::id(),
+            "parent_pid": rustix::process::getppid().map(|pid| pid.as_raw_pid()),
+        }),
+    );
     // The first capture runs beside the hub: binding comes first, since a
     // client that started the hub waits only 5 seconds for it to answer.
     // A thread that cannot start publishes the fallback at once.
