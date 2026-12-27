@@ -1142,7 +1142,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "tools": [{"name": "read", "registered_by": "e", "deferred": false,
             "definition": {"type": "object"}}],
             "replaced": [{"name": "read", "from": "builtin", "to": "e"}],
-            "built_in_off": true}),
+            "built_in_off": true, "script_only": ["shell"]}),
         ),
         (
             "model_changed",
