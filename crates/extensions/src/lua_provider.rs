@@ -768,13 +768,6 @@ impl LuaProvider {
         self.current(pair).map_err(|e| signing_error(&e))
     }
 
-    /// The token `credential()` last returned, without fetching or
-    /// refreshing when there is none. What `LuaSigner::credentials`
-    /// redacts after `sign()` replaced the `authorization` header.
-    pub fn cached_token(&self, pair: &CredentialPair) -> Option<Secret> {
-        self.cached(pair).map(|token| token.secret)
-    }
-
     /// The token and headers the cache holds now, without fetching or
     /// refreshing when there is none.
     fn cached(&self, pair: &CredentialPair) -> Option<Token> {
