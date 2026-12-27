@@ -607,7 +607,9 @@ On Linux x86_64 alone:
   dropped: the state keeps the same two commits, and the following nights run
   the next shards of that range, at its own head commit, until none are left;
   only then does a night take newer merges. A night on which a new-code shard
-  fails saves no state, so the next starts from the same place. With no saved
+  fails saves no state, so the next starts from the same place. A night whose
+  lookup of the last finished run failed saves no state either: the state from
+  that run stays, so the next night goes on from where it stopped. With no saved
   state, the first run starts from the commit before the one that added
   `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
   needs, the run takes the last 48 hours of merges and its summary says so.
