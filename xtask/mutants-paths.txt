@@ -51,6 +51,7 @@ crates/cli/src/sessions.rs
 crates/cli/src/prune.rs
 crates/cli/src/prune/**
 crates/doors/src/isolation.rs
+crates/doors/src/isolation/shared.rs
 crates/support/src/atomic.rs
 crates/support/src/private_fs.rs
 crates/config/src/write.rs
@@ -78,6 +79,7 @@ crates/support/src/peer.rs
 crates/support/src/cancel.rs
 crates/support/src/spawn.rs
 crates/support/src/stoppable.rs
+crates/tools/src/files/land.rs
 
 # Secrets
 crates/config/src/credential*.rs
