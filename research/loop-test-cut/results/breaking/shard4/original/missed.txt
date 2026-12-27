@@ -1,3 +1,0 @@
-crates/loop/src/lib.rs:710:17: delete field forked_from from struct SessionStarted expression in Loop::open
-crates/loop/src/lib.rs:711:17: delete field rewind from struct SessionStarted expression in Loop::open
-crates/loop/src/rewind.rs:209:17: delete field supervised from struct SessionStarted expression in Loop::rewound_with_worktree

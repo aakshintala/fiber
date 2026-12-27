@@ -1,4 +1,0 @@
-crates/loop/src/lib.rs:684:9: replace Loop::fork_with_added -> Result<Self, Error> with Ok(Default::default())
-crates/loop/src/before_message.rs:219:21: replace && with || in Loop::take_prompt
-crates/loop/src/inner_calls.rs:102:9: replace InnerSlot::take_raised -> Vec<Raised> with vec![Default::default()]
-crates/loop/src/kept.rs:18:13: replace && with || in collect

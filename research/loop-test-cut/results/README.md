@@ -11,13 +11,14 @@ The answer and the tables are in [the parent README](../README.md).
 
 ## Breaking-edit evidence
 
-`breaking/` contains the sample, draw, gzipped full mutant lists, baseline
-times, and each shard's per-edit output, outcomes and outcome lists from
+[breaking.tsv](breaking.tsv) pairs the 200 sampled edits and outcomes from
 [run 52027227484](https://github.com/aakshintala/fiber/actions/runs/52027227484)
-at PR 6765 head `612337cae874c5a0f91d7da3b48feaaa0692e1ae`. Build logs,
-debug logs, diffs and `smaller-loop.tar` (558 MB total) were not saved here;
-GitHub artifacts expire. Pair sample entries by ID and each side's name within
-its assigned shard; outcome files also contain non-sample outcomes.
+at PR 6765 head `612337cae874c5a0f91d7da3b48feaaa0692e1ae`. The raw sample,
+draw, mutant lists, times and per-shard outcomes are kept on branch
+`data/t-2281-run-52027227484` of `aakshintala/fiber`, commit `c8881435d1d2`,
+under `research/loop-test-cut/results/breaking/`. Build logs, debug logs,
+diffs and `smaller-loop.tar` (558 MB total) were only in GitHub's artifacts,
+which expire. The raw outcome files also contain non-sample outcomes.
 
 ## Past-bug sources
 

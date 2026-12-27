@@ -91,7 +91,12 @@ on the last head of [PR 6765](https://github.com/aakshintala/fiber/pull/6765)
 (`612337cae874c5a0f91d7da3b48feaaa0692e1ae`), finished with all 16 shards
 passing. The fixed sample draws 200 edits from the original list; edits are
 paired using `sample.json` IDs, not outcome ordering. All 200 have both
-results and a match; no IDs are missing or unmatched.
+results and a match; no IDs are missing or unmatched. The paired edits and
+outcomes are saved in [breaking.tsv](results/breaking.tsv). The raw sample,
+draw, mutant lists, times and per-shard outcomes are kept on branch
+`data/t-2281-run-52027227484` of `aakshintala/fiber`, commit `c8881435d1d2`,
+under `research/loop-test-cut/results/breaking/`. Logs, diffs and
+`smaller-loop.tar` were only in GitHub's artifacts, which expire.
 
 | Paired outcome | Edits |
 | --- | ---: |
@@ -369,8 +374,8 @@ its reason:
   Some may be equivalent or fail for reasons unrelated to a realistic fault;
   neither a surviving edit nor a failing test establishes user harm. The
   sample is finite, and timeouts and non-building edits cannot be scored.
-- The saved artifacts omit build logs, debug logs, diffs and the smaller-loop
-  archive (558 MB total). GitHub artifacts expire; see [raw results](results/README.md).
+- Build logs, debug logs, diffs and the smaller-loop archive (558 MB total)
+  were only in GitHub's artifacts, which expire; see [results](results/README.md).
 
 
 ## Repeating it

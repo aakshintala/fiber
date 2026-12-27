@@ -1,3 +1,0 @@
-crates/loop/src/conversation.rs:488:9: replace Rendered::finish -> (Vec<Input>, Vec<Input>, Carry) with (vec![Default::default()], vec![Default::default()], Default::default())
-crates/loop/src/conversation.rs:758:17: replace && with || in render
-crates/loop/src/lifecycle.rs:370:9: replace Loop::model_call_allowed -> Result<Option<TurnCompleted>, Error> with Ok(Some(Default::default()))

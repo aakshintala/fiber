@@ -1,2 +1,0 @@
-crates/loop/src/prompt.rs:447:5: replace build -> Built with Default::default()
-crates/loop/src/inbox/session_message.rs:158:9: replace Loop::last_idle_check -> Result<Delivery, TryRecvError> with Ok(Default::default())
