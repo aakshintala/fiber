@@ -359,7 +359,7 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
                     deadline: p.deadline,
                     run: Run::Running,
                 };
-                if let Target::Watcher { .. } = &p.target {
+                if matches!(&p.target, Target::Watcher { .. } | Target::Timer { .. }) {
                     shared.arm_abandon_watch(name, p.id, &p.target, p.deadline);
                 }
                 return Some(Work::Resume(p, reply.unwrap_or(Reply::Slept)));
@@ -437,6 +437,7 @@ fn next(name: &str, hub: &Hub, parked: &mut Vec<Parked>) -> Option<Work> {
         // at a time.
         if let Some((timer_id, timeout)) = shared.timers.fire(now) {
             let (job, timeout, deadline) = shared.push_timer(timer_id, timeout, now);
+            shared.arm_abandon_watch(name, job.id, &job.target, deadline);
             return Some(Work::Start(job, timeout, deadline));
         }
         let wake = parked
