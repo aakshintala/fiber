@@ -189,29 +189,6 @@ fn a_non_blocking_hook_past_its_timeout_is_dropped_and_the_next_extension_still_
 }
 
 #[test]
-fn a_blocking_hook_past_its_timeout_withholds_the_output() {
-    let setup = Setup::new();
-    let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 50, "a"));
-    let went = go_module(&dir, "spin");
-    let clock = FakeClock::new();
-    let session = load(&setup, &[], clock.clone());
-    let answer = timed_out(
-        || ask(&session),
-        &clock,
-        &went,
-        Duration::from_millis(50),
-        &Deadline::after(MUST_SUCCEED_WITHIN),
-    );
-    assert_eq!(
-        answer.outcome,
-        AfterToolOutcome::Withheld {
-            extension: "fiber.test/a".into()
-        }
-    );
-    assert_eq!(answer.changed_by, ["fiber.test/a"]);
-}
-
-#[test]
 fn hook_timeout_ms_is_the_timeout_the_hook_is_stopped_at() {
     let setup = Setup::new();
     let dir = install_lua(&setup, "a", &json!({}), &spinning("blocking", 60_000, "a"));
@@ -235,6 +212,7 @@ fn hook_timeout_ms_is_the_timeout_the_hook_is_stopped_at() {
             extension: "fiber.test/a".into()
         }
     );
+    assert_eq!(answer.changed_by, ["fiber.test/a"]);
 }
 
 /// Asks the `before_tool` hooks about a call, on its own thread.

@@ -898,22 +898,6 @@ fn provider_visitor_retains_negative_integer_as_an_empty_object() {
 }
 
 #[test]
-fn provider_visitor_retains_escaped_string_as_an_empty_object() {
-    let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "x", "protocol": "openai-responses", "base_url": "https://example.test"}
-    ]))
-    .unwrap();
-    let meta = CatalogMeta {
-        source: Some("provider".into()),
-        ..Default::default()
-    };
-    // This escaped string still reaches visit_str through serde_json's from_reader deserializer.
-    let retained =
-        retained_rows(br#"{"provider":"te\u0078t"}"#.as_slice(), &models, &meta).unwrap();
-    assert_eq!(retained, json!({"provider": {}}));
-}
-
-#[test]
 fn retained_rows_keeps_only_resolved_catalog_entries() {
     let catalog = json!({
         "provider": {

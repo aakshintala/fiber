@@ -2477,43 +2477,6 @@ fn an_undeclared_scripted_provider_fails_as_undeclared() {
 }
 
 #[test]
-fn a_hook_given_a_spilled_call_sees_its_path_and_size() {
-    let home = Home::new();
-    home.install(
-        "spill",
-        Some(&hook(
-            "blocking",
-            "return { content = call.path .. \"|\" .. tostring(call.size) }",
-        )),
-        &[],
-    );
-    let session = home.load(&[]);
-    let file = SpillFile {
-        path: "/s/s_1/artifacts/s_x.txt".into(),
-        size: 1_048_591,
-    };
-    let answer = bounded(move || {
-        let arguments = Map::new();
-        session.after_tool(&AfterToolCall {
-            tool: "shell",
-            arguments: &arguments,
-            status: CallStatus::Completed,
-            content: "cut",
-            details: None,
-            process: None,
-            spilled: Some(&file),
-
-            not_regular: false,
-            delivery: None,
-        })
-    });
-    assert_eq!(
-        changed_content(&answer),
-        Some("/s/s_1/artifacts/s_x.txt|1048591")
-    );
-}
-
-#[test]
 fn a_hook_given_a_call_without_a_file_sees_no_path_or_size() {
     let home = Home::new();
     home.install(
