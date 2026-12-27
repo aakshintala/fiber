@@ -49,7 +49,9 @@ pub(super) fn renamed_fold_after_removal(
     if !matches!(fold, Spot::More(key) | Spot::Archived(key) if key == deleted) {
         return None;
     }
-    let position = before[..at]
+    let position = before
+        .get(..at)
+        .unwrap_or_default()
         .iter()
         .rev()
         .find_map(|stop| now.iter().position(|candidate| candidate == stop))
