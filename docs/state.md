@@ -124,7 +124,9 @@ wholly with the first identity that claims it, because its files have no
 recorded identity.
 Distinct keys keep future project data separate. Session selectors and history
 lookup retain legacy reachability only through derived candidate directories
-and recorded workspace/repository checks; they do not scan other projects.
+and recorded workspace/repository checks; they do not scan other projects,
+except to word the error when a selector matches nothing here: it says where
+the one matching session is, and nothing acts on it.
 Doctor and a startup that fails before its first session write never write
 `layout` or migrate a project; writing layout and migrating happen only at the
 first session write under `projects/`. `session_started` records the exact

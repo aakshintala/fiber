@@ -66,7 +66,7 @@ pub use read::{
     legacy_slug, lines, lines_from, read, tail_lines,
 };
 pub use resolve::activity_ts;
-pub use resolve::{most_recent, most_recent_in, opening_ts, resolve};
+pub use resolve::{explain_missing, most_recent, most_recent_in, opening_ts, resolve};
 pub use scan::workspace_identified;
 pub use scan::{
     FirstLineError, Hold, MalformedWorktree, SessionLock, SessionStarted, Started, last_line_where,
@@ -260,6 +260,33 @@ pub enum Error {
     /// The session directory, or its log, does not exist.
     #[error("no session at {0}")]
     NotFound(PathBuf),
+    /// A session selector did not match a session.
+    #[error("no session matching {0}")]
+    SelectorNotFound(String),
+    /// A selector naming a delegate, which only its parent acts on.
+    #[error("{id} is a delegate of session {parent}; use the parent's id")]
+    Delegate {
+        /// The delegate.
+        id: String,
+        /// Its parent.
+        parent: String,
+    },
+    /// A selector naming another project's session.
+    #[error("no session matching {selector} in this project; it belongs to another project, so run the command from {}", dir.display())]
+    OtherProject {
+        /// The selector.
+        selector: String,
+        /// The other project's directory.
+        dir: PathBuf,
+    },
+    /// A selector naming a session of a project whose directory is gone.
+    #[error("no session matching {selector} in this project; its directory {} is gone, so it can be opened or deleted from Home's session list (run `fiber`)", dir.display())]
+    ProjectGone {
+        /// The selector.
+        selector: String,
+        /// The directory that is gone.
+        dir: PathBuf,
+    },
     /// A `--resume` selector matching more than one session.
     #[error("\"{selector}\" matches more than one session: {}", matches.join(", "))]
     Ambiguous {
@@ -313,7 +340,11 @@ impl Error {
         match self {
             Self::Held { .. } => ErrorCode::SessionHeld,
             Self::Ended { .. } => ErrorCode::Closing,
-            Self::NotFound(_) => ErrorCode::SessionNotFound,
+            Self::NotFound(_)
+            | Self::SelectorNotFound(_)
+            | Self::Delegate { .. }
+            | Self::OtherProject { .. }
+            | Self::ProjectGone { .. } => ErrorCode::SessionNotFound,
             Self::Ambiguous { .. } | Self::Exists(_) => ErrorCode::Usage,
             // Only a failed write or fsync stops a log.
             Self::Poisoned { .. } | Self::Io { .. } => ErrorCode::IoFailed,

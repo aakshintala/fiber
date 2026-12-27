@@ -379,9 +379,9 @@ pub(crate) fn session_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let sessions = match crate::open::resolve_project_sessions(&home, &project, &id.0, &in_project)
-    {
-        Ok(_) => candidates
+    // A delegate's resume comes through here too.
+    let sessions = match crate::open::find_project_sessions(&home, &project, &id.0, &in_project) {
+        Ok(_) | Err(log::Error::Delegate { .. }) => candidates
             .into_iter()
             .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir()),
         Err(_) => None,
