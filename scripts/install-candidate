@@ -3,8 +3,8 @@
 #
 # Usage: scripts/install-candidate <version> [install.sh args...]
 #
-# <version> is a candidate version such as 1.2.0-rc.1. The script downloads
-# that release's files, lays them out as `latest/download/` and
+# <version> is a final version such as 1.2.0. The script downloads
+# candidate-<version>'s files, lays them out as `latest/download/` and
 # `download/v<version>/`, serves them on loopback and runs the candidate's own
 # `install.sh --base-url` against them. `FIBER_VERSION` and `FIBER_CHANNEL`
 # are unset for that run. Every other argument reaches `install.sh`, which
@@ -20,8 +20,8 @@ fail() {
 [ "$#" -ge 1 ] || fail "usage: scripts/install-candidate <version> [install.sh args...]" 2
 version=${1#v}
 shift
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]] ||
-  fail "$version is not a candidate version such as 1.2.0-rc.1." 2
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+  fail "$version is not a candidate version such as 1.2.0." 2
 for arg in "$@"; do
   case $arg in
     --) break ;;
@@ -61,7 +61,7 @@ tmp=$(mktemp -d)
 files=$tmp/files/download/v$version
 mkdir -p "$files" "$tmp/files/latest"
 
-from=https://github.com/aakshintala/fiber/releases/download/v$version
+from=https://github.com/aakshintala/fiber/releases/download/candidate-$version
 for file in install.sh \
   "fiber-$target.tar.gz" "fiber-$target.tar.gz.sha256" \
   fiber-docs.tar.gz fiber-docs.tar.gz.sha256 \
