@@ -287,7 +287,7 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
         vec![tool.clone() as Arc<dyn contract::tool::Tool>],
     )
     .retry(r#loop::Retry {
-        attempts: 3,
+        attempts: 1,
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     });

@@ -294,10 +294,23 @@ version_not_decreased() {
   '
 }
 
-# Prints the line of the first changelog section for $2, or nothing.
-changelog_section() {
-  awk -v wanted="$2" '
-    /^##[[:space:]]/ {
+# Reads a CHANGELOG.md on standard input and prints how many note lines the
+# first section for $1 holds. A note line is a non-blank line that is not a
+# heading. Prints nothing when no section has that version.
+# With "raw" as $2, the heading must be exactly "## $1" and a section ends at
+# the next "## " line: the form /release-notes reads in the running binary
+# (crates/tui/src/release_notes.rs, section).
+# The input is read to its end and never cut short: an early exit closes the
+# pipe while a writer such as cat or git show still has output, which fails the
+# pipeline under pipefail and discards the count. Only the first match counts.
+changelog_notes() {
+  awk -v wanted="$1" -v mode="${2:-}" '
+    mode == "raw" && /^## / {
+      if (found) { found = 0; done = 1 }
+      else if (!done && $0 == "## " wanted) found = 1
+      next
+    }
+    mode != "raw" && /^##[[:space:]]/ {
       header = substr($0, 4)
       sub(/^[[:space:]]+/, "", header)
       if (substr(header, 1, 1) == "[") {
@@ -308,9 +321,13 @@ changelog_section() {
         header = parts[1]
       }
       sub(/^v/, "", header)
-      if (header == wanted) { print NR; exit }
+      if (found) { found = 0; done = 1 }
+      else if (!done && header == wanted) found = 1
+      next
     }
-  ' "$1/CHANGELOG.md" 2> /dev/null || true
+    found && /[^[:space:]]/ && !/^#/ { notes++ }
+    END { if (found || done) print notes + 0 }
+  '
 }
 
 # Requests one JSON response three times with one authentication mode. A
@@ -600,10 +617,12 @@ smoke_ready() {
 }
 
 # Validates the selected source and its published builds before any stable
-# build can start. Version and changelog inputs come from the release merge.
+# build can start. The version comes from the release merge; the changelog
+# section must be in the merge (which publishes it) and in the selected source
+# (whose binaries report it).
 stable_preflight() {
   [ "$#" -eq 3 ] || fail "usage: release-pack stable-preflight <tree> <before-sha> <merge-sha>." 2
-  local tree=$1 before=$2 merge=$3 head version selected base_version header tags build_tags tag_sha tag_ref build_tag
+  local tree=$1 before=$2 merge=$3 head version selected base_version merge_notes source_notes tags build_tags tag_sha tag_ref build_tag
   local matching_tags api_root api_temp repo
   [ -d "$tree" ] || fail "$tree is not a release tree."
   head=$(git -C "$tree" rev-parse --verify 'HEAD^{commit}' 2> /dev/null) || fail "could not read the release merge commit."
@@ -619,8 +638,8 @@ stable_preflight() {
     [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $base_version to $version."
     version_not_decreased "$base_version" "$version" || fail "release version decreased from $base_version to $version."
   fi
-  header=$(changelog_section "$tree" "$version")
-  [ -n "$header" ] || fail "$tree/CHANGELOG.md has no section for $version."
+  merge_notes=$(cat "$tree/CHANGELOG.md" 2> /dev/null | changelog_notes "$version") || merge_notes=
+  [ -n "$merge_notes" ] || fail "$tree/CHANGELOG.md has no section for $version."
 
   tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
   if [ -n "$tags" ]; then
@@ -655,6 +674,12 @@ stable_preflight() {
 $build_tags
 EOF
   [ -n "$matching_tags" ] || fail "no published nightly or candidate was built from $selected."
+  # The binaries report the notes in the selected source, not the merge's, so
+  # the source must hold this version's section itself, headed exactly as the
+  # binary reads it.
+  source_notes=$(git -C "$tree" show "$selected:CHANGELOG.md" 2> /dev/null | changelog_notes "$version" raw) || source_notes=
+  [ -n "$source_notes" ] || fail "release commit $selected has no CHANGELOG.md section headed \"## $version\"; its binaries would report no notes for $version."
+  [ "$source_notes" -gt 0 ] || fail "release commit $selected has an empty CHANGELOG.md section for $version; its binaries would report no notes for $version."
   repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
   [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
   api_root="https://api.github.com/repos/$repo"

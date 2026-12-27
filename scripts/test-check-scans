@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Self-test the scan runner without building or invoking external linters.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+grep -Eq '^[[:space:]]*check-scans[[:space:]]*\\$' scripts/test-script-selftests
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/repo/scripts" "$work/bin"
+cp scripts/check scripts/check-docs "$work/repo/scripts/"
+cat >"$work/repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "$1" != preflight ] || echo ready
+SH
+chmod +x "$work/repo/scripts/"*
+git -C "$work/repo" init -q
+git -C "$work/repo" -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm fixture
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+printf '%s\n' "$*" >>"$TRACE"
+if [ "${2-}" = select ]; then
+  printf '%s\n' "mode=${MODE:-crates}" packages=example package_specs=example library_specs= extension_packages=
+fi
+case " ${FAIL_SCANS-} " in *" ${2-} "*) echo "fixture failure: ${2-}" >&2; exit 1;; esac
+SH
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" TRACE="$work/trace"
+run_failure() {
+  : >"$TRACE"
+  if (cd "$work/repo" && bash scripts/check --base HEAD "$@") >"$work/out" 2>&1; then
+    echo "expected failure: $*" >&2; exit 1
+  fi
+  if grep -Eq '^(fmt|clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected post-scan command' >&2; exit 1; fi
+}
+assert_failure_line() {
+  [ "$(grep -c '^scripts/check: failed:' "$work/out")" -eq 1 ]
+  [ "$(tail -n 2 "$work/out" | head -n 1)" = "scripts/check: failed: $1" ]
+  tail -n 1 "$work/out" | grep -Eq '^scripts/check: FAIL \(exit [0-9]+\)$'
+}
+: >"$TRACE"
+(cd "$work/repo" && bash scripts/check --base HEAD --scans) >"$work/out" 2>&1
+grep -Fx 'scripts/check: PASS' "$work/out"
+grep -Fx 'xtask unsafe-table' "$TRACE"
+grep -Fx 'xtask dependency-list' "$TRACE"
+if grep -Eq '^(fmt|clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected post-scan command' >&2; exit 1; fi
+export FAIL_SCANS=loop-tool-names
+run_failure --scans
+assert_failure_line 'scan:loop-tool-names'
+export FAIL_SCANS='loop-tool-names budget-bounds'
+run_failure --scans
+assert_failure_line 'scan:loop-tool-names scan:budget-bounds'
+grep -Fx 'xtask stale-wait-ratchet' "$TRACE"
+run_failure
+assert_failure_line 'scan:loop-tool-names scan:budget-bounds'
+run_failure --scans scan:loop-tool-names
+assert_failure_line 'scan:loop-tool-names'
+[ "$(wc -l <"$TRACE")" -eq 1 ]
+grep -Fx 'xtask loop-tool-names' "$TRACE"
+export FAIL_SCANS='unsafe-table dependency-list'
+run_failure
+assert_failure_line 'scan:unsafe-table scan:dependency-list'
+run_failure --scans
+assert_failure_line 'scan:unsafe-table scan:dependency-list'
+export MODE=docs FAIL_SCANS=check-docs
+run_failure
+assert_failure_line 'scan:docs'
+run_failure --shared-only
+assert_failure_line 'scan:docs'
+run_failure --rules-by-path
+assert_failure_line 'scan:docs'
+unset MODE
+run_failure --scans scan:unknown
+if grep -q '^scripts/check: failed:' "$work/out"; then exit 1; fi
+echo 'test-check-scans: ok'
