@@ -243,12 +243,11 @@ fn masked(opcode: u8, payload: &[u8]) -> Vec<u8> {
         *byte = *mask;
     }
     let wide = u128::from_ne_bytes(wide);
-    let mut chunks = out[start..].chunks_exact_mut(16);
-    for chunk in &mut chunks {
-        let word = u128::from_ne_bytes((&*chunk).try_into().unwrap()) ^ wide;
-        chunk.copy_from_slice(&word.to_ne_bytes());
+    let (chunks, rest) = out[start..].as_chunks_mut::<16>();
+    for chunk in chunks {
+        *chunk = (u128::from_ne_bytes(*chunk) ^ wide).to_ne_bytes();
     }
-    for (byte, mask) in chunks.into_remainder().iter_mut().zip(MASK.iter().cycle()) {
+    for (byte, mask) in rest.iter_mut().zip(MASK.iter().cycle()) {
         *byte ^= mask;
     }
     out
