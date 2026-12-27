@@ -18,8 +18,8 @@ const ENV: [(&str, &str); 1] = [("FIBER_TEST_FAKE_KEY", "sk-journey")];
 
 /// Whether the status row names the model at `level`.
 fn runs_at(screen: &Grid, level: &str) -> bool {
-    // settled: every caller is a wait_screen predicate.
     screen
+        // settled: every caller is a wait_screen predicate.
         .rows
         .iter()
         .any(|row| row.contains(&format!("fake/m {level}")))
@@ -44,8 +44,8 @@ fn rewind_latest_turn(run: &mut Run, prompt: &str) -> Mark {
         shows(screen, "before: first prompt") && shows(screen, &point)
     });
     run.click_where("the Rewind button", |grid| {
-        // settled: click_where locks the frame used to locate the button.
         let (y, row) = grid
+            // settled: click_where locks the frame used to locate the button.
             .rows
             .iter()
             .enumerate()
