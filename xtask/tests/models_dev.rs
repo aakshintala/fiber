@@ -452,8 +452,22 @@ fn codex_is_generated_from_the_snapshot() {
 }
 
 fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
-    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    assert_opencode_go_thinking_levels_from(&snapshot, id, levels);
+}
+
+fn assert_opencode_go_thinking_levels_from(snapshot: &Path, id: &str, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap();
+    catalog["opencode-go"]["models"][id] = serde_json::json!({
+        "limit": {"context": 64000, "output": 8192},
+        "modalities": {"input": ["text"], "output": ["text"]},
+        "name": "Fixture model",
+        "tool_call": true
+    });
+    let snapshot = dir.path().join("source.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
     let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
     assert_eq!(code, 0, "{out}");
     let text = std::fs::read_to_string(
@@ -490,6 +504,25 @@ fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
 #[test]
 fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
     assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_thinking_levels_work_when_snapshot_lacks_the_model() {
+    let dir = TempDir::new("xtask-models-dev-opencode-go-missing");
+    let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap();
+    catalog["opencode-go"]["models"]
+        .as_object_mut()
+        .unwrap()
+        .remove("subq-savant-1.4-free");
+    let snapshot = dir.path().join("missing.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+    assert_opencode_go_thinking_levels_from(
+        &snapshot,
+        "subq-savant-1.4-free",
+        &["low", "high", "max"],
+    );
 }
 
 #[test]
