@@ -147,7 +147,8 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the
   whole run. A file under `research/tui-prototype/` is an exception: it
-  selects `lint`, which checks the prototype, and no tests. A file a crate
+  selects `lint`, which checks the prototype, and no tests. A script
+  self-test's input selects `lint` too ("Script self-tests"). A file a crate
   compiles in is another exception, below. A file
   under `providers/` or `extensions/` is the last exception: it runs the
   package readers, below, even when it is Markdown.
@@ -240,6 +241,27 @@ survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
 second role's agreement.
 
+## Script self-tests
+
+`scripts/check` runs the self-tests of our own scripts through
+`scripts/test-script-selftests --base REV`, except in `--scans` and, unless
+the diff is docs only and selects no crate, `--shared-only`. They all run when the change from the merge base with REV touches
+`scripts/` or a file a self-test reads outside it, and otherwise none does.
+`scripts/script-selftest-inputs` lists those files; a self-test that starts
+reading another file adds it there, and one whose inputs cannot be listed runs
+on every change. The reviewer-eval drift check runs code compiled from more
+crates than can usefully be listed, so it also runs, alone, on any change under
+`crates/`. On a pull request that runs no `test_linux`, a changed file in the
+list selects `lint`, which runs them. They all run on `main`, so a missing entry shows there, and whenever
+there is no base to compare with; `scripts/check` then runs them before
+selection, which fails.
+
+The self-tests run at the same time, at most as many as the check's thread
+count, or one per CPU where the check keeps the runner's own count. Each one's
+output is printed whole when it finishes, and any failure fails the run.
+`leak-scan` and `measure-process-tree` read the machine's process table, so
+each runs alone, before the rest.
+
 ## On every pull request that changes code
 
 On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
@@ -292,7 +314,8 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. Before it, the job runs
+arm64 with the runner's system `/bin/bash`, all of them ("Script
+self-tests"). Before it, the job runs
 `cargo fetch --locked` for `research/session-search`, so the offline clean in
 the session-search lockfile self-test finds its registry index; the job restores
 no Cargo cache. This is the same entry point that
@@ -837,7 +860,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
