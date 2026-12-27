@@ -607,7 +607,9 @@ On Linux x86_64 alone:
   dropped: the state keeps the same two commits, and the following nights run
   the next shards of that range, at its own head commit, until none are left;
   only then does a night take newer merges. A night on which a new-code shard
-  fails saves no state, so the next starts from the same place. With no saved
+  fails saves no state, so the next starts from the same place. A night whose
+  lookup of the last finished run failed saves no state either: the state from
+  that run stays, so the next night goes on from where it stopped. With no saved
   state, the first run starts from the commit before the one that added
   `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
   needs, the run takes the last 48 hours of merges and its summary says so.
@@ -945,7 +947,8 @@ clears an earlier failed attempt. The check adds no workflow permissions.
 
 The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
 release version, headed exactly `## <version>` (the form `/release-notes`
-reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
+reads; a bracketed heading fails). Preflight checks it after the tag match and
+before it reads the smoke evidence above. The version's section reaches `main`
 in its own pull request before the nightly is chosen, so a release in the
 documented order meets this check (`docs/releasing.md`, "Cutting a release").
 The binaries report the notes from the selected source, while the publish step
@@ -956,7 +959,7 @@ file from the commit with no API request.
 A failed tag listing, malformed or pre-release version, a version decrease,
 or a missing `CHANGELOG.md` section in the release merge also fails before a
 release builds, as does a missing or empty section in the selected commit (see
-below). If the
+above). If the
 tag is absent but a published Release already exists, preflight refuses to
 build over it, and it refuses too when it cannot find out. Before the release
 workflow publishes anything, it:
@@ -1018,13 +1021,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the inputs and picks the number.
+job runs. `candidate-preflight` validates the final version and refuses reused
+or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
-commit, stamp the candidate version and run what the nightly's build, assets
+commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release, uploads and publishes; only it holds
-`contents: write`. A failed or cancelled publish deletes only the draft whose
-page links that run attempt.
+creates the draft pre-release under `candidate-<version>` and uploads the
+files. Before publishing, it saves SHA-256 digests of every uploaded file in a
+workflow artifact named for the candidate tag, retained for 90 days. Only
+publish holds `contents: write`. A failed or cancelled publish deletes only
+the draft whose page links that run attempt.
 
 `Candidate install smoke` then installs the published candidate with
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
@@ -1033,6 +1039,13 @@ nightly smoke's four checks ("The nightly install smoke"), after one that
 characters. Its last step writes the candidate, its full commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
+
+`candidate-hooks-version` runs `cargo xtask newest-stable` against origin's
+tags before the smoke. The extension check expects `hooks` at that stable
+version, because the candidate has no `v<version>` tag yet; every other row
+must stay at the candidate's final version. A failed lookup fails the run and
+skips the smoke. If a stable release arrives between lookup and smoke, rerun
+the lookup and smoke jobs.
 
 A candidate runs no journey suite, update check, benchmarks or site deploy,
 and files no issue: a candidate failure is not a red nightly.
@@ -1077,6 +1090,7 @@ cannot dispatch it.
 
 The `nightly-install-smoke` job in `.github/workflows/release.yml` proves that
 what a nightly published installs and works for a person with nothing set up.
+Candidates reuse its checks with a stable `hooks` expectation ("Candidate runs").
 It runs only after a nightly publishes, under the same publish gate as the
 update check, on Linux x86_64; macOS can follow. The job runs in a clean
 `ubuntu:24.04` container, and its install step fails when `$HOME/.fiber`

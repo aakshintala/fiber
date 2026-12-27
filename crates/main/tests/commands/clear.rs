@@ -141,9 +141,17 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     // One plain command, so a standing rule can match it; the guard kills
     // the shell if the test fails before the release.
     let script = setup.workspace().join("wait.sh");
+    // The script says it runs before it holds, so the test can move it to
+    // a job without waiting out the 30 seconds that moves it by itself.
+    let started = setup.workspace().join("started");
+    fakes::fifo(&started);
     fs::write(
         &script,
-        format!("read -r _ < {}\necho done\n", held.display()),
+        format!(
+            "echo started > {}\nread -r _ < {}\necho done\n",
+            started.display(),
+            held.display()
+        ),
     )
     .unwrap();
     let _job_guard = fakes::Watchdog::matching(script.to_str().unwrap());
@@ -168,22 +176,23 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.ready();
     let __pty_mark_4 = run.write(b"run it\r");
+    crate::wait_started(&setup, started);
+    let a = wait_stored(&setup, 1).into_iter().next().unwrap();
+    let watch = Socket::connect(setup.deadline, &setup.hub_socket());
+    let sub = subscribe(&watch, &a);
+    crate::move_to_job(&watch, &a);
     run.wait_screen(__pty_mark_4, "A's running shell job", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("Jobs") && row.contains("1 running"))
     });
-    // A slow runner may move the foreground call to a job after 30 seconds;
-    // either way, the live job keeps the old session open until release.
+    // The live job keeps the old session open until release.
     assert!(
         !fakes::matching("wait.sh", setup.deadline.left() / 2)
             .unwrap()
             .is_empty(),
         "the shell waits on the FIFO"
     );
-    let a = wait_stored(&setup, 1).into_iter().next().unwrap();
-    let watch = Socket::connect(setup.deadline, &setup.hub_socket());
-    let sub = subscribe(&watch, &a);
     let __pty_mark_5 = run.write(b"/clear\r");
     // The polite close folds first, while the shell still waits on the
     // FIFO: the hub reports the old session closing.
