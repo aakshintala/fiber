@@ -102,9 +102,9 @@ awk '
 [ -s "$tmp/archive.sh" ] || fail "archive step not found"
 mkdir -p "$tmp/archive/scripts" "$tmp/archive/bin"
 for command in check test-leak-probe; do
-  printf '#!/bin/bash\necho "%s $*" >> "$TRACE"\n' "$command" >"$tmp/archive/scripts/$command"
+  printf "#!/bin/bash\necho \"%s \$*\" >> \"\$TRACE\"\n" "$command" >"$tmp/archive/scripts/$command"
 done
-printf '#!/bin/bash\necho "cargo $*" >> "$TRACE"\n' >"$tmp/archive/bin/cargo"
+printf "#!/bin/bash\necho \"cargo \$*\" >> \"\$TRACE\"\n" >"$tmp/archive/bin/cargo"
 chmod +x "$tmp/archive/scripts/"* "$tmp/archive/bin/cargo"
 archive_case() {
   : >"$tmp/trace"
