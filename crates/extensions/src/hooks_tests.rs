@@ -633,6 +633,35 @@ fiber.hook("before_tool", { phase = "check", timeout = 1, on_failure = "blocking
 }
 
 #[test]
+fn failed_configured_hook_reports_its_stderr() {
+    // docs/extensions.md, "Hooks declared in configuration": failures
+    // must tell the person which configured command failed and why.
+    let home = Home::new();
+    home.install(
+        "hooks",
+        Some(include_str!("../../../extensions/hooks/init.lua")),
+        &[],
+    );
+    let session = home.load(&[
+        r#"extensions."fiber.test/hooks".settings.hooks.quiet={"point":"session_start","command":"/bin/sh","args":["-c","printf 'hook-cause-marker' >&2; exit 1"],"timeout":10000,"on_failure":"non-blocking"}"#,
+    ]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let workspace = home.root.path().join("workspace");
+    let answer = bounded(move || {
+        session.session_start(&contract::hook::SessionStart {
+            reason: contract::hook::StartReason::Start,
+            session_id: &contract::SessionId::parse("s_0000000000004c1d").unwrap(),
+            workspace: workspace.to_str().unwrap(),
+            cancel: &fakes::CancelToken::new(),
+        })
+    });
+    assert_eq!(answer.notices.len(), 1, "{:?}", answer.notices);
+    let message = &answer.notices[0].message;
+    assert!(message.contains("quiet"), "{message}");
+    assert!(message.contains("hook-cause-marker"), "{message}");
+}
+
+#[test]
 fn a_timeout_of_one_and_a_named_phase_register() {
     let home = Home::new();
     home.install(
