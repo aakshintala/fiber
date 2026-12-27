@@ -1576,6 +1576,12 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         &server,
         include_str!("../../../../providers/databricks/thinking.lua"),
     );
+    // The rate-limited service is retried: back off in milliseconds, not
+    // 2, 4 and 8 seconds.
+    let config_path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+    config["retry"] = json!({"initial_delay_ms": 1});
+    write_json(&config_path, &config);
     let services = [
         ("claude-fable-5-2", "/ai-gateway/anthropic/v1/messages"),
         ("gemini-4-carbon", "/ai-gateway/mlflow/v1/responses"),
