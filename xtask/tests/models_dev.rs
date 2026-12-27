@@ -458,12 +458,20 @@ fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
 fn assert_opencode_go_thinking_levels_from(snapshot: &[u8], id: &str, levels: &[&str]) {
     let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
     let mut catalog: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
-    catalog["opencode-go"]["models"][id] = serde_json::json!({
-        "limit": {"context": 64000, "output": 8192},
-        "modalities": {"input": ["text"], "output": ["text"]},
-        "name": "Fixture model",
-        "tool_call": true
-    });
+    catalog
+        .get_mut("opencode-go")
+        .and_then(|provider| provider.get_mut("models"))
+        .and_then(serde_json::Value::as_object_mut)
+        .unwrap()
+        .insert(
+            id.to_owned(),
+            serde_json::json!({
+                "limit": {"context": 64000, "output": 8192},
+                "modalities": {"input": ["text"], "output": ["text"]},
+                "name": "Fixture model",
+                "tool_call": true
+            }),
+        );
     let snapshot = dir.path().join("source.json");
     std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
     let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
