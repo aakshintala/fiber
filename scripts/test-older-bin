@@ -19,7 +19,14 @@ pin=$(sed -n 's/^older_commit=//p' scripts/check)
 named=$(grep -rhE 'older-source|older-build|key=older-' .github/workflows | grep -oE '[0-9a-f]{40}' | sort -u)
 [ "$named" = "$pin" ] || fail "the workflows build $named, scripts/check builds $pin"
 
-cp scripts/check "$repo/scripts/check"
+# The names that call for the binary are tests that exist.
+names=$(sed -n "s/^older_tests='.*::)(\(.*\))\$'$/\1/p" scripts/check)
+[ -n "$names" ] || fail "scripts/check names no test that needs the binary"
+for name in ${names//|/ }; do
+  grep -rqs "fn $name()" crates/main/tests || fail "no test is named $name"
+done
+
+cp scripts/check scripts/partition-results "$repo/scripts/"
 cat >"$repo/scripts/check-resources" <<'SH'
 #!/bin/bash
 [ "${1-}" != preflight ] || echo 'scratch space adequate'
@@ -65,6 +72,10 @@ case "$*" in
     echo build >>"$WORK/builds"
     ;;
   'nextest run --no-run'*) ;;
+  'nextest list'*)
+    # The one test each listing selects is $SELECTS.
+    printf '{"rust-suites":{"main::t":{"testcases":{"m::%s":{"filter-match":{"status":"matches"}}}}}}\n' "$SELECTS"
+    ;;
   'nextest run'*)
     echo "${FIBER_OLDER_BIN-unset}" >"$WORK/given"
     echo '1 test run: 1 passed'
@@ -73,6 +84,7 @@ esac
 SH
 chmod +x "$work/bin/cargo"
 export PATH="$work/bin:$PATH" WORK="$work" CARGO_TARGET_DIR="$work/target"
+export SELECTS=a_session_made_before_an_update_reopens_after_it
 unset FIBER_OLDER_BIN CARGO_BUILD_TARGET FIBER_CHECK_RUN GITHUB_ACTIONS
 
 pin_to() {
@@ -82,17 +94,31 @@ pin_to() {
 # after $4 builds in total.
 run() {
   rm -f "$work/given"
-  (cd "$repo" && bash scripts/check "$1" --base HEAD) >"$work/run.out" 2>&1 || fail "$1 failed"
+  local args=("$1" --base HEAD)
+  [ "$1" != --partition ] || args=(--partition 1/2 --archive-file a.tar.zst --results "$work/results")
+  (cd "$repo" && bash scripts/check "${args[@]}") >"$work/run.out" 2>&1 || fail "$1 failed"
   given=$(cat "$work/given")
   [ "$(sed -n 2p "$given")" = "# $2 $3" ] || fail "$1: the tests got $given, not a build of $2"
   [ "$(wc -l <"$work/builds")" -eq "$4" ] || fail "$1: not $4 builds in total"
 }
 
 pin_to "$first"
+# A selection without those tests builds nothing.
+SELECTS=unrelated
+for mode in --rules-by-path partition; do
+  rm -f "$work/given"
+  if [ "$mode" = partition ]; then args=(--partition 1/2 --archive-file a.tar.zst --results "$work/results")
+  else args=("$mode" --base HEAD); fi
+  (cd "$repo" && SELECTS=$SELECTS bash scripts/check "${args[@]}") >"$work/run.out" 2>&1 || fail "$mode failed"
+  [ "$(cat "$work/given")" = unset ] && [ ! -e "$work/builds" ] || fail "$mode built for unrelated tests"
+done
+SELECTS=a_session_made_before_an_update_reopens_after_it
 run --platform-only first "$first" 1
 run --platform-only first "$first" 1
 run --rules-by-path first "$first" 1
+run --partition first "$first" 1
 pin_to "$second"
+run --partition second "$second" 2
 run --rules-by-path second "$second" 2
 
 # A value already set reaches the tests unchanged, usable or not.

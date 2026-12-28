@@ -86,8 +86,8 @@ or one to the current build, fails the test rather than skipping it. Neither
 test builds or fetches another version. CI provides the pinned binary through
 a cache.
 
-When a run of `main`'s tests starts with `FIBER_OLDER_BIN` unset,
-`scripts/check` supplies it: it builds the commit its `older_commit` names into
+When `scripts/check` is about to run either test with `FIBER_OLDER_BIN`
+unset, in any mode including a partition, it supplies it: it builds the commit its `older_commit` names into
 `older/<commit>/fiber` under the Cargo target directory, so once per build
 slot, and reuses that file until the commit changes. A value already set is
 used unchanged. To run either test without `scripts/check`, set

@@ -445,6 +445,9 @@ count() {
 # The Fiber commit the cross-version and update tests run as the older build.
 # The workflows name it too; `scripts/test-older-bin` holds them to this one.
 older_commit=ec56eb52a40b15a6cb190ec74dc8be28819505ba
+# The tests that run it, by name; `scripts/test-older-bin` finds each in the
+# sources.
+older_tests='(^|::)(current_stop_stops_a_part_one_session_and_keeper|a_session_made_before_an_update_reopens_after_it)$'
 
 # For a run of `main`'s tests with FIBER_OLDER_BIN unset, points it at the
 # older Fiber, building that once per target directory (each build slot has
@@ -474,6 +477,20 @@ ensure_older_bin() {
     rm -rf "$work"
   fi
   export FIBER_OLDER_BIN=$bin
+}
+
+# ensure_older_bin, for a run of only the tests `cargo nextest list "$@"`
+# selects: it does nothing unless one of older_tests is among them.
+ensure_older_bin_if_selected() {
+  [ -z "${FIBER_OLDER_BIN+set}" ] || return 0
+  grep -rqs FIBER_OLDER_BIN crates/main/tests || return 0
+  local list found
+  list=$(mktemp)
+  if cargo nextest list "$@" --message-format json >"$list" 2>"$log"; then :; else step_rc=$?; cat "$log" >&2; step_failed "$step_rc"; fi
+  : >"$log"
+  found=$(scripts/partition-results selected "$list" "$older_tests")
+  rm -f "$list"
+  [ "$found" = 0 ] || ensure_older_bin
 }
 
 # Names this run's processes and has the EXIT trap scan for leaked ones.
@@ -521,8 +538,9 @@ set_nextest_args() {
   if [ -n "$threads" ]; then nextest_args+=(--test-threads "$threads"); fi
 }
 
-# Runs one part of an archived test build and records it for --merge. It
-# compiles nothing: the archive holds every binary the tests start.
+# Runs one part of an archived test build and records it for --merge. The
+# archive holds every binary the tests start, except the older Fiber, which is
+# built here if this part needs it and FIBER_OLDER_BIN is unset.
 run_partition() {
   local dir=$results/partition-$partition_index
   local junit=$repo_root/target/nextest/${NEXTEST_PROFILE:-default}/junit.xml
@@ -530,7 +548,6 @@ run_partition() {
   mkdir -p "$dir"
   echo "partition=$partition" >"$dir/result.txt"
   result_file=$dir/result.txt
-  start_leak_scan
   # The archive's paths start with target/, and a test finds its crate's
   # `fiber` by the path it was built at, so it unpacks over this checkout.
   echo "== unpack and list $archive_in"
@@ -540,6 +557,11 @@ run_partition() {
   selected=$(scripts/partition-results selected "$dir/list.json")
   rm -f "$dir/list.json"
   echo "selected=$selected" >>"$result_file"
+  local run_args=(--partition "slice:$partition"
+    --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json
+    --workspace-remap "$repo_root" --target-dir-remap "$repo_root/target")
+  ensure_older_bin_if_selected "${run_args[@]}"
+  start_leak_scan
   # A JUnit file from an earlier run must not pass for this one's.
   rm -f "$junit"
   count_threads
@@ -547,9 +569,7 @@ run_partition() {
   echo "== cargo nextest run, partition $partition"
   # A small selection can leave a partition with no tests; --merge fails a
   # selection that has none at all.
-  if cargo nextest run "${nextest_args[@]}" --no-tests pass --partition "slice:$partition" \
-    --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json \
-    --workspace-remap "$repo_root" --target-dir-remap "$repo_root/target" 2>&1 | tee "$log"; then step_rc=0; else step_rc=$?; fi
+  if cargo nextest run "${nextest_args[@]}" --no-tests pass "${run_args[@]}" 2>&1 | tee "$log"; then step_rc=0; else step_rc=$?; fi
   if [ -f "$junit" ]; then cp "$junit" "$dir/junit.xml"; fi
   if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
   echo "tests run: $(count '[0-9]+ tests? run') of $selected selected, partition $partition"
@@ -700,7 +720,6 @@ if [ "$rules" = 1 ]; then
         *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
       esac
     done <<<"$test_selection"
-    if [ "$main_tests" = 1 ]; then ensure_older_bin; fi
     phase "test build"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
@@ -740,6 +759,7 @@ if [ "$rules" = 1 ]; then
         if [[ -n "$chunk" ]]; then chunks+=("$chunk"); fi
       fi
       for chunk in "${chunks[@]}"; do
+        case "$spec" in main|main@*) ensure_older_bin_if_selected -p "$spec" -E "$chunk" ;; esac
         build_step cargo nextest run -p "$spec" -E "$chunk"
       done
     done <<<"$test_selection"
