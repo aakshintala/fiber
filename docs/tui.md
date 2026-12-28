@@ -995,7 +995,8 @@ While it installs the row reads " ⟳ installing" and the spinner in
 picker does not stop it. A failed install keeps the row, still marked not
 installed, and adds a row under it, indented four columns, "✗ " and the
 error in `error`, its first line cut at 80 columns; choosing the row again
-tries again. A successful install drops the row, asks one model refresh so
+tries again. A successful install drops the row, ends the "No models. Install a provider"
+line until the terminal exits, asks one model refresh so
 the provider's models list, and draws under the list, until the picker closes
 and indented four columns: "✓ " in `success` and "installed <name>", the
 lines of the install summary dim ("What an install shows",

@@ -1567,6 +1567,11 @@ impl ModelPicker {
             {
                 return Vec::new();
             }
+            // Installing from the picker answered this prompt, though the
+            // provider may list nothing until it has a credential.
+            if self.installs.installed() {
+                return Vec::new();
+            }
             return vec![
                 "No models. Install a provider: fiber extension install <name>.".to_owned(),
             ];
