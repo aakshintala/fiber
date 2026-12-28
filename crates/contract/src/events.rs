@@ -34,7 +34,7 @@ pub use context::{
 pub use delegate_finished::FINAL_MESSAGE;
 pub use delegate_finished::branches_from_log as delegate_finished;
 pub use host::{
-    CallResult, CommandAccepted, CommandInfo, CommandRejected, CommandResult, CredentialLabels,
+    CommandAccepted, CommandInfo, CommandRejected, CommandResult, CredentialLabels,
     DelegateFinished, DelegateStarted, ExtensionExec, ExtensionFailure, ExtensionLog,
     ExtensionMessage, ExtensionStateSet, ExtensionStateUnset, ExtensionUi, ExtensionsLoaded,
     FinishedWorktree, HookInfo, JobCompleted, JobDelta, JobKind, JobLine, JobStarted,
@@ -58,7 +58,7 @@ pub use session::{
     Variables, VariablesSource, Waiting, WaitingKind,
 };
 
-use crate::{CommandId, Envelope, RequestId, SessionId};
+use crate::Envelope;
 
 /// Whether a kind's lines are durable, carrying `seq` and making up the log,
 /// or ephemeral (`docs/events.md`, "Durable and ephemeral").
@@ -210,9 +210,7 @@ section_kind!(ExtensionKind {
     ExtensionUi,
     ExtensionMessage,
     ExtensionLog,
-    ExtensionExec,
-    ExtensionHello,
-    ExtensionRequest
+    ExtensionExec
 });
 /// Section-local enums whose names overlap with event payload types.
 pub mod section_kinds {
@@ -382,145 +380,6 @@ impl Event {
     }
 }
 
-/// `extension_hello`, which Fiber never writes (`docs/events.md`,
-/// `extension_hello`). The two runs are distinct
-/// variants, so a sessionless hello cannot carry a session id and a
-/// session hello cannot carry reason `call`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ExtensionHello {
-    /// A session's hello: the session's id and why it started.
-    Session(SessionHello),
-    /// A provider call outside a session: no session id, reason `call`.
-    Call(CallHello),
-}
-
-/// A session's `extension_hello` payload: the session's id, why it
-/// started, its workspace, the extension's data directories and its
-/// folded state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionHello {
-    /// The session's id.
-    pub session_id: SessionId,
-    /// Why the session started.
-    pub reason: SessionReason,
-    /// The workspace root.
-    pub workspace: String,
-    /// The paths `host.data_dir` returns.
-    pub data_dirs: ExtensionDataDirs,
-    /// The extension's folded state, as `state.get` reads it.
-    pub state: Map<String, Value>,
-}
-
-/// A sessionless `extension_hello` payload: reason `call`, the CLI
-/// working directory, the real data directories and empty state, with
-/// no session id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CallHello {
-    /// Why the run started: always `call` outside a session.
-    pub reason: CallReason,
-    /// The workspace root.
-    pub workspace: String,
-    /// The paths `host.data_dir` returns.
-    pub data_dirs: ExtensionDataDirs,
-    /// The extension's folded state, as `state.get` reads it: always
-    /// empty outside a session.
-    pub state: Map<String, Value>,
-}
-
-/// Why a session started, as a session `extension_hello` carries it: a
-/// closed set. `call` is not here: a provider call outside a session
-/// carries no session and uses [`ExtensionHello::Call`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SessionReason {
-    /// A new session.
-    New,
-    /// A resumed session.
-    Resume,
-    /// A fork.
-    Fork,
-    /// A rewind.
-    Rewind,
-    /// A compaction.
-    Compaction,
-}
-
-impl TryFrom<ExtensionReason> for SessionReason {
-    type Error = ExtensionReason;
-
-    /// Reads a session-start reason: every session start carries one of
-    /// these. `call` never starts a session, so it reads back as the
-    /// input it cannot narrow.
-    fn try_from(reason: ExtensionReason) -> Result<Self, ExtensionReason> {
-        match reason {
-            ExtensionReason::New => Ok(Self::New),
-            ExtensionReason::Resume => Ok(Self::Resume),
-            ExtensionReason::Fork => Ok(Self::Fork),
-            ExtensionReason::Rewind => Ok(Self::Rewind),
-            ExtensionReason::Compaction => Ok(Self::Compaction),
-            ExtensionReason::Call => Err(reason),
-        }
-    }
-}
-
-/// Why a sessionless run started, as a call `extension_hello` carries
-/// it: only `call`, which never carries a session id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CallReason {
-    /// A provider call outside a session.
-    #[serde(rename = "call")]
-    Call,
-}
-
-/// Why a session started, as `extension_hello` carries it: a closed set.
-/// Session starts narrow this to [`SessionReason`]; `call` runs as
-/// [`ExtensionHello::Call`] with no session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExtensionReason {
-    /// A new session.
-    New,
-    /// A resumed session.
-    Resume,
-    /// A fork.
-    Fork,
-    /// A rewind.
-    Rewind,
-    /// A compaction.
-    Compaction,
-    /// A provider call outside a session.
-    Call,
-}
-
-/// The paths `host.data_dir` returns, as `extension_hello` carries them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtensionDataDirs {
-    /// The machine data directory.
-    pub machine: String,
-    /// The project data directory.
-    pub project: String,
-}
-
-/// `extension_request`, which Fiber never writes (`docs/events.md`,
-/// `extension_request`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtensionRequest {
-    /// The request the extension answers.
-    pub request_id: RequestId,
-    /// The registering `call` command's id.
-    pub registration: CommandId,
-    /// The function's key, or its 1-based position as a string for a
-    /// positional argument.
-    pub key: String,
-    /// The arguments the Lua function receives, as a JSON array.
-    pub args: Vec<Value>,
-}
-
 kinds! {
     FiberStarted(FiberStarted) = "fiber_started", Durable, ProcessBoundary(FiberStarted);
     FiberExited(FiberExited) = "fiber_exited", Durable, ProcessBoundary(FiberExited);
@@ -587,8 +446,6 @@ kinds! {
     ExtensionMessage(ExtensionMessage) = "extension_message", Ephemeral, Extensions(ExtensionMessage);
     ExtensionLog(ExtensionLog) = "extension_log", Ephemeral, Extensions(ExtensionLog);
     ExtensionExec(ExtensionExec) = "extension_exec", Durable, Extensions(ExtensionExec);
-    ExtensionHello(ExtensionHello) = "extension_hello", Ephemeral, Extensions(ExtensionHello);
-    ExtensionRequest(ExtensionRequest) = "extension_request", Ephemeral, Extensions(ExtensionRequest);
     JobStarted(JobStarted) = "job_started", Durable, Jobs(JobStarted);
     DelegateStarted(DelegateStarted) = "delegate_started", Durable, Jobs(DelegateStarted);
     JobDelta(JobDelta) = "job_delta", Ephemeral, Jobs(JobDelta);

@@ -1002,13 +1002,6 @@ pub const KEYS: &[Key] = &[
         ),
     ),
     key(
-        "extensions.*.startup_timeout_ms",
-        Count,
-        YES,
-        Some("5000"),
-        untabbed("Extension startup timeout", "Nothing reads this setting."),
-    ),
-    key(
         "extensions.*.commands.*",
         Str,
         YES,

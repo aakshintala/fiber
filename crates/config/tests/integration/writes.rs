@@ -129,7 +129,8 @@ fn set_joins_an_existing_extension_spelling_without_checking_unrelated_values() 
             let full = "github.com/aakshintala/fiber/providers/opencode";
             setup.write(
                 &setup.global(),
-                &json!({"extensions": {full: {"startup_timeout_ms": 500}}, "model": 3}).to_string(),
+                &json!({"extensions": {full: {"commands": {"run": "renamed"}}}, "model": 3})
+                    .to_string(),
             );
             set(
                 &setup.home(),
@@ -144,7 +145,7 @@ fn set_joins_an_existing_extension_spelling_without_checking_unrelated_values() 
                 serde_json::from_str(&fs::read_to_string(setup.global()).unwrap()).unwrap();
             assert_eq!(
                 written,
-                json!({"extensions": {full: {"startup_timeout_ms": 500, "enabled": false}}, "model": 3})
+                json!({"extensions": {full: {"commands": {"run": "renamed"}, "enabled": false}}, "model": 3})
             );
         },
     );
@@ -186,7 +187,7 @@ fn set_keeps_disjoint_alias_leaves_and_uses_requested_spelling_for_new_extension
         || {
             let setup = Setup::new();
             let full = "github.com/aakshintala/fiber/providers/opencode";
-            setup.write(&setup.global(), &json!({"extensions": {full: {"startup_timeout_ms": 500}, "opencode": {"enabled": false}}}).to_string());
+            setup.write(&setup.global(), &json!({"extensions": {full: {"commands": {"run": "renamed"}}, "opencode": {"enabled": false}}}).to_string());
             set(
                 &setup.home(),
                 &setup.workspace(),
@@ -200,7 +201,7 @@ fn set_keeps_disjoint_alias_leaves_and_uses_requested_spelling_for_new_extension
                 serde_json::from_str(&fs::read_to_string(setup.global()).unwrap()).unwrap();
             assert_eq!(
                 written,
-                json!({"extensions": {full: {"startup_timeout_ms": 500}, "opencode": {"enabled": true}}})
+                json!({"extensions": {full: {"commands": {"run": "renamed"}}, "opencode": {"enabled": true}}})
             );
             assert_eq!(
                 setup

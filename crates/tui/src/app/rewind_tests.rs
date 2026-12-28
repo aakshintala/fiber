@@ -636,11 +636,12 @@ fn an_unreadable_answer_ends_the_walk_with_the_error() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
-    // The answer carries no lines: the walk ends with the error, and a
-    // late answer for the dropped id folds nowhere.
+    // A valid answer for another command carries no history lines: the
+    // walk ends with the error, and a late answer for the dropped id
+    // folds nowhere.
     let done = app.on_line(session_line(
         "command_accepted",
-        json!({"command_id": lines[0]["id"], "result": {}}),
+        json!({"command_id": lines[0]["id"], "result": {"tools": []}}),
     ));
     // The chain pages as one history, one request on the wire (`docs/tui.md`, "History and paging").
     assert!(done.is_empty());
