@@ -6,6 +6,8 @@
 //! tokens and OAuth"; `docs/state.md`, "Concurrent access").
 
 use std::fs::{File, TryLockError};
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -71,18 +73,49 @@ impl CredentialFile {
     pub fn try_lock(&self) -> Result<Option<CredentialLock>, ConfigError> {
         check_directories(&self.path)?;
         check_directories(&self.lock_path)?;
-        let file = open_lock(&self.lock_path, LOCK_MODE)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(CredentialLock {
-                _lock: file,
-                path: self.path.clone(),
-            })),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(source)) => Err(ConfigError::Io {
-                file: self.lock_path.clone(),
-                source,
-            }),
+        loop {
+            let file = open_lock(&self.lock_path, LOCK_MODE)?;
+            match file.try_lock() {
+                // A holder may have discarded the file between the open
+                // and the lock: a lock on an unlinked file excludes nobody.
+                Ok(()) if !names(&lock_name(&self.lock_path), &file)? => {}
+                Ok(()) => {
+                    return Ok(Some(CredentialLock {
+                        _lock: file,
+                        path: self.path.clone(),
+                        lock_path: self.lock_path.clone(),
+                    }));
+                }
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(source)) => {
+                    return Err(ConfigError::Io {
+                        file: self.lock_path.clone(),
+                        source,
+                    });
+                }
+            }
         }
+    }
+}
+
+/// The lock file beside `path`.
+fn lock_name(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    name.into()
+}
+
+/// Whether `path` still names the open `file`.
+fn names(path: &Path, file: &File) -> Result<bool, ConfigError> {
+    let io = |source| ConfigError::Io {
+        file: path.to_path_buf(),
+        source,
+    };
+    let held = file.metadata().map_err(io)?;
+    match std::fs::symlink_metadata(path) {
+        Ok(now) => Ok((now.dev(), now.ino()) == (held.dev(), held.ino())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(io(error)),
     }
 }
 
@@ -125,9 +158,23 @@ fn check_directories(file: &Path) -> Result<(), ConfigError> {
 pub struct CredentialLock {
     _lock: File,
     path: PathBuf,
+    lock_path: PathBuf,
 }
 
 impl CredentialLock {
+    /// Removes the lock file, then releases the lock: for a label left with
+    /// nothing stored. Nobody else holds it while this does, and a process
+    /// that opened it before the removal locks a new one instead
+    /// ([`CredentialFile::try_lock`]).
+    pub fn discard(self) -> Result<(), ConfigError> {
+        let file = lock_name(&self.lock_path);
+        match std::fs::remove_file(&file) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(source) => Err(ConfigError::Io { file, source }),
+        }
+    }
+
     /// The stored object, or `None` when nothing is stored. A file that is a
     /// symbolic link is refused.
     pub fn read(&self) -> Result<Option<Value>, ConfigError> {

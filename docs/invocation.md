@@ -253,7 +253,9 @@ command that already does that job:
    "Logging in").
 2. whether to import Claude Code's or Codex's configuration, offered for each
    source whose directory exists and has no completed receipt. Yes runs
-   `fiber import` for it (`docs/configuration.md`, "Importing").
+   `fiber import` for it (`docs/configuration.md`, "Importing"). A source with
+   a completed receipt is shown as already imported, and nothing is said to be
+   skipped unless a source still waits for its import.
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.

@@ -495,6 +495,19 @@ impl LuaExtension {
         })
     }
 
+    /// The timeout `function` of `provider` declared.
+    pub(crate) fn provider_timeout(&self, provider: &str, function: &str) -> Option<Duration> {
+        self.registered(|timeouts| {
+            timeouts
+                .providers
+                .get(provider)
+                .and_then(|functions| functions.get(function))
+                .copied()
+        })
+        .ok()
+        .flatten()
+    }
+
     pub(crate) fn ensure_provider(&self, provider: &str) -> Result<bool, Error> {
         let asked = self.hub.clock().now();
         let mut shared = self.hub.lock();

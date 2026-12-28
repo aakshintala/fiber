@@ -774,7 +774,9 @@ declares") lists:
 once (`docs/invocation.md`, "Commands and flags"). It reads `~/.claude`
 (Claude Code) or `~/.codex` (Codex) and copies what maps into Fiber's own
 configuration; it never reads the other harness again, and it imports no
-past conversations. Every pinned source path is optional: a missing file,
+past conversations. The command always says what it did: with nothing to
+import it prints "nothing to import from" the source directory, and with a
+completed receipt "already imported from" it. Every pinned source path is optional: a missing file,
 table or directory means nothing to import from it, never an error.
 `~/.claude.json` is state and caches, not configuration, and the import
 never reads it.

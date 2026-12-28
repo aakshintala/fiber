@@ -44,6 +44,7 @@ fn run(
             "HOME must be an absolute path, so the source home cannot be found.",
         )));
     }
+    let already = crate::setup::receipt_completed(&home, source);
     let report = config::import_source(
         &home,
         &config::source_home(home_env, source),
@@ -53,6 +54,15 @@ fn run(
         clock,
     )?;
     let mut out = io::stdout();
+    if report.imported == config::Imported::default() && report.left_behind.is_empty() {
+        let found = if already {
+            "already imported from"
+        } else {
+            "nothing to import from"
+        };
+        let dir = config::source_home(Path::new("~"), source);
+        write_line(&mut out, &format!("{found} {}", dir.display()))?;
+    }
     for name in &report.imported.skills {
         write_line(&mut out, &format!("imported skill {name}"))?;
     }
@@ -167,8 +177,8 @@ mod tests {
     const CHILD_SUCCESS: &str = "FIBER_CLI_IMPORT_CHILD_SUCCESS";
 
     /// The success exit code, and nothing else: with a person's home
-    /// holding no source home the import succeeds printing nothing, so a
-    /// constant entry return fails this test.
+    /// holding no source home the import succeeds, so a constant entry
+    /// return fails this test.
     #[test]
     fn import_success_exits_zero() {
         if std::env::var_os(CHILD_SUCCESS).is_some() {

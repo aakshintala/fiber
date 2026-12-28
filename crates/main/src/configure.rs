@@ -32,6 +32,8 @@ use crate::switch::Reads;
 /// The seam over Fiber home.
 pub(crate) struct Seam {
     home: PathBuf,
+    /// The person's `HOME`, where the harnesses an import reads live.
+    person_home: Option<PathBuf>,
     origin: Arc<extensions::Origin>,
     /// The process's shared credential reads: a `models` refresh runs
     /// its credential commands through these, so one cancel reaches
@@ -50,6 +52,7 @@ impl Seam {
     pub(crate) fn new(home: PathBuf) -> Self {
         Self {
             home,
+            person_home: std::env::var_os("HOME").map(PathBuf::from),
             origin: Arc::new(extensions::Origin::github()),
             reads: Arc::new(Reads::default()),
             locks: Arc::new(::tools::PathLocks::new()),
@@ -279,7 +282,7 @@ impl tui::Configure for Seam {
     }
 
     fn import_pending(&self) -> bool {
-        config::import_pending(&self.home)
+        config::import_pending(&self.home, self.person_home.as_deref())
     }
 
     fn install_provider(

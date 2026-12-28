@@ -316,7 +316,7 @@ fn duplicate_run_after_source_removal_succeeds_unchanged() {
     fs::remove_dir_all(setup.root.path().join(".claude")).unwrap();
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
-    assert_eq!(second.stdout, "");
+    assert_eq!(second.stdout, "already imported from ~/.claude\n");
     assert!(
         setup
             .root
@@ -347,7 +347,7 @@ fn import_rerun_unchanged_sources_reports_no_imports() {
     let second = import(&setup, &["import", "claude-code"]);
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
     assert_eq!(second.stderr, "");
-    assert_eq!(second.stdout, "");
+    assert_eq!(second.stdout, "already imported from ~/.claude\n");
 
     let home = setup.home();
     assert!(home.join("import-claude-code.json").is_file());
@@ -464,7 +464,7 @@ fn identical_instructions_and_servers_are_absent_from_retry_report() {
 
     let run = import(&setup, &["import", "claude-code"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.stdout, "");
+    assert_eq!(run.stdout, "nothing to import from ~/.claude\n");
     let imported = receipt(&setup.home(), "import-claude-code.json")["imported"].clone();
     assert_eq!(imported["instructions"], json!([]));
     assert_eq!(imported["mcp_servers"], json!([]));
@@ -541,7 +541,7 @@ fn missing_source_home_imports_nothing() {
     let setup = Setup::new();
     let run = import(&setup, &["import", "codex"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.stdout, "");
+    assert_eq!(run.stdout, "nothing to import from ~/.codex\n");
     assert!(setup.home().join("import-codex.json").exists());
 }
 

@@ -5,8 +5,10 @@
 //! the label's lock while Lua runs: the flow runs first, and the store
 //! follows under the lock.
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use config::read_credential;
 use contract::clock::Clock;
@@ -93,22 +95,55 @@ use super::{LoginIo, already_stored, chosen_label, installed, store_locked, stor
 /// The system browser as `fiber login` runs it: a person is attached,
 /// whatever stdin is, since a person ran the command
 /// (`docs/model-routing.md`, "Logging in").
-pub(crate) struct Attended(Arc<dyn Browser>);
+pub(crate) struct Attended {
+    inner: Arc<dyn Browser>,
+    /// How long a device login waits, once told.
+    waits: Mutex<Option<Duration>>,
+    out: Mutex<Box<dyn Write + Send>>,
+}
 
 impl Attended {
     /// The system browser with a person attached.
     pub(crate) fn attached() -> Arc<dyn Browser> {
-        Arc::new(Self(Arc::new(SystemBrowser::default())))
+        Arc::new(Self::new(
+            Arc::new(SystemBrowser::default()),
+            Box::new(std::io::stderr()),
+        ))
+    }
+
+    fn new(inner: Arc<dyn Browser>, out: Box<dyn Write + Send>) -> Self {
+        Self {
+            inner,
+            waits: Mutex::new(None),
+            out: Mutex::new(out),
+        }
     }
 }
 
 impl Browser for Attended {
     fn open(&self, url: &str) {
-        self.0.open(url);
+        self.inner.open(url);
     }
 
     fn show(&self, url: &str, code: &str) {
-        self.0.show(url, code);
+        self.inner.show(url, code);
+        let Some(within) = self.waits.lock().ok().and_then(|waits| *waits) else {
+            return;
+        };
+        if let Ok(mut out) = self.out.lock() {
+            let minutes = within.as_secs().div_ceil(60);
+            writeln!(
+                out,
+                "Waiting up to {minutes} minutes for the code; press Ctrl+C to cancel."
+            )
+            .unwrap_or(());
+        }
+    }
+
+    fn login_waits(&self, within: Duration) {
+        if let Ok(mut waits) = self.waits.lock() {
+            *waits = Some(within);
+        }
     }
 
     fn attended(&self) -> bool {
@@ -147,12 +182,18 @@ pub fn browser_login(
             hint: true,
         });
     }
+    let waiting = Arc::clone(&browser);
     let provider = login_provider(home, providers, name, browser, clock)?;
     let stop = {
         let provider = std::sync::Arc::clone(&provider);
         Box::new(move || provider.stop()) as Box<dyn FnOnce() + Send>
     };
     cancel.started(stop)?;
+    if method == LoginMethod::Device
+        && let Some(within) = provider.login_timeout()
+    {
+        waiting.login_waits(within);
+    }
     let logged = provider.login(stored, label, method)?;
     cancel.commit(|| {
         let label = chosen_label(label, logged.email.as_deref());

@@ -612,10 +612,6 @@ fn step_import(
         }
         return Ok(0);
     }
-    let Some(stdin) = stdin else {
-        skipped_to(err, "import", "run fiber import");
-        return Ok(0);
-    };
     let home_env = std::env::var_os("HOME").map(PathBuf::from);
     let pending: Vec<ImportSource> = [ImportSource::ClaudeCode, ImportSource::Codex]
         .into_iter()
@@ -633,6 +629,12 @@ fn step_import(
                 .map_err(CliError::StandardError)?;
         }
     }
+    let Some(stdin) = stdin else {
+        if !completed || !pending.is_empty() {
+            skipped_to(err, "import", "run fiber import");
+        }
+        return Ok(0);
+    };
     if pending.is_empty() {
         if !completed {
             skipped_to(err, "import", "run fiber import");

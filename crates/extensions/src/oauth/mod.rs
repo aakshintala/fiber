@@ -63,6 +63,9 @@ pub trait Browser: Send + Sync {
     fn open(&self, url: &str);
     /// Shows the device-code `code` to enter at `url`; opens nothing.
     fn show(&self, url: &str, code: &str);
+    /// Told before a device login how long it waits for the code to be
+    /// entered. A door that says nothing about it ignores this.
+    fn login_waits(&self, _within: std::time::Duration) {}
     /// Whether a person is attached to answer a login now. Read before each
     /// interactive step.
     fn attended(&self) -> bool;

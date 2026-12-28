@@ -310,3 +310,15 @@ fn a_hub_list_lock_refuses_a_symbolic_link_directory() {
     assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_discarded_lock_leaves_no_file_and_still_excludes() {
+    let home = TempDir::new("credential-discard");
+    let file = open(home.path());
+    let lock_file = home.path().join("credentials/acme/default.lock");
+    file.try_lock().unwrap().unwrap().discard().unwrap();
+    assert!(!lock_file.exists());
+    let held = file.try_lock().unwrap().unwrap();
+    assert!(file.try_lock().unwrap().is_none());
+    drop(held);
+}
