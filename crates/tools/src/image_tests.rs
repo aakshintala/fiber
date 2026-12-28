@@ -1003,9 +1003,16 @@ fn finish_slow_child<T>(
     gate: &mut std::fs::File,
     done: &mpsc::Receiver<T>,
 ) -> T {
+    let expected = clock.manual.now() + POLL;
+    assert!(
+        clock.manual.await_parked(expected, Deadline::after(WAIT)),
+        "the slow child reaches its next clock park"
+    );
     clock.freeze();
     release_slow_child(gate);
-    clock.manual.advance(POLL);
+    clock
+        .manual
+        .advance_when_parked(Some(expected), None, POLL, &Deadline::after(WAIT));
     Deadline::after(WAIT)
         .recv(done)
         .expect("the released child returns")
