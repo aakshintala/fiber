@@ -166,6 +166,7 @@ mod census_ratchet;
 mod ci_needs;
 mod doc_citations;
 mod docs;
+mod durations;
 mod flake_report;
 mod journey_streak;
 mod loaded_runs;

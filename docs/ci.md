@@ -514,7 +514,9 @@ test job (`cargo xtask touched-retries`).
 
 Names are the test ids on the linked issue's marker lines, the body and the
 comments together: the filer's "The test `...` passed after a retry" sentence
-names one test per sighting, normalised past the binary prefix. The plan step
+names one test per sighting, normalised past the binary prefix. Old integration
+program ids from before the programs merged are matched to their current
+module-qualified names. The plan step
 writes the body and each comment to a file and `stress-plan` reads the names
 from it, matching each against the tests the plan selected; a name that
 matches no selected test runs nowhere and is reported as unmatched in the

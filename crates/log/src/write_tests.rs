@@ -558,6 +558,7 @@ fn started() -> Event {
     Event::FiberStarted(FiberStarted {
         version: "0".into(),
         resumed: false,
+        gone: Vec::new(),
     })
 }
 

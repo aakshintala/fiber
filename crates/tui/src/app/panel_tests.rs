@@ -596,6 +596,16 @@ fn changes_sum_per_path_and_details_are_ignored() {
     assert_eq!(app.panel_state().changes().get("src/a.rs"), Some(&(11, 3)));
     assert_eq!(app.panel_state().changes().get("src/b.rs"), Some(&(3, 3)));
     assert_eq!(app.panel_state().changes().len(), 2);
+    // A rebuilt worktree lacks `src/b.rs`, so it leaves the list.
+    app.on_line(session_line(
+        SESSION,
+        "fiber_started",
+        serde_json::json!({"version": "0.0.1", "resumed": true, "gone": ["src/b.rs"]}),
+    ));
+    assert_eq!(
+        app.panel_state().changes().keys().collect::<Vec<_>>(),
+        ["src/a.rs"]
+    );
 }
 
 #[test]

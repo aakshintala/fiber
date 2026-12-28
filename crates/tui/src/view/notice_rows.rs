@@ -67,10 +67,10 @@ pub(super) fn draw(
     if width == 0 {
         return;
     }
-    let hooks_offer_open = app.hooks_offer_open();
-    let lines = app.notices.visible_lines(|code, text| {
-        !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
-    });
+    let hidden = app.hides_hooks_notice();
+    let lines = app
+        .notices
+        .visible_lines(|code, text| !hidden || !App::is_missing_hooks_refusal(code, text));
     let room = bottom.saturating_sub(area.y) as usize;
     let skip = lines.len().saturating_sub(room);
     let mut noted: Vec<crate::app::SpanRow> = Vec::new();

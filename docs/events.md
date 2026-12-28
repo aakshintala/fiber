@@ -303,6 +303,7 @@ The schema version is the envelope's `schema_version`.
 |---|---|---|---|
 | `version` | string | yes | the Fiber version, such as `0.0.1` |
 | `resumed` | boolean | yes | `false` for a new session, `true` for a resumed one |
+| `gone` | array of strings | no | when this resume rebuilt the session's worktree: the files earlier calls changed that the rebuilt worktree lacks. The terminal drops them from "Changed files" |
 
 #### `fiber_exited`
 
