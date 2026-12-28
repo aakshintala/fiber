@@ -179,8 +179,13 @@ fn reopened_chain(moved: bool) {
         first.wait_screen(rewind, "the rewind points", |grid| {
             grid.contents.contains("before: rewind point")
         });
-        first.click_where("the second turn", |grid| {
+        let opened = first.click_where("the second turn", |grid| {
             grid.text_at("before: rewind point")
+        });
+        // The turn opens into its boundaries, which moves the Rewind row:
+        // find the button only once that is drawn.
+        first.wait_screen(opened, "the opened turn", |grid| {
+            grid.contents.contains("start of turn")
         });
         let sent = first.click_where("the Rewind button", |grid| {
             let (y, row) = grid

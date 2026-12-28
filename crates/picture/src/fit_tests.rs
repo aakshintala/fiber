@@ -253,16 +253,18 @@ fn a_noisy_png_over_the_size_cap_falls_to_jpeg() {
 
 #[test]
 fn an_image_that_fits_neither_format_shrinks_by_three_quarters() {
-    let stored = process(&jpeg_of(&noise(1400, 1400))).unwrap();
-    assert!(fits(&stored));
-    // The side steps 1400, 1050, 787, ...: each is three quarters of the last.
-    let steps: Vec<u32> = std::iter::successors(Some(1400), |&side| Some(next_side(side)))
+    // A small image under a small cap: the loop of a 1400 px one under 1 MiB.
+    let image = DynamicImage::ImageRgb8(noise(200, 200));
+    let stored = super::fit(&image, super::Primary::Jpeg, 25_000).unwrap();
+    assert!(base64_len(u64::try_from(stored.bytes.len()).unwrap()) <= 25_000);
+    // The side steps 200, 150, 112, ...: each is three quarters of the last.
+    let steps: Vec<u32> = std::iter::successors(Some(200), |&side| Some(next_side(side)))
         .take(64)
         .collect();
     assert!(steps.contains(&stored.width), "{}", stored.width);
-    // Two cuts: 1400 and 1050 do not fit, 787 does.
-    assert_eq!((stored.width, stored.height), (787, 787));
-    assert!(stored.width < 1400);
+    // Two cuts: 200 and 150 do not fit, 112 does.
+    assert_eq!((stored.width, stored.height), (112, 112));
+    assert!(stored.width < 200);
     assert_eq!(stored.width, stored.height);
     assert_eq!(stored.extension, "jpg");
 }

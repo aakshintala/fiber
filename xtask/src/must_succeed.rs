@@ -34,9 +34,9 @@ const ABSENT: &str = "nothing arrives";
 
 pub(crate) const ALLOWANCES: &[Allowance] = &[
     kept("crates/cli/src/hub_status_tests.rs", "ANSWER", READS),
-    kept("crates/extensions/tests/lua.rs", "LOAD", READS),
+    kept("crates/extensions/tests/integration/lua.rs", "LOAD", READS),
     kept(
-        "crates/extensions/tests/pinned_depends.rs",
+        "crates/extensions/tests/integration/pinned_depends.rs",
         "REARM_STALL",
         READS,
     ),
@@ -52,19 +52,31 @@ pub(crate) const ALLOWANCES: &[Allowance] = &[
     kept("crates/extensions/src/lua_cost_tests.rs", "GRACE", GRACE),
     kept("crates/extensions/src/search_tests.rs", "GRACE", GRACE),
     kept(
-        "crates/extensions/tests/credential_headers.rs",
+        "crates/extensions/tests/integration/credential_headers.rs",
         "GRACE",
         GRACE,
     ),
-    kept("crates/extensions/tests/login_discovery.rs", "GRACE", GRACE),
-    kept("crates/extensions/tests/lua.rs", "GRACE", GRACE),
-    kept("crates/extensions/tests/lua_tools.rs", "GRACE", GRACE),
     kept(
-        "crates/extensions/tests/lazy_commands.rs",
+        "crates/extensions/tests/integration/login_discovery.rs",
+        "GRACE",
+        GRACE,
+    ),
+    kept("crates/extensions/tests/integration/lua.rs", "GRACE", GRACE),
+    kept(
+        "crates/extensions/tests/integration/lua_tools.rs",
+        "GRACE",
+        GRACE,
+    ),
+    kept(
+        "crates/extensions/tests/integration/lazy_commands.rs",
         "ABANDON_AT",
         GRACE,
     ),
-    kept("crates/extensions/tests/oauth.rs", "GRACE", GRACE),
+    kept(
+        "crates/extensions/tests/integration/oauth.rs",
+        "GRACE",
+        GRACE,
+    ),
     kept("crates/loop/src/retry_tests.rs", "PARTIAL_ADVANCE", STEP),
     kept("crates/loop/tests/support/mod.rs", "GATE_GRACE", GRACE),
     kept("crates/main/src/read_signals_tests.rs", "HELD_FOR", STEP),
