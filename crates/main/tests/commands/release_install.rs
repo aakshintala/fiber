@@ -15,7 +15,7 @@ use crate::support;
 
 use std::fs;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -23,6 +23,12 @@ use std::thread;
 use fakes::ustar::{archive, gzip, header, sha256};
 use serde_json::json;
 use support::{Deadline, Output, Setup, spawn_watched};
+
+/// The scripts and the doc the packed release is made from, compiled in
+/// (`docs/testing.md`, "What a test asserts").
+const RELEASE_PACK: &str = include_str!("../../../../scripts/release-pack");
+const INSTALLER: &str = include_str!("../../../../scripts/install.sh");
+const RELEASING: &str = include_str!("../../../../docs/releasing.md");
 
 /// The version the binary under test was built as.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -225,8 +231,8 @@ fn succeed(setup: &Setup, what: &str, mut command: Command) {
 }
 
 /// A release as published: `scripts/release-pack` packs this build's two
-/// binaries, the tree's docs, and the tree's providers and extensions plus
-/// a `fake` provider pointed at `model`. Returns the server and the
+/// binaries, and a tree holding the installer, one doc, one extension and a
+/// `fake` provider pointed at `model`. Returns the server and the
 /// release's `install.sh`.
 fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBuf) {
     let target = match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -235,10 +241,8 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
         ("linux", "aarch64") => "aarch64-unknown-linux-musl",
         other => panic!("no release is published for {other:?}"),
     };
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let [bin, tree, assets] = ["bin", "tree", "assets"].map(|name| setup.root.path().join(name));
     fs::create_dir(&bin).unwrap();
-    fs::create_dir(&tree).unwrap();
     let fiber = crate::support::fiber_release_binary();
     fs::copy(&fiber, bin.join("fiber")).unwrap();
     fs::copy(
@@ -247,11 +251,6 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
     )
     .unwrap();
     fs::write(bin.join("THIRD-PARTY-NOTICES"), "notices").unwrap();
-    let mut copy = Command::new("/bin/cp");
-    copy.arg("-R")
-        .args(["docs", "providers", "extensions", "scripts"].map(|dir| repo.join(dir)))
-        .arg(&tree);
-    succeed(setup, "copying the release tree", copy);
     let manifest = json!({
         "name": "github.com/aakshintala/fiber/providers/fake",
         "version": VERSION,
@@ -269,10 +268,25 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
     fs::create_dir_all(fake.join("providers")).unwrap();
     fs::write(fake.join("extension.json"), manifest.to_string()).unwrap();
     fs::write(fake.join("providers/fake.json"), provider.to_string()).unwrap();
+    let memory = tree.join("extensions/memory");
+    fs::create_dir_all(&memory).unwrap();
+    let manifest = json!({
+        "name": "github.com/aakshintala/fiber/extensions/memory",
+        "version": VERSION,
+        "fiber": "0.0.0",
+        "api": 1,
+    });
+    fs::write(memory.join("extension.json"), manifest.to_string()).unwrap();
+    fs::create_dir(tree.join("docs")).unwrap();
+    fs::write(tree.join("docs/releasing.md"), RELEASING).unwrap();
+    fs::create_dir(tree.join("scripts")).unwrap();
+    fs::write(tree.join("scripts/install.sh"), INSTALLER).unwrap();
+    let release_pack = setup.root.path().join("release-pack");
+    fs::write(&release_pack, RELEASE_PACK).unwrap();
 
     let pack = |step: &str, args: &[&std::ffi::OsStr]| {
-        let mut command = Command::new(repo.join("scripts/release-pack"));
-        command.arg(step).args(args).arg(&assets);
+        let mut command = Command::new("/bin/bash");
+        command.arg(&release_pack).arg(step).args(args).arg(&assets);
         command
             .env_clear()
             .envs(fakes::child_env())
@@ -354,7 +368,7 @@ fn a_downloaded_release_installs_and_starts() {
     );
     assert_eq!(
         fs::read_to_string(setup.home().join("docs/releasing.md")).unwrap(),
-        include_str!("../../../../docs/releasing.md")
+        RELEASING
     );
     let mut ask = setup.fiber_at(&dest.join("fiber"), &["ask", "--model", "fake/m", "hi"]);
     ask.current_dir(setup.workspace())
