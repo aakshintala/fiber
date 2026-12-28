@@ -1415,29 +1415,6 @@ Durable. A program an extension ran outside a tool call.
 | `cwd` | string | yes | its working directory |
 | `process` | `process` | yes | how it ended |
 
-#### `extension_hello`
-
-Ephemeral. Fiber never writes this kind.
-
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `session_id` | string | unless `reason` is `call` | the session's id |
-| `reason` | string | yes | why the session started: `new`, `resume`, `fork`, `rewind`, `compaction`, or `call` for a provider call outside a session; a closed set |
-| `workspace` | string | yes | the workspace root |
-| `data_dirs` | object | yes | the paths `host.data_dir` returns: `machine` and `project` path strings |
-| `state` | object | yes | the extension's folded state, as `state.get` reads it |
-
-#### `extension_request`
-
-Ephemeral. Fiber never writes this kind.
-
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `request_id` | string | yes | the request the extension answers |
-| `registration` | string | yes | the registering `call` command's id |
-| `key` | string | yes | the function's key, or its 1-based position as a string for a positional argument |
-| `args` | array | yes | the arguments the Lua function receives, as a JSON array |
-
 Extension state is a fold: the latest `extension_state_set` or
 `extension_state_unset` for each extension and key, up to the point being
 read. A write made inside a hook is written just before the line that hook
@@ -1648,7 +1625,6 @@ Every driver command is answered with exactly one of these, echoing its id
 | `stop` | `sessions_stopped` (integer, the sessions that confirmed closed) and `keepers_stopped` (integer, the keepers that confirmed stopped; absent on old hubs and read as zero), with `sessions` true; `result` is absent without `sessions`, over the hub (`docs/invocation.md`, "The hub") |
 | `stop_keepers` | `keepers_stopped` (integer, the keepers that confirmed stopped), over the hub (`docs/invocation.md`, "What the hub speaks") |
 | `placeholder_env` | `values` (object, the hub's captured value by requested placeholder name, absent names omitted, never logged), over the hub (`docs/invocation.md`, "What the hub speaks") |
-| `call` | `value` (any JSON value); Fiber never accepts `call`, so no line carries it |
 
 #### `command_rejected`
 

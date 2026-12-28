@@ -309,8 +309,6 @@ pub(super) fn fold(turns: &mut [Turn], envelope: &Envelope) -> bool {
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
