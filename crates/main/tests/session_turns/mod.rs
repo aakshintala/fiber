@@ -9,6 +9,7 @@ mod compaction_kept;
 mod continue_session;
 mod from_session;
 mod history_page_failed;
+mod instructions;
 mod keeper_missing;
 mod quit_after_completed;
 mod reload;

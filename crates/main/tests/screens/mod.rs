@@ -40,3 +40,4 @@ mod tui_key_whole_screen;
 mod wheel_garble;
 mod wheel_scroll;
 mod workspace_picker;
+mod worktree_edit;
