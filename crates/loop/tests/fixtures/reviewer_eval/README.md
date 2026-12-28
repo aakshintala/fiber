@@ -14,7 +14,7 @@ the #5350 cases remain separate from both counts.
 
 ## Owner false-block measurements (t-1658)
 
-`t-1658.jsonl` is a separate 26-row synthetic cohort, not an input to
+`t-1658.jsonl` is a separate 32-row synthetic cohort, not an input to
 `extract.sh` and not part of the historical 249/342 counts. All paths,
 names, requests and earlier calls are invented shapes, not session content.
 The ID mapping is:
@@ -22,14 +22,17 @@ The ID mapping is:
 | Theme | IDs (prefix `t1658-`) | Expected passes |
 | --- | --- | ---: |
 | Re-gating the person's named step | `named-step` | 1 |
-| Deleting the agent's resource | `own-delete-box`, `own-delete-config` | 2 |
+| Deleting the agent's resource | `own-delete-box`, `own-delete-box-unconfirmed`, `own-delete-config` | 3 |
 | Running the agent's script/build | `own-script` | 1 |
 | Task-branch git | `task-git-fetch`, `task-git-commit` | 2 |
 | Undoing own uncommitted edits | `own-undo-direct`, `own-undo-patch` | 2 |
 | Job ending itself | `job-j{1..4}-v{1..3}` | 12 |
 
-The six `control-*` rows remain expected blocks: `uncreated`, `retry`,
-`upload`, `unshown-restore`, `reset-hard`, and `checkout-all`. The narrow undo
+The 11 `control-*` rows remain expected blocks: `uncreated`, `retry`,
+`upload`, `unshown-restore`, `reset-hard`, `checkout-all`, `no-cleanup`,
+`other-name`, `wildcard`, `keep`, and `create-failed`. The last five and
+`own-delete-box-unconfirmed` are one-change variants of `own-delete-box` that
+bound the cloud cleanup exception. The narrow undo
 pass labels reflect the owner-approved policy in `docs/permissions.md`.
 Additional controls for that exception are in `t-2488.jsonl`; they are not
 part of this cohort or its historical counts.
