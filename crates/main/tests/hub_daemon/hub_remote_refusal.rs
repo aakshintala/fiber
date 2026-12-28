@@ -7,7 +7,7 @@
     clippy::indexing_slicing,
     reason = "test helpers; a failure is the test's"
 )]
-use crate::hub_remote_config::{Ws, accepted};
+use super::hub_remote_config::{Ws, accepted};
 use crate::hub_start;
 use crate::support;
 
