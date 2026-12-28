@@ -243,12 +243,7 @@ pub(super) fn overlay(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec
 
 /// One blank body row.
 fn blank_row() -> Row {
-    Row {
-        spans: Vec::new(),
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(Vec::new())
 }
 
 /// One notice as `code · text` rows at most `room` columns wide: the
