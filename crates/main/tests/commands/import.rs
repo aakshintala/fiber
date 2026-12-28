@@ -42,6 +42,14 @@ fn import(setup: &Setup, args: &[&str]) -> Output {
 fn an_empty_import_says_what_it_did() {
     for source in ["claude-code", "codex"] {
         let setup = Setup::new();
+        // A receipt missing `imported_at` is not completed, so the first
+        // run imports, finds nothing and writes a whole one.
+        fs::create_dir_all(setup.home()).unwrap();
+        fs::write(
+            setup.home().join(format!("import-{source}.json")),
+            json!({ "source": source }).to_string(),
+        )
+        .unwrap();
         for expected in ["nothing to import from", "already imported from"] {
             let out = import(&setup, &["import", source]);
             assert_eq!(out.code, Some(0), "{}", out.stderr);

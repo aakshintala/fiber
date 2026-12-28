@@ -44,7 +44,7 @@ fn run(
             "HOME must be an absolute path, so the source home cannot be found.",
         )));
     }
-    let already = crate::setup::receipt_completed(&home, source);
+    let already = config::import_completed(&home, source)?;
     let report = config::import_source(
         &home,
         &config::source_home(home_env, source),

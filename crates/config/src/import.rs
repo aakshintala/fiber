@@ -156,6 +156,12 @@ pub fn import_pending(home: &Path, person_home: Option<&Path>) -> bool {
         })
 }
 
+/// Whether `home` holds a completed receipt for `source`, so
+/// [`import_source`] would copy nothing.
+pub fn import_completed(home: &Path, source: ImportSource) -> Result<bool, ConfigError> {
+    Ok(read_receipt(&home.join(receipt_name(source)), source)?.is_some())
+}
+
 /// Copies another harness's configuration into Fiber home, once. With a
 /// completed receipt for `source`, succeeds with an empty report without
 /// reading `source_home` at all. Otherwise classifies every source
