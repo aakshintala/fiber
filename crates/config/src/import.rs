@@ -142,10 +142,24 @@ struct Receipt {
 
 /// Whether the first-run import offer shows: true when neither source
 /// has a completed receipt under `home`, so the offer fires at most
-/// until the first import lands.
-pub fn import_pending(home: &Path) -> bool {
-    !home.join(receipt_name(ImportSource::ClaudeCode)).is_file()
-        && !home.join(receipt_name(ImportSource::Codex)).is_file()
+/// until the first import lands, and a source directory exists under
+/// `person_home`, so there is something to offer.
+pub fn import_pending(home: &Path, person_home: Option<&Path>) -> bool {
+    let sources = [ImportSource::ClaudeCode, ImportSource::Codex];
+    !sources
+        .iter()
+        .any(|source| home.join(receipt_name(*source)).is_file())
+        && person_home.is_some_and(|person| {
+            sources
+                .iter()
+                .any(|source| source_home(person, *source).is_dir())
+        })
+}
+
+/// Whether `home` holds a completed receipt for `source`, so
+/// [`import_source`] would copy nothing.
+pub fn import_completed(home: &Path, source: ImportSource) -> Result<bool, ConfigError> {
+    Ok(read_receipt(&home.join(receipt_name(source)), source)?.is_some())
 }
 
 /// Copies another harness's configuration into Fiber home, once. With a
@@ -293,7 +307,7 @@ fn classify(
     left_behind.append(&mut server_left);
     let mut servers = Vec::new();
     for raw in raw_servers {
-        classify_server(raw, &mut servers, &mut left_behind);
+        classify_server(source, raw, &mut servers, &mut left_behind);
     }
     allocate_names(home, &mut servers)?;
     Ok(Planned {
@@ -809,10 +823,13 @@ fn json_field(value: &Value) -> Option<RawValue> {
 
 /// Validates one server entry against the field map: `command` to
 /// `command`, `args` to `args`, string `env` values to `env`, `url` to
-/// `url`, and `required` only when the source declares it. Anything else —
+/// `url`, and `required` only when the source declares it. Claude Code's
+/// `type` is accepted when it agrees with the entry (`http` with `url`,
+/// `stdio` with `command`) and is not written. Anything else —
 /// both transports, neither, a secret or malformed value, an extra key —
 /// joins left-behind, never interpreted.
 fn classify_server(
+    source: ImportSource,
     raw: RawServer,
     servers: &mut Vec<PlannedServer>,
     left_behind: &mut Vec<LeftBehind>,
@@ -828,7 +845,11 @@ fn classify_server(
         refuse("is not a name Fiber writes".into());
         return;
     }
+    let claude = source == ImportSource::ClaudeCode;
     for key in raw.fields.keys() {
+        if claude && key == "type" {
+            continue;
+        }
         if !matches!(
             key.as_str(),
             "command" | "args" | "env" | "url" | "required"
@@ -873,6 +894,21 @@ fn classify_server(
             return;
         }
         _ => {}
+    }
+    if claude && let Some(kind) = raw.fields.get("type") {
+        let agrees = match kind {
+            RawValue::Text(kind) if kind == "http" => url.is_some(),
+            RawValue::Text(kind) if kind == "stdio" => command.is_some(),
+            RawValue::Text(_)
+            | RawValue::Flag(_)
+            | RawValue::List(_)
+            | RawValue::Table(_)
+            | RawValue::Unsupported => false,
+        };
+        if !agrees {
+            refuse("`type` does not match a `url` or `command` Fiber imports".into());
+            return;
+        }
     }
     let mut entry = Map::new();
     if let Some(url) = url {

@@ -778,8 +778,9 @@ fn run(args: &[String]) -> Result<bool, String> {
         "check-docs" => {
             let root = Path::new(".");
             let mut failures = Vec::new();
+            let mut cache = docs::DocCache::default();
             for path in docs::checked_files(root)? {
-                failures.extend(docs::check_file(root, &path)?);
+                failures.extend(docs::check_file(root, &path, &mut cache)?);
             }
             failures.extend(doc_citations::check(root)?);
             let members = workspace_members()?;

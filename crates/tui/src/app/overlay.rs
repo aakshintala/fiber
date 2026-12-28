@@ -7,7 +7,8 @@ use contract::commands::HistoryArgs;
 use contract::events::EventKind;
 use contract::{Envelope, Seq, SessionId};
 
-use super::{App, history_args};
+use super::App;
+use super::chain::ChainRun;
 use crate::window::Pages;
 
 /// What the screen holds while an open is in flight: nothing once the
@@ -44,110 +45,12 @@ pub(super) enum Overlay {
     Kept { last: Option<Seq> },
     /// The raise waits on the tail read: the read before it holds the
     /// durable lines read so far.
-    Reading(Tail),
+    Reading(ChainRun),
 }
 
-/// What the read before the raise holds: the durable lines read so
-/// far, oldest first and contiguous within each segment, ancestors
-/// before the session (`docs/tui.md`, "History and paging").
-#[derive(Debug, Default)]
-pub(super) struct Tail {
-    /// The lines read so far, oldest first.
-    lines: Vec<Envelope>,
-    /// Whether an answer held no line, or the held run reached its
-    /// segment's first line: the current segment ended.
-    start: bool,
-    /// Whether the read ended: failed, abandoned, or lost.
-    ended: bool,
-    /// Whether the held run already followed its oldest segment's
-    /// parent and the answer came back empty: the parent is unknown,
-    /// so the walk stops instead of asking again.
-    crossed: bool,
-}
-
-impl Tail {
-    /// An empty tail: nothing read, the start not reached, the read open.
-    pub(super) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Puts `older` before the held lines. Refuses a line carrying no
-    /// seq, an answer whose own lines run out of order within itself,
-    /// an answer that leaves a gap within the segment (its last seq is
-    /// not one below the first held line), or a new segment across the
-    /// seam that the held run does not name, that names another
-    /// session, or that reaches above the named point.
-    pub(super) fn prepend(&mut self, older: Vec<Envelope>) -> Result<(), ()> {
-        if older.is_empty() {
-            self.start = true;
-            if self.forked_from().is_some() {
-                self.crossed = true;
-            }
-            return Ok(());
-        }
-        if older.iter().any(|line| line.seq.is_none()) {
-            return Err(());
-        }
-        // An answer's own lines run oldest first with no gap: a
-        // descending, duplicate or gapped pair inside one window is as
-        // out of order as a gap across windows.
-        let ascending = older.windows(2).all(|pair| match pair {
-            [previous, next] => match (previous.seq, next.seq) {
-                (Some(previous), Some(next)) => previous.0.checked_add(1) == Some(next.0),
-                _ => false,
-            },
-            _ => false,
-        });
-        if !ascending {
-            return Err(());
-        }
-        let crossed_seam = match (self.lines.first(), older.last()) {
-            (Some(first), Some(newest)) => first.session_id != newest.session_id,
-            _ => false,
-        };
-        if crossed_seam {
-            let Some(forked) = self.forked_from() else {
-                return Err(());
-            };
-            let newest = older.last().and_then(|line| line.seq);
-            if newest.is_some_and(|seq| seq > forked.seq)
-                || older
-                    .iter()
-                    .any(|line| line.session_id != forked.session_id)
-            {
-                return Err(());
-            }
-            self.start = false;
-            self.crossed = false;
-        } else if let (Some(first), Some(last)) = (
-            self.lines.first().and_then(|line| line.seq),
-            older.last().and_then(|line| line.seq),
-        ) && last.0.checked_add(1) != Some(first.0)
-        {
-            return Err(());
-        }
-        self.lines.splice(..0, older);
-        if self.lines.first().and_then(|line| line.seq) == Some(Seq(0)) {
-            self.start = true;
-        }
-        Ok(())
-    }
-
-    /// The parent the held run continues from, when it reached its
-    /// segment's first line: the `forked_from` of the held
-    /// `session_started`; `None` at the chain root or without one.
-    /// Only the point parses, so a fuller line still crosses.
-    fn forked_from(&self) -> Option<contract::shapes::Point> {
-        let first = self.lines.first()?;
-        if first.kind() != EventKind::SessionStarted || first.seq != Some(Seq(0)) {
-            return None;
-        }
-        first
-            .payload
-            .get("forked_from")
-            .and_then(|forked| serde_json::from_value(forked.clone()).ok())
-    }
-
+/// The preview's side of the read before the raise (`docs/tui.md`,
+/// "History and paging").
+impl ChainRun {
     /// Whether the held lines span the seam: lines from more than one
     /// segment are held, so the read already crossed into an ancestor.
     /// An own-segment fill stops pre-frame reads when this is false,
@@ -210,59 +113,18 @@ impl Tail {
             && self.forked_from().filter(|_| !self.crossed).is_some()
     }
 
-    /// Whether the walk reached the chain root: the read ended, or a
-    /// segment ended with no onward parent.
-    pub(super) fn chain_done(&self) -> bool {
-        self.ended || (self.start && (self.crossed || self.forked_from().is_none()))
-    }
-
-    /// The args of the next read: `{}` first, `to_seq` just below the
-    /// first held line, or the parent the held run continues from when
-    /// it reached its segment's first line. Past the seam every window
-    /// names its segment: the held run spans the crossing.
-    pub(super) fn next_args(&self) -> HistoryArgs {
-        match self.lines.first().and_then(|line| line.seq) {
-            Some(first) => {
-                // The tip stays on the attached segment: the walk only
-                // ever prepends the named parent, so the newest line's
-                // session is the serving one.
-                let Some(newest) = self.lines.last() else {
-                    return HistoryArgs {
-                        session_id: None,
-                        from_seq: None,
-                        to_seq: None,
-                    };
-                };
-                if first == Seq(0)
-                    && let Some(forked) = self.forked_from().filter(|_| !self.crossed)
-                {
-                    return history_args(
-                        &newest.session_id,
-                        &forked.session_id,
-                        None,
-                        Some(forked.seq),
-                    );
-                }
-                let Some(oldest) = self.lines.first() else {
-                    return HistoryArgs {
-                        session_id: None,
-                        from_seq: None,
-                        to_seq: None,
-                    };
-                };
-                history_args(
-                    &newest.session_id,
-                    &oldest.session_id,
-                    None,
-                    Some(contract::Seq(first.0.saturating_sub(1))),
-                )
-            }
-            None => HistoryArgs {
+    /// The args of the next read, `{}` first. The tip stays on the
+    /// attached segment: the walk only ever prepends the named parent, so
+    /// the newest line's session is the serving one.
+    pub(super) fn tail_args(&self) -> HistoryArgs {
+        self.lines
+            .last()
+            .and_then(|newest| self.next_args(&newest.session_id))
+            .unwrap_or(HistoryArgs {
                 session_id: None,
                 from_seq: None,
                 to_seq: None,
-            },
-        }
+            })
     }
 
     /// Whether the read reached its segment's start: the first held
@@ -302,18 +164,6 @@ impl Tail {
             || self
                 .turn_lines()
                 .is_some_and(|_| fresh.index().total() >= height)
-    }
-
-    /// Ends the read: failed, abandoned, or lost.
-    pub(super) fn end(&mut self) {
-        self.ended = true;
-    }
-
-    /// Whether the read ended: failed, abandoned, or lost. The install
-    /// skips an ended tail's swap and the count finish drops an ended
-    /// count's fold, so the previous transcript stays.
-    pub(super) fn ended(&self) -> bool {
-        self.ended
     }
 }
 

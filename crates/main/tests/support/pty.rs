@@ -2102,7 +2102,9 @@ impl Drop for Run {
     /// Stops the reader without waiting past the deadline, then kills the
     /// child's group and reaps the child on a detached thread, so a
     /// panic mid-test leaves nothing behind. A run with no child reaps
-    /// nothing; the watchdogs kill the hub and its sessions as ever.
+    /// nothing. The sessions watchdog's kill is over on return: it matches
+    /// by workspace, so a late one would kill the sessions of a run the
+    /// test starts next.
     fn drop(&mut self) {
         if let Some(reader) = self.reader.take() {
             reader.stop();
@@ -2115,6 +2117,9 @@ impl Drop for Run {
             match reaped {
                 Ok(_) | Err(_) => {}
             }
+        }
+        if let Some((sessions, _)) = self.sessions.take() {
+            sessions.fire(self.deadline.cleanup_phase());
         }
     }
 }
