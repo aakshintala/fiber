@@ -54,6 +54,18 @@ pub(crate) fn before_spawn() {
 #[cfg(not(test))]
 pub(crate) fn before_spawn() {}
 
+/// Runs once a stdio server's process is running, before the thread that
+/// started it hands it to the start: the test holds the hand-over there.
+/// Nothing outside can widen that window, so the pause point stays as the
+/// only way to stop a start inside it on demand.
+#[cfg(test)]
+pub(crate) fn after_spawn() {
+    crate::server::tests::after_spawn();
+}
+
+#[cfg(not(test))]
+pub(crate) fn after_spawn() {}
+
 /// Runs after a process that started too late has been killed and reaped,
 /// with its pid: nothing outside can tell when that is done, so the test
 /// hears it here.
