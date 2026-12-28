@@ -2,11 +2,12 @@
 # The arithmetic of a test run split into partitions (`docs/ci.md`, "Test
 # partitions"). `scripts/check` calls it; nothing here builds.
 #
-# Usage: scripts/partition-results selected LIST_JSON
+# Usage: scripts/partition-results selected LIST_JSON [NAME_REGEX]
 #        scripts/partition-results merge DIR
 #
 # `selected` prints how many tests a run of `cargo nextest list
-# --message-format json` selected, ignored tests left out.
+# --message-format json` selected, ignored tests left out; with NAME_REGEX, only
+# those whose name it matches.
 #
 # `merge` reads every result.txt under DIR, each beside its partition's
 # junit.xml, and writes to DIR what one whole run would have left:
@@ -24,23 +25,24 @@
 # failed with no failed test.
 set -euo pipefail
 usage() {
-  echo "usage: scripts/partition-results selected LIST_JSON | merge DIR" >&2
+  echo "usage: scripts/partition-results selected LIST_JSON [NAME_REGEX] | merge DIR" >&2
   exit 2
 }
-[ $# -eq 2 ] || usage
+[ $# -eq 2 ] || { [ $# -eq 3 ] && [ "$1" = selected ]; } || usage
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 case $1 in
   selected)
-    exec python3 -I - "$2" <<'PYEOF'
+    exec python3 -I - "$2" "${3-}" <<'PYEOF'
 import json
+import re
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
     suites = json.load(handle)["rust-suites"].values()
 print(sum(
-    case["filter-match"]["status"] == "matches"
+    case["filter-match"]["status"] == "matches" and re.search(sys.argv[2], name) is not None
     for suite in suites
-    for case in suite.get("testcases", {}).values()
+    for name, case in suite.get("testcases", {}).items()
 ))
 PYEOF
     ;;
