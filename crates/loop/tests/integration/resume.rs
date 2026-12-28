@@ -7933,7 +7933,10 @@ fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
         history.inbox_rx = Some(rx);
         let mut prompt = history.prompt();
         if !on {
-            prompt.modes.tools.insert("web_search".to_owned(), false);
+            prompt
+                .modes
+                .tools
+                .insert("web_search".to_owned(), r#loop::ToolMode::Off);
         }
         let looped = history.resume_session(tools(), History::model(), prompt);
         history.run(looped, "two");
