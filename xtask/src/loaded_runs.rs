@@ -70,13 +70,25 @@ impl Inputs {
         let value = |name: &str| crate::optional(args, name).unwrap_or_default();
         let package = name("--package", value("--package"), "")?;
         let binary = name("--binary", value("--binary"), "")?;
-        let module = value("--module");
+        let mut module = value("--module");
+        if !module.is_empty() {
+            module = name("--module", module, ":")?;
+        }
         // `hub_service` loads a real login service, so its test is ignored
-        // unless asked for.
+        // unless asked for. It is a module of the `integration` binary.
         let ignored_too = package == "main" && binary == "hub_service";
+        let binary = if ignored_too {
+            module = if module.is_empty() {
+                binary
+            } else {
+                format!("{binary}::{module}")
+            };
+            "integration".to_owned()
+        } else {
+            binary
+        };
         let mut filter = format!("binary(={binary})");
         if !module.is_empty() {
-            let module = name("--module", module, ":")?;
             filter = format!("{filter} & test(/^{module}::/)");
         }
         Ok(Self {

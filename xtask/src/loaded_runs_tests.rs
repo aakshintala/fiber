@@ -251,8 +251,10 @@ fn hub_service_runs_its_ignored_test() {
     assert_eq!(
         fake.commands[1..3],
         [
-            "cargo nextest list -p main@0.0.0 -E binary(=hub_service) --run-ignored all",
-            "cargo nextest run -p main@0.0.0 -E binary(=hub_service) --no-tests=fail \
+            "cargo nextest list -p main@0.0.0 -E binary(=integration) & test(/^hub_service::/) \
+             --run-ignored all",
+            "cargo nextest run -p main@0.0.0 -E binary(=integration) & test(/^hub_service::/) \
+             --no-tests=fail \
              --run-ignored all",
         ]
     );
