@@ -164,8 +164,9 @@ binary names its first test-module segment, the file, so
 `main::extension_host reviewer_setup::the_setup_saves` files
 `Flaky tests: main::reviewer_setup`. A root-level test in an area binary falls
 back to its binary title, as in `Flaky tests: main::extension_host`.
-`extensions::integration` is keyed the same way, under the package: each module
-is a file, so `extensions::integration lua::case` gives
+The `integration` binary of `config`, `extensions` and `provider` is keyed the
+same way, under the package: each module is a file, so
+`extensions::integration lua::case` gives
 `Flaky tests: extensions::lua`. A unit-test id
 is its module path without the test name or a trailing `tests` module,
 because inline `mod tests` lives in its parent's file. Its key appends that
