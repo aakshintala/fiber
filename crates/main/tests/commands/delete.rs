@@ -14,7 +14,8 @@
 use crate::support;
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -1559,16 +1560,30 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
             receipts.iter().all(|path| !path.exists()),
             "the unseeded home has no import receipt: {receipts:?}"
         );
+        let held = hold_open(&setup);
         let resume_args = ["resume", parent.as_str()];
         let mut resumed = support::pty::Run::spawn_unseeded(&setup, COLS, ROWS, &resume_args, &[]);
         let ready = resumed.ready();
         resumed.wait_screen(ready, "the resumed parent", |grid| {
             grid.contents.contains("parent ready")
         });
-        // The transcript shows before the open ends, and until then Enter
-        // leaves a slash command in the box. A message is held through the
-        // open (`docs/tui.md`, "Rewind"), so its reply proves the end.
+        // The transcript shows before the open ends, so it is no proof of
+        // the end: until then Enter leaves a slash command in the box.
+        resumed.write(b"/delete");
+        let early = resumed.write(b"\r");
+        resumed.wait_screen(early, "the /delete entered during the open", |grid| {
+            grid.contents
+                .contains("Not sent: the session is still opening.")
+                && grid.contents.contains("/delete")
+        });
+        let erase = resumed.write(&[0x7f; "/delete".len()]);
+        resumed.wait_screen(erase, "the emptied box", |grid| {
+            !grid.contents.contains("/delete")
+        });
+        // A message is held through the open (`docs/tui.md`, "Rewind"), so
+        // its reply proves the end.
         let message = resumed.write(b"once open\r");
+        held.release();
         resumed.wait_screen(message, "the reply to the resumed parent", |grid| {
             grid.contents.contains("open proven")
         });
@@ -1616,11 +1631,88 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
         drop(feed_watch);
 
         resumed.write(b"\x03\x03\r");
+        drop(held);
         stop_hub(&setup);
         let output = resumed.wait();
         assert_eq!(output.status.code(), Some(0));
         guard.wait_gone();
     }
+}
+
+/// A terminal's open, held: a stand-in on the hub's socket passes lines both
+/// ways but keeps back the `full` subscribe, and what follows it, until
+/// [`HeldOpen::release`]. Dropping it puts the hub's socket back.
+struct HeldOpen {
+    socket: PathBuf,
+    real: PathBuf,
+    release: mpsc::Sender<()>,
+}
+
+impl HeldOpen {
+    fn release(&self) {
+        self.release.send(()).unwrap();
+    }
+}
+
+impl Drop for HeldOpen {
+    fn drop(&mut self) {
+        // The rename replaces the stand-in's socket file.
+        fs::rename(&self.real, &self.socket).unwrap_or(());
+    }
+}
+
+/// Holds the next terminal's open. The hub must already be running.
+fn hold_open(setup: &Setup) -> HeldOpen {
+    let socket = setup.hub_socket();
+    let real = socket.with_file_name("hub.real");
+    fs::rename(&socket, &real).unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (release, released) = mpsc::channel::<()>();
+    let hub = real.clone();
+    let released = Arc::new(Mutex::new(released));
+    thread::spawn(move || {
+        while let Ok((client, _)) = listener.accept() {
+            let server = UnixStream::connect(&hub).unwrap();
+            let mut from_hub = server.try_clone().unwrap();
+            let mut to_client = client.try_clone().unwrap();
+            thread::spawn(move || {
+                std::io::copy(&mut from_hub, &mut to_client).unwrap_or(0);
+                to_client.shutdown(Shutdown::Both).unwrap_or(());
+            });
+            let released = Arc::clone(&released);
+            thread::spawn(move || relay_holding_open(client, server, &released));
+        }
+    });
+    HeldOpen {
+        socket,
+        real,
+        release,
+    }
+}
+
+/// Passes `client`'s lines to `server`, waiting on `released` before the
+/// first `full` subscribe.
+fn relay_holding_open(
+    client: UnixStream,
+    mut server: UnixStream,
+    released: &Mutex<mpsc::Receiver<()>>,
+) {
+    let mut held = false;
+    for line in BufReader::new(client).split(b'\n') {
+        let Ok(mut line) = line else { break };
+        let full = serde_json::from_slice::<Value>(&line)
+            .is_ok_and(|line| line["command"] == "subscribe" && line["args"]["level"] == "full");
+        if full && !held {
+            held = true;
+            // A dropped sender ends the hold too: the test is over.
+            released.lock().unwrap().recv().unwrap_or(());
+        }
+        line.push(b'\n');
+        if server.write_all(&line).is_err() {
+            break;
+        }
+    }
+    server.shutdown(Shutdown::Both).unwrap_or(());
 }
 
 /// The hub's feed scan, held: its keeper probe is blocked reading the lock
