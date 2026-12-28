@@ -568,6 +568,7 @@ fn append_reviewer_mode_preamble(log: &Log) {
     log.append(
         &Event::PreambleBuilt(contract::events::PreambleBuilt {
             built_in_off: false,
+            script_only: Vec::new(),
             reason: contract::events::PreambleReason::Start,
             model: "scripted/test".to_owned(),
             context_window: 1,

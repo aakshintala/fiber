@@ -882,7 +882,7 @@ fn registered_with(web_search: Option<&str>) -> (Vec<(String, Option<String>)>, 
         Arc::clone(&clock),
         Arc::new(fakes::Recorder::default()),
     );
-    let web_search = super::web_search(web_search, None).unwrap();
+    let web_search = super::web_search(&Default::default(), web_search, None).unwrap();
     let (tools, infos, _driver, _forget, _images) = super::builtin(
         root.path().join("fiber-stub"),
         contract::SessionId("s_test".into()),
@@ -950,7 +950,7 @@ fn hosted_is_what_builtin_registers_for_web_search() {
         &clock,
         &jobs,
         &Arc::new(tools::PathLocks::new()),
-        super::web_search(Some("web_search_20250305"), None).unwrap(),
+        super::web_search(&Default::default(), Some("web_search_20250305"), None).unwrap(),
         &delegates(),
         skills(),
     )
@@ -1058,7 +1058,7 @@ fn every_builtin_schema_keeps_to_the_documented_subset() {
         &clock,
         &jobs,
         &Arc::new(tools::PathLocks::new()),
-        super::web_search(Some("web_search_20250305"), None).unwrap(),
+        super::web_search(&Default::default(), Some("web_search_20250305"), None).unwrap(),
         &delegates(),
         skills(),
     )
@@ -1250,7 +1250,7 @@ fn every_builtin_fits_the_strict_shape_unless_its_section_says_strict_false() {
         &clock,
         &jobs,
         &Arc::new(tools::PathLocks::new()),
-        super::web_search(None, Some(&backend)).unwrap(),
+        super::web_search(&Default::default(), None, Some(&backend)).unwrap(),
         &delegates(),
         skills(),
     )
@@ -1432,9 +1432,13 @@ fn stub_backend() -> Arc<dyn contract::search::SearchBackend> {
 #[test]
 fn a_hosted_search_wins_over_an_installed_backend() {
     let backend = stub_backend();
-    let (tool, _) = super::web_search(Some("web_search_20250305"), Some(&backend))
-        .unwrap()
-        .expect("a search is declared");
+    let (tool, _) = super::web_search(
+        &Default::default(),
+        Some("web_search_20250305"),
+        Some(&backend),
+    )
+    .unwrap()
+    .expect("a search is declared");
     assert_eq!(
         tool.definition().hosted.as_deref(),
         Some("web_search_20250305")
@@ -1444,7 +1448,7 @@ fn a_hosted_search_wins_over_an_installed_backend() {
 #[test]
 fn no_hosted_search_with_a_backend_declares_fibers_own_tool() {
     let backend = stub_backend();
-    let (tool, info) = super::web_search(None, Some(&backend))
+    let (tool, info) = super::web_search(&Default::default(), None, Some(&backend))
         .unwrap()
         .expect("a search is declared");
     let definition = tool.definition();
@@ -1575,7 +1579,11 @@ fn delegate_fork_declares_always_reviewed() {
 
 #[test]
 fn no_hosted_search_and_no_backend_declares_nothing() {
-    assert!(super::web_search(None, None).unwrap().is_none());
+    assert!(
+        super::web_search(&Default::default(), None, None)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -1588,7 +1596,7 @@ fn builtin_registers_the_web_search_it_is_given() {
         Arc::new(fakes::Recorder::default()),
     );
     let backend = stub_backend();
-    let given = super::web_search(None, Some(&backend)).unwrap();
+    let given = super::web_search(&Default::default(), None, Some(&backend)).unwrap();
     let (tools, infos, _driver, _forget, _images) = super::builtin(
         root.path().join("fiber-stub"),
         contract::SessionId("s_test".into()),
@@ -2140,4 +2148,26 @@ fn driver_shell_has_no_foreground_default() {
         !text.contains("Timed out after"),
         "no foreground default reaches the driver call: {text}"
     );
+}
+
+#[test]
+fn a_script_only_web_search_never_declares_the_hosted_search() {
+    let mut modes = r#loop::ToolModes::default();
+    modes
+        .tools
+        .insert("web_search".to_owned(), r#loop::ToolMode::ScriptOnly);
+    let kind = Some("web_search_20250305");
+    let backend = stub_backend();
+    for given in [kind, None] {
+        let (tool, _) = super::web_search(&modes, given, Some(&backend))
+            .unwrap()
+            .unwrap();
+        assert_eq!(tool.definition().hosted, None);
+        assert!(super::web_search(&modes, given, None).unwrap().is_none());
+    }
+    let notice = super::script_search_notice(&modes, false, false).unwrap();
+    assert_eq!(notice.code, contract::ErrorCode::WebSearchUnavailable);
+    assert!(super::script_search_notice(&modes, true, false).is_none());
+    assert!(super::script_search_notice(&modes, false, true).is_none());
+    assert!(super::script_search_notice(&Default::default(), false, false).is_none());
 }
