@@ -332,7 +332,7 @@ fn refused_descendant_leaves_the_environment_fallback_in_play() {
         None,
     );
     let (mut providers, _) =
-        extensions::Providers::load_all_repository(&setup.home(), &set).unwrap();
+        extensions::Providers::load_all_repository(&setup.home(), &set, None).unwrap();
     let env = |name: &str| (name == REGION_ENV).then(|| "env-host.example".to_owned());
     providers.fill_placeholders(&config, &env).unwrap();
     let data = providers.get("acme").unwrap();

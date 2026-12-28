@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Checked-in `uname` stub for `check_resources_tests`: reports a non-Linux
+# system so the `ci` refusal runs on any host. Arguments are ignored.
+echo Darwin

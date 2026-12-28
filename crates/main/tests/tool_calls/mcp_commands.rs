@@ -25,7 +25,13 @@ use fakes::ProviderServer;
 use serde_json::json;
 use support::{KillGroup, Setup, StdoutRun, files_holding, hello, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_as(&self, home: &Path, dir: &Path, args: &[&str], stdin_text: Option<&str>)
+    -> StdoutRun;
+    fn mcp_commands_run(&self, args: &[&str], stdin_text: Option<&str>) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` in `dir` under `home`, waits for it under
     /// the test's [`Deadline`], and asserts nothing it started is left
     /// behind. `stdin_text` is written to its standard input, if any.

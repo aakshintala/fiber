@@ -2,8 +2,7 @@
 //! built example binary beside the test binary over the checked-in
 //! fixture, so the path never changes with a checkout.
 //!
-//! Both tests include this file with `#[path]`, as `paging_open.rs` does
-//! with `support/paging_args.rs`.
+//! `tests/jigs/main.rs` declares these helpers once for both modules.
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
