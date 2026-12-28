@@ -454,6 +454,56 @@ fn a_live_run_ends_with_the_count_after_a_refused_request() {
     );
 }
 
+/// A `--seq` live run that reaches the cap ends with its count: `--seq` skips
+/// the up-front check, so the budget stops the run. Each entry here costs one
+/// request (`allow` at stage one), so the stop comes at 167 sent: 167 + 4
+/// exceeds 170 before the next entry (`docs/testing/fakes.md`, "Live calls and
+/// evals").
+#[test]
+fn a_truncated_sequence_run_prints_its_count() {
+    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+        "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+        "/v1/responses" => fakes::wire::text_reply("allow"),
+        _ => Response::status(500, "unrouted"),
+    })
+    .unwrap();
+    let setup = Setup::without_provider();
+    install_test_provider_with_headers(&setup, &server.url(), &[], &[]);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "test/m1"}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    let lines: String = (0..170)
+        .map(|n| format!("{}\n", entry_json(&format!("a_{n:03}"), "\"pass\"")))
+        .collect();
+    std::fs::write(&set, lines).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "test/m1", "--set", &set_path, "--runs", "1", "--seq", "--live",
+        ],
+        &setup,
+    );
+    let received = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .count();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("truncated at the 170-request budget"),
+        "the run truncates: {stderr}"
+    );
+    assert_eq!(received, 167, "one request per entry until the cap");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.lines().last(),
+        Some("requests_sent=167 limit=170"),
+        "stdout: {stdout}"
+    );
+}
+
 /// A live `--dump` sends no request, so it prints no count
 /// (`docs/testing/fakes.md`, "Live calls and evals").
 #[test]
