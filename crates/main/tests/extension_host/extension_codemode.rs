@@ -1403,3 +1403,35 @@ fn an_oversized_inner_shell_result_errors_at_the_call_site() {
         );
     }
 }
+
+/// A script-only tool is left out of the preamble, named in the script-only
+/// section, and a script looks it up and calls it.
+#[test]
+fn a_script_calls_and_looks_up_a_script_only_tool() {
+    let source = "local info = host.tool_info('read')\n\
+                  print('looked up', info.input_schema.properties.path.type, info.description:sub(1, 4))\n\
+                  print(host.tool('read', { path = 'a.txt' }))";
+    let setup = reviewed_setup(&calling(source), &allow());
+    std::fs::write(setup.workspace().join("a.txt"), "alpha\n").unwrap();
+    let mut command = setup.fiber(&[
+        "ask",
+        "--model",
+        "scripted/s.json",
+        "-c",
+        "tools.read.mode=script_only",
+        "go",
+    ]);
+    command.current_dir(setup.workspace());
+    let run = Run::from(run_to_exit(setup.deadline, "fiber ask", command));
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let built = &run.of("preamble_built")[0]["payload"];
+    let tools = built["tools"].as_array().unwrap();
+    assert!(tools.iter().all(|tool| tool["name"] != "read"), "{built}");
+    let prompt = built["system_prompt"].as_str().unwrap();
+    assert!(prompt.contains("# Script-only tools"), "{prompt}");
+    assert!(prompt.contains("\n\nread\n\n"), "{prompt}");
+    let done = completed_holding(&run, "Script finished");
+    let text = done["payload"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("looked up\tstring\t"), "{text}");
+    assert!(text.contains("alpha"), "{text}");
+}

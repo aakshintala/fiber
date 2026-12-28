@@ -594,6 +594,7 @@ impl Vm {
                     | host::Request::Drive(_)
                     | host::Request::Ask(_)
                     | host::Request::Tool(_)
+                    | host::Request::ToolInfo(_)
                     | host::Request::Model(_)
                     | host::Request::Delegate { .. }
                     | host::Request::Exec(_),
@@ -688,6 +689,7 @@ impl Vm {
             host::Request::Http(_)
             | host::Request::Ask(_)
             | host::Request::Tool(_)
+            | host::Request::ToolInfo(_)
             | host::Request::Drive(_)
             | host::Request::Model(_)
             | host::Request::Delegate { .. }

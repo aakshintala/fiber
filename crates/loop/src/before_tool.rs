@@ -103,8 +103,8 @@ impl Loop {
         &self,
         call: &ToolCallRequested,
     ) -> Result<Checked, Box<ToolCallCompleted>> {
-        let Some((_, tool, _)) = self.callable(&call.name) else {
-            return Err(unknown_tool(self, &call.name));
+        let Some((_, tool, _)) = self.callable(&call.name, call.ran_by.is_some()) else {
+            return Err(unknown_tool(self, call));
         };
         let tool = Arc::clone(tool);
         let arguments = match &call.repair {
@@ -394,13 +394,37 @@ fn suggestion(looped: &Loop, call: &ToolCallRequested) -> Option<String> {
 }
 
 impl Loop {
-    /// Whether the preamble leaves `name` out; before the first build, the
-    /// configuration's own modes, which that build will read.
+    /// Whether the model is not declared `name`: off or script-only. Before
+    /// the first build, the configuration's own modes, which that build will
+    /// read.
     pub(crate) fn is_off(&self, name: &str) -> bool {
         self.preamble.as_ref().map_or_else(
             || !self.prompt.modes.on(name),
+            |preamble| preamble.off.contains(name) || preamble.script_only.contains(name),
+        )
+    }
+
+    /// Whether nothing may call `name`: off, and not merely script-only.
+    fn never_callable(&self, name: &str) -> bool {
+        self.preamble.as_ref().map_or_else(
+            || self.prompt.modes.undeclared(&self.tools).off.contains(name),
             |preamble| preamble.off.contains(name),
         )
+    }
+
+    /// Whether the model is told of skills: it is declared the `skill` tool,
+    /// or a declared script runner can call it.
+    pub(crate) fn lists_skills(&self) -> bool {
+        let skill = contract::tool::SKILL_LOADER;
+        let runner = self.preamble.as_ref().map_or_else(
+            || {
+                self.tools
+                    .iter()
+                    .any(|(name, (_, tool, _))| tool.runs_scripts() && self.prompt.modes.on(name))
+            },
+            |preamble| preamble.script_runner,
+        );
+        !self.is_off(skill) || (runner && !self.never_callable(skill))
     }
 
     /// Tells the log whether `read` is off, so the cut notices written
@@ -410,28 +434,62 @@ impl Loop {
             .set_read_off(self.is_off(contract::tool::FILE_READER));
     }
 
-    /// The names that are off: what a running tool is told it may not send
-    /// the model to.
+    /// The names the model is not declared: what a running tool is told it
+    /// may not send the model to.
     pub(crate) fn off_names(&self) -> std::collections::BTreeSet<String> {
         self.preamble.as_ref().map_or_else(
-            || self.prompt.modes.off(&self.tools),
-            |preamble| preamble.off.clone(),
+            || {
+                let undeclared = self.prompt.modes.undeclared(&self.tools);
+                undeclared
+                    .off
+                    .into_iter()
+                    .chain(undeclared.script_only)
+                    .collect()
+            },
+            |preamble| preamble.off.union(&preamble.script_only).cloned().collect(),
         )
     }
 
-    /// The registered tool a call may run: none when `name` is off.
-    fn callable(&self, name: &str) -> Option<&crate::calls::Registered> {
-        self.tools.get(name).filter(|_| !self.is_off(name))
+    /// The registered tools a script may call, by name.
+    pub(crate) fn script_callable(&self) -> crate::inner_calls::Lookup {
+        std::sync::Arc::new(
+            self.tools
+                .iter()
+                .filter(|(name, _)| !self.never_callable(name))
+                .map(|(name, (_, tool, _))| (name.clone(), Arc::clone(tool)))
+                .collect(),
+        )
+    }
+
+    /// The registered tool a call may run: none when `name` is off, or
+    /// script-only and the model itself calls it.
+    fn callable(&self, name: &str, inner: bool) -> Option<&crate::calls::Registered> {
+        self.tools.get(name).filter(|_| {
+            if inner {
+                !self.never_callable(name)
+            } else {
+                !self.is_off(name)
+            }
+        })
     }
 }
 
-/// The failed completion of a call naming no registered tool, as
-/// [`Loop::checked`] words it.
-fn unknown_tool(looped: &Loop, name: &str) -> Box<ToolCallCompleted> {
+/// The failed completion of a call naming no tool its caller may run, as
+/// [`Loop::checked`] words it. It lists the tools that caller may run, and a
+/// model that named a script-only tool is told a script can call it.
+fn unknown_tool(looped: &Loop, call: &ToolCallRequested) -> Box<ToolCallCompleted> {
+    let inner = call.ran_by.is_some();
+    let name = &call.name;
     let names: Vec<String> = looped
         .tools
         .keys()
-        .filter(|n| !looped.is_off(n))
+        .filter(|n| {
+            if inner {
+                !looped.never_callable(n)
+            } else {
+                !looped.is_off(n)
+            }
+        })
         .map(|n| format!("`{n}`"))
         .collect();
     let exist = if names.is_empty() {
@@ -439,9 +497,15 @@ fn unknown_tool(looped: &Loop, name: &str) -> Box<ToolCallCompleted> {
     } else {
         format!("The tools are {}.", names.join(", "))
     };
+    let script_only = !inner && looped.tools.contains_key(name) && !looped.never_callable(name);
+    let head = if script_only {
+        format!("`{name}` is not one of your tools. A script can call it with `host.tool`.")
+    } else {
+        format!("No tool is named `{name}`.")
+    };
     Box::new(crate::completion::failed(
         ErrorCode::UnknownTool,
-        format!("No tool is named `{name}`. {exist}"),
+        format!("{head} {exist}"),
     ))
 }
 
@@ -502,8 +566,8 @@ impl Loop {
         let Some((arguments, changed_by)) = started else {
             return self.checked(call).map(Prepared::from);
         };
-        let Some((_, tool, _)) = self.callable(&call.name) else {
-            return Err(unknown_tool(self, &call.name));
+        let Some((_, tool, _)) = self.callable(&call.name, call.ran_by.is_some()) else {
+            return Err(unknown_tool(self, call));
         };
         let tool = Arc::clone(tool);
         let names = changed_by.join(", ");

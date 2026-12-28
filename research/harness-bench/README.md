@@ -32,10 +32,10 @@ A cell is one Harbor trial (`harbor run -p <task copy> --agent eval_harbor:<agen
 | Setup | pi 1.11.0, `settings.json` | Fiber |
 |---|---|---|
 | `all-tools` | none written: `read`, `bash`, `edit`, `write`, and code mode off, as pi ships | a fresh install: every first-party extension under `providers/` and `extensions/`, `codemode` included, and one setting, `reviewer.model`, set to the provider package's own `reviewer_model` with the provider prefix (`codex/gpt-6-luna`, `openai/gpt-6-luna`, `anthropic/claude-sonnet-5-5`), so the visible check's reviewer is on even when it is the model under test (`docs/permissions.md`, "The reviewer"; `docs/extensions.md`, "A fresh install") |
-| `bash-only` | `{"defaultTools": ["bash"]}` | unsupported |
-| `code-mode-only` | `{"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}` | unsupported |
+| `bash-only` | `{"defaultTools": ["bash"]}` | the `all-tools` install and settings, plus `tools_default` `"off"`, `tools.shell.mode` `"on"` and `tools.codemode.mode` `"off"` |
+| `code-mode-only` | `{"defaultTools": ["+codemode"], "codemode": {"mode": "only"}}` | the `all-tools` install and settings, plus `tools_default` `"script_only"` |
 
-Both Fiber setups are unsupported because Fiber has no setting that turns off a built-in tool: `docs/tui.md`, the `/tools` entry, "Built-in tools have no switch: they are always declared". The kit does not get round it with an extension, a patch or a hook.
+Fiber's settings are tool modes in the container's global `config.json` (`docs/tools.md`, "Which tools the model sees"), with no extension, patch or hook. `tools_default` covers built-in tools only, so `bash-only` switches off the `codemode` extension's tool by name. In `code-mode-only`, `codemode` stays on and its scripts call the script-only built-ins.
 
 pi's settings were confirmed in the package of the pinned version, `@earendil-works/pi-coding-agent@1.11.0`: `docs/settings.md`, "Tools" (`defaultTools`: plain names replace the defaults, `+name` adds; `codemode.mode: "only"` hides the other tools from the model), `docs/cli.md`, "Enable codemode" (`codemode` is off by default), and `docs/codemode.md`, "Call tools" (scripts still call the hidden tools).
 
@@ -48,7 +48,7 @@ An unsupported cell starts no container and is not a failure. `results.md` shows
 
 **Logins.** `openai` and `anthropic` keys come from `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` for both harnesses, never from a stored credential. The key is uploaded as a file that the harness's command sources, so it is in no argument. For `codex`, pi gets an `auth.json` holding only the `openai-codex` entry, and Fiber the one stored `codex` credential and its label. The logins are removed from the container before the hidden tests run, and their values are withheld from every log kept under `--out`. Only the provider's API host is reachable while the agent runs, so a Codex token that needs refreshing cannot be refreshed there; neither that nor the effect of an in-container refresh on the host's login has been checked.
 
-**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with the defaults plus the reviewer model the kit sets (see the `all-tools` row): the reviewer is on, so its model calls are in Fiber's requests and tokens. The kit names the reviewer because a package default equal to the session's model selects no reviewer, which left the visible check unable to run. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
+**Running and counting.** pi takes one `pi --print --mode json` process per turn, `--continue` after the first, with `PI_OFFLINE=1` and `--no-approve` so a task repository's own settings change nothing. Fiber takes `fiber ask`, then `fiber ask --resume <id>`, with the defaults plus the reviewer model the kit sets (see the `all-tools` row) and the setup's tool modes: the reviewer is on, so its model calls are in Fiber's requests and tokens. The kit names the reviewer because a package default equal to the session's model selects no reviewer, which left the visible check unable to run. Tool calls count the model's own calls, not the calls a script made. Input tokens are those neither read from nor written to the cache; cache writes are not reported.
 
 ### Adding a provider
 
@@ -73,7 +73,7 @@ Task `install-token`, model `codex/gpt-6-luna`, one run per cell, kit at `dfadbb
 - The first Fiber cell is not comparable with pi's: no permission reviewer was selected, so the visible check was refused and the extra turns inflated its figures. t-2191 fixed this after the run. In the rerun the reviewer was asked once, about the visible check, and allowed it; there were no keep-going turns. Use the rerun as Fiber's figures and keep the first as the pre-fix run.
 - Fiber's requests and tokens include its reviewer's model calls; pi has no reviewer. One run per cell is too few to compare the harnesses or setups.
 - Neither the first four cells nor the rerun moved the weekly OpenAI allowance reading, which is shown in whole percents.
-- The two Fiber setups `bash-only` and `code-mode-only` are unsupported (see the table above), so they are not in this table.
+- The two Fiber setups `bash-only` and `code-mode-only` were not run, so they are not in this table.
 - Container start-up and sign-in inside a container worked. The network limit was not itself tested, and neither was a token refresh inside a container.
 - The earlier results above are not results from this kit.
 
