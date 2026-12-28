@@ -29,6 +29,7 @@ mod clear;
 mod delete;
 
 mod archive;
+mod stop;
 
 mod hooks_offer;
 
