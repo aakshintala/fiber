@@ -762,7 +762,7 @@ impl Loop {
         // copy. The loop's own modes stay as configured.
         inputs.modes.tools.insert(
             contract::tool::SKILL_LOADER.to_owned(),
-            !self.is_off(contract::tool::SKILL_LOADER),
+            crate::ToolMode::listed(self.lists_skills()),
         );
         let collected =
             crate::opening::collect_with_added(&inputs, &self.workspace, self.changes.added());

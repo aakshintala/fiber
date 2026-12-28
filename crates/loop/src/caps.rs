@@ -92,6 +92,10 @@ impl Tool for Capped {
         self.bound
     }
 
+    fn runs_scripts(&self) -> bool {
+        self.inner.runs_scripts()
+    }
+
     fn guidelines(&self) -> Option<String> {
         self.inner.guidelines()
     }
