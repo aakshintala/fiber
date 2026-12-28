@@ -27,8 +27,6 @@ pub(crate) struct InstallSummary {
     pub replaces: Vec<String>,
     /// Each provider it registers, with its models' base URLs.
     pub providers: Vec<(String, Vec<String>)>,
-    /// The program a process extension runs, with its arguments.
-    pub process: Option<String>,
     /// Its install step.
     pub install_step: Option<String>,
     /// What it carries, one line each: skills, prompt templates, themes,
@@ -65,9 +63,6 @@ pub(crate) fn summary_text(summaries: &[InstallSummary]) -> String {
         }
         for (provider, urls) in &summary.providers {
             text.push_str(&format!("Provider {provider}: {}\n", urls.join(", ")));
-        }
-        if let Some(process) = &summary.process {
-            text.push_str(&format!("Runs the program: {process}\n"));
         }
         if let Some(step) = &summary.install_step {
             text.push_str(&format!(

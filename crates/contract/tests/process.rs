@@ -1,5 +1,5 @@
-//! The process extension wire (`docs/extensions.md`, "Process extensions"):
-//! driver `call` and `ready` commands, typed process `reply` answers, the
+//! The unused driver commands `call` and `ready`, the `reply` answers that
+//! carry a value or a failure, the
 //! call's `command_accepted` wrapper, and the two ephemeral event kinds.
 //! Arbitrary JSON positions keep nested null and tell `{}` from `[]`; a
 //! present JSON null is a result, never an absent answer.

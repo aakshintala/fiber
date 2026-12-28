@@ -4,9 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::lua::CredentialFor;
 use crate::oauth::LoginSlot;
 use crate::{Error, LuaProvider};
 
@@ -60,36 +59,6 @@ impl LuaProvider {
         label: Option<&str>,
         method: LoginMethod,
     ) -> Result<LoggedIn, Error> {
-        if self.process.is_some() {
-            // A process provider's login `credential()` runs behind the
-            // session's runtime, carrying the slot as its scope: the
-            // refresh under it fills the slot, never a file. The
-            // arguments match what `provider_login` builds for Lua.
-            let slot: LoginSlot = Arc::new(Mutex::new(None));
-            let login = match method {
-                LoginMethod::Browser => "browser",
-                LoginMethod::Device => "device",
-            };
-            let mut arg = Map::from_iter([
-                (
-                    "credential".to_owned(),
-                    Value::String(credential.to_owned()),
-                ),
-                ("login".to_owned(), Value::String(login.to_owned())),
-            ]);
-            if let Some(label) = label {
-                arg.insert("label".to_owned(), Value::String(label.to_owned()));
-            }
-            let inner: Result<LoggedIn, Error> = (|| {
-                let returned = self.call(
-                    "credential",
-                    Value::Object(arg),
-                    Some(CredentialFor::Login(Arc::clone(&slot))),
-                )?;
-                self.finish_login(&returned, &slot)
-            })();
-            return inner.map_err(Self::refresh_error);
-        }
         self.extension.ensure_provider(&self.name)?;
         let slot: LoginSlot = Arc::new(Mutex::new(None));
         let inner: Result<LoggedIn, Error> = (|| {
@@ -137,13 +106,6 @@ impl LuaProvider {
     /// error, a later call fails without running, and a parked
     /// `host.oauth.callback` closes its listener. Idempotent.
     pub fn stop(&self) {
-        if let Some(process) = &self.process {
-            drop(
-                process
-                    .owner
-                    .finish(std::time::Duration::ZERO, &support::cancel::Token::new()),
-            );
-        }
         self.extension.dispose();
     }
 }

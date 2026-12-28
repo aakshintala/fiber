@@ -132,9 +132,7 @@ fn unknown_kind_round_trips_verbatim_through_typed_carriers() {
 }
 
 /// A session line without `session_id` fails to deserialize: every
-/// session line carries one (`docs/events.md`, "The envelope"). The
-/// sessionless process line is a different type with no `session_id`
-/// key at all.
+/// session line carries one (`docs/events.md`, "The envelope").
 #[test]
 fn a_session_line_without_session_id_fails_to_deserialize() {
     let line = r#"{"kind":"x","ts":1,"schema_version":1,"payload":{}}"#;

@@ -175,12 +175,10 @@ pub enum Command {
     Close(CloseArgs),
     /// Reads one file listed by a pending repository offer.
     OfferedFile(OfferedFile),
-    /// Sends one process-extension call: a registration, a `host` call or
-    /// a `state` call, answered with the call's return. Process extensions
-    /// only, on their own pipe (`docs/extensions.md`, "Process extensions").
+    /// Unused: rejected on every connection (`docs/invocation.md`,
+    /// "Driver commands").
     Call(CallArgs),
-    /// Ends a process extension's registrations. Process extensions only,
-    /// on their own pipe.
+    /// Unused, as `call` is.
     Ready,
     /// A command this Fiber does not build: never sent by a client type,
     /// answered `unknown_command` with the line's own command name.
@@ -201,9 +199,7 @@ pub fn is_from_session_command(command: &str) -> bool {
     FROM_SESSION_COMMANDS.contains(&command)
 }
 
-/// The `args` of `call`: one process-extension call, with the Lua call's
-/// arguments as a JSON array. A function the Lua call passes as a value is
-/// sent as `true`, and Fiber calls it with an `extension_request`.
+/// The `args` of `call`: the call's name and its arguments as a JSON array.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CallArgs {
@@ -336,21 +332,19 @@ pub enum ReplyAnswer {
         /// `approve`, `skip` or `never` for each item.
         decisions: Vec<crate::events::OfferDecision>,
     },
-    /// Answers a process extension's callback request with a value: what
-    /// the Lua function returns; any JSON value, null included.
+    /// Any JSON value, null included. No request takes one.
     Value {
         /// The return.
         result: Value,
     },
-    /// Fails a process extension's callback request, as a Lua error does.
+    /// A failure. No request takes one.
     Failure {
         /// The failure, `{ code, message }`.
         error: ProcessError,
     },
 }
 
-/// A process extension's callback failure, which fails the call as a Lua
-/// error does.
+/// The failure a [`ReplyAnswer::Failure`] carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessError {

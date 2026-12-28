@@ -122,9 +122,8 @@ fn it_builds_before_it_runs_the_filter() {
     let mut fake = Fake::new(&[5.0], &[Some(0)]);
     outcome(&mut fake);
     assert_eq!(
-        fake.commands[..4],
+        fake.commands[..3],
         [
-            "cargo build -p fakes --example process-extension",
             "cargo build -p main --examples",
             "cargo nextest list -p main -E binary(=fiber) & test(/^read_signals::/)",
             "cargo nextest run -p main -E binary(=fiber) & test(/^read_signals::/) --no-tests=fail",
@@ -138,10 +137,7 @@ fn a_failed_build_runs_nothing() {
     fake.build = Some(101);
     let temp = TempDir::new("xtask-loaded-runs");
     let error = loaded_runs(&inputs(&temp), &mut fake, "linux", idle).unwrap_err();
-    assert_eq!(
-        error,
-        "cargo build -p fakes --example process-extension failed"
-    );
+    assert_eq!(error, "cargo build -p main --examples failed");
     assert_eq!(fake.test_runs, 0);
 }
 
@@ -150,7 +146,7 @@ fn the_first_run_waits_for_the_load() {
     let mut fake = Fake::new(&[1.0, 2.0, 4.0], &[Some(0)]);
     let (passed, _) = outcome(&mut fake);
     assert!(passed);
-    assert_eq!(fake.commands[3..5], ["sleep 5", "sleep 5"]);
+    assert_eq!(fake.commands[2..4], ["sleep 5", "sleep 5"]);
     assert_eq!(fake.test_runs, 30);
 }
 

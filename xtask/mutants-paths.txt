@@ -74,7 +74,6 @@ crates/cli/src/stop.rs
 crates/doors/src/signals.rs
 crates/mcp/src/child.rs
 crates/extensions/src/host/exec.rs
-crates/extensions/src/process/lifecycle.rs
 crates/support/src/group.rs
 crates/support/src/peer.rs
 crates/support/src/cancel.rs
@@ -107,6 +106,3 @@ crates/mcp/src/login/**
 crates/extensions/src/login.rs
 crates/extensions/src/lua_provider/login.rs
 crates/extensions/src/oauth/**
-crates/extensions/src/process/oauth.rs
-crates/extensions/src/process/calls/decode/oauth.rs
-crates/extensions/src/process/context/native/oauth.rs

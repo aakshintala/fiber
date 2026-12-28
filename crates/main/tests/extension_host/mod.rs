@@ -65,7 +65,6 @@ mod hooks_offer;
 mod import_offer;
 mod memory;
 mod opening;
-mod process_extensions;
 mod propose_notes;
 mod repository_hooks;
 mod repository_load;
