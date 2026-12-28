@@ -38,8 +38,6 @@ const NOT_SUBSCRIBED: &str = "Send `subscribe` first.";
 pub(crate) const DUPLICATE: &str = "A command with this id was already accepted.";
 pub(crate) const ALREADY: &str = "This connection is already subscribed at this level.";
 pub(crate) const UNFIT: &str = "The arguments do not fit this command.";
-/// The refusal of the unused commands `call` and `ready`.
-const UNUSED: &str = "`call` and `ready` are not commands a client can send.";
 const PAST: &str = "`from_seq` is past the latest line.";
 const REVERSED: &str = "`to_seq` is before `from_seq`.";
 pub(crate) const ENDED: &str = "The session ended before answering.";
@@ -529,9 +527,6 @@ fn dispatch_with_attribution(
         }
         Command::Message(args) => crate::message::run(conn, id, args),
         Command::Reply(reply) => crate::reply::route(conn, id, reply),
-        Command::Call(_) | Command::Ready => {
-            reject(conn, Some(id), ErrorCode::InvalidArguments, UNUSED);
-        }
         Command::Cancel => cancel(conn, id),
         Command::Shell(args) => shell(conn, id, &args, name),
         Command::ProposeNotes(args) => crate::notes::run(conn, id, args),
@@ -1487,8 +1482,6 @@ fn session_command_refusal_at_boundary(
         | Command::Shell(_)
         | Command::ProposeNotes(_)
         | Command::Command(_)
-        | Command::Call(_)
-        | Command::Ready
         | Command::Close(_)
         | Command::OfferedFile(_)
         | Command::Unknown => return None,

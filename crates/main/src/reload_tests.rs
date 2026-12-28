@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::Rig;
+use contract::ErrorCode;
 use fakes::Deadline;
 use serde_json::json;
 use std::sync::Mutex;
@@ -1639,6 +1640,71 @@ fn a_reload_install_syncs_the_runnable_discovery_baseline() {
             .map(|row| row.name.as_str())
             .collect::<Vec<_>>(),
         ["release", "fresh"]
+    );
+}
+
+#[test]
+fn reload_search_uses_current_registrations_not_stale_builtins() {
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json"}));
+    let state = Arc::get_mut(&mut fixture.state).unwrap();
+    state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let first = fixture.prepare();
+    assert!(
+        !first
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    (first.installed)();
+    fixture.rig.write_global(
+        &json!({"model":"scripted/s.json", "tools":{"web_search":{"mode":"script_only"}}}),
+    );
+    fixture
+        .state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let second = fixture.prepare();
+    assert!(
+        !second
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    assert!(
+        second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
+    );
+    (second.installed)();
+    std::fs::write(
+        fixture.rig.home.join("extensions/demo/extension.json"),
+        json!({"name":"demo","version":"v1.0.0","fiber":"0.1.0","api":1,"replaces":["web_search"]})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(fixture.rig.home.join("extensions/demo/init.lua"), "fiber.tool('web_search',{description='search',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end})").unwrap();
+    let second = fixture.prepare();
+    assert!(
+        second
+            .tools
+            .iter()
+            .any(|(owner, tool)| owner != "builtin" && tool.definition().name == "web_search")
+    );
+    assert!(
+        !second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
     );
 }
 

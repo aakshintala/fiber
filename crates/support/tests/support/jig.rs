@@ -46,7 +46,7 @@ pub(crate) fn example_directory(executable: &Path) -> Option<PathBuf> {
 
 // debt: ceiling two jig-freshness implementations, one in each crate. Upgrade trigger: a third
 // copy is needed; consolidate without restoring support's fakes dev edge.
-/// Refuses a framing jig older than any source listed in its Cargo dep-info.
+/// Refuses a jig older than any source listed in its Cargo dep-info.
 pub(crate) fn assert_jig_fresh(binary: &Path) {
     let Some(stale) = stale_evidence(binary) else {
         return;
@@ -162,7 +162,7 @@ fn warm_up(path: &Path) {
         .recv(&finished)
     {
         Ok(Ok(output)) => output,
-        Ok(Err(error)) => panic!("collecting framing jig warm-up output: {error}"),
+        Ok(Err(error)) => panic!("collecting jig warm-up output: {error}"),
         Err(_) => {
             let _killed = support::group::signal(group, Signal::KILL);
             let reaped = Deadline::after(MUST_SUCCEED_WITHIN).recv(&finished).is_ok();

@@ -3,7 +3,7 @@
 //! guard, the poison-ignoring `lock`, the admission lock, the stoppable read, the line
 //! framing, the counted body reader, lowercase hex and SHA-256, the `mint` id,
 //! the atomic file write, the scrubbed `git`
-//! command builder, and the one-at-a-time process start
+//! command builder, the websocket frame codec, and the one-at-a-time process start
 //! (`docs/architecture.md`, "The modules").
 
 #[cfg(test)]
@@ -156,6 +156,9 @@ mod hex;
 
 /// Text on one line: control characters as spaces.
 pub mod text;
+
+/// The websocket frame codec and accept key both ends use.
+pub mod websocket;
 
 pub use atomic::write_atomic;
 

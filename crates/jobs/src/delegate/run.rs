@@ -105,8 +105,6 @@ fn classify_job_kind(kind: EventKind) -> Option<JobEventKind> {
         | Kind::ExtensionMessage
         | Kind::ExtensionLog
         | Kind::ExtensionExec
-        | Kind::ExtensionHello
-        | Kind::ExtensionRequest
         | Kind::JobStarted
         | Kind::DelegateStarted
         | Kind::JobDelta

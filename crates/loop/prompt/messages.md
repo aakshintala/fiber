@@ -10,6 +10,14 @@
 
 {guidelines}
 
+## script-only
+
+# Script-only tools
+
+These tools are not in your tool list. A script calls one with `host.tool`, and `host.tool_info(name)` returns its description, schema and guidelines.
+
+{names}
+
 ## session
 
 # Session
