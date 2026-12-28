@@ -2166,3 +2166,33 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
     });
     assert_eq!(run.wait().status.code(), Some(0));
 }
+
+/// A test that drops a run and starts another in the same workspace must
+/// not have the first run's cleanup kill the second run's session.
+#[test]
+fn a_dropped_run_has_killed_its_workspace_processes_on_return() {
+    let setup = Setup::new();
+    let workspace = setup.workspace();
+    let run = Run::spawn_journey(
+        &setup,
+        80,
+        24,
+        std::path::Path::new("/bin/sh"),
+        &["-c", "read x"],
+        &[],
+    );
+    // Stands for a session: its command line names the workspace.
+    let mut session = Command::new("sh")
+        .args(["-c", "read x", "sh"])
+        .arg(&workspace)
+        .stdin(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    drop(run);
+    let status = session.try_wait().unwrap();
+    // Closing stdin ends a session the drop left alive.
+    drop(session.stdin.take());
+    session.wait().unwrap();
+    assert!(status.is_some(), "the drop returned before its kill");
+}
