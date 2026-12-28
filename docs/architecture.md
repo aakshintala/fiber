@@ -225,8 +225,7 @@ already expired (`docs/model-routing.md`, "Keys, tokens and OAuth").
 "here is what is about to happen: allow it, change it, or refuse it."
 Synchronous: the loop stops, asks, waits and honours the answer, under a
 timeout Fiber enforces. The hook points are `docs/extensions.md`, "Hooks". A hook is Lua in the
-session's process or a process extension answering over a pipe; either
-answers inside the turn, under the hook's timeout: the one it declared, or the extension's
+session's process and answers inside the turn, under the hook's timeout: the one it declared, or the extension's
 `hook_timeout_ms` when the person set it (`docs/configuration.md`).
 
 ## Asking a human
@@ -320,7 +319,7 @@ sit on a 2 MiB-aligned span, and the kernel backs its first touch with a
 `log` is not a thread. It is a shared object behind a lock: whoever emits an
 event calls it, and it mints `seq`, writes, fsyncs and fans out.
 
-Background jobs, delegates, MCP servers and process extensions each add one
+Background jobs, delegates and MCP servers each add one
 parked thread per blocking pipe or wait. Each Lua extension in use adds one thread,
 which blocks on that extension's inbox (`docs/extensions.md`, "How an
 extension runs"). That is affordable: 512 parked threads measured 11.6 MiB RSS

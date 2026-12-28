@@ -28,21 +28,11 @@ fn grouped(notices: Vec<Notice>) -> Vec<Notice> {
 }
 
 /// Runs every `session_start` hook, in order: each is shown the same input
-/// and every return is kept, in run order. Before the chain runs, the
-/// mapped latest reason is recorded on the session and every live process
-/// owner, so a restart after compaction resends the compaction reason.
+/// and every return is kept, in run order.
 pub(super) fn session_start(
     session: &SessionExtensions,
     start: &SessionStart<'_>,
 ) -> ContextAnswer {
-    let reason = match start.reason {
-        StartReason::Start => contract::events::ExtensionReason::New,
-        StartReason::Resume => contract::events::ExtensionReason::Resume,
-        StartReason::Fork => contract::events::ExtensionReason::Fork,
-        StartReason::Rewind => contract::events::ExtensionReason::Rewind,
-        StartReason::Compaction => contract::events::ExtensionReason::Compaction,
-    };
-    session.record_start_reason(reason);
     run_additive(
         session,
         &session.lifecycle.session_start,
@@ -101,13 +91,10 @@ pub(super) fn before_model_call(
                 notices: grouped(notices),
             };
         }
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg.clone(), None, |value| {
-                decode_additive(&name, BEFORE_MODEL_CALL, "refuse", value)
+        let name = entry.extension.as_str();
+        let returned = entry
+            .call(arg.clone(), |value| {
+                decode_additive(name, BEFORE_MODEL_CALL, "refuse", value)
                     .map(|change| (change, false))
             })
             .map(|(change, lines, _)| {
@@ -134,7 +121,7 @@ pub(super) fn before_model_call(
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_MODEL_CALL, &name, &error)),
+            Err(error) => notices.push(failed_notice(BEFORE_MODEL_CALL, name, &error)),
         }
     }
     CheckAnswer {
@@ -170,13 +157,10 @@ fn run_additive(
                 notices: grouped(notices),
             };
         }
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg.clone(), None, |value| {
-                let change = decode_additive(&name, point, key, value)?;
+        let name = entry.extension.as_str();
+        let returned = entry
+            .call(arg.clone(), |value| {
+                let change = decode_additive(name, point, key, value)?;
                 let changed = change.is_some();
                 Ok((change, changed))
             })
@@ -203,7 +187,7 @@ fn run_additive(
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(point, &name, &error)),
+            Err(error) => notices.push(failed_notice(point, name, &error)),
         }
     }
     ContextAnswer {

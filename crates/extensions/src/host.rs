@@ -24,13 +24,12 @@ use ureq::Agent;
 
 use crate::oauth::{self, Browser, Holder};
 
-pub(crate) mod admission;
 mod ask;
 mod delegate;
 mod drive;
 pub(crate) mod exec;
 pub(crate) mod failure;
-pub(crate) mod fs;
+mod fs;
 mod log;
 pub(crate) mod model;
 pub(crate) mod resolve;
@@ -151,7 +150,7 @@ const MAX_DEPTH: usize = 127 - 2;
 
 /// A `host.secret` failure: a wrong name is an error in the calling
 /// code, raised as a string, while a read failure carries its code.
-pub(crate) enum SecretFailure {
+enum SecretFailure {
     /// The name is undeclared or unreadable as a name: raised as a string.
     String(String),
     /// Reading the stored secret failed with this code and message.
@@ -159,9 +158,8 @@ pub(crate) enum SecretFailure {
 }
 
 /// Reads a declared secret: the manifest's `secrets` must list `name`
-/// before any file opens, and the stored secret reads trimmed. Shared
-/// by the Lua closure and the process adapter.
-pub(crate) fn read_secret(
+/// before any file opens, and the stored secret reads trimmed.
+fn read_secret(
     home: &std::path::Path,
     secrets: &[String],
     name: &str,

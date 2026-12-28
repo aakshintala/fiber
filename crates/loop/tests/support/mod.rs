@@ -1490,7 +1490,7 @@ impl Session {
     /// inbox, a new cancel signal, and the inbox wake wired.
     pub(crate) fn resume(&mut self, tools: Vec<Arc<dyn Tool>>) {
         let folded = r#loop::resumed(&self.dir).unwrap();
-        r#loop::fiber_started(&self.log, "0.0.1", true).unwrap();
+        r#loop::fiber_started(&self.log, "0.0.1", true, Vec::new()).unwrap();
         let (inbox, rx) = mpsc::channel();
         self.inbox = inbox;
         let home = self.dir.parent().unwrap().to_path_buf();
