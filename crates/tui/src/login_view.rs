@@ -271,14 +271,7 @@ struct Waiting {
 #[derive(Debug)]
 pub(crate) struct Login {
     targets: Vec<LoginTarget>,
-    items: Vec<Item>,
-    /// The focused row, an index into `items`: a target whenever one
-    /// exists, else 0. Headings, the gap and the note never take it.
-    selected: usize,
-    /// The first body row shown: the wheel moves it three rows a step,
-    /// and the keys move it only as far as needed to keep the focus
-    /// shown.
-    top: usize,
+    list: crate::login_logout_view::ListState,
     mode: Mode,
     /// What the last action said, shown below the rows.
     said: Vec<String>,
@@ -320,16 +313,15 @@ impl Login {
         };
         let mut login = Self {
             targets,
-            items,
-            selected: 0,
-            top: 0,
+            list: crate::login_logout_view::ListState::new(items),
             mode: Mode::Rows,
             said,
             stored: false,
             reviewer_label: None,
         };
         // Focus opens on the first target; with none it stays at 0.
-        login.selected = login
+        login.list.selected = login
+            .list
             .items
             .iter()
             .position(|item| matches!(item, Item::Target(_)))
@@ -349,18 +341,19 @@ impl Login {
             return login;
         };
         if let Some(item) = login
+            .list
             .items
             .iter()
             .position(|item| *item == Item::Target(target))
         {
-            login.selected = item;
+            login.list.selected = item;
         }
         login
     }
 
     /// The selected row.
     fn selected(&self) -> Option<Item> {
-        self.items.get(self.selected).copied()
+        self.list.items.get(self.list.selected).copied()
     }
 
     /// Draws the list in the shared overlay frame, centred: dim
@@ -461,7 +454,7 @@ impl Login {
         // names leave every tag a single row; it carries the target
         // index for the mark.
         let mut cut: Vec<(usize, usize, String, &'static str)> = Vec::new();
-        for (at, item) in self.items.iter().enumerate() {
+        for (at, item) in self.list.items.iter().enumerate() {
             if let Item::Target(t) = *item
                 && let Some(target) = self.targets.get(t)
             {
@@ -483,7 +476,7 @@ impl Login {
             .collect();
         let focused = cut
             .iter()
-            .position(|(at, _, _, _)| *at == self.selected)
+            .position(|(at, _, _, _)| *at == self.list.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
         let choice_keys = cut
@@ -543,7 +536,7 @@ impl Login {
         // their own line, wrapped continuations join with the space
         // the wrap dropped (`docs/tui.md`, "Selection and copy").
         let mut body: Vec<(overlay::Row, Join)> = Vec::new();
-        for item in &self.items {
+        for item in &self.list.items {
             match *item {
                 Item::Heading(Group::Providers) => {
                     body.push((text_row("Providers", dim), Join::Break));
@@ -609,8 +602,8 @@ impl Login {
             0
         } else {
             let end = body.len().saturating_sub(shown);
-            let low = self.selected.saturating_add(1).saturating_sub(shown);
-            self.top.clamp(low, self.selected).min(end)
+            let low = self.list.selected.saturating_add(1).saturating_sub(shown);
+            self.list.top.clamp(low, self.list.selected).min(end)
         };
         let end = start.saturating_add(shown).min(body.len());
         let kept: Vec<(overlay::Row, Join)> = body
@@ -648,15 +641,6 @@ impl Login {
                 ..
             })
         )
-    }
-
-    /// The target rows' indices in display order.
-    fn target_rows(&self) -> Vec<usize> {
-        self.items
-            .iter()
-            .enumerate()
-            .filter_map(|(at, item)| matches!(item, Item::Target(_)).then_some(at))
-            .collect()
     }
 
     /// Handles one key.
@@ -707,48 +691,7 @@ impl Login {
         let area = area_from_size(ctx.height, ctx.width);
         let footer = shared_list_footer(true, area.width);
         let shown = shared_shown_body_rows(area, "Log in", &footer);
-        // With no body row shown both selections stay put.
-        if shown == 0 {
-            return Act::Stay;
-        }
-        let targets = self.target_rows();
-        if targets.is_empty() {
-            return Act::Stay;
-        }
-        let before = self.selected;
-        if *key == Key::Up {
-            // The nearest target above, wrapping to the last.
-            self.selected = crate::swapped::step_target(&targets, before, false);
-        } else if *key == Key::Down {
-            // The nearest target below, wrapping to the first.
-            self.selected = crate::swapped::step_target(&targets, before, true);
-        } else {
-            // A page is the shown body rows less one, at least one.
-            let page = shown.saturating_sub(1).max(1);
-            if *key == Key::PageUp {
-                let land = before.saturating_sub(page);
-                // The nearest target at or above the landing row, else
-                // the first target below it.
-                self.selected = targets
-                    .iter()
-                    .copied()
-                    .rfind(|at| *at <= land)
-                    .or(targets.first().copied())
-                    .unwrap_or(before);
-            } else {
-                let land = before
-                    .saturating_add(page)
-                    .min(self.items.len().saturating_sub(1));
-                // The nearest target at or below the landing row, else
-                // the last target above it.
-                self.selected = targets
-                    .iter()
-                    .copied()
-                    .find(|at| *at >= land)
-                    .or(targets.last().copied())
-                    .unwrap_or(before);
-            }
-        }
+        self.list.move_focus(key, shown);
         Act::Stay
     }
 
@@ -764,11 +707,11 @@ impl Login {
         let area = area_from_size(ctx.height, ctx.width);
         let footer = shared_list_footer(true, area.width);
         let shown = shared_shown_body_rows(area, "Log in", &footer);
-        let targets = self.target_rows();
-        (self.selected, self.top) = crate::swapped::wheel_targets_window(
+        let targets = self.list.target_rows();
+        (self.list.selected, self.list.top) = crate::swapped::wheel_targets_window(
             up,
-            self.selected,
-            self.top,
+            self.list.selected,
+            self.list.top,
             self.body_len(ctx.width),
             shown,
             &targets,
@@ -779,7 +722,7 @@ impl Login {
     /// How many body rows the provider list holds at `width` wide, shared
     /// with `/logout` so both windows shift alike.
     fn body_len(&self, width: usize) -> usize {
-        crate::swapped::body_len(self.items.len(), &self.said, width)
+        crate::swapped::body_len(self.list.items.len(), &self.said, width)
     }
 
     /// Opens the selected row: a key or secret row opens the panel, a
@@ -1386,12 +1329,12 @@ impl Login {
                 ) {
                     return Act::Stay;
                 }
-                if !matches!(self.items.get(at), Some(Item::Target(_))) {
+                if !matches!(self.list.items.get(at), Some(Item::Target(_))) {
                     return Act::Stay;
                 }
-                self.selected = at;
+                self.list.selected = at;
                 self.said.clear();
-                if let Some(Item::Target(target)) = self.items.get(at) {
+                if let Some(Item::Target(target)) = self.list.items.get(at) {
                     self.open_target(*target)
                 } else {
                     Act::Stay
@@ -1422,7 +1365,7 @@ impl Login {
     /// error exists, at least three. A step is reachable only with a
     /// target, so the list's `said` is empty and the items are the body.
     fn body_count(&self) -> usize {
-        self.items.len().max(3)
+        self.list.items.len().max(3)
     }
 
     /// The open step's frame at `area` with each kept body row's copy

@@ -1,7 +1,7 @@
 //! Binary-level sandbox key wiring (`docs/configuration.md`, "Keys"): the
 //! built `fiber` reads person-only `sandbox.*` keys through the binary
 //! boundary. Observable JSON events (`confined: true`) and fail-closed spawn
-//! are covered through the public shell API in `crates/tools/tests/shell.rs`
+//! are covered through the public shell API in `crates/tools/tests/integration/shell.rs`
 //! and the wire shape in `crates/contract/src/events_tests.rs`; the existing
 //! `resume.rs` binary tests cover `confined: false` events.
 
@@ -24,7 +24,12 @@ use std::thread;
 
 use support::{KillGroup, Output, Setup, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_sandbox_root() -> Self;
+    fn fiber_run(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_sandbox_root() -> Self {
         // Root the session under the owner's home: the sandbox grants the
         // temp dir as writable, so a fixture beneath it would overlap and

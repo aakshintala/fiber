@@ -374,30 +374,11 @@ fn check_credential_declarations(
         Arc::clone(&options.clock),
     )
     .with_dependencies(deps);
-    // A process package starts its child in sessionless mode and reads
-    // the provider/function declarations the child registers; a Lua
-    // package reads them from its files. Either way the precheck never
-    // invokes a provider function: it compares the data's labels against
-    // the registered declaration alone.
-    let process = manifest.process.is_some();
     let mut drift = Vec::new();
     for data in &providers {
-        let registered = if process {
-            match extensions::Package::load_process_provider(extensions::PackageOptions {
-                dir: dir.clone(),
-                clock: Arc::clone(&options.clock),
-            }) {
-                Ok(declarations) => declarations.iter().any(|(provider, functions)| {
-                    provider == &data.name
-                        && functions.iter().any(|function| function == "credential")
-                }),
-                Err(error) => return fail(&[format!("provider `{}`: {error}", data.name)]),
-            }
-        } else {
-            match extension.provider_functions(&data.name) {
-                Ok(functions) => functions.iter().any(|function| function == "credential"),
-                Err(error) => return fail(&[format!("provider `{}`: {error}", data.name)]),
-            }
+        let registered = match extension.provider_functions(&data.name) {
+            Ok(functions) => functions.iter().any(|function| function == "credential"),
+            Err(error) => return fail(&[format!("provider `{}`: {error}", data.name)]),
         };
         let name = &data.name;
         if registered

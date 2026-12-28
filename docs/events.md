@@ -115,8 +115,6 @@ is about the hub or names its session in the payload:
 The hub's `command_accepted` and `command_rejected` for a hub command carry
 no `session_id` in the envelope either.
 
-A process extension started outside a session, whose `extension_hello` has reason `call`, exchanges lines with no `session_id` in the envelope. They pass only between Fiber and that process, and no log, hub connection or session reader sees them.
-
 ## Durable and ephemeral
 
 **A line is durable if and only if it carries `seq`.** There is no separate
@@ -303,6 +301,7 @@ The schema version is the envelope's `schema_version`.
 |---|---|---|---|
 | `version` | string | yes | the Fiber version, such as `0.0.1` |
 | `resumed` | boolean | yes | `false` for a new session, `true` for a resumed one |
+| `gone` | array of strings | no | when this resume rebuilt the session's worktree: the files earlier calls changed that the rebuilt worktree lacks. The terminal drops them from "Changed files" |
 
 #### `fiber_exited`
 
@@ -1418,10 +1417,7 @@ Durable. A program an extension ran outside a tool call.
 
 #### `extension_hello`
 
-Ephemeral. The first line Fiber sends a process extension, with the session's
-identity, why it started, its workspace, the extension's data directories and
-its folded state. Sent again after a restart, with the state as it stands in
-the session. Behaviour is `docs/extensions.md` ("Process extensions").
+Ephemeral. Fiber never writes this kind.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -1433,12 +1429,7 @@ the session. Behaviour is `docs/extensions.md` ("Process extensions").
 
 #### `extension_request`
 
-Ephemeral. One callback Fiber asks a process extension to run, answered with a
-driver `reply` naming its `request_id`. Stream items, meaning hooks, watcher
-deliveries and commands, are sent one at a time, each after the reply to the
-last one; tool calls are sent as they arrive, so several can be outstanding. A
-reply to a request that is no longer pending is rejected `stale_request` and
-changes nothing. Behaviour is `docs/extensions.md` ("Process extensions").
+Ephemeral. Fiber never writes this kind.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -1657,7 +1648,7 @@ Every driver command is answered with exactly one of these, echoing its id
 | `stop` | `sessions_stopped` (integer, the sessions that confirmed closed) and `keepers_stopped` (integer, the keepers that confirmed stopped; absent on old hubs and read as zero), with `sessions` true; `result` is absent without `sessions`, over the hub (`docs/invocation.md`, "The hub") |
 | `stop_keepers` | `keepers_stopped` (integer, the keepers that confirmed stopped), over the hub (`docs/invocation.md`, "What the hub speaks") |
 | `placeholder_env` | `values` (object, the hub's captured value by requested placeholder name, absent names omitted, never logged), over the hub (`docs/invocation.md`, "What the hub speaks") |
-| `call` | `value` (any JSON value, absent when the call returns nothing), what the Lua call returns (`docs/extensions.md`, "Process extensions") |
+| `call` | `value` (any JSON value); Fiber never accepts `call`, so no line carries it |
 
 #### `command_rejected`
 

@@ -851,7 +851,7 @@ fn prepared(rig: &SwitchRig) -> crate::Prepared {
         observe,
         reviewer_observe,
         web_search: crate::Hosted::Keep,
-        notice: None,
+        notices: Vec::new(),
         applied: None,
         credential_files: Vec::new(),
     }

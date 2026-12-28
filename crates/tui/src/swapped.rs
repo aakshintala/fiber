@@ -518,6 +518,27 @@ pub(crate) struct Frame {
     pub(crate) chrome: Option<Chrome>,
 }
 
+impl Frame {
+    /// A frame with empty content and the usual drawing defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            title: String::new(),
+            command: String::new(),
+            rows: Vec::new(),
+            joins: Vec::new(),
+            list: List::default(),
+            gutter_mark: Style::default(),
+            below: Vec::new(),
+            field: None,
+            footer: String::new(),
+            footer_action: false,
+            split_body: None,
+            title_accessory: None,
+            chrome: None,
+        }
+    }
+}
+
 /// Cells for one line in a split pane. The optional spot receives a
 /// click target covering exactly the text drawn in that cell.
 pub(crate) type SplitCells = Vec<(String, Option<Spot>, Style)>;
@@ -867,7 +888,7 @@ pub(crate) fn draw(
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None
-    } else if let Some(frame) = app.session_view_screen(area.width) {
+    } else if let Some(frame) = app.session_view_window(area.width, height) {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None

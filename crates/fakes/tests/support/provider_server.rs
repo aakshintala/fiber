@@ -1,6 +1,6 @@
 //! What the `provider-server` jig shares with its binary test: one
 //! argument as a response, and a request as the jig prints it. The jig
-//! includes this file with `#[path]`, and `tests/provider_server_jig.rs`
+//! includes this file with `#[path]`, and `tests/integration/provider_server_jig.rs`
 //! does the same, so the tests below run inside that binary.
 
 use fakes::{Request, Response};

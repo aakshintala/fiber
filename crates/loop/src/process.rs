@@ -19,11 +19,18 @@ use crate::usage::Ledger;
 
 /// Writes `fiber_started`, the first line this process writes for the
 /// session, naming the running Fiber's `version`. `resumed` is whether the
-/// session already existed (`docs/invocation.md`, "Lifecycle").
-pub fn fiber_started(log: &Log, version: &str, resumed: bool) -> Result<(), Error> {
+/// session already existed (`docs/invocation.md`, "Lifecycle"). `gone` names
+/// the changed files a rebuilt worktree lacks.
+pub fn fiber_started(
+    log: &Log,
+    version: &str,
+    resumed: bool,
+    gone: Vec<String>,
+) -> Result<(), Error> {
     let started = Event::FiberStarted(FiberStarted {
         version: version.to_owned(),
         resumed,
+        gone,
     });
     log.append(&started, None, None)?;
     Ok(())

@@ -19,27 +19,20 @@ const PREFER: u16 = 71;
 
 /// One dim body row.
 fn dim_row(text: String) -> Row {
-    Row {
-        spans: vec![Span::styled(text, Style::new().add_modifier(Modifier::DIM))],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text,
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The query row: `› <query>` with the cursor after it, the query bold.
 fn query_row(query: &str) -> Row {
     let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
-    Row {
-        spans: vec![
-            Span::styled("› ".to_owned(), Style::new().fg(Role::Accent.color())),
-            Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled(symbol, style),
-        ],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::styled("› ".to_owned(), Style::new().fg(Role::Accent.color())),
+        Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        Span::styled(symbol, style),
+    ])
 }
 
 /// The spans for `entry`: its first case-folded occurrence of `query`

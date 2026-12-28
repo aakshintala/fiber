@@ -693,12 +693,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: if start.how.is_fork() {
-                        contract::events::ExtensionReason::Fork
-                    } else {
-                        contract::events::ExtensionReason::Rewind
-                    },
-                    event_cursor: 0,
                     env: Vec::new(),
                 },
                 fiber_path.clone(),
@@ -706,6 +700,7 @@ pub(crate) fn run_new(
             // The continuation keeps what the point's history saw, as a
             // resume does (`docs/tools.md`, "Stale files").
             composed.seen_files = folded.seen_files().clone();
+            composed.inherited_tools = folded.listed_tools();
             composed
         }
         None => {
@@ -723,8 +718,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: contract::events::ExtensionReason::New,
-                    event_cursor: 0,
                     env: env.clone(),
                 },
                 fiber_path.clone(),
@@ -910,6 +903,28 @@ fn start_fresh_loop(
     }
 }
 
+/// Whether the `tools` answer lists `name` before the loop publishes its rows.
+fn listed_early(
+    name: &str,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> bool {
+    inherited.map_or_else(|| modes.on(name), |(_, declared)| declared.contains(name))
+}
+
+/// The `tools` answer before the loop publishes its rows: the rows listed
+/// and whether a built-in is off. A rewind or fork has its parent's tools,
+/// not this configuration's (`docs/tools.md`, "Which tools the model sees").
+fn early_tools(
+    mut infos: Vec<contract::events::ToolInfo>,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> (Vec<contract::events::ToolInfo>, bool) {
+    infos.retain(|info| listed_early(&info.name, modes, inherited));
+    let built_in_off = inherited.map_or_else(|| modes.any_built_in_off(), |(off, _)| *off);
+    (infos, built_in_off)
+}
+
 /// One function assembles every session after its [`Parts`] are built:
 /// the single exhaustive [`Start`] dispatch feeds one body.
 pub(crate) fn assemble_session(
@@ -965,6 +980,7 @@ pub(crate) fn assemble_session(
         resolve,
         web_search,
         seen_files,
+        inherited_tools,
     } = parts;
     let assembly = match start {
         Start::Resume(resume) => {
@@ -1111,6 +1127,8 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // An opener on a resume means the worktree was rebuilt from `HEAD`.
+    let rebuilt = opened.is_some();
     // A resumed process keeps the mode in the session's initial events. A
     // continuation loop writes its inherited preamble itself, so it records
     // a disabled mode before that preamble rather than here after construction.
@@ -1197,7 +1215,6 @@ pub(crate) fn assemble_session(
     let pending_mcp = match pending_mcp {
         Some(pending) => pending,
         None => {
-            let _ = extensions.finish_processes(&support::cancel::Token::new());
             return Err(failed(ErrorCode::IoFailed, "MCP startup was not prepared"));
         }
     };
@@ -1235,7 +1252,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(joined) => joined,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1267,7 +1283,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(pending) => pending,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1290,11 +1305,7 @@ pub(crate) fn assemble_session(
         _ => unreachable!("one session tool startup path is selected"),
     };
     // The `tools` answer lists only tools that are on, from the first ask.
-    // A rewind or fork has its parent's modes, not this configuration's:
-    // its loop removes what the parent's preamble leaves out.
-    let inherits = matches!(&seed, Seed::Fresh(fresh) if fresh.rewound.is_some());
-    let mut infos = infos;
-    infos.retain(|info| inherits || prompt_inputs.modes.on(&info.name));
+    let (infos, built_in_off) = early_tools(infos, &prompt_inputs.modes, inherited_tools.as_ref());
     let delegates = Arc::new(delegates);
     let permissions = ask_permissions(
         &home,
@@ -1339,7 +1350,6 @@ pub(crate) fn assemble_session(
             let log = match Log::create(&sessions, id.clone(), Arc::clone(&clock)) {
                 Ok(log) => Arc::new(log),
                 Err(e) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failed(e.code(), e));
                 }
             };
@@ -1375,13 +1385,11 @@ pub(crate) fn assemble_session(
         Err(error) => {
             if let Some((_, _, _, servers)) = &joined {
                 servers.servers.stop();
-            } else {
-                let _ = extensions.finish_processes(&support::cancel::Token::new());
             }
             return Err(Failure::from(error));
         }
     };
-    session.built_in_off_setter()(prompt_inputs.modes.any_built_in_off());
+    session.built_in_off_setter()(built_in_off);
     let _keeper_completions = keeper.observe(&log);
     if let Some(query) = signals.lifeline_query() {
         session.lifeline_query(query);
@@ -1458,9 +1466,6 @@ pub(crate) fn assemble_session(
                 ErrorCode::Closing,
                 "The session closed before MCP startup finished.",
             ));
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Ok(code);
         }
@@ -1526,7 +1531,8 @@ pub(crate) fn assemble_session(
                 let declare = session.declarer();
                 // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
                 for info in &infos {
-                    let on = inherits || prompt_inputs.modes.on(&info.name);
+                    let on =
+                        listed_early(&info.name, &prompt_inputs.modes, inherited_tools.as_ref());
                     declare(&info.name, on.then(|| info.clone()));
                 }
                 diag.attach(&id);
@@ -1620,7 +1626,7 @@ pub(crate) fn assemble_session(
                     };
                     started.and_then(|looped| {
                         identity_start.start();
-                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
+                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false, Vec::new())?;
                         crate::session_extensions::written(&log, &current.get())?;
                         let notices =
                             crate::session_extensions::unwritten(mcp.notices, &current.get());
@@ -1701,9 +1707,6 @@ pub(crate) fn assemble_session(
             }
         }
         if let Some(failure) = startup_failure {
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             startup_flights.clear();
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Err(failure);
@@ -1880,8 +1883,13 @@ pub(crate) fn assemble_session(
     }
     // A resume writes its opening before the turn: the loop it
     // continues was built by the earlier process.
+    let gone = if rebuilt {
+        crate::resume::gone_changes(dir.path(), &workspace)
+    } else {
+        Vec::new()
+    };
     match signals.commit(|| {
-        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true)
+        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true, gone)
             .and_then(|()| crate::session_extensions::written(&log, &current.get()))
             .and_then(|()| {
                 // The providers load reports the same shadow the
