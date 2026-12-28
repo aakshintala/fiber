@@ -11,7 +11,10 @@ use contract::tool::Cancel;
 use rustix::process::Signal;
 use support::group::Listing;
 
-use crate::registry::{STOPPING, after_late_reap, after_spawn, before_lock, before_spawn, lock};
+use crate::registry::{
+    STOPPING, after_hand_over, after_late_reap, after_spawn, before_claim, before_lock,
+    before_spawn, lock,
+};
 use crate::server::{StartError, shutting_down};
 use crate::wait::{CancelBridge, NoCancel, Shared, deadline as after, park};
 
@@ -20,8 +23,9 @@ use crate::wait::{CancelBridge, NoCancel, Shared, deadline as after, park};
 enum Slot {
     /// The spawn has not returned.
     Pending,
-    /// The spawn returned, and the start has not taken the child yet.
-    Ready(Result<(Child, Listing), support::group::Error>),
+    /// The spawn returned at this time, and the start has not taken the
+    /// child yet.
+    Ready(Result<(Child, Listing), support::group::Error>, Instant),
     /// The start ended first: the spawn thread reaps whatever it gets.
     GivenUp,
 }
@@ -48,6 +52,7 @@ pub(crate) fn spawn_by(
     let slot = Arc::new(Mutex::new(Slot::Pending));
     let theirs = Arc::clone(&slot);
     let waking = Arc::clone(shared);
+    let returning = Arc::clone(clock);
     thread::Builder::new()
         .name("mcp-spawn".to_owned())
         .spawn(move || {
@@ -63,9 +68,10 @@ pub(crate) fn spawn_by(
                     after_late_reap(pid);
                 }
             } else {
-                *slot = Slot::Ready(spawned);
+                *slot = Slot::Ready(spawned, returning.now());
                 drop(slot);
                 waking.wake();
+                after_hand_over();
             }
         })
         .map_err(|error| not_started(&error))?;
@@ -78,10 +84,20 @@ pub(crate) fn spawn_by(
         if STOPPING.is_cancelled() && stopped_until.is_none() {
             stopped_until = Some(after(clock.as_ref(), support::group::GRACE));
         }
+        before_claim();
         {
             let mut state = lock(&slot);
             match std::mem::replace(&mut *state, Slot::GivenUp) {
-                Slot::Ready(spawned) => break spawned.map_err(|error| not_started(&error)),
+                // A child that came back after a stopped start's grace is
+                // too late for the normal stop.
+                Slot::Ready(spawned, at) if stopped_until.is_some_and(|until| at >= until) => {
+                    drop(state);
+                    if let Ok((child, listing)) = spawned {
+                        kill_and_reap(child, listing, false);
+                    }
+                    break Err(shutting_down());
+                }
+                Slot::Ready(spawned, _) => break spawned.map_err(|error| not_started(&error)),
                 Slot::Pending if stopped_until.is_some_and(|until| clock.now() >= until) => {
                     break Err(shutting_down());
                 }
