@@ -363,6 +363,27 @@ fn child_exit_codes_map_to_ok_and_fail_with_stdout_reasons() {
 }
 
 #[test]
+fn a_failed_case_prints_what_the_child_wrote_to_stderr() {
+    let setup = Setup::new();
+    setup.case("setup.json");
+    let script = setup.root.path().join("stand-in.sh");
+    fs::write(
+        &script,
+        "printf 'fiber: keeper_missing\\n' >&2; printf 'FAIL setup\\nsession setup failed\\n'; exit 1\n",
+    )
+    .unwrap();
+    let options = setup.options(fakes::clock::FakeClock::new(), script_prefix(&script));
+    let receive = run_in_thread(setup.package.clone(), PathBuf::from("/bin/sh"), options);
+
+    let (code, out, _err) = Deadline::after(TEST_WAIT).recv(&receive).unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        "FAIL setup\n  session setup failed\n  fiber: keeper_missing\n0 passed, 1 failed\n"
+    );
+}
+
+#[test]
 fn all_passing_cases_exit_zero() {
     let setup = Setup::new();
     setup.case("pass.json");
