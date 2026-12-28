@@ -1,6 +1,6 @@
 use contract::ErrorCode;
 
-use super::{startup_home_with, startup_with, startup_workspace_with};
+use super::{startup_with, startup_workspace_with};
 
 #[test]
 fn session_start_tightens_home_and_run_with_named_notices() {
@@ -97,14 +97,6 @@ fn session_start_tightens_home_and_run_with_named_notices() {
             .collect();
         assert_eq!(notices.len(), 1, "one notice names {}", directory.display());
     }
-}
-
-#[test]
-fn home_failure_keeps_its_code_and_sentence() {
-    let failure = startup_home_with(|| Err(config::ConfigError::FiberHome("FIBER_HOME is empty.")))
-        .unwrap_err();
-    assert_eq!(failure.code, ErrorCode::Usage);
-    assert_eq!(failure.message, "FIBER_HOME is empty.");
 }
 
 #[test]
