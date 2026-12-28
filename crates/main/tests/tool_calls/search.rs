@@ -24,7 +24,13 @@ use fakes::clock::FakeClock;
 use serde_json::{Map, Value};
 use support::{Deadline, KillGroup, Output, Setup, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_workspace() -> Self;
+    fn write(&self, path: &str, contents: &str);
+    fn run_with_stdin(&self, args: &[&str], stdin: Option<&str>) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_workspace() -> Self {
         let deadline = Deadline::start();
         let setup = Self {

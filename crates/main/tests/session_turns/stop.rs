@@ -24,7 +24,11 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn stop_ask(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args`, waiting under the test's [`Deadline`],
     /// and parses stdout's event lines into a [`Run`].
     #[track_caller]

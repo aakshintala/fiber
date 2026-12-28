@@ -193,7 +193,18 @@ fn snapshot_home(home: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<
     snapshot
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_update(
+        &self,
+        binary: &Path,
+        server: &fakes::ProviderServer,
+        github: &Github,
+        args: &[&str],
+        channel: Option<&str>,
+    ) -> Output;
+}
+
+impl SetupExt for Setup {
     /// Runs `binary` with `args` and waits for it under the test's
     /// [`Deadline`]. The hidden `--base-url` points both release roots
     /// at `server`, `channel` sets `FIBER_CHANNEL`, and git resolves
