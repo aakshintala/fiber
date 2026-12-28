@@ -11,8 +11,6 @@ use super::super::super::{App, Effect, Phase, Sent, Waiting, hub_line};
 use super::super::{refusal, refusal_code};
 use super::Prompt;
 use super::stop::retire_stop;
-use std::collections::HashMap;
-
 use crate::home::title;
 use contract::ErrorCode;
 use contract::commands::hub::{Delete, HubCommand};
@@ -341,7 +339,7 @@ impl App {
             );
             return Some(Vec::new());
         }
-        let question = command_question(&name, &target, &sessions, &self.session_names, origin);
+        let question = command_question(&name, &target, &sessions, result.get("names"), origin);
         self.home.questions.prompt = Some(Prompt::Delete {
             id: target.clone(),
             expect: Some(sessions.clone()),
@@ -778,16 +776,18 @@ fn command_question(
     name: &str,
     target: &SessionId,
     sessions: &[SessionId],
-    names: &HashMap<SessionId, String>,
+    names: Option<&Value>,
     origin: Origin,
 ) -> String {
     let others: Vec<String> = sessions
         .iter()
         .filter(|id| *id != target)
-        .map(|id| match names.get(id) {
-            Some(name) => format!("{} ({})", crate::text::controls_to_space(name), id.0),
-            None => id.0.clone(),
-        })
+        .map(
+            |id| match names.and_then(|names| names.get(&id.0)?.as_str()) {
+                Some(name) => format!("{} ({})", crate::text::controls_to_space(name), id.0),
+                None => id.0.clone(),
+            },
+        )
         .collect();
     if others.is_empty() {
         return match origin {

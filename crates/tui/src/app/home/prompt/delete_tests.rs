@@ -507,19 +507,20 @@ fn slash_delete_clears_its_own_command_from_the_box() {
 fn home_row_delete_previews_and_names_every_validated_id() {
     let mut app = attached();
     app.on_line(live(B, "live child"));
-    recent_only(&mut app, C, "exited child");
     app.on_line(live(D, "live grandchild"));
     app.on_line(left(A, "exited"));
     app.go_home();
 
     let command = row_discovery(&mut app, A);
     assert!(!open(&app), "the row waits for its real dry-run answer");
-    assert!(answer_discovery(&mut app, &command, &[A, B, C, D], &[B, D]).is_empty());
+    let names = json!({B: "live child", C: "old exit", D: "live grandchild"});
+    let result = json!({"sessions": [A, B, C, D], "held": [B, D], "names": names});
+    assert!(app.on_line(accepted(&command, result)).is_empty());
     assert!(open(&app));
     assert_eq!(
         question(&app),
         format!(
-            "Delete old work ({A}) and 3 sessions that continue it: live child ({B}), exited child ({C}), live grandchild ({D})? \
+            "Delete old work ({A}) and 3 sessions that continue it: live child ({B}), old exit ({C}), live grandchild ({D})? \
              It cannot be undone · Enter delete all · Esc keep"
         )
     );

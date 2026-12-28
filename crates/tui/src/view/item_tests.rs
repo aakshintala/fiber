@@ -2091,10 +2091,12 @@ fn a_delegate_with_one_call_reads_the_singular() {
     opened(&mut app);
     app.set_now(clock.now(), wall_ms(&clock));
     start_delegate(&mut app, wall_ms(&clock));
-    app.on_line(delegate_status(json!({
-        "state": "streaming", "started": wall_ms(&clock), "calls": 1,
-    })));
     open_item(&mut app);
+    app.on_line(delegate_line(
+        "tool_call_completed",
+        wall_ms(&clock),
+        json!({"status": "completed", "content": [], "duration_ms": 1}),
+    ));
     let (rows, _) = rendered(&app, 80, 24);
     assert!(rows[3].contains("1 call · elapsed"), "{}", rows[3]);
 }

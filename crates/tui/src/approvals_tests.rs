@@ -1553,7 +1553,12 @@ fn question_title(
 ) -> String {
     let mut left = format!("Question from {session}");
     if let Some(questions) = questions {
-        left.push_str(&format!(" · {questions} questions, any can be skipped"));
+        let noun = if questions == 1 {
+            "question"
+        } else {
+            "questions"
+        };
+        left.push_str(&format!(" · {questions} {noun}, any can be skipped"));
     }
     if let Some((k, n)) = place {
         left.push_str(&format!(" · {k} of {n}"));

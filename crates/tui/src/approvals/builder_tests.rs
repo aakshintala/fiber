@@ -355,6 +355,6 @@ fn the_title_without_more_waiting_has_no_place_suffix() {
         100,
     );
     let panel = built.finish(RequestKey::default());
-    assert!(panel.lines[0].contains("1 questions"), "{}", panel.lines[0]);
+    assert!(panel.lines[0].contains("1 question,"), "{}", panel.lines[0]);
     assert!(!panel.lines[0].contains(" of "), "{}", panel.lines[0]);
 }

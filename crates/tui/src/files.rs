@@ -255,11 +255,14 @@ fn listable(name: &str) -> bool {
 
 /// Why the base directory `base_text` cannot be listed, in plain words.
 fn unreadable(base_text: &str, kind: std::io::ErrorKind) -> String {
-    match kind {
-        std::io::ErrorKind::NotFound => format!("No such directory: {base_text}"),
-        std::io::ErrorKind::NotADirectory => format!("Not a directory: {base_text}"),
-        std::io::ErrorKind::PermissionDenied => format!("No permission to read {base_text}"),
-        _ => format!("Cannot read {base_text}"),
+    if kind == std::io::ErrorKind::NotFound {
+        format!("No such directory: {base_text}")
+    } else if kind == std::io::ErrorKind::NotADirectory {
+        format!("Not a directory: {base_text}")
+    } else if kind == std::io::ErrorKind::PermissionDenied {
+        format!("No permission to read {base_text}")
+    } else {
+        format!("Cannot read {base_text}")
     }
 }
 
