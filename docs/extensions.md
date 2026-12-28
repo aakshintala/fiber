@@ -727,6 +727,8 @@ Run `fiber extension test` in a package directory, or pass the package path.
 The runner reads each `*.json` file directly inside `tests/`, in filename byte
 order. Each file is one case. Its optional `name` defaults to the file stem.
 Each case runs with a fresh Fiber home and workspace.
+A failed case prints, below its reasons, each line its case process wrote to
+stderr, so a session that could not start says why.
 
 Before any case, the runner checks each provider that has a `providers/<name>.json`
 file against its Lua. It loads the package in a temporary Fiber home and reads which
