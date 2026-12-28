@@ -1477,6 +1477,26 @@ fn old_integration_ids_match_their_merged_test_names() {
 }
 
 #[test]
+fn binary_and_example_ids_match_their_test_names() {
+    for id in [
+        "main::bin/fiber foo::bar",
+        "main::bin/fiber-keeper foo::bar",
+        "xtask::bin/xtask foo::bar",
+        "main::example/demo foo::bar",
+    ] {
+        let body = format!("The test `{id}` passed after a retry.\n");
+        let expected = refer("main", None, true, "foo::bar");
+        let unrelated = refer("main", None, true, "other::bar");
+        let (named, rest) = super::split_named_tests(
+            &[expected.clone(), unrelated.clone()],
+            &super::issue_test_names(&body),
+        );
+        assert_eq!(named, vec![expected], "{id}");
+        assert_eq!(rest, vec![unrelated], "{id}");
+    }
+}
+
+#[test]
 fn test_name_matches_keeps_its_exact_and_suffix_arms() {
     assert!(test_name_matches(
         "reviewer_setup::the_setup_saves",

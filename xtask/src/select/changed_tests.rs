@@ -407,7 +407,8 @@ pub(crate) fn issue_test_names(bodies: &str) -> Vec<String> {
                         package,
                         "main" | "doors" | "log" | "xtask" | "tools" | "fakes" | "tui"
                     ) && program != "integration"
-                        && !program.contains("::") =>
+                        && !program.contains("::")
+                        && !program.contains('/') =>
                 {
                     format!("{program}::{name}")
                 }
