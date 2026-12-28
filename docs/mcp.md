@@ -465,7 +465,9 @@ An import from another harness (`docs/configuration.md`, "Importing") lands
 here too: each imported entry becomes a user-scope server in the global
 layer, with the source field map `command` to `command`, `args` to `args`,
 string `env` values to `env`, `url` to `url`, and `required` only when the
-source declares it. A secret value, auth block or token is refused to the
+source declares it. A Claude Code `type` is accepted when it agrees with the
+entry (`http` with `url`, `stdio` with `command`) and is not written; any
+other leaves the server behind. A secret value, auth block or token is refused to the
 left-behind list, never stored. An imported server starts unapproved, as any
 server the person declares does; approving what a repository ships is
 unchanged ("A repository's servers").

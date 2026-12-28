@@ -102,6 +102,13 @@ impl LuaProvider {
         })
     }
 
+    /// How long a login waits: the declared `credential()` timeout. `None`
+    /// when the registration cannot be read.
+    pub fn login_timeout(&self) -> Option<std::time::Duration> {
+        self.extension.ensure_provider(&self.name).ok()?;
+        self.extension.provider_timeout(&self.name, "credential")
+    }
+
     /// Stops this provider's extension: a call waiting in it returns an
     /// error, a later call fails without running, and a parked
     /// `host.oauth.callback` closes its listener. Idempotent.

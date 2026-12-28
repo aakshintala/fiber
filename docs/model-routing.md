@@ -1434,7 +1434,9 @@ that global key, including with `--all`; a project selection is left alone.
 If other stored labels remain, none is selected automatically: use
 `/credential` to choose one. The next login saves its label when the global
 key is unset. A provider that logs in by browser
-also takes `--device`, which logs in with a device code instead.
+also takes `--device`, which logs in with a device code instead. With the code,
+`fiber login` says how long it waits (the `credential()` timeout) and that
+Ctrl+C cancels.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose
 credentials Fiber can store or whose data declares a browser login. They omit
@@ -1451,7 +1453,8 @@ At a terminal the login asks, once the credential is stored, which model
 reviews that provider's calls: the provider's models with the saved
 `providers."<name>".reviewer_model` preselected, else the package default,
 and nothing preselected when neither exists. The pick is saved to that
-global key, one per provider; `reviewer.model` stays the override that
+global key, one per provider. The prompt marks the preselection "(saved)" when
+it is saved and "(default)" when it is the package's; `reviewer.model` stays the override that
 applies to every provider. The prompt lists the provider's recommended
 models, then `Other… (type to filter)` ("Recommended models"). Without a
 terminal the credential is stored and nothing is asked.

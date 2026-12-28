@@ -485,8 +485,8 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
     // The loop pushes kitty's flags only after it processes the
     // harness's reply, so the Esc below goes out kitty-encoded and never
     // reads as Alt with the keystrokes after it.
-    let __pty_mark_3 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    let picker = run.wait_screen(__pty_mark_3, "the hub home picker", |screen| {
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let picker = run.wait_screen(__pty_mark_2, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "projects")
@@ -652,8 +652,8 @@ fn bare_fiber_on_a_listed_hub_opens_the_hubs_home() {
 fn start_on_hub(world: &World) -> (String, SessionGuard) {
     let mut run = client(world, &["--hub", "box"]);
     let __pty_mark_20 = run.ready();
-    let __pty_mark_21 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen(__pty_mark_21, "the hub home picker", |screen| {
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_20, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
@@ -759,6 +759,47 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     reap(world, &ws, guard);
 }
 
+/// Stops the hub machine's hub and serves a new one on the same port, the
+/// address the client's hub list holds.
+fn restart_hub(world: World) -> World {
+    let World {
+        a,
+        b,
+        process,
+        hub,
+        server,
+        port,
+    } = world;
+    drop(hub);
+    process.kill("TERM");
+    assert_eq!(process.wait().code(), Some(143));
+    let mut serve = a.fiber(&["hub", "serve", "--installed"]);
+    serve.env("HOME", a.home());
+    let process = HubProc::spawn_command(a.deadline, &mut serve);
+    let (hub, process) = match await_hello(&a, process) {
+        Ok(hello) => hello,
+        Err(status) => panic!("the restarted hub {}", report(&a, Some(status))),
+    };
+    World {
+        a,
+        b,
+        process,
+        hub,
+        server,
+        port,
+    }
+}
+
+/// A device paired before the hub restarts connects to the new hub with
+/// the token it holds, sends a prompt and reads the model's answer.
+#[test]
+fn a_paired_device_gets_an_answer_after_the_hub_restarts() {
+    let world = restart_hub(world(true));
+    let (_, guard) = start_on_hub(&world);
+    let ws = world.a.workspace().display().to_string();
+    reap(world, &ws, guard);
+}
+
 /// The edit asked for from another device lands in the hub's workspace
 /// file and changes only the asked text; the client's file of the same
 /// name is left alone (`docs/tools.md`, "edit").
@@ -816,8 +857,8 @@ fn unknown_hub_and_run_layer_default() {
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
     let __pty_mark_31 = run.ready();
-    let __pty_mark_32 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen(__pty_mark_32, "the hub home picker", |screen| {
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_31, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
@@ -852,8 +893,8 @@ fn forwarded_hub_opens_the_same_remote_home() {
     );
     let mut run = client(&world, &["--hub", "fwd"]);
     let __pty_mark_33 = run.ready();
-    let __pty_mark_34 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen(__pty_mark_34, "the hub home picker", |screen| {
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_33, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "› ~/")
             && shows(screen, "── recents ──")
@@ -883,8 +924,8 @@ fn repository_hub_default_is_ignored_with_a_notice() {
     // opens the hub's home.
     let mut run = client(&world, &["--hub", "box"]);
     let __pty_mark_35 = run.ready();
-    let __pty_mark_36 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen(__pty_mark_36, "the hub home picker", |screen| {
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(__pty_mark_35, "the hub home picker", |screen| {
         shows(screen, "Workspaces")
             && shows(screen, "── recents ──")
             && recents_row(screen)
@@ -1001,9 +1042,9 @@ fn remote_removals() -> (World, Run, SessionGuard) {
         fs::create_dir(world.a.workspace().join(dir)).unwrap();
     }
     let mut run = client(&world, &["--hub", "box"]);
-    run.ready();
-    let mark = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    run.wait_screen(mark, "the hub home picker", |screen| {
+    let ready = run.ready();
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(ready, "the hub home picker", |screen| {
         shows(screen, "Workspaces") && shows(screen, "› ~/") && recents_row(screen)
     });
     run.write(&[0x7f; 64]);
@@ -1112,10 +1153,10 @@ fn in_hub_workspace(world: &World, remote: bool) -> Run {
             &[("FIBER_TEST_FAKE_KEY", "sk-test")],
         )
     };
-    run.ready();
-    let pushed = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let ready = run.ready();
+    run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
     if remote {
-        run.wait_screen(pushed, "the hub home picker", |screen| {
+        run.wait_screen(ready, "the hub home picker", |screen| {
             shows(screen, "── recents ──") && recents_row(screen)
         });
         run.write(&[0x7f; 64]);
@@ -1124,7 +1165,7 @@ fn in_hub_workspace(world: &World, remote: bool) -> Run {
             shows(screen, "[w]") && !shows(screen, "Workspaces")
         });
     } else {
-        run.wait_screen(pushed, "the input box", |screen| shows(screen, "›"));
+        run.wait_screen(ready, "the input box", |screen| shows(screen, "›"));
     }
     run
 }

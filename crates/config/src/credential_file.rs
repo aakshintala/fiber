@@ -93,6 +93,10 @@ impl CredentialFile {
         if let Some(locks) = self.lock_path.ancestors().nth(3) {
             plain(locks, true)?;
         }
+        // A link, which the open would follow, is never the lock file.
+        let mut lock_file = self.lock_path.as_os_str().to_owned();
+        lock_file.push(".lock");
+        plain(Path::new(&lock_file), false)?;
         let Some(file) = held(&self.lock_path)? else {
             return Ok(None);
         };

@@ -81,7 +81,7 @@ starts with the session (`docs/mcp.md`, "Starting servers"), and the working
 line says so: "Connecting 2 MCP servers…".
 
 On the first interactive run, with no import receipt yet
-(`docs/configuration.md`, "Importing"), home offers a one-time import of
+(`docs/configuration.md`, "Importing") and `~/.claude` or `~/.codex` present, home offers a one-time import of
 another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
@@ -3264,6 +3264,8 @@ opens an overlay ("Look", "Overlays") titled "Log out" with a ✕: the providers
 then the extension credentials under "Secrets", the first deletable row focused.
 A row whose key comes from an environment variable, a file or a command is dim
 with its source, and Enter on it does nothing, as on a heading or the note.
+A label whose only source is an environment variable that is unset or empty
+has no row.
 
 Enter on a deletable row asks for confirmation, naming the provider and the label,
 and, when other providers read the same stored directory, naming them: "Delete

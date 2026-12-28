@@ -1882,6 +1882,33 @@ fn completed_line(run: &StdoutRun) -> &Value {
 }
 
 #[test]
+fn a_command_that_exits_nonzero_is_reported_failed_to_the_script_and_the_model() {
+    let setup = Setup::new_with_started_deadline();
+    let call = anthropic(&[
+        json!({"type": "content_block_start", "index": 0, "content_block": {
+            "type": "tool_use", "id": "toolu_1", "name": "shell", "input": {}}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {
+            "type": "input_json_delta",
+            "partial_json": json!({"command": "exit 3"}).to_string()}}),
+        json!({"type": "content_block_stop", "index": 0}),
+    ]);
+    let server = ProviderServer::start([call, anthropic_hello()]).unwrap();
+    setup.tools_provider_on(&server, "anthropic-messages");
+
+    let run = setup.tools_run(&["ask", "--yolo", "run the check"]);
+
+    // A tool's failure never ends the turn (`docs/errors.md`, "What ends a
+    // turn"): the run succeeds, and the call itself is what says it failed.
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let completed = completed_line(&run);
+    assert_eq!(completed["payload"]["status"], "failed", "{completed}");
+    assert_eq!(completed["payload"]["error"]["code"], "nonzero_exit");
+    assert_eq!(completed["payload"]["process"]["exit_code"], 3);
+    let result = tool_result(&server.requests()[1].body);
+    assert_eq!(result["is_error"], true, "{result}");
+}
+
+#[test]
 fn a_tool_call_with_no_arguments_is_logged_and_sent_back_as_an_empty_object() {
     // Anthropic streams a call with no arguments as `input: {}` and no
     // deltas; the log and the next request carried `""`, an HTTP 400 (#1295).

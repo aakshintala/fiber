@@ -395,6 +395,27 @@ impl Setup {
         Self::new()
     }
 
+    /// A setup with no provider, rooted under the owner's home: the sandbox
+    /// grants the temp dir as writable, so a fixture beneath it would
+    /// overlap and report unavailable instead of confining
+    /// (`docs/sandbox.md`, "How read denies are built").
+    pub(crate) fn under_home() -> Self {
+        let home = std::env::var_os("HOME").expect("HOME names the owner's home");
+        let root = fakes::TempDir::under(Path::new(&home), "fiber-sandbox-binary");
+        std::fs::create_dir_all(root.path().join("h")).unwrap();
+        std::fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.path().join("w")).unwrap();
+        Self {
+            deadline: Deadline::start(),
+            root,
+            hub_slots: Mutex::new(Vec::new()),
+        }
+    }
+
     /// As [`Setup::new`], rooted under `parent` for a short socket path.
     pub(crate) fn new_under(parent: &Path) -> Self {
         let setup = Self::new_without_provider_under(parent);
@@ -464,6 +485,12 @@ impl Setup {
 
     pub(crate) fn workspace(&self) -> PathBuf {
         self.root.path().join("w")
+    }
+
+    /// An empty `~/.claude` under the run's `HOME`: without a source
+    /// directory no first-run import offer shows.
+    pub(crate) fn seed_claude_dir(&self) {
+        fs::create_dir_all(self.root.path().join(".claude")).unwrap();
     }
 
     /// Installs a provider `fake` with model `m` on `openai-responses` at the

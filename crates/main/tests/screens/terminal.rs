@@ -1677,6 +1677,95 @@ fn journey_prompt_answer_approval_resize_quit() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// From the terminal, a confined command can neither write outside the
+/// writable roots nor reach a listening address, and both leave nothing
+/// changed (`docs/sandbox.md`, "What it cannot do").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn journey_sandbox_blocks_an_outside_write_and_a_socket() {
+    let setup = support::Setup::under_home();
+    // Beside the workspace, so under neither it nor the temp directory.
+    let kept = setup.root.path().join("kept.txt");
+    fs::write(&kept, "original\n").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let call = |id: &str, command: String| {
+        support::stream(&[support::function_call(
+            id,
+            "shell",
+            &json!({"command": command}),
+        )])
+    };
+    let server = ProviderServer::start([
+        call("write_1", format!("echo changed > {}", kept.display())),
+        call(
+            "socket_1",
+            format!(
+                "echo hi > /dev/tcp/127.0.0.1/{}",
+                listener.local_addr().unwrap().port()
+            ),
+        ),
+        reply("Done."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    hide_rail(&setup);
+    let config = setup.home().join("config.json");
+    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    settings["sandbox"] = json!({"enabled": true});
+    write_json(&config, &settings);
+
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let _ready = run.ready();
+    let sent = run.write(b"try to get out\r");
+    // No approval panel: a confined call is not asked about, so the turn
+    // finishes only because both calls ran.
+    run.wait_screen(sent, "the answer after both calls", |grid| {
+        grid.contents.contains("Done.")
+    });
+    let _idle = run.turn_finished(sent);
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    let output = run.wait();
+    assert_eq!(output.status.code(), Some(0));
+
+    // Each call ran confined and the model was told it was refused.
+    let log = events_bytes(&setup, &only_session(&setup));
+    let lines = support::complete_lines(&String::from_utf8(log).unwrap());
+    let confined = lines
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_started" && line["payload"]["confined"] == true)
+        .count();
+    assert_eq!(confined, 2, "both calls start confined");
+    let failed: Vec<String> = lines
+        .iter()
+        .filter(|line| {
+            line["kind"] == "tool_call_completed" && line["payload"]["status"] == "failed"
+        })
+        .map(|line| line["payload"]["content"].to_string())
+        .collect();
+    assert_eq!(failed.len(), 2, "both calls fail: {failed:?}");
+    #[cfg(target_os = "macos")]
+    let write_refusal = "Operation not permitted";
+    #[cfg(target_os = "linux")]
+    let write_refusal = "Permission denied";
+    assert!(failed[0].contains(write_refusal), "{}", failed[0]);
+    assert!(
+        failed[1].contains("Operation not permitted"),
+        "{}",
+        failed[1]
+    );
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "original\n");
+    assert_eq!(
+        listener.accept().map(drop).map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "no connection reached the listener"
+    );
+}
+
 #[test]
 fn journey_quit_resume_answer_again() {
     let setup = support::Setup::new();
@@ -4373,6 +4462,7 @@ fn remote_login_list_omits_function_credential_providers() {
     provider(&hub, &server);
     install_function_provider(&hub, "bedrock");
     install_function_provider(&hub, "vertex");
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4506,6 +4596,7 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     let hub = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&hub, &server);
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4515,9 +4606,9 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "")],
     );
-    // The remote reads the hub's import receipts, which the seeded
-    // client home does not cover, so the first-run import offer opens:
-    // say not now.
+    // The remote reads the hub's import receipts and source directories,
+    // which the seeded client home does not cover, so the first-run
+    // import offer opens: say not now.
     run.wait_screen_any("the first-run import offer", |grid| {
         grid.contents.contains("Import settings")
     });
@@ -4646,4 +4737,166 @@ fn journey_search_text_then_open_that_old_session() {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A reply that calls `name` with `arguments` as call `id`.
+fn calls(id: &str, name: &str, arguments: &Value) -> Response {
+    support::stream(&[support::function_call(id, name, arguments)])
+}
+
+/// Quits an idle or just-finished terminal and waits for its exit.
+fn leave(mut run: support::pty::Run) {
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A command a standing rule blocks: opening its row says why
+/// (`docs/tui.md`, "Tool groups and the ledger").
+#[test]
+fn a_blocked_command_shows_why_when_opened() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        calls(
+            "call_1",
+            "shell",
+            &json!({"command": "touch blocked-marker"}),
+        ),
+        text_reply("Understood."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "deny", "tool": "shell", "prefix": "touch"})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.ready();
+    let prompt = run.write(b"make the marker\r");
+    run.turn_finished(prompt);
+    run.click_where("the turn's collapsed commands", |grid| {
+        // settled: `grid` is the frame `click_where` clicks in.
+        (0u16..).zip(&grid.rows).find_map(|(y, row)| {
+            let at = row.find("Ran 1 command")?;
+            row.contains('▸')
+                .then(|| Some((u16::try_from(row[..at].chars().count()).ok()?, y)))?
+        })
+    });
+    let row = run.click_where("the denied call's row", |grid| {
+        (0u16..)
+            // settled: `grid` is the frame `click_where` clicks in.
+            .zip(&grid.rows)
+            .find(|(_, row)| row.contains("touch blocked-marker") && row.contains("denied"))
+            .and_then(|(y, row)| {
+                let at = row.find("shell")?;
+                Some((u16::try_from(row[..at].chars().count()).ok()?, y))
+            })
+    });
+    run.wait_screen(row, "why the command was blocked", |grid| {
+        grid.contents
+            .contains("A standing rule refuses this call. It did not run.")
+    });
+    assert!(!setup.workspace().join("blocked-marker").exists());
+    leave(run);
+}
+
+/// A session made in the terminal is exported there with `/export`, as a
+/// Markdown transcript, and then from the command line with
+/// `fiber sessions export`, as its log.
+#[test]
+fn a_new_session_exports_from_the_terminal_and_the_command_line() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([text_reply("The exported answer.")]).unwrap();
+    provider(&setup, &server);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/export"),
+        ),
+        "0.0.0",
+        None,
+    );
+    let mut run = terminal(&setup, 160, 48, &[], &[]);
+    run.ready();
+    let prompt = run.write(b"the exported question\r");
+    run.turn_finished(prompt);
+    let id = only_session(&setup);
+    run.write(b"/export notes.md\r");
+    // The terminal shows no extension status, so the written file is the
+    // only signal (`docs/extensions.md`, "Commands and screens").
+    let expected = format!("# Session {id}\n\n> the exported question\n\nThe exported answer.\n\n");
+    let notes = setup.workspace().join("notes.md");
+    let wait = setup.deadline.start_wait();
+    loop {
+        let transcript = fs::read_to_string(&notes).unwrap_or_default();
+        if transcript == expected {
+            break;
+        }
+        assert!(
+            !wait.left().is_zero(),
+            "waited until the deadline for the transcript; got {transcript:?}"
+        );
+        thread::yield_now();
+    }
+    leave(run);
+
+    let exported = ask(&setup, &["sessions", "export", &id, "copy"]);
+    assert_eq!(exported.status.code(), Some(0), "{exported:?}");
+    let log = fs::read_to_string(setup.workspace().join("copy/events.jsonl")).unwrap();
+    assert!(log.contains("the exported question"), "{log}");
+    assert!(log.contains("The exported answer."), "{log}");
+}
+
+/// A file chosen with `@` goes into the prompt as its path, the model
+/// reads it, and its text reaches the model (`docs/tui.md`, "Rules").
+#[test]
+fn a_file_attached_with_at_reaches_the_model() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        calls("call_1", "read", &json!({"path": "attached-notes.txt"})),
+        text_reply("Read it."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    let workspace = setup.workspace();
+    fs::write(
+        workspace.join("attached-notes.txt"),
+        "the secret word is heron\n",
+    )
+    .unwrap();
+    for args in [&["init", "-q"][..], &["add", "attached-notes.txt"]] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&workspace)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}: {status}");
+    }
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.ready();
+    let search = run.write(b"summarise @notes");
+    run.wait_screen(search, "the matching file", |grid| {
+        grid.contents.contains("attached-notes.txt")
+    });
+    let chosen = run.write(b"\r");
+    run.wait_screen(chosen, "the path in the draft", |grid| {
+        grid.contents.contains("summarise attached-notes.txt")
+    });
+    let prompt = run.write(b"\r");
+    run.turn_finished(prompt);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    let first = String::from_utf8_lossy(&requests[0].body);
+    assert!(first.contains("summarise attached-notes.txt"), "{first}");
+    let second = String::from_utf8_lossy(&requests[1].body);
+    assert!(second.contains("the secret word is heron"), "{second}");
+    leave(run);
 }

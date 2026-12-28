@@ -387,6 +387,7 @@ fn default_setup_has_test_provider_and_model() {
 #[test]
 fn without_flags_nothing_is_asked_and_each_skip_names_its_command() {
     let setup = Setup::without_provider();
+    fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
     let run = setup.run_setup(&["setup"], None, &[]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.stdout, "", "stdout: {}", run.stdout);
@@ -419,7 +420,6 @@ fn no_flags_leave_their_steps_out_without_asking() {
         lines,
         [
             "skipped providers: run fiber login",
-            "skipped import: run fiber import",
             "skipped model: run fiber setup --model <model>",
         ],
         "{}",
@@ -443,7 +443,6 @@ fn a_model_flag_with_nobody_signed_in_still_writes_the_model() {
         lines,
         [
             "skipped providers: run fiber login",
-            "skipped import: run fiber import",
             "skipped completions: run fiber setup --completions <shell>",
             "skipped hub: run fiber setup --hub",
         ],
@@ -525,7 +524,7 @@ fn existing_model_suppresses_skipped_model() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert!(!run.stderr.contains("skipped model:"), "{}", run.stderr);
     assert!(run.stderr.contains("skipped providers:"), "{}", run.stderr);
-    assert!(run.stderr.contains("skipped import:"), "{}", run.stderr);
+    assert!(!run.stderr.contains("skipped import:"), "{}", run.stderr);
 }
 
 #[test]
@@ -760,11 +759,7 @@ fn without_providers_the_first_and_third_steps_skip_and_nothing_is_asked() {
         "{}",
         run.stderr
     );
-    assert!(
-        run.stderr.contains("skipped import: run fiber import"),
-        "{}",
-        run.stderr
-    );
+    assert!(!run.stderr.contains("skipped import"), "{}", run.stderr);
     assert!(
         run.stderr
             .contains("skipped model: run fiber setup --model <model>"),
