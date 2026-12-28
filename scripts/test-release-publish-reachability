@@ -24,7 +24,7 @@ job_has() {
     inside && /^  [A-Za-z0-9_-]+:/ { exit }
     inside { print }
   ' "$top/.github/workflows/release.yml")
-  printf '%s\n' "$body" | grep -Fq "$expected"
+  grep -Fq -- "$expected" <<<"$body"
 }
 
 expect_job_line() {
