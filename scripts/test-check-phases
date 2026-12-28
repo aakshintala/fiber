@@ -95,7 +95,7 @@ run --platform-checks-only
 checks='selection,self-tests,lint,extension build and tests,doc tests,leak scan'
 [ "$(timed)" = "$checks" ] || fail "parallel checks timed: $(timed)"
 called "cargo clippy -q --keep-going --all-targets $specs -- -D warnings"
-called 'cargo build -q -p main --bin fiber'
+called 'cargo build -q -p main --bin fiber --bin fiber-keeper'
 called 'fiber extension test extensions/hooks'
 called 'cargo test --doc -p log@0.0.0'
 ! grep -Eq '^cargo nextest|^leak-probe' "$CARGO_TRACE" || fail "parallel checks ran nextest or its probe"
