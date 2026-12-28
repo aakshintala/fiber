@@ -943,7 +943,9 @@ thinking" dim for a model with none. On the focused model the levels are in
 `attention`, its saved level bold, and the chosen chip bold in brackets
 ("[high]"); elsewhere they are dim. ← and → move between the focused
 model's chips. A model chosen for this session only gets a third row,
-"ⓢ this session only · nothing saved" dim. While a query is typed, the
+"ⓢ this session only · nothing saved" dim. Within a provider, a dated "· new"
+row (an id ending `-YYYY-MM-DD` or `-YYYYMMDD`) comes after a row Fiber knows
+that has the same id without the date. While a query is typed, the
 characters of each id it matched are underlined and bold. If no model, count
 row, logged-out row or not-installed row matches, the picker shows one dim line,
 "No models match", and no provider sections. Its footer names the active

@@ -1784,13 +1784,14 @@ pub(crate) fn shown_in(
     // The checklist opens over every installed model whatever the
     // scope, with no toggle: the query filters it as in the picker.
     if mode == Mode::Scope {
-        return (0..models.len())
+        let rows = (0..models.len())
             .filter(|index| {
                 models
                     .get(*index)
                     .is_some_and(|entry| filter::matches(entry, query))
             })
             .collect();
+        return known_first(models, rows);
     }
     let mut rows = visible(models, scoped, show_all);
     if mode == Mode::Thinking
@@ -1809,7 +1810,61 @@ pub(crate) fn shown_in(
             .get(*index)
             .is_some_and(|entry| filter::matches(entry, query))
     });
-    rows
+    known_first(models, rows)
+}
+
+/// Moves each dated "· new" row after the last known row of its provider
+/// that shares its bare id and is listed below it.
+fn known_first(models: &[ModelEntry], rows: Vec<usize>) -> Vec<usize> {
+    let key = |at: usize| {
+        models
+            .get(at)
+            .map(|entry| (entry.provider.as_str(), bare_id(&entry.id), entry.is_new))
+    };
+    let mut ordered = Vec::with_capacity(rows.len());
+    let mut held: Vec<usize> = Vec::new();
+    for (place, &at) in rows.iter().enumerate() {
+        let Some((provider, bare, is_new)) = key(at) else {
+            continue;
+        };
+        let known_below = rows
+            .iter()
+            .skip(place + 1)
+            .any(|&later| key(later) == Some((provider, bare, false)));
+        let dated = models.get(at).is_some_and(|entry| entry.id != bare);
+        if is_new && dated && known_below {
+            held.push(at);
+            continue;
+        }
+        ordered.push(at);
+        if !is_new && !known_below {
+            let (due, rest): (Vec<usize>, Vec<usize>) = held
+                .into_iter()
+                .partition(|&new| key(new).is_some_and(|k| (k.0, k.1) == (provider, bare)));
+            ordered.extend(due);
+            held = rest;
+        }
+    }
+    ordered
+}
+
+/// `id` without a trailing `-YYYY-MM-DD` or `-YYYYMMDD` date.
+fn bare_id(id: &str) -> &str {
+    ["-dddd-dd-dd", "-dddddddd"]
+        .iter()
+        .find_map(|shape| {
+            let start = id.len().checked_sub(shape.len())?;
+            let dated =
+                id.get(start..)?
+                    .bytes()
+                    .zip(shape.bytes())
+                    .all(|(byte, want)| match want {
+                        b'd' => byte.is_ascii_digit(),
+                        _ => byte == want,
+                    });
+            id.get(..start).filter(|_| dated)
+        })
+        .unwrap_or(id)
 }
 
 /// The rows in scope, by catalogue index: with no scope, or past the
