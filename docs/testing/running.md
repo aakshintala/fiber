@@ -155,7 +155,8 @@ Set `FIBER_DEADLINE_BACKTRACE=1` on the test process to collect a stack when
 reported through `Diag::report` samples its Fiber child when given a pid;
 without a pid it adds no stack. `report_closed` never samples. The setting is
 read only after a timeout, except on Linux, where test spawns read it before
-exec to grant the test parent ptrace access to the child. Unset it, or set
+exec to grant the test parent ptrace access to the child (a kernel without the
+Yama module has no grant to make, and the child starts without one). Unset it, or set
 any other value, to keep today's panic text unchanged.
 
 On Linux, Fiber uses `gdb` to attach: the test process grants it ptrace

@@ -97,7 +97,7 @@ The owner can merge without a green `CI` only by a break-glass merge
 
 Every job in `.github/workflows/ci.yml` but the verdict job is in the
 verdict job's `needs`, except the jobs that report without gating it
-directly: `backstop_report`, `bench_comment`, `cache_prune`, `flake_decide`,
+directly: `bench_comment`, `cache_prune`, `flake_decide`,
 `flake_report`, `bug_red_linux`, `bug_red_macos`, `journey`, `journey_report`.
 A run can conclude `failure` while `CI` passes, when the job that failed is
 one of these: the merge verdict is the `CI` check, never the run's
@@ -217,8 +217,7 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
   binary-level tests, not the code the release job runs or the table it
   judges against (`crates/bench`, `xtask/src/bench*`, `scripts/release-size`,
   `scripts/stored-results`, `docs/performance.md`). A broken harness or judge
-  fails the backstop, which files an issue, instead of failing the pull
-  request.
+  fails the backstop run instead of failing the pull request.
 - `release` always runs the "Session, memory kept after 10 busy turns"
   workload (`docs/performance.md`): a push measures every workload. The loop
   holds the session's state, so a diff elsewhere rarely moves the row.
@@ -560,7 +559,7 @@ run 100 times is decided by the names: each test the linked flake issue names
 runs 100 times and every other selected test runs 30; when the issue names no
 test, every selected test runs 30 times. Nothing caps the test set: the job stresses
 every test the plan selects. The job is in `ci`'s `needs`; on the backstop
-a failure files an issue instead of stopping a merge. It writes its wall
+a failure fails the run instead of stopping a merge. It writes its wall
 time, runner minutes and selected tests to its job summary. A touched
 test still gets nextest's one retry but a pass on that retry fails the
 test job (`cargo xtask touched-retries`).
@@ -590,6 +589,7 @@ On Linux x86_64 alone:
 - `cargo fmt --check`
 - a process signal appears only in the guarded helpers (`cargo xtask signal-sites`); the check scans Rust tokens, so comments never count, and its allowlist is a trust list: the files it names may send signals, every other file may not
 - a child process is started only through `support::spawn::spawn` (`cargo xtask spawn-sites`), which holds one process-wide lock across `Command::spawn`: on macOS a pipe is made and marked close-on-exec in two steps, so a second start in between can inherit a first start's exec-status pipe and keep the first from returning. The check scans the Rust tokens of production code under `crates/`, leaving out test code, `fakes` and `fakes-contract`: it reports `.spawn()` with no argument, and `.output()` or `.status()` in a file that names both `process` and `Command`, or `git::command`. It cannot see `.output()` or `.status()` in a file that names neither, and its allowlist holds the files whose `.status()` is not a process's
+- a pipe, a socket pair and a terminal are opened only through `support::spawn` (`pipe`, `socket_pair` and `openpt`; the same `cargo xtask spawn-sites`), which creates each one and marks it close-on-exec under that lock and runs nothing else under it: on macOS a child started between the two steps inherits it, and a finished program's output then stays open until that child exits. The check reports, in the same production code, `io::pipe` and a Unix socket's `pair` wherever they are named, and a call to `pipe`, `pipe_with`, `openpt`, `posix_openpt`, `openpty`, `forkpty` or `socketpair` that is not a method, a type's function or `support::spawn`'s. It cannot see a creating function imported under its bare name and passed by value
 - known exceptions, the libraries in the production build that start programs themselves, outside the lock: `crossterm` runs `tput cols` and `tput lines` when it cannot read the terminal size from the kernel. Lua's `io.popen` and `os.execute` are compiled in, but no Lua state loads `io` or `os`
 - no test file holds a wait bound of 1 s up to `fakes::MUST_SUCCEED_WITHIN`, in a `const`, a `Deadline::after` or `.within`, a wait call such as `await_requests`, a `.min` cap or a socket timeout setter (`cargo xtask must-succeed`, `docs/testing.md`, "Waits and timeouts"); the check scans Rust tokens, so comments never count, and its allow-list names only each kept bound (a poll slice, a fake-clock grace or step, a bound the code under test reads, a "nothing arrives" check); it reports each site by file path, then line
 - a raised `WAITS`, `BUDGET` or `CLEANUP` bound, and a `Deadline::after` in a test that is 60 s or more or that the check cannot read, fail (`cargo xtask budget-bounds --base "$base"`, `xtask/src/budget_bounds.rs`); only lines changed against the merge base are scanned, as Rust tokens, so comments never count and unchanged lines never fail. A bound the check cannot read — a shared name outside its known list, or a computed `Duration` — fails closed: the long names (`WAITS`, `BUDGET`, `CLEANUP`, `MAX`) fail while the short ones (`WAIT`, `DEADLINE`, `MUST_SUCCEED_WITHIN`, `WHOLE_SUBSYSTEM_WITHIN`, `ZERO`) pass unruled, and anything else fails as not shown below 60 s; the check reports `Deadline::after({spelling}) is 60 s or more`, or `Deadline::after({spelling}) (readable: WAIT, DEADLINE, MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, Duration::ZERO) is not shown below 60 s`. A site is cleared by `// ruling: #N` on the source line holding the `after` ident, as in `crates/main/tests/support/mod.rs` (`Deadline::after(fakes::MUST_SUCCEED_WITHIN * 2) // ruling: #4075`); the doubled bound is the relation (`docs/testing.md`, "Waits and timeouts") asks for
@@ -822,7 +822,7 @@ refuse a debug clock control in either artifact, before writing the cache.
 It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
-fails the backstop, which files an issue instead of stopping a merge. A
+fails the backstop run instead of stopping a merge. A
 commit that does not build fails the job the same way.
 
 The release profile sets `lto = "fat"` and `codegen-units = 1`, which
@@ -931,8 +931,7 @@ and stores that commit's stripped binary pair in the build cache and its
 benchmark results, the full suite at 5 runs, including the 10-busy-turns workload, as the `benchmarks-<sha>`
 artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the stripped `fiber` binary's size in bytes; the
 release-size log reports each executable's size. A size history is one
-artifact per commit. The `backstop_report` job also waits for `stress`, so a
-stress failure files an issue without becoming a merge verdict.
+artifact per commit.
 
 All pushes to `main` share a concurrency group (`ci-main`), which never
 cancels a running run, so a running backstop finishes and lets `main` record
@@ -949,8 +948,8 @@ The backstop runs no mutants. Each pull request already tests its own diff's
 listed files ("On every pull request that changes code"), and a second run on `main` would
 repeat that cost.
 
-When lint, the tests or the release job fail, the backstop opens an issue, or
-comments on the open one. It
+When a backstop job such as lint, a test job, `stress` or `release` fails, the
+run concludes `failure`, which is a red `main` bug (`docs/workflow.md`). It
 never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
@@ -1378,7 +1377,10 @@ GitHub allows that only once the workflow file is on `main`.
 - `loaded-runs.yml` makes the 30 loaded runs a flaky-test fix shows
   (`docs/testing/running.md`, "Flaky tests"). It takes a `ref`, a `package`, a
   test `binary`, an optional `module` and a `runner`: `ubuntu-24.04` (the
-  default), `ubuntu-24.04-arm` or `macos-26`. `cargo xtask loaded-runs` builds,
+  default), `ubuntu-24.04-arm` or `macos-26`. `package` is a workspace
+  package's name, also one a dependency shares, such as `log`. For
+  `hub_service` the runs include its ignored test, and on Linux the job first
+  starts systemd's user instance. `cargo xtask loaded-runs` builds,
   loads that one runner with busy threads that stop when it exits, and makes
   separate `cargo nextest run` calls until 30 count, at most 60. A run whose
   one-minute load was below the CPU count does not count. It fails on the

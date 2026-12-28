@@ -15,7 +15,7 @@ use crate::support;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -2165,4 +2165,42 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A test that drops a run and starts another in the same workspace must
+/// not have the first run's cleanup kill the second run's session.
+#[test]
+fn a_dropped_run_has_killed_its_workspace_processes_on_return() {
+    let setup = Setup::new();
+    let workspace = setup.workspace();
+    let run = Run::spawn_journey(
+        &setup,
+        80,
+        24,
+        std::path::Path::new("/bin/sh"),
+        &["-c", "read x"],
+        &[],
+    );
+    // Stands for a session: its command line names the workspace.
+    let mut session = Command::new("sh")
+        .args(["-c", "read x", "sh"])
+        .arg(&workspace)
+        .stdin(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    drop(run);
+    // Closing stdin ends a session the drop left alive, with an exit code.
+    // A SIGKILL already sent wins over that, however late it is delivered.
+    drop(session.stdin.take());
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(session.wait()));
+    let status = Deadline::after(fakes::deadline::WAIT)
+        .recv_or_fail(&finished, "the session to exit")
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "the drop returned before its kill"
+    );
 }

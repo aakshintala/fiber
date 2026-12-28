@@ -4,9 +4,13 @@
 //! later step's time.
 
 use std::ffi::OsStr;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::fs::File;
 use std::io;
 #[cfg(target_os = "linux")]
 use std::io::Write;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::io::{Read, Seek};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -173,6 +177,25 @@ fn sampler_output(tool: &str, output: std::process::Output) -> Result<String, St
     Ok(trace.chars().take(32_768).collect())
 }
 
+/// An unnamed file the sampler writes to. A sampler stops the process it
+/// samples, so when that is this process nothing here reads until the sampler
+/// ends: a pipe would fill and block it for ever.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn sampler_file() -> io::Result<File> {
+    let (path, file) = crate::git::create_output_file("fiber-backtrace-")?;
+    std::fs::remove_file(path)?;
+    Ok(file)
+}
+
+/// The start of what the sampler wrote: enough for the report's limit.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn read_sampler_file(mut file: File) -> io::Result<Vec<u8>> {
+    file.rewind()?;
+    let mut bytes = Vec::new();
+    file.take(4 * 32_768).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run_sampler_command(
     state: &Arc<Mutex<SamplerState>>,
@@ -182,11 +205,17 @@ fn run_sampler_command(
 ) -> Result<String, String> {
     use std::os::unix::process::CommandExt;
 
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .process_group(0);
+    let files = sampler_file().and_then(|stdout| {
+        let stderr = sampler_file()?;
+        command
+            .stdout(stdout.try_clone()?)
+            .stderr(stderr.try_clone()?);
+        Ok((stdout, stderr))
+    });
+    let (stdout, stderr) = files.map_err(|error| {
+        format!("thread backtrace unavailable ({tool} output file failed: {error})")
+    })?;
+    command.stdin(std::process::Stdio::piped()).process_group(0);
     let mut child =
         crate::spawn::spawn(command).map_err(|error| sampler_start_failure(tool, &error))?;
     let group = child.id();
@@ -209,7 +238,13 @@ fn run_sampler_command(
             }
         });
     }
-    let output = child.wait_with_output();
+    let output = child.wait().and_then(|status| {
+        Ok(std::process::Output {
+            status,
+            stdout: read_sampler_file(stdout)?,
+            stderr: read_sampler_file(stderr)?,
+        })
+    });
     let output = match output {
         Ok(output) => output,
         Err(error) => {

@@ -315,7 +315,7 @@ fn an_extra_report_job_in_the_doc_fails() {
 #[test]
 fn a_missing_report_job_in_the_doc_fails() {
     let doc = real_doc();
-    let from = "`backstop_report`, ";
+    let from = "`bench_comment`, ";
     assert!(doc.contains(from), "the fixture drifted");
     let changed = doc.replace(from, "");
     let failures = check(&real_workflow(), &changed).unwrap();
@@ -338,7 +338,7 @@ fn a_fragment_split_over_lines_passes() {
 #[test]
 fn a_correct_copy_elsewhere_cannot_hide_a_wrong_declaration() {
     let doc = fixture(
-        "# CI\n\n## The merge gate\n\nJobs run, except the jobs that report without gating it directly: `backstop_report`, `extra`. Done.\n\n## Toolchain\n\nexcept the jobs that report without gating it directly: {reports}.\n",
+        "# CI\n\n## The merge gate\n\nJobs run, except the jobs that report without gating it directly: `bench_comment`, `extra`. Done.\n\n## Toolchain\n\nexcept the jobs that report without gating it directly: {reports}.\n",
     );
     let failures = check(&scalar(&[], "select"), &doc).unwrap();
     assert_eq!(failures.len(), 1);
@@ -366,7 +366,7 @@ fn two_identical_declarations_in_the_section_fail() {
 #[test]
 fn two_different_declarations_in_the_section_fail() {
     let doc = fixture(
-        "# CI\n\n## The merge gate\n\nJobs run, except the jobs that report without gating it directly: {reports}. Or: except the jobs that report without gating it directly: `backstop_report`, `extra`.\n",
+        "# CI\n\n## The merge gate\n\nJobs run, except the jobs that report without gating it directly: {reports}. Or: except the jobs that report without gating it directly: `bench_comment`, `extra`.\n",
     );
     let failures = check(&scalar(&[], "select"), &doc).unwrap();
     assert_eq!(failures.len(), 1);
